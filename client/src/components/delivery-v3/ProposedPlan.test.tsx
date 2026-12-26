@@ -245,6 +245,82 @@ describe("a confirmation that the record or the kernel refuses", () => {
   });
 });
 
+describe("a confirmation that fails after the operator closed the dialog", () => {
+  const FAILED = "The confirmation of plan bbbbbbb failed: ";
+
+  /** Confirms the plan, and closes the dialog before the answer. */
+  async function confirmAndClose(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+    await user.click(within(dialog).getByRole("button", { name: "Confirm plan bbbbbbb" }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  }
+
+  it("dcb_wu_050_the_strip_and_the_opened_dialog_show_the_error_until_the_next_confirmation", async () => {
+    const { release } = server.hold(PLAN_CONFIRM);
+    const { user, dialog } = await openPlan();
+    await confirmAndClose(user, dialog);
+    // The request still waits, so the dialog that opens again sends no other.
+    await user.click(screen.getByRole("button", { name: OPEN }));
+    const waiting = await screen.findByRole("dialog", { name: ITEM });
+    expect(confirmButton(waiting)).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Escape}");
+    release(refusal(500, "Internal Server Error"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(`${FAILED}Internal Server Error`);
+
+    await user.click(screen.getByRole("button", { name: OPEN }));
+    const again = await screen.findByRole("dialog", { name: ITEM });
+    expect(within(again).getByRole("alert")).toHaveTextContent("Internal Server Error");
+    server.answer(PLAN_CONFIRM, { control_seq: 1 });
+    await user.click(within(again).getByRole("button", { name: "Confirm plan bbbbbbb" }));
+    expect(await within(again).findByText(/^plan\.confirm sent\./)).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(await screen.findByRole("button", { name: OPEN })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("dcb_wu_050_the_strip_shows_plan_changed_until_the_operator_read_the_new_plan", async () => {
+    const { release } = server.hold(PLAN_CONFIRM);
+    const { user, rerender, dialog } = await openPlan();
+    await confirmAndClose(user, dialog);
+    release(refusal(409, { error: "The plan changed.", code: "PLAN_CHANGED", plan_hash: H3 }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(`${FAILED}The plan changed.`);
+    // The view that the refusal reads has the new plan.
+    rerender(tabOf([v3Proposal({ title: `The spec drops WU-009. Its hash is ${H3}.` })]));
+    expect(screen.getByRole("alert")).toHaveTextContent(`${FAILED}The plan changed.`);
+    await user.click(screen.getByRole("button", { name: OPEN }));
+    const next = await screen.findByRole("dialog", { name: ITEM });
+    expect(within(next).queryByRole("alert")).toBeNull();
+    await user.click(within(next).getByRole("button", { name: "Not now" }));
+    expect(await screen.findByRole("button", { name: OPEN })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("dcb_wu_050_the_strip_shows_a_refusal_when_the_kernel_handled_a_control_before_the_answer", async () => {
+    const { release } = server.hold(PLAN_CONFIRM);
+    const { user, rerender, dialog } = await openPlan();
+    await user.click(within(dialog).getByRole("button", { name: "Confirm plan bbbbbbb" }));
+    rerender(tabOf(undefined, v3ControlsOf(1)));
+    release(refusal(409, { error: "The mode waits.", code: "MODE_PENDING" }));
+    // The dialog hides a refusal about an earlier state of the record.
+    await waitFor(() => expect(confirmButton(dialog)).not.toHaveAttribute("aria-disabled"));
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Not now" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("alert")).toHaveTextContent(`${FAILED}The mode waits.`);
+  });
+
+  it("dcb_wu_050_a_later_proposal_does_not_show_the_error_of_an_earlier_one", async () => {
+    server.answer(PLAN_CONFIRM, refusal(500, "Internal Server Error"));
+    const { user, rerender, dialog } = await openPlan();
+    await confirmAndClose(user, dialog);
+    expect(await screen.findByRole("alert")).toBeVisible();
+    rerender(tabOf([v3Proposal({ effect: "withdrawn" })]));
+    rerender(tabOf([v3Proposal({ id: "ADJ-008" })]));
+    expect(screen.getByRole("button", { name: OPEN })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("a plan that the kernel proposes again after its confirmation", () => {
   it("dcb_wu_049_the_dialog_does_not_show_the_confirmation_of_the_earlier_proposal", async () => {
     // The bench sent the confirmation at 09:40, and the kernel applied it.

@@ -298,6 +298,27 @@ describe("DCB-TC-129: see a changed ledger, accept it, and go on", () => {
     ).not.toHaveAttribute("aria-disabled");
   });
 
+  it("dcb_wu_050_the_strip_shows_the_error_of_an_accept_whose_dialog_closed", async () => {
+    const { release } = server.hold(ACCEPT_DELIVERY_V3_LEDGER);
+    const user = userEvent.setup();
+    const { rerender } = renderWithProviders(v3Tab(v3View(recordOf(changed()))));
+    const dialog = await openChange(user);
+    await user.click(within(dialog).getByRole("button", { name: "Accept ledger b81d07c" }));
+    // The record gets another change before the answer, which closes the dialog.
+    rerender(v3Tab(v3View(recordOf({ ...changed(), digest: "c9a0f11" }))));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    release(refusal(409, { error: "The ledger changed.", code: "LEDGER_CHANGED" }));
+    expect(await within(ledgerItem()).findByRole("alert")).toHaveTextContent(
+      "The accept of ledger b81d07c failed: The ledger changed.",
+    );
+    // The error is not about the new change, so its dialog does not show it.
+    const next = await openChange(user);
+    expect(within(next).queryByRole("alert")).toBeNull();
+    await user.click(within(next).getByRole("button", { name: "Not now" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(within(ledgerItem()).queryByRole("alert")).toBeNull();
+  });
+
   it("dcb_wu_030_not_now_closes_the_change_view_sends_nothing_and_the_strip_item_stays", async () => {
     const user = userEvent.setup();
     renderWithProviders(v3Tab(v3View(recordOf(changed()))));
