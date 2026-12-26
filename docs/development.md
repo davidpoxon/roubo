@@ -131,11 +131,11 @@ npx vitest run --project unit              # one project: unit, dom or int
 npx vitest run --disableConsoleIntercept   # verify a suite is genuinely silent
 ```
 
-The browser suite runs the built app, so build first:
+The browser suite runs the built app, so build first. A run stops with a message when the build is missing or older than its sources (`scripts/check-e2e-build.mjs`):
 
 ```bash
 npx playwright install --only-shell chromium   # once
-npm run build                                  # after each change of the app
+npm run build                                  # after each checkout and each change of the app
 npm run test:e2e                               # the whole suite, two spec files at a time
 E2E_WORKERS=4 npm run test:e2e                 # four spec files at a time
 npx playwright test e2e/e2e-flow/config-flow.spec.ts   # one file

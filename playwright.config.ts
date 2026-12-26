@@ -189,7 +189,8 @@ export default defineConfig({
     },
   ],
   webServer: WORKER_SERVERS.map(({ port, baseUrl, home, tmp, plugins }) => ({
-    command: "npm run start -w server",
+    // The check stops the run when the build is not of the code here (#2112).
+    command: "node scripts/check-e2e-build.mjs && npm run start -w server",
     env: {
       ROUBO_PORT: String(port),
       ROUBO_E2E: "1",
