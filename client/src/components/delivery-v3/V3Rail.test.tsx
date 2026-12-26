@@ -457,24 +457,6 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
     expect(server.requests(MARK_DELIVERY_V3_DIGEST_SEEN)).toEqual([]);
   });
 
-  it("reads the digest again on the return from another tab of the bench", async () => {
-    const tab = (isShown: boolean) => (
-      <V3DeliveryTab
-        view={v3View(record())}
-        projectId="demo"
-        benchId={4}
-        initialView={{ name: "digest" }}
-        isShown={isShown}
-      />
-    );
-    const { rerender } = renderWithProviders(tab(true));
-    await screen.findByTestId("v3-digest-entry-unit-WU-002");
-    rerender(tab(false));
-    rerender(tab(true));
-    await waitFor(() => expect(server.requests(FETCH_DELIVERY_V3_DIGEST)).toHaveLength(2));
-    expect(await screen.findByTestId("v3-digest-entry-unit-WU-002")).toBeInTheDocument();
-  });
-
   it("marks nothing as the screen closes while a digest of changes is on screen", async () => {
     const { unmount } = await openDigest();
     await screen.findByTestId("v3-digest-entry-unit-WU-002");
@@ -540,6 +522,24 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
       ]),
     );
     expect(server.requests(MARK_DELIVERY_V3_DIGEST_SEEN)).toHaveLength(1);
+  });
+
+  it("reads the digest again on the return from another tab of the bench", async () => {
+    const tab = (isShown: boolean) => (
+      <V3DeliveryTab
+        view={v3View(record())}
+        projectId="demo"
+        benchId={4}
+        initialView={{ name: "digest" }}
+        isShown={isShown}
+      />
+    );
+    const { rerender } = renderWithProviders(tab(true));
+    await screen.findByTestId("v3-digest-entry-unit-WU-002");
+    rerender(tab(false));
+    rerender(tab(true));
+    await waitFor(() => expect(server.requests(FETCH_DELIVERY_V3_DIGEST)).toHaveLength(2));
+    expect(await screen.findByTestId("v3-digest-entry-unit-WU-002")).toBeInTheDocument();
   });
 
   it("marks nothing from the digest of an earlier visit as the screen opens again", async () => {
