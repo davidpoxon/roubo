@@ -125,6 +125,11 @@ import V3Summary from "./V3Summary";
 // (DCB-WU-050). While the dialog is closed, its item of the strip shows the
 // error. The error goes with the next send, and once the record has no change
 // or no proposal.
+//
+// The tab stays mounted while the operator is on another tab of the bench
+// (`isShown` false), so it keeps the screen, the controls that it sent and their
+// errors (#2110). A dialog is over the whole page and not in the tab, so it
+// shows only while the tab does.
 
 /** A screen of the tab that takes the place of the board. */
 export type V3TabView =
@@ -175,6 +180,7 @@ export default function V3DeliveryTab({
   initialView = null,
   shownPlan,
   countOn = true,
+  isShown = true,
   agentPluginId,
   agentParams,
   onOpenTerminal,
@@ -187,6 +193,8 @@ export default function V3DeliveryTab({
   // fixture gives it, so the plan confirmation marks what changed.
   shownPlan?: DeliveryV3Plan | undefined;
   countOn?: boolean;
+  // Whether the Delivery tab is the selected tab of the bench.
+  isShown?: boolean;
   // The agent plugin chosen at set-up (undefined for the default one), and
   // the model and the effort that the bench keeps, for the relaunch.
   agentPluginId?: string | undefined;
@@ -296,7 +304,7 @@ export default function V3DeliveryTab({
           isRelaunching={relaunch.isStarting}
           relaunchError={stripShown ? null : relaunchError}
         />
-        {relaunch.dialog !== null && (
+        {isShown && relaunch.dialog !== null && (
           <RelaunchDialog
             kind={relaunch.dialog}
             silence={silenceText(view.record.host.run_seen_at, view.now)}
@@ -311,10 +319,10 @@ export default function V3DeliveryTab({
             onStart={relaunch.startWith}
           />
         )}
-        {openedLedger !== null && pendingLedger?.digest === openedLedger && (
+        {isShown && openedLedger !== null && pendingLedger?.digest === openedLedger && (
           <LedgerChange view={view} accept={ledgerAccept} onClose={() => setOpenedLedger(null)} />
         )}
-        {planOpened && proposal !== null && (
+        {isShown && planOpened && proposal !== null && (
           <ProposedPlan
             view={view}
             proposal={proposal}
@@ -434,6 +442,7 @@ export default function V3DeliveryTab({
             benchId={benchId}
             backLabel={confirming ? "Back to the plan" : "Back to the board"}
             onBack={back}
+            isShown={isShown}
           />
         )}
         {opened?.name === "steer" && (

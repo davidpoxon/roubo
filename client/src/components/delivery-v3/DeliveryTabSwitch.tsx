@@ -24,12 +24,20 @@ import VersionMessage from "./VersionMessage";
 // The view is read again on each frame of the record and on an interval, so a
 // later delivery of another contract changes the tab with no reload. Without
 // a query client the view cannot be read, and the old tab shows.
+//
+// While another tab of the bench is selected (`isShown` false), only the v3 tab
+// stays mounted, so an answer to a control that comes meanwhile is there on the
+// return (#2110). The other ones leave the page: the old tab reads its digest
+// and takes the focus of a link each time that it opens.
 
-type DeliveryTabSwitchProps = ComponentProps<typeof DeliveryTabPanel>;
+type DeliveryTabSwitchProps = ComponentProps<typeof DeliveryTabPanel> & {
+  /** Whether the Delivery tab is the selected tab of the bench. */
+  isShown?: boolean;
+};
 
-export default function DeliveryTabSwitch(props: DeliveryTabSwitchProps) {
-  if (!useHasQueryClient()) return <DeliveryTabPanel {...props} />;
-  return <DeliveryTabByView {...props} />;
+export default function DeliveryTabSwitch({ isShown = true, ...props }: DeliveryTabSwitchProps) {
+  if (!useHasQueryClient()) return isShown ? <DeliveryTabPanel {...props} /> : null;
+  return <DeliveryTabByView {...props} isShown={isShown} />;
 }
 
 /** The record file of the bench, relative to its workspace. */
@@ -38,11 +46,12 @@ function recordFileOf(bench: Pick<Bench, "focusedSpecPath">): string | undefined
   return slug === undefined ? undefined : `.specifications/${slug}/${DELIVERY_RECORD_FILE}`;
 }
 
-function DeliveryTabByView(props: DeliveryTabSwitchProps) {
+function DeliveryTabByView({ isShown, ...props }: DeliveryTabSwitchProps & { isShown: boolean }) {
   const { bench } = props;
   const view = useDeliveryView(bench.projectId, bench.id);
   const reader = deliveryReaderOf(view);
   const data = view.data;
+  if (!isShown && reader !== "v3") return null;
   switch (reader) {
     case "pending":
       return (
@@ -57,7 +66,12 @@ function DeliveryTabByView(props: DeliveryTabSwitchProps) {
     case "invalid":
     case "v3":
       return data === undefined ? null : (
-        <DeliveryViewTab view={data} bench={bench} onOpenTerminal={props.onOpenTerminal} />
+        <DeliveryViewTab
+          view={data}
+          bench={bench}
+          isShown={isShown}
+          onOpenTerminal={props.onOpenTerminal}
+        />
       );
   }
 }
@@ -79,6 +93,7 @@ export function DeliveryViewTab({
   initialView,
   shownPlan,
   countOn = true,
+  isShown = true,
 }: {
   view: DeliveryView;
   bench: Bench;
@@ -87,6 +102,7 @@ export function DeliveryViewTab({
   // The plan that a screen fixture showed before the plan of its record.
   shownPlan?: DeliveryV3Plan | undefined;
   countOn?: boolean;
+  isShown?: boolean;
 }) {
   switch (view.contract) {
     case "old":
@@ -115,6 +131,7 @@ export function DeliveryViewTab({
           initialView={initialView}
           shownPlan={shownPlan}
           countOn={countOn}
+          isShown={isShown}
           agentPluginId={bench.deliveryAgentPluginId}
           agentParams={bench.deliveryAgentParams}
           onOpenTerminal={onOpenTerminal}
