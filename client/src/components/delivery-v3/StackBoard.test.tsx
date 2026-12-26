@@ -166,6 +166,15 @@ describe("StackBoard", () => {
     scrollHeight.mockRestore();
   });
 
+  it("opens at the trunk once it has a height, after a mount behind another tab", () => {
+    const scrollHeight = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(0);
+    const { rerender } = board(deliveryV3Record());
+    scrollHeight.mockReturnValue(2400);
+    rerender(<StackBoard record={deliveryV3Record()} now={NOW} onSelect={vi.fn()} />);
+    expect(screen.getByRole("group", { name: "Stacks on the trunk" }).scrollTop).toBe(2400);
+    scrollHeight.mockRestore();
+  });
+
   it("test_dcb_tc_029_puts_the_stacks_that_can_merge_first_and_keeps_the_fold_open_across_records", async () => {
     const user = userEvent.setup();
     const planned = ["WU-021", "WU-022", "WU-023", "WU-024", "WU-025", "WU-026"];

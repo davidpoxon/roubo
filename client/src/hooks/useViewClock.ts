@@ -19,8 +19,9 @@ export function useViewClock(serverNow: string, countOn = true): string {
     if (!countOn) return;
     const base = Date.parse(serverNow);
     if (Number.isNaN(base)) return;
-    // The clock counts from the time this `now` arrived, not from the last
-    // tick: a tab in the background may tick far less often than each second.
+    // The clock counts from the time this `now` arrived, or from the time
+    // `countOn` came back, not from the last tick: a tab in the background may
+    // tick far less often than each second.
     const receivedAt = Date.now();
     const interval = setInterval(() => {
       const elapsed = Math.max(0, Date.now() - receivedAt);

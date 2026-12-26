@@ -130,6 +130,12 @@ import V3Summary from "./V3Summary";
 // (DCB-WU-050). While the dialog is closed, its item of the strip shows the
 // error. The error goes with the next send, and once the record has no change
 // or no proposal.
+//
+// The tab stays mounted while the operator is on another tab of the bench
+// (`isShown` false), so it keeps the screen, the controls that it sent and their
+// errors (#2110). Meanwhile its clocks stop. A dialog is over the whole page and
+// not in the tab, so it shows only while the tab does. The `digest` screen
+// leaves the page too, so the return reads the digest and the cases again.
 
 /** A screen of the tab that takes the place of the board. */
 export type V3TabView =
@@ -190,6 +196,7 @@ export default function V3DeliveryTab({
   initialView = null,
   shownPlan,
   countOn = true,
+  isShown = true,
   agentPluginId,
   agentParams,
   onOpenTerminal,
@@ -202,6 +209,8 @@ export default function V3DeliveryTab({
   // fixture gives it, so the plan confirmation marks what changed.
   shownPlan?: DeliveryV3Plan | undefined;
   countOn?: boolean;
+  // Whether the Delivery tab is the selected tab of the bench.
+  isShown?: boolean;
   // The agent plugin chosen at set-up (undefined for the default one), and
   // the model and the effort that the bench keeps, for the relaunch.
   agentPluginId?: string | undefined;
@@ -278,8 +287,10 @@ export default function V3DeliveryTab({
     projectId,
     benchId,
     view.session.state === "live",
+    view.record.host.run_seen_at,
     woundDown ? () => api.sendDeliveryV3Control(projectId, benchId, RESUME_REQUEST) : undefined,
   );
+  const counts = countOn && isShown;
   const complete = view.record.phase === "complete";
   const summary = showsSummary(view.record);
   const stripShown = opened === null && !confirming && !complete;
@@ -290,7 +301,7 @@ export default function V3DeliveryTab({
         <V3Header
           record={view.record}
           now={view.now}
-          countOn={countOn}
+          countOn={counts}
           current={
             opened === null ||
             opened.name === "unit" ||
@@ -310,13 +321,13 @@ export default function V3DeliveryTab({
         />
         <SessionLine
           view={view}
-          countOn={countOn}
+          countOn={counts}
           onOpenTerminal={onOpenTerminal}
           onRelaunch={relaunch.relaunch}
           isRelaunching={relaunch.isStarting}
           relaunchError={stripShown ? null : relaunchError}
         />
-        {relaunch.dialog !== null && (
+        {isShown && relaunch.dialog !== null && (
           <RelaunchDialog
             kind={relaunch.dialog}
             silence={silenceText(view.record.host.run_seen_at, view.now)}
@@ -331,10 +342,10 @@ export default function V3DeliveryTab({
             onStart={relaunch.startWith}
           />
         )}
-        {openedLedger !== null && pendingLedger?.digest === openedLedger && (
+        {isShown && openedLedger !== null && pendingLedger?.digest === openedLedger && (
           <LedgerChange view={view} accept={ledgerAccept} onClose={() => setOpenedLedger(null)} />
         )}
-        {planOpened && proposal !== null && (
+        {isShown && planOpened && proposal !== null && (
           <ProposedPlan
             view={view}
             proposal={proposal}
@@ -361,7 +372,7 @@ export default function V3DeliveryTab({
             {stripShown && (
               <NeedsYouStrip
                 view={view}
-                countOn={countOn}
+                countOn={counts}
                 projectId={projectId}
                 benchId={benchId}
                 onOpenDecision={(decision) =>
@@ -395,7 +406,7 @@ export default function V3DeliveryTab({
                   record={view.record}
                   now={view.now}
                   forgeOrigin={view.forgeOrigin}
-                  countOn={countOn}
+                  countOn={counts}
                   shownUnit={opener?.startsWith("layer:") ? opener.slice("layer:".length) : null}
                   onSelect={openLayer}
                 />
@@ -454,6 +465,7 @@ export default function V3DeliveryTab({
             benchId={benchId}
             backLabel={confirming ? "Back to the plan" : "Back to the board"}
             onBack={back}
+            isShown={isShown}
           />
         )}
         {opened?.name === "steer" && (
@@ -465,7 +477,7 @@ export default function V3DeliveryTab({
             onModelRefused={relaunch.askModel}
           />
         )}
-        {opened?.name === "digest" && (
+        {isShown && opened?.name === "digest" && (
           <V3Digest
             view={view}
             projectId={projectId}

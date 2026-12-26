@@ -26,7 +26,7 @@
 // and the client reads `view` again. A bench is watched while a client has
 // read its view within WATCH_IDLE_MS and the notification stream has a
 // connected client; the client reads the view on an interval shorter than
-// that, so an open Delivery tab keeps its bench watched.
+// that, so an open page of a Spec Bench keeps its bench watched.
 //
 // A GET of the view reuses the last read while the stat of the file is the
 // same, so a read costs one stat until the file changes. A GET that finds a

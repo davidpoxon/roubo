@@ -678,7 +678,7 @@ function RegisteredBenchDetail() {
   // the link opens a Spec Bench on its Delivery tab and brings the pile into
   // focus, once per navigation, keyed by the navigation's location key. The key
   // of the link that the pile last took focus for is kept here, above the
-  // Delivery tab panel, which unmounts while another tab is selected: a return
+  // old Delivery tab, which unmounts while another tab is selected: a return
   // to the Delivery tab under the same link leaves the focus on the tab.
   const decisionPileKey =
     isSpecbench && location.hash === DECISION_PILE_HASH ? location.key : undefined;
@@ -1092,9 +1092,18 @@ function RegisteredBenchDetail() {
           )}
 
           {isSpecbench && (
-            <TabPanel id="delivery" className="outline-none overflow-auto flex-1">
+            // The panel stays mounted, so the v3 tab keeps what the operator sent
+            // and each error of it (see DeliveryTabSwitch).
+            <TabPanel
+              id="delivery"
+              className={({ isInert }) =>
+                `outline-none overflow-auto flex-1 ${isInert ? "hidden" : ""}`
+              }
+              shouldForceMount
+            >
               <DeliveryTabSwitch
                 bench={bench}
+                isShown={selectedTab === "delivery"}
                 decisionPileFocusKey={pendingDecisionPileKey}
                 onDecisionPileFocused={setFocusedDecisionPileKey}
                 // A provisional gate's Open sitting shows the sitting's cases

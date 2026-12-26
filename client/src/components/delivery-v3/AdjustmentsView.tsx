@@ -50,12 +50,15 @@ export default function AdjustmentsView({
   benchId,
   backLabel = "Back to the board",
   onBack,
+  isShown = true,
 }: {
   view: DeliveryV3View;
   projectId: string;
   benchId: number;
   backLabel?: string;
   onBack: () => void;
+  // Whether the tab is on the page. The form is a dialog over the whole page.
+  isShown?: boolean;
 }) {
   const titleId = useId();
   // The time of the view, so a time of another day names its day.
@@ -143,7 +146,7 @@ export default function AdjustmentsView({
           </Button>
         )}
       </div>
-      {adding && (
+      {isShown && adding && (
         <AddBugForm
           record={record}
           draft={draft}
