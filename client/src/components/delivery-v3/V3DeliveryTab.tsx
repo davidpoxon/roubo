@@ -175,9 +175,8 @@ function focusOpener(tab: HTMLElement, opener: HTMLElement | string | null): voi
 
 // Gives the focus to the start of the screen that opened: the element that the
 // screen marks with `data-screen-start`, or the decisions region when it has no
-// open decision. A control that is still in the tab keeps the focus.
+// open decision. A screen that a link of the header opens has neither.
 function focusScreen(tab: HTMLElement): void {
-  if (tab.contains(document.activeElement)) return;
   const start =
     tab.querySelector<HTMLElement>("[data-screen-start]") ??
     tab.querySelector<HTMLElement>('[data-region="decisions"]');

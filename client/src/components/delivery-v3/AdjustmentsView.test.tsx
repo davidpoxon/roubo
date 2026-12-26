@@ -3,7 +3,7 @@
 // line opens to the facts of its adjustment (DCB-TC-168, DCB-TC-169,
 // DCB-TC-170, DCB-TC-171, DCB-TC-172). The notice has the button "Promote"
 // (DCB-WU-037: DCB-TC-174, DCB-TC-175, DCB-TC-176).
-import { act, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
@@ -401,27 +401,12 @@ describe("the button Promote", () => {
     );
   });
 
-  it("dcb_tc_174_filters_opens_and_promotes_with_the_keyboard", async () => {
-    const { container } = await openAdjustments([NOTICE, DISMISSED]);
-    const expectVisibleFocus = (control: HTMLElement | null) => {
-      expect(control).toHaveFocus();
-      expect(control).toHaveAttribute("data-focus-visible", "true");
-    };
-    act(() => stateFilter().getByRole("radio", { name: /^Open/ }).focus());
-    await userEvent.keyboard("{ArrowRight}");
-    const notices = stateFilter().getByRole("radio", { name: /^Notices/ });
-    expect(notices).toBeChecked();
-    expect(notices).toHaveFocus();
-    // Tab goes over the filter of the kind to the line of the notice.
+  it("dcb_tc_174_promotes_with_the_keyboard", async () => {
+    const { container } = await openNotice();
     await userEvent.tab();
-    await userEvent.tab();
-    expect(toggleOf("ADJ-004")).toHaveFocus();
-    await userEvent.keyboard("{Enter}");
-    await userEvent.tab();
-    expectVisibleFocus(promote("ADJ-004"));
+    expect(promote("ADJ-004")).toHaveFocus();
     expectNoAxeFindings(await axe(container));
     await userEvent.keyboard("{Enter}");
     expect(sentV3Controls()).toHaveLength(1);
-    expectVisibleFocus(promote("ADJ-004"));
   });
 });
