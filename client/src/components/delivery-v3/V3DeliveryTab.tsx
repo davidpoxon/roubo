@@ -13,6 +13,7 @@ import { selectUnitFacts } from "@roubo/shared/delivery-v3/selectors/unit";
 import type { DeliveryV3Plan } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useDialogControl } from "../../hooks/useDialogControl";
+import { useFocusKeeper } from "../../hooks/useFocusKeeper";
 import { useHostRelaunch } from "../../hooks/useHostRelaunch";
 import { V3SentControlsProvider } from "../../hooks/useV3Control";
 import * as api from "../../lib/api";
@@ -77,6 +78,11 @@ import V3Summary from "./V3Summary";
 // opened it: the link of the header, or the button of the layer or of the
 // decision (see focusOpener). A screen that opens another one keeps the first
 // control, so the unit view of the digest gives the focus to the digest link.
+//
+// A control can also leave with a new record, such as "Pause" once the kernel
+// applied it. Its focus then goes to the nearest part around it that is still on
+// the tab, or to the tab (see useFocusKeeper). A place that knows a better
+// target gives the focus to it first.
 //
 // The link "Adjustments" of the header opens the adjustments (DCB-WU-036) the
 // same way as the map, also before the confirmation of the plan. A record of
@@ -240,7 +246,8 @@ export default function V3DeliveryTab({
   const planConfirm = useDialogControl(projectId, benchId, api.confirmDeliveryV3Plan);
   if (planConfirm.error !== null && proposal === null) planConfirm.clearError();
   const back = () => setOpened(null);
-  const tab = useRef<HTMLDivElement>(null);
+  const tab = useRef<HTMLElement>(null);
+  const focusKeeper = useFocusKeeper(tab, isShown);
   const [opener, setOpener] = useState(() => openerOf(initialView));
   // The link of the header that opened the screen, or null. The header stays
   // while a screen is open, and marks the link of that screen.
@@ -297,7 +304,13 @@ export default function V3DeliveryTab({
   const relaunchError = relaunch.dialog === null ? relaunch.error : null;
   return (
     <V3SentControlsProvider key={view.record.delivery_id}>
-      <div ref={tab} data-testid="v3-delivery-tab" className="flex h-full min-h-0 flex-col gap-4">
+      <section
+        ref={tab}
+        aria-label="Delivery"
+        data-testid="v3-delivery-tab"
+        className="flex h-full min-h-0 flex-col gap-4 rounded-control"
+        {...focusKeeper}
+      >
         <V3Header
           record={view.record}
           now={view.now}
@@ -486,7 +499,7 @@ export default function V3DeliveryTab({
             onOpenUnit={(unit) => setOpened({ name: "unit", unit })}
           />
         )}
-      </div>
+      </section>
     </V3SentControlsProvider>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { V3DigestEntry } from "@roubo/shared/delivery-v3/digest";
 import { keyText } from "@roubo/shared/delivery-v3/selectors/owed";
@@ -93,7 +93,8 @@ function SinceYouLeft({
   const canMark = entries.length > 0 || digest.data?.complete === false;
   const title = useRef<HTMLHeadingElement>(null);
   const pressed = useRef(false);
-  useEffect(() => {
+  // Before the tab gives the focus to the panel (see useFocusKeeper).
+  useLayoutEffect(() => {
     if (canMark || !pressed.current) return;
     pressed.current = false;
     // Only a focus that left with the button: the operator can be elsewhere now.
