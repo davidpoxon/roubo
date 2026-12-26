@@ -2,10 +2,12 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { assert, describe, it, expect } from "vitest";
+import { z } from "zod";
 import {
   validateWorkUnits,
   WORK_UNITS_SCHEMA_ID,
   WORK_UNITS_SCHEMA_VERSION,
+  WorkUnitsFileSchema,
   type WorkUnitsFile,
 } from "./work-units-contract.js";
 
@@ -196,6 +198,40 @@ describe("validateWorkUnits", () => {
     it("accepts a glob whose name only starts with two dots", () => {
       const result = validateWorkUnits(envelope([plainUnit({ touches: ["shared/..hidden/*"] })]));
       expect(result.ok).toBe(true);
+    });
+  });
+
+  describe("DCP-TC-003: size is an optional class of three values", () => {
+    it.each(["small", "medium", "large"])("accepts the size %s and keeps it", (size) => {
+      const result = validateWorkUnits(envelope([plainUnit({ size })]));
+      assert(result.ok);
+      expect(result.data.units[0].size).toBe(size);
+    });
+
+    it("accepts units with no size", () => {
+      const result = validateWorkUnits(envelope([plainUnit(), plainUnit({ id: "WU-002" })]));
+      assert(result.ok);
+      expect(result.data.units[0]).not.toHaveProperty("size");
+    });
+
+    it.each(["huge", 3])("refuses the size %s with one error that names the field", (size) => {
+      const result = validateWorkUnits(envelope([plainUnit({ size })]));
+      assert(!result.ok);
+      expect(result.errors).toEqual([expect.stringMatching(/^units\.0\.size: /)]);
+    });
+
+    it("lists size in the generated JSON Schema as an optional enum", () => {
+      const jsonSchema = z.toJSONSchema(WorkUnitsFileSchema, { target: "draft-2020-12" });
+      expect(jsonSchema).toMatchObject({
+        properties: {
+          units: {
+            items: {
+              properties: { size: { type: "string", enum: ["small", "medium", "large"] } },
+              required: expect.not.arrayContaining(["size"]),
+            },
+          },
+        },
+      });
     });
   });
 

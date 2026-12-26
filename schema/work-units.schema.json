@@ -53,6 +53,10 @@
           "estimate": {
             "type": "number"
           },
+          "size": {
+            "type": "string",
+            "enum": ["small", "medium", "large"]
+          },
           "depends_on": {
             "type": "array",
             "items": {
