@@ -5,7 +5,12 @@ import {
   selectCost,
   selectTimeSplit,
 } from "@roubo/shared/delivery-v3/selectors/cost-time";
-import { selectRunTime } from "@roubo/shared/delivery-v3/selectors/run-time";
+import { selectCostForecast } from "@roubo/shared/delivery-v3/selectors/forecast";
+import {
+  selectActiveRunTime,
+  selectRunTime,
+  type V3ActiveRunTime,
+} from "@roubo/shared/delivery-v3/selectors/run-time";
 import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 
 // The part "Cost and time" of the rail of the v3 Delivery tab (DCB-WU-003):
@@ -20,6 +25,12 @@ import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes"
 //             while it runs (how far it was over or under once it completed),
 //             the median time to merged and the idle share from `timings`
 //
+// A record of contract 3.2.0 has ranges in place of the single estimate
+// (DCP-WU-003). The cost and the time then each show their forecast in total
+// and the range of the confirmation. The time is the active run time, with the
+// earliest finish. It has no meter and no word on how far it is behind, because
+// a range has no one target. The waits stand apart, under "Not in the run time".
+//
 // The time split of the units is on the `digest` screen (see TimeSplit.tsx).
 //
 // `now` is the time of the server (the view's `now`), never the clock of the
@@ -28,9 +39,11 @@ import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes"
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
 const FIGURE = "font-mono text-16 font-medium text-text-primary";
 const BESIDE = "min-w-0 text-right font-mono text-12 text-text-secondary";
+const FACT = "min-w-0 text-right font-mono text-text-body";
 const ROW = "flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 text-12";
 
 export default function CostTime({ record, now }: { record: DeliveryV3Record; now: string }) {
+  const active = selectActiveRunTime(record, now);
   return (
     <section data-testid="v3-cost-time" aria-labelledby="v3-cost-time-title" className={RAIL_PANEL}>
       <header className={RAIL_PANEL_HEADER}>
@@ -40,9 +53,22 @@ export default function CostTime({ record, now }: { record: DeliveryV3Record; no
       </header>
       <div className={`${RAIL_PANEL_BODY} gap-3`}>
         <Cost record={record} />
-        <RunTime record={record} now={now} />
+        {active === null ? (
+          <RunTime record={record} now={now} />
+        ) : (
+          <ActiveRunTime record={record} run={active} />
+        )}
       </div>
     </section>
+  );
+}
+
+function Row({ label, value, testId }: { label: string; value: string; testId: string }) {
+  return (
+    <div data-testid={testId} className={ROW}>
+      <dt className="text-text-secondary">{label}</dt>
+      <dd className={FACT}>{value}</dd>
+    </div>
   );
 }
 
@@ -63,6 +89,7 @@ function Meter({ share, over, testId }: { share: number; over: boolean; testId: 
 
 function Cost({ record }: { record: DeliveryV3Record }) {
   const cost = selectCost(record);
+  const forecast = selectCostForecast(record);
   const over = cost.overText !== null;
   return (
     <div data-testid="v3-cost" className="flex flex-col gap-1">
@@ -80,13 +107,94 @@ function Cost({ record }: { record: DeliveryV3Record }) {
           {cost.overText}
         </p>
       )}
+      {forecast !== null && (
+        <dl className="flex flex-col gap-1 pt-1">
+          {forecast.totalText !== null && (
+            <Row label="Forecast, in total" value={forecast.totalText} testId="v3-cost-forecast" />
+          )}
+          <Row
+            label="At the confirmation"
+            value={forecast.confirmationText}
+            testId="v3-cost-confirmation"
+          />
+        </dl>
+      )}
     </div>
+  );
+}
+
+function ActiveRunTime({ record, run }: { record: DeliveryV3Record; run: V3ActiveRunTime }) {
+  return (
+    <>
+      <div
+        data-testid="v3-active-run-time"
+        className="flex flex-col gap-1 border-t border-border pt-3"
+      >
+        <p className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
+          <span data-testid="v3-active-run-time-value" className={FIGURE}>
+            {run.valueText}
+          </span>{" "}
+          <span className={BESIDE}>active run time</span>
+        </p>
+        <dl className="flex flex-col gap-1 pt-1">
+          {run.forecastText !== null && (
+            <Row label="Forecast, in total" value={run.forecastText} testId="v3-run-forecast" />
+          )}
+          {run.confirmationText !== null && (
+            <Row
+              label="At the confirmation"
+              value={run.confirmationText}
+              testId="v3-run-confirmation"
+            />
+          )}
+          {run.finishText !== null && (
+            <Row label="Earliest finish" value={run.finishText} testId="v3-run-earliest-finish" />
+          )}
+          {run.finishedText !== null && (
+            <Row label="Finished" value={run.finishedText} testId="v3-run-finished" />
+          )}
+          <Timings record={record} />
+        </dl>
+      </div>
+      <div
+        role="group"
+        aria-labelledby="v3-run-waits-title"
+        className="flex flex-col gap-1 border-t border-border pt-3"
+      >
+        <h4 id="v3-run-waits-title" className={EYEBROW}>
+          Not in the run time
+        </h4>
+        <dl className="flex flex-col gap-1">
+          <Row label="Wait for you" value={run.waits.operatorText} testId="v3-wait-operator" />
+          <Row label="Other waits" value={run.waits.otherText} testId="v3-wait-other" />
+          <Row label="Since the start" value={run.waits.sinceStartText} testId="v3-since-start" />
+        </dl>
+      </div>
+    </>
+  );
+}
+
+// The median time to merged and the idle share, where the record has them.
+function Timings({ record }: { record: DeliveryV3Record }) {
+  const split = selectTimeSplit(record);
+  return (
+    <>
+      {split.medianMinutesToMerged !== null && (
+        <Row
+          label="Median to merged"
+          value={durationText(split.medianMinutesToMerged)}
+          testId="v3-median-merged"
+        />
+      )}
+      {split.idleShare !== null && (
+        <Row label="Idle share" value={percentText(split.idleShare)} testId="v3-idle-share" />
+      )}
+    </>
   );
 }
 
 function RunTime({ record, now }: { record: DeliveryV3Record; now: string }) {
   const run = selectRunTime(record, now);
-  const split = selectTimeSplit(record);
   const behind = run.state === "running" && (run.behindMinutes ?? 0) > 0;
   return (
     <div data-testid="v3-run-time" className="flex flex-col gap-1">
@@ -162,20 +270,7 @@ function RunTime({ record, now }: { record: DeliveryV3Record; now: string }) {
               </div>
             )
         }
-        {split.medianMinutesToMerged !== null && (
-          <div data-testid="v3-median-merged" className={ROW}>
-            <dt className="text-text-secondary">Median to merged</dt>
-            <dd className="font-mono text-text-body">
-              {durationText(split.medianMinutesToMerged)}
-            </dd>
-          </div>
-        )}
-        {split.idleShare !== null && (
-          <div data-testid="v3-idle-share" className={ROW}>
-            <dt className="text-text-secondary">Idle share</dt>
-            <dd className="font-mono text-text-body">{percentText(split.idleShare)}</dd>
-          </div>
-        )}
+        <Timings record={record} />
       </dl>
     </div>
   );

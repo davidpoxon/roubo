@@ -6,10 +6,17 @@
 // applied it. The summary says what the delivery made: the units that
 // merged, the cases of each gate, who took the decisions, and the changes of
 // the spec. The strip says what the operator does next, and the rail holds
-// the cost and the run time, so the summary repeats neither. Before the
-// approval the rail also holds the talk.
+// the cost and the run time. Before the approval the rail also holds the talk.
+//
+// A complete delivery of contract 3.2.0 also has its actual values beside the
+// forecast at two thirds of the units and the range of the confirmation
+// (DCP-WU-003): see selectActuals.
 
 import type { DeliveryV3Record } from "../contract";
+import { durationText, usdText } from "./cost-time";
+import { hasRanges, planCostRange, planRunTimeRange } from "./forecast";
+import { NOT_KNOWN, timeRangeText, usdRangeText, waitText, type EstimateValues } from "./range";
+import { selectActiveRunTime } from "./run-time";
 
 /** The phases that show the summary in place of the stack board. */
 export const SUMMARY_PHASES: readonly DeliveryV3Record["phase"][] = [
@@ -142,4 +149,79 @@ export function selectSummary(record: DeliveryV3Record): SummaryModel {
     ].join(", "),
     facts,
   };
+}
+
+/** One actual value of a complete delivery beside what was expected of it. */
+export interface ActualValue {
+  key: "cost" | "active_run_time" | "operator_wait";
+  label: string;
+  actualText: string;
+  // The forecast when two thirds of the units had ended, or null for the wait
+  // for the operator, which has no forecast.
+  forecastText: string | null;
+  // The range of the confirmation. For the wait it is the one of the past
+  // deliveries.
+  rangeText: string;
+  // `inside`, `8 min over the range`, `USD 2 under the range`, or null when the
+  // actual value or the range is not known.
+  resultText: string | null;
+}
+
+// Where an actual value is against a range. `whole` rounds a value as its text
+// shows it.
+function resultOf(
+  actual: number | null,
+  range: EstimateValues | null | undefined,
+  whole: (value: number) => number,
+  text: (value: number) => string,
+): string | null {
+  const low = range?.low ?? null;
+  const high = range?.high ?? null;
+  if (actual === null || low === null || high === null) return null;
+  const over = whole(actual) - whole(high);
+  const under = whole(low) - whole(actual);
+  if (over > 0) return `${text(over)} over the range`;
+  return under > 0 ? `${text(under)} under the range` : "inside";
+}
+
+/**
+ * The actual values of a complete delivery, or null in another phase and for a
+ * record before contract 3.2.0.
+ */
+export function selectActuals(record: DeliveryV3Record): ActualValue[] | null {
+  const { plan } = record;
+  if (record.phase !== "complete" || !hasRanges(plan)) return null;
+  const run = selectActiveRunTime(record, record.updated_at);
+  const active = run?.activeMinutes ?? null;
+  const wait = run?.waits.operatorMeasured === true ? run.waits.operatorMinutes : null;
+  const kept = plan.forecast_two_thirds;
+  const cost = planCostRange(plan);
+  const cents = (amount: number) => Math.round(amount * 100);
+  return [
+    {
+      key: "cost",
+      label: "Cost",
+      actualText: usdText(record.cost.spent_usd),
+      forecastText: usdRangeText(cost === null ? null : kept?.cost),
+      rangeText: usdRangeText(cost),
+      resultText: resultOf(record.cost.spent_usd, cost, cents, (over) => usdText(over / 100)),
+    },
+    {
+      key: "active_run_time",
+      label: "Active run time",
+      actualText: active === null ? NOT_KNOWN : durationText(active),
+      forecastText: timeRangeText(kept?.active_minutes),
+      rangeText: timeRangeText(planRunTimeRange(plan)),
+      resultText: resultOf(active, planRunTimeRange(plan), Math.round, durationText),
+    },
+    {
+      key: "operator_wait",
+      label: "Wait for you",
+      actualText: run?.waits.operatorText ?? NOT_KNOWN,
+      forecastText: null,
+      rangeText: timeRangeText(plan.operator_wait, waitText),
+      // An estimate is not good enough to say that the wait was out of the range.
+      resultText: resultOf(wait, plan.operator_wait, Math.round, waitText),
+    },
+  ];
 }

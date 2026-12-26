@@ -1,6 +1,6 @@
 {
   "record": {
-    "contract": "3.0.0",
+    "contract": "3.2.0",
     "delivery_id": "demo-delivery-3",
     "spec_slug": "demo-spec",
     "seq": 42,
@@ -21,9 +21,55 @@
       "hash": "plan-7f3a",
       "confirmed": true,
       "parallel_limit": 3,
-      "est_cost_usd": 15,
-      "est_minutes": 180,
-      "est_run_minutes": 120,
+      "est_cost_usd": 46,
+      "est_cost_usd_low": 31,
+      "est_cost_usd_high": 68,
+      "est_minutes": 380,
+      "est_minutes_low": 210,
+      "est_minutes_high": 590,
+      "est_run_minutes": 220,
+      "est_run_minutes_low": 130,
+      "est_run_minutes_high": 360,
+      "fix_cost": {
+        "low": 4,
+        "mid": 11,
+        "high": 22
+      },
+      "operator_wait": {
+        "low": 180,
+        "mid": 900,
+        "high": 3120
+      },
+      "forecast": {
+        "cost_left": {
+          "low": 0,
+          "mid": 0,
+          "high": 0
+        },
+        "active_minutes_left": {
+          "low": 0,
+          "mid": 0,
+          "high": 0
+        },
+        "units_ended": 6,
+        "at": "2026-12-15T09:20:00Z"
+      },
+      "forecast_two_thirds": {
+        "cost": {
+          "low": 41,
+          "mid": 48,
+          "high": 57
+        },
+        "active_minutes": {
+          "low": 270,
+          "mid": 320,
+          "high": 390
+        },
+        "units_ended": 4,
+        "at": "2026-12-15T04:10:00Z"
+      },
+      "ledgers_used": 5,
+      "unpriced_models": [],
       "roles": {
         "coder": {
           "model": "model-a",
@@ -45,8 +91,14 @@
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 2.5,
-          "est_minutes": 30
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 7.6,
+          "est_cost_usd_low": 5.1,
+          "est_cost_usd_high": 11.3,
+          "est_minutes": 63,
+          "est_minutes_low": 35,
+          "est_minutes_high": 98
         },
         {
           "id": "WU-002",
@@ -58,8 +110,14 @@
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 2.5,
-          "est_minutes": 30
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 7.6,
+          "est_cost_usd_low": 5.1,
+          "est_cost_usd_high": 11.3,
+          "est_minutes": 63,
+          "est_minutes_low": 35,
+          "est_minutes_high": 98
         },
         {
           "id": "WU-003",
@@ -71,8 +129,14 @@
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 2.5,
-          "est_minutes": 30
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 7.6,
+          "est_cost_usd_low": 5.1,
+          "est_cost_usd_high": 11.3,
+          "est_minutes": 63,
+          "est_minutes_low": 35,
+          "est_minutes_high": 98
         },
         {
           "id": "WU-004",
@@ -84,8 +148,14 @@
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 2.5,
-          "est_minutes": 30
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 7.6,
+          "est_cost_usd_low": 5.1,
+          "est_cost_usd_high": 11.3,
+          "est_minutes": 63,
+          "est_minutes_low": 35,
+          "est_minutes_high": 98
         },
         {
           "id": "WU-005",
@@ -97,8 +167,14 @@
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 2.5,
-          "est_minutes": 30
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 7.6,
+          "est_cost_usd_low": 5.1,
+          "est_cost_usd_high": 11.3,
+          "est_minutes": 63,
+          "est_minutes_low": 35,
+          "est_minutes_high": 98
         },
         {
           "id": "WU-006",
@@ -110,8 +186,14 @@
           "role": "coder",
           "model": "model-a",
           "effort": "medium",
-          "est_cost_usd": 2.5,
-          "est_minutes": 30
+          "size": "medium",
+          "staffed_by": "table",
+          "est_cost_usd": 7.6,
+          "est_cost_usd_low": 5.1,
+          "est_cost_usd_high": 11.3,
+          "est_minutes": 63,
+          "est_minutes_low": 35,
+          "est_minutes_high": 98
         }
       ]
     },
@@ -214,13 +296,13 @@
         },
         "checks": "passed",
         "wait": null,
-        "cost_usd": 2.1,
+        "cost_usd": 7.4,
         "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
+          "agent": 64,
+          "checks": 9,
+          "operator_merge": 90,
+          "kernel": 2,
+          "other_wait": 1
         }
       },
       {
@@ -235,13 +317,13 @@
         },
         "checks": "passed",
         "wait": null,
-        "cost_usd": 2.4,
+        "cost_usd": 9.1,
         "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
+          "agent": 64,
+          "checks": 9,
+          "operator_merge": 90,
+          "kernel": 2,
+          "other_wait": 1
         }
       },
       {
@@ -256,13 +338,13 @@
         },
         "checks": "passed",
         "wait": null,
-        "cost_usd": 1.9,
+        "cost_usd": 8.6,
         "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
+          "agent": 64,
+          "checks": 9,
+          "operator_merge": 90,
+          "kernel": 2,
+          "other_wait": 1
         }
       },
       {
@@ -277,13 +359,13 @@
         },
         "checks": "passed",
         "wait": null,
-        "cost_usd": 2.2,
+        "cost_usd": 8.2,
         "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
+          "agent": 64,
+          "checks": 9,
+          "operator_merge": 90,
+          "kernel": 2,
+          "other_wait": 1
         }
       },
       {
@@ -298,13 +380,13 @@
         },
         "checks": "passed",
         "wait": null,
-        "cost_usd": 0.8,
+        "cost_usd": 7.9,
         "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
+          "agent": 64,
+          "checks": 9,
+          "operator_merge": 90,
+          "kernel": 2,
+          "other_wait": 1
         }
       },
       {
@@ -319,13 +401,13 @@
         },
         "checks": "passed",
         "wait": null,
-        "cost_usd": 0,
+        "cost_usd": 6.0,
         "phase_times": {
-          "agent": 0,
-          "checks": 0,
-          "operator_merge": 0,
-          "kernel": 0,
-          "other_wait": 0
+          "agent": 64,
+          "checks": 9,
+          "operator_merge": 90,
+          "kernel": 2,
+          "other_wait": 1
         }
       }
     ],
@@ -364,6 +446,7 @@
       "refused": []
     },
     "directives": [],
+    "adjustments": [],
     "drift": [],
     "thread": [
       {
@@ -375,11 +458,11 @@
       }
     ],
     "cost": {
-      "spent_usd": 18.6,
-      "soft_budget_usd": 20,
+      "spent_usd": 47.2,
+      "soft_budget_usd": 60,
       "by_role": {
-        "coder": 8.1,
-        "verifier": 1.3
+        "coder": 41.1,
+        "verifier": 6.1
       }
     },
     "ledger": {
@@ -387,11 +470,12 @@
       "repairs": 0
     },
     "timings": {
-      "idle_share": 0.2,
-      "median_minutes_to_merged": 34,
-      "run_started_at": "2026-12-15T08:10:00Z",
+      "idle_share": 0.6167,
+      "median_minutes_to_merged": 150,
+      "run_started_at": "2026-12-14T17:40:00Z",
       "run_ended_at": "2026-12-15T09:40:00Z",
-      "est_remaining_run_minutes": null
+      "est_remaining_run_minutes": null,
+      "operator_wait_minutes": 540
     }
   },
   "controls": [],

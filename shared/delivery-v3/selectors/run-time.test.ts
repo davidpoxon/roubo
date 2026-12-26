@@ -2,8 +2,9 @@
 // (DCB-WU-003, DCB-TC-118, DCB-TC-119).
 import { describe, expect, it } from "vitest";
 import { type DeliveryV3Record } from "../contract";
-import { localClockText, selectRunTime, utcClockText } from "./run-time";
+import { localClockText, selectActiveRunTime, selectRunTime, utcClockText } from "./run-time";
 import { deliveryV3Record } from "../../test/delivery.js";
+import { screenView } from "../../test/delivery-v3.js";
 
 type Timings = DeliveryV3Record["timings"];
 
@@ -193,5 +194,90 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
       state: "not_started",
       text: "The run has not started",
     });
+  });
+});
+
+describe("the active run time of contract 3.2.0", () => {
+  const NOW = "2026-12-15T12:00:00Z";
+  const running = () => screenView("run-time").record;
+
+  it("splits the time since the start in the active run time, the wait for you and the rest", () => {
+    const run = selectActiveRunTime(running(), NOW);
+    expect(run).toMatchObject({
+      valueText: "1 h 50 min",
+      forecastText: "2 h 45 min to 4 h 40 min",
+      confirmationText: "2 h 10 min to 6 h",
+      finishText: "12:55 UTC",
+      waits: { operatorText: "1 h 12 min", otherText: "18 min", sinceStartText: "3 h 20 min" },
+    });
+  });
+
+  it("splits the time up to the last record, and counts no later time as a wait", () => {
+    const run = selectActiveRunTime(running(), "2026-12-15T13:00:00Z");
+    expect(run?.valueText).toBe("1 h 50 min");
+    expect(run?.waits).toMatchObject({
+      otherMinutes: 18,
+      splitMinutes: 200,
+      sinceStartMinutes: 260,
+    });
+  });
+
+  it("estimates the wait from the merges when the record has none, within the time with no agent", () => {
+    const base = running();
+    const timings = { ...base.timings, operator_wait_minutes: undefined };
+    const waited = (minutes: number) => ({
+      ...base,
+      timings,
+      units: base.units.map((unit, index) => ({
+        ...unit,
+        phase_times: { ...unit.phase_times, operator_merge: index < 3 ? minutes : 0 },
+      })),
+    });
+    expect(selectActiveRunTime(waited(10), NOW)?.waits).toMatchObject({
+      operatorMeasured: false,
+      operatorText: "about 30 min",
+      otherMinutes: 60,
+    });
+    expect(selectActiveRunTime(waited(60), NOW)?.waits).toMatchObject({
+      operatorText: "about 1 h 30 min",
+      otherMinutes: 0,
+    });
+  });
+
+  it("names the day of an earliest finish that is not today", () => {
+    expect(selectActiveRunTime(running(), "2026-12-15T23:30:00Z")?.finishText).toBe(
+      "16 Dec, 00:25 UTC",
+    );
+  });
+
+  it("shows not known before the first forecast and the first idle share", () => {
+    const base = running();
+    const early = {
+      ...base,
+      plan: { ...base.plan, forecast: null },
+      timings: { ...base.timings, idle_share: null },
+    };
+    expect(selectActiveRunTime(early, NOW)).toMatchObject({
+      valueText: "not known",
+      forecastText: "not known",
+      finishText: null,
+      waits: { otherText: "not known", sinceStartText: "3 h 20 min" },
+    });
+  });
+
+  it("has no forecast and no finish to come after the end, and no range after a wind-down", () => {
+    const complete = screenView("complete").record;
+    const later = "2026-12-16T09:00:00Z";
+    expect(selectActiveRunTime(complete, later)).toMatchObject({
+      valueText: "6 h 8 min",
+      forecastText: null,
+      confirmationText: "2 h 10 min to 6 h",
+      finishText: null,
+      finishedText: "09:40 UTC",
+      waits: { operatorText: "9 h", sinceStartText: "16 h" },
+    });
+    expect(
+      selectActiveRunTime({ ...complete, phase: "wound_down" }, later)?.confirmationText,
+    ).toBeNull();
   });
 });

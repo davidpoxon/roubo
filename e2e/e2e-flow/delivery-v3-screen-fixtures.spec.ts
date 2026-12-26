@@ -58,42 +58,48 @@ test("DCB-TC-015 dcb_tc_015 the ready-cap screen names each ready layer with its
   ).toContainText("WU-004");
 });
 
-// DCB-TC-024: the dense fixture of the digest screen holds 28 cases, and the
-// longest title has 67 characters. Each item shows or is reached by scrolling,
+// DCB-TC-024 and DCP-TC-108: the digest and the time screen show the 28 cases of
+// the fixture bench, and the longest title has 67 characters. Each item shows or is reached by scrolling,
 // the long label shows whole inside its row with no text cut, and the result
 // of each row stays inside the row.
-test("DCB-TC-024 dcb_tc_024 the digest screen shows its 28 items and a label of 67 characters with no overlap", async ({
-  page,
-}) => {
-  await openScreen(page, "digest");
-  const region = page.locator('[data-region="digest"]');
-  await expect(region).toBeVisible();
-  const rows = page.getByTestId("v3-cases").getByRole("listitem");
-  await expect(rows).toHaveCount(28);
-  const titles = screenFixtureCases("digest").map((item) => item.title);
-  const longest = titles.reduce((a, b) => (b.length > a.length ? b : a), "");
-  for (let index = 0; index < 28; index += 1) {
-    const row = rows.nth(index);
-    await row.scrollIntoViewIfNeeded();
-    await expect(row, `${ENTRY}: row ${index} is reached`).toBeVisible();
-    const rowBox = await row.boundingBox();
-    const labelBox = await row.getByTestId("v3-case-title").boundingBox();
-    const statusBox = await row.getByTestId("v3-case-status").boundingBox();
-    if (rowBox === null || labelBox === null || statusBox === null) throw new Error("no box");
-    // The label and the result stay inside the row, and do not overlap.
-    expect(labelBox.x).toBeGreaterThanOrEqual(rowBox.x - 0.5);
-    expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(statusBox.x + 0.5);
-    expect(statusBox.x + statusBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 0.5);
-    expect(statusBox.y).toBeGreaterThanOrEqual(rowBox.y - 0.5);
-    expect(statusBox.y + statusBox.height).toBeLessThanOrEqual(rowBox.y + rowBox.height + 0.5);
-  }
-  // The label of 67 characters shows whole: no text is cut, so its box holds
-  // all of its text and nothing overflows it.
-  const long = page.getByTestId("v3-cases").getByText(longest, { exact: true });
-  await expect(long).toHaveText(longest);
-  const clipped = await long.evaluate(
-    (element) =>
-      element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight,
-  );
-  expect(clipped, `${ENTRY}: the label of 67 characters is not cut`).toBe(false);
-});
+for (const { name, screen } of [
+  { name: "DCB-TC-024 dcb_tc_024", screen: "digest" },
+  { name: "DCP-TC-108", screen: "time" },
+]) {
+  test(`${name} the ${screen} screen shows its 28 items and a label of 67 characters with no overlap`, async ({
+    page,
+  }) => {
+    await openScreen(page, screen);
+    const region = page.locator('[data-region="digest"]');
+    await expect(region).toBeVisible();
+    const rows = page.getByTestId("v3-cases").getByRole("listitem");
+    await expect(rows).toHaveCount(28);
+    const titles = screenFixtureCases("digest").map((item) => item.title);
+    const longest = titles.reduce((a, b) => (b.length > a.length ? b : a), "");
+    expect(longest).toHaveLength(67);
+    for (let index = 0; index < 28; index += 1) {
+      const row = rows.nth(index);
+      await row.scrollIntoViewIfNeeded();
+      await expect(row, `${ENTRY}: row ${index} is reached`).toBeVisible();
+      const rowBox = await row.boundingBox();
+      const labelBox = await row.getByTestId("v3-case-title").boundingBox();
+      const statusBox = await row.getByTestId("v3-case-status").boundingBox();
+      if (rowBox === null || labelBox === null || statusBox === null) throw new Error("no box");
+      // The label and the result stay inside the row, and do not overlap.
+      expect(labelBox.x).toBeGreaterThanOrEqual(rowBox.x - 0.5);
+      expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(statusBox.x + 0.5);
+      expect(statusBox.x + statusBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 0.5);
+      expect(statusBox.y).toBeGreaterThanOrEqual(rowBox.y - 0.5);
+      expect(statusBox.y + statusBox.height).toBeLessThanOrEqual(rowBox.y + rowBox.height + 0.5);
+    }
+    // The label of 67 characters shows whole: no text is cut, so its box holds
+    // all of its text and nothing overflows it.
+    const long = page.getByTestId("v3-cases").getByText(longest, { exact: true });
+    await expect(long).toHaveText(longest);
+    const clipped = await long.evaluate(
+      (element) =>
+        element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight,
+    );
+    expect(clipped, `${ENTRY}: the label of 67 characters is not cut`).toBe(false);
+  });
+}

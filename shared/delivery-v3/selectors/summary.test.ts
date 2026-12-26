@@ -2,7 +2,7 @@
 // `complete` screens.
 import { describe, expect, it } from "vitest";
 import { V3_PHASES, type DeliveryV3Decision } from "../contract";
-import { selectSummary, showsSummary } from "./summary";
+import { selectActuals, selectSummary, showsSummary } from "./summary";
 import { screenView } from "../../test/delivery-v3.js";
 
 // A `gate_case` decision of the gate WU-007 that the operator answered.
@@ -129,5 +129,76 @@ describe("the summary of a delivery", () => {
     expect(gateFact([bug, asked("D-2", "TC-001", "Met")])).toBe(
       "4 of 4 cases met, 1 by your answer",
     );
+  });
+});
+
+describe("the actual values of a complete delivery", () => {
+  const complete = () => screenView("complete").record;
+  const resultsOf = (record: ReturnType<typeof complete>) =>
+    selectActuals(record)?.map((value) => value.resultText);
+
+  it("says how far each value is over or under the range, and that a bound is inside", () => {
+    const record = complete();
+    expect(resultsOf(record)).toEqual(["inside", "8 min over the range", "inside"]);
+    const plan = { ...record.plan, est_run_minutes_low: 368, operator_wait: null };
+    const cost = (spent: number) => ({ ...record.cost, spent_usd: spent });
+    expect(resultsOf({ ...record, plan, cost: cost(68) })).toEqual([
+      "inside",
+      "8 min over the range",
+      null,
+    ]);
+    const high = { ...plan, est_run_minutes_low: 380, est_run_minutes_high: 400 };
+    expect(resultsOf({ ...record, plan: high, cost: cost(28.5) })).toEqual([
+      "USD 2.50 under the range",
+      "12 min under the range",
+      null,
+    ]);
+  });
+
+  it("shows not known, and no zero, for a value that the record does not give", () => {
+    const record = complete();
+    const [cost, active] =
+      selectActuals({
+        ...record,
+        plan: { ...record.plan, forecast_two_thirds: undefined },
+        timings: { ...record.timings, idle_share: null },
+      }) ?? [];
+    expect(cost).toMatchObject({ forecastText: "not known", resultText: "inside" });
+    expect(active).toMatchObject({
+      actualText: "not known",
+      forecastText: "not known",
+      resultText: null,
+    });
+  });
+
+  it("shows no forecast of zero for a plan whose models have no price", () => {
+    const record = complete();
+    const zero = { low: 0, mid: 0, high: 0 };
+    const plan = {
+      ...record.plan,
+      est_cost_usd: 0,
+      est_cost_usd_low: 0,
+      est_cost_usd_high: 0,
+      unpriced_models: ["model-a"],
+      forecast_two_thirds: { cost: zero },
+    };
+    expect(selectActuals({ ...record, plan })?.[0]).toMatchObject({
+      forecastText: "not known",
+      rangeText: "not known",
+      resultText: null,
+    });
+  });
+
+  it("gives no verdict on a wait that is only an estimate", () => {
+    const record = complete();
+    const timings = { ...record.timings, operator_wait_minutes: null };
+    expect(selectActuals({ ...record, timings })?.at(-1)).toMatchObject({
+      actualText: "about 9 h",
+      resultText: null,
+    });
+  });
+
+  it("gives none before the end", () => {
+    expect(selectActuals({ ...complete(), phase: "awaiting_approval" })).toBeNull();
   });
 });

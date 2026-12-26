@@ -187,7 +187,10 @@ describe("the v3 reader", () => {
       class: "visual",
       images: { built: "images/a.png", prototype: null, reason: "No prototype" },
     };
-    const later = { ...raw, plan: { ...raw.plan, forecast }, decisions: [decision] };
+    const kept = { cost: range, active_minutes: null, units_ended: 4, at: AT };
+    const plan = { ...raw.plan, forecast, forecast_two_thirds: kept };
+    const timings = { ...raw.timings, operator_wait_minutes: 72 };
+    const later = { ...raw, plan, timings, decisions: [decision] };
     const read = parseDeliveryV3Record(later);
     assert(read.ok);
     expect(read.data).toEqual(later);

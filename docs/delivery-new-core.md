@@ -366,9 +366,23 @@ The head shows the number of decisions that wait for you. Each one shows its mar
 
 The cost so far as the large figure, with the soft budget beside it, such as `USD 21.40` and `of USD 60 soft budget`, and a meter. Above the budget the rail says by how much, such as `USD 4.60 above the soft budget`. The budget is soft: going over it stops nothing. A delivery with no budget shows the cost alone, with `no soft budget`.
 
+From contract 3.2.0 two rows stand below the cost. **Forecast, in total** is the cost so far plus what the kernel expects of the rest, such as `USD 33 to 52`. The kernel corrects it when a unit ends, and it reads `not known` before the first one. **At the confirmation** is the range of the plan that you confirmed. A complete delivery has no forecast, and a wound-down delivery has neither row.
+
+### Active run time
+
+From contract 3.2.0 the second figure is the active run time: the time in which one agent or more works, such as `1 h 50 min`. It has the same two rows as the cost, and **Earliest finish**, which is the time of now plus the low value of the active time that is left. It has no meter and no word on how far the run is behind, because a range has no one target. Once the run has ended, the row **Finished** takes the place of the forecast and of the finish.
+
+**Not in the run time** shows the waits, which no input of the plan predicts:
+
+- **Wait for you**: the time in which the delivery waited for you and no agent worked. When the record does not give it, the rail shows an estimate from the waits for a merge, such as `about 1 h 12 min`. The estimate adds units that waited at the same time, and has no wait for a decision or for an approval.
+- **Other waits**: the rest of the time in which no agent worked
+- **Since the start**: the time since the run started. The active run time and the two waits split it up to the last record.
+
+The active run time comes from the idle share of the record. While the record has none, it reads `not known`.
+
 ### Run time against the estimate
 
-The run time as the large figure, with the estimate of the plan beside it, such as `3 h 40 min` and `of 9 h 30 min run time`, and a meter of the share of the estimate that has run. The times come from the server, and a time of day is in UTC.
+A delivery of contract 3.0.0 or 3.1.0 has one value for its run-time estimate. The rail shows the run time as the large figure, with the estimate of the plan beside it, such as `3 h 40 min` and `of 9 h 30 min run time`, and a meter of the share of the estimate that has run. The times come from the server, and a time of day is in UTC.
 
 | The run         | What the rail adds                                                                                                   |
 | --------------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -466,6 +480,8 @@ When each gate has passed, the phase becomes awaiting approval. The panel **What
 
 The rail beside it holds the talk and **Cost and time**, so you can ask the agent before you approve. The panel of the decisions is not there. The strip shows the item **The delivery waits for your final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When another item stands before it, such as a stopped host with its relaunch, that first item holds the one primary button and the approval is a secondary one. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls. The rail then holds **Cost and time** only, with when the run finished.
 
+The summary of a complete delivery of contract 3.2.0 also has the panel **Actual values**, with the cost, the active run time and the wait for you. Each one stands beside its forecast when two thirds of the units had ended and beside the range of the confirmation, and reads `inside`, or how far it is out, such as `8 min over the range`. The wait has no forecast, and its range comes from the past deliveries. A value that the record does not give reads `not known`, and so does the result of a wait that is only an estimate.
+
 ### Accept a changed ledger
 
 When the ledger changes outside the kernel, nothing starts or moves until you accept the change. **Review the change** on the item of the strip opens the dialog **The ledger changed outside the kernel** over the delivery. Its head shows the digest of the change and when the bench saw it, in your local time, such as `digest b81d07c, seen at 09:37`. A change that the bench saw on another day shows the day too, such as `seen at 16 Dec, 09:37`. A table shows each changed path with its value before and its value after. Each value shows as its JSON text, so a string keeps its quotes. Markup shows as text, and a character that you cannot see, such as a terminal escape or a mark that turns the direction of the text, shows as its escape, such as `\u001b`.
@@ -481,7 +497,7 @@ When the kernel cannot accept the changed ledger, the dialog has the title **The
 **Cases, time and digest** in the header opens three panels in two columns, under the button **Back to the board**.
 
 - **Since you left**: what changed in the delivery since you last looked, one line for each change: the delivery, a unit, a gate, a decision or a change of the spec. The line of a decision names the decision by its id, such as `The agent raised decision D-4 on WU-005`. The header counts the events since then. The first visit lists nothing. The list is read once each time the screen opens. **Mark seen** marks what the list covers, and the list then holds only what arrived after it was read. A change that arrives while the screen is open stays unseen until a list that holds it is marked. A complete digest with nothing to list marks itself seen. A digest that cannot list each change waits for **Mark seen**. The id of a unit in a line is a small button that opens its unit view. A line of a decision with no unit shows the id and the question of the decision.
-- **Time split**: the time of the units added together, with the total, a bar and four rows: **Agents and review**, **Checks**, **Your merges**, and **Kernel and other waits**. Each row shows its time and its share of the total.
+- **Time split**: the time of the units added together, with the total, a bar and four rows: **Agents and review**, **Checks**, **Your merges**, and **Kernel and other waits**. Each row shows its time and its share of the total. From contract 3.2.0 it splits the time of the run up to the last record in place of the time of the units, with the rows **Active run time**, **Wait for you** and **Other waits**, as in [the rail](#active-run-time).
 - **Cases**: each case of the test plan of the workspace with its id, its title and its result, and the count of the cases that passed, failed, are blocked or are in progress. Retired and superseded cases are left out, and a result for a case that changed since it was judged shows as stale. The view is read-only.
 
 The digest and the timeline come from the events that the server holds in memory: up to 2,000 for each delivery. When that log no longer holds each event since your last visit, as after a restart of the server, the digest says that it cannot list each change. It then adds from the record each decision and each layer that waits for you.
@@ -554,6 +570,7 @@ The fixture files are in [`shared/delivery-v3/fixtures/screens/`](../shared/deli
 | `delivery-state`  | The screen                                               |
 | ----------------- | -------------------------------------------------------- |
 | `delivery`        | The tab with its board and rail                          |
+| `run-time`        | The tab with a forecast, with 41 units                   |
 | `session-long`    | The line "Main session" with a lot of work               |
 | `nothing`         | A delivery where nothing needs you                       |
 | `unit`            | The unit view                                            |
@@ -562,6 +579,7 @@ The fixture files are in [`shared/delivery-v3/fixtures/screens/`](../shared/deli
 | `merge-no-url`    | The merge view of a layer with no valid pull request URL |
 | `ready-cap`       | The prompt at the open cap                               |
 | `digest`          | Cases, time and digest                                   |
+| `time`            | Cases, time and digest, with the active run time         |
 | `steer`           | The steer screen                                         |
 | `setup`           | The **Set up Spec Bench** dialog                         |
 | `plan`            | The plan confirmation, with 26 units                     |
@@ -580,7 +598,7 @@ The fixture files are in [`shared/delivery-v3/fixtures/screens/`](../shared/deli
 | `paused`          | A paused delivery                                        |
 | `wound-down`      | A wound-down delivery                                    |
 | `approval`        | The final approval                                       |
-| `complete`        | A complete delivery                                      |
+| `complete`        | A complete delivery, with its actual values              |
 | `no-delivery`     | A bench with no delivery                                 |
 | `version`         | The version message                                      |
 

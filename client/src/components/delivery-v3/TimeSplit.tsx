@@ -5,6 +5,11 @@ import {
   selectTimeSplit,
   type V3TimePart,
 } from "@roubo/shared/delivery-v3/selectors/cost-time";
+import {
+  selectActiveRunTime,
+  type V3ActiveRunTime,
+} from "@roubo/shared/delivery-v3/selectors/run-time";
+import { waitText } from "@roubo/shared/delivery-v3/selectors/range";
 import { STATUS_DOT_CLASSES } from "../ui/styles";
 import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 
@@ -15,12 +20,16 @@ import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes"
 // not the checks and not the operator: the kernel and the other waits. Each
 // line shows the share of the total and the time. The idle share and the
 // median time to merged of `timings` are in the rail (see CostTime.tsx).
+//
+// A record of contract 3.2.0 splits the time of the run and not
+// the time of its units (DCP-WU-003): the active run time, the wait for the
+// operator and the other waits, as the rail has them.
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
 
 // The status roles of DESIGN.md: an agent working is active, a wait for the
 // operator is preparing, the kernel and the other waits are idle.
-const ROWS: ReadonlyArray<{
+const UNIT_ROWS: ReadonlyArray<{
   key: string;
   label: string;
   parts: readonly V3TimePart[];
@@ -42,12 +51,66 @@ const ROWS: ReadonlyArray<{
   },
 ];
 
-export default function TimeSplit({ record }: { record: DeliveryV3Record }) {
+interface SplitRow {
+  key: string;
+  label: string;
+  // Null for a time that is not known.
+  minutes: number | null;
+  text: string;
+  fill: string;
+}
+
+interface Split {
+  totalMinutes: number;
+  totalText: string;
+  rows: SplitRow[];
+}
+
+function unitSplit(record: DeliveryV3Record): Split {
   const split = selectTimeSplit(record);
-  const rows = ROWS.map((row) => ({
-    ...row,
-    minutes: row.parts.reduce((sum, part) => sum + split.parts[part], 0),
-  }));
+  return {
+    totalMinutes: split.totalMinutes,
+    totalText: durationText(split.totalMinutes),
+    rows: UNIT_ROWS.map(({ key, label, parts, fill }) => {
+      const minutes = parts.reduce((sum, part) => sum + split.parts[part], 0);
+      return { key, label, minutes, text: durationText(minutes), fill };
+    }),
+  };
+}
+
+function runSplit({ activeMinutes, valueText, waits }: V3ActiveRunTime): Split {
+  return {
+    totalMinutes: waits.splitMinutes,
+    totalText: waitText(waits.splitMinutes),
+    rows: [
+      {
+        key: "active",
+        label: "Active run time",
+        minutes: activeMinutes,
+        text: valueText,
+        fill: STATUS_DOT_CLASSES.active,
+      },
+      {
+        key: "operator",
+        label: "Wait for you",
+        minutes: waits.operatorMinutes,
+        text: waits.operatorText,
+        fill: STATUS_DOT_CLASSES.preparing,
+      },
+      {
+        key: "other",
+        label: "Other waits",
+        minutes: waits.otherMinutes,
+        text: waits.otherText,
+        fill: STATUS_DOT_CLASSES.idle,
+      },
+    ],
+  };
+}
+
+export default function TimeSplit({ record, now }: { record: DeliveryV3Record; now: string }) {
+  const run = selectActiveRunTime(record, now);
+  const { rows, totalMinutes, totalText } = run === null ? unitSplit(record) : runSplit(run);
   return (
     <section
       data-testid="v3-time-split"
@@ -59,22 +122,22 @@ export default function TimeSplit({ record }: { record: DeliveryV3Record }) {
           Time split
         </h3>
         <span data-testid="v3-time-split-total" className="font-mono text-12 text-text-primary">
-          {durationText(split.totalMinutes)}
+          {totalText}
         </span>
       </header>
       <div className={`${RAIL_PANEL_BODY} text-12`}>
-        {split.totalMinutes > 0 && (
+        {totalMinutes > 0 && (
           <div
             aria-hidden="true"
             className="flex h-1.5 w-full overflow-hidden rounded-full bg-bg-hover"
           >
             {rows.map((row) =>
-              row.minutes > 0 ? (
+              row.minutes !== null && row.minutes > 0 ? (
                 <span
                   key={row.key}
                   data-testid={`v3-time-split-bar-${row.key}`}
                   className={`block h-1.5 ${row.fill}`}
-                  style={{ width: `${String((row.minutes / split.totalMinutes) * 100)}%` }}
+                  style={{ width: `${String((row.minutes / totalMinutes) * 100)}%` }}
                 />
               ) : null,
             )}
@@ -95,10 +158,10 @@ export default function TimeSplit({ record }: { record: DeliveryV3Record }) {
                 {row.label}
               </dt>
               <dd className="flex items-baseline gap-2 font-mono">
-                <span className="text-text-secondary">{durationText(row.minutes)}</span>
-                {split.totalMinutes > 0 && (
+                <span className="text-text-secondary">{row.text}</span>
+                {row.minutes !== null && totalMinutes > 0 && (
                   <span data-testid="v3-time-split-share" className="text-text-body">
-                    {percentText(row.minutes / split.totalMinutes)}
+                    {percentText(row.minutes / totalMinutes)}
                   </span>
                 )}
               </dd>

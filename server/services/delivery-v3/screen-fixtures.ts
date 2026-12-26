@@ -184,7 +184,11 @@ export function screenFixtureTimeline(dir: string, unit: string): DeliveryV3Even
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
 }
 
-/** The screen whose fixture file feeds the digest and the test plan of the fixture bench. */
+/**
+ * The screen whose fixture file feeds the digest and the test plan of the fixture
+ * bench. The `time` screen shows them too: its file holds the same delivery with a
+ * record of contract 3.2.0, and no events and no cases of its own.
+ */
 const DIGEST_SCREEN = "digest";
 
 // The fixture of the `digest` screen, or null when the file is missing or

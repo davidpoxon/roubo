@@ -510,6 +510,18 @@ export const DeliveryV3PlanSchema = z.object({
     })
     .nullable()
     .optional(),
+  // The forecast in total as it was when two thirds of the units had ended:
+  // what the delivery had used then plus what was left. The complete delivery
+  // shows it beside the actual values.
+  forecast_two_thirds: z
+    .object({
+      cost: AddedRangeSchema,
+      active_minutes: AddedRangeSchema,
+      units_ended: CountSchema.optional(),
+      at: TimeSchema.optional(),
+    })
+    .nullable()
+    .optional(),
   // The number of past deliveries that the ranges come from.
   ledgers_used: CountSchema.optional(),
   // The models that the price file of the kernel does not name.
@@ -579,6 +591,10 @@ const RecordShape = z.object({
     run_started_at: TimeOrNullSchema,
     run_ended_at: TimeOrNullSchema,
     est_remaining_run_minutes: AmountOrNullSchema,
+    // The time in which the delivery waited for the operator and no agent
+    // worked, for a merge, a decision or an approval. Waits at the same time
+    // count one time.
+    operator_wait_minutes: AddedAmountSchema,
   }),
 });
 
