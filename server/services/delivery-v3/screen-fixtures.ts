@@ -29,12 +29,14 @@ import {
   type ScreenFixtureResponse,
   type ScreenFixtureSpec,
 } from "@roubo/shared/delivery-v3/screen-fixture";
+import type { CaseImageSide } from "@roubo/shared/delivery-v3/selectors/decisions";
 import { isAboutUnit } from "@roubo/shared/delivery-v3/selectors/unit";
 import {
   TEST_CASES_SCHEMA_ID,
   TEST_CASES_SCHEMA_VERSION,
   type BenchResults,
 } from "@roubo/shared/testbench-contracts";
+import { decisionImageFile } from "../../lib/delivery-image.js";
 import type { PlanAndResults } from "../../lib/testbench-store.js";
 
 /** The folder of the fixture files, relative to the root of the repository. */
@@ -182,6 +184,28 @@ export function screenFixtureTimeline(dir: string, unit: string): DeliveryV3Even
     }
   }
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+}
+
+/**
+ * The image of a visual case on the fixture bench (DCP-WU-020), or null. The
+ * route names no screen, so the answer is the image of the first fixture file
+ * that has one for this side of the decision. The path of an image in a
+ * fixture file starts at the folder of the fixture files, as the one in a real
+ * record starts at the folder of the delivery.
+ */
+export function screenFixtureImage(
+  dir: string,
+  decisionId: string,
+  side: CaseImageSide,
+): string | null {
+  for (const screen of listScreenFixtures(dir)) {
+    const fixture = fixtureOf(dir, screen);
+    const view = fixture === null ? null : screenFixtureView(fixture);
+    if (view?.contract !== "v3") continue;
+    const file = decisionImageFile(view.record, decisionId, side, dir);
+    if (file !== null) return file;
+  }
+  return null;
 }
 
 /**

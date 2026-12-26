@@ -2,7 +2,7 @@
 
 A Spec Bench shows one delivery in its **Delivery** tab. The new delivery core writes observation contract 3, which Roubo reads in the versions 3.0.0, 3.1.0 and 3.2.0, and a delivery of that contract has its own tab: a header, the line **Main session**, a strip of what needs you, a stack board and a rail.
 
-The tab reads one file, the record of the delivery, at `.specifications/<slug>/delivery-observation.json` in the bench workspace. The facts of the delivery come from that file. Events fill only the timeline of a unit and the digest, so a delivery whose events never reached the bench shows the same header, board and rail.
+The tab reads one file, the record of the delivery, at `.specifications/<slug>/delivery-observation.json` in the bench workspace. The facts of the delivery come from that file. The card of a visual case also shows two images, which the kernel keeps in the folder of the delivery (see [The decision card](#the-decision-card)). Events fill only the timeline of a unit and the digest, so a delivery whose events never reached the bench shows the same header, board and rail.
 
 The tab sends controls to the kernel too. It confirms the plan and a plan that a change of the spec proposes later, answers the decisions, talks with the agent, steers the delivery, adds a bug, promotes a finding, withdraws a directive, changes its open cap and its round limit, switches its mode, pauses, resumes and winds it down, accepts a changed ledger, and gives the final approval. See [Confirm the plan](#confirm-the-plan), [Decisions and the talk](#decisions-and-the-talk), [Control the delivery](#control-the-delivery) and [Accept a changed ledger](#accept-a-changed-ledger).
 
@@ -259,6 +259,10 @@ A card shows the mark of its state (`waits for you`, or `decided by the judge`),
 An empty answer sends no control. **Overturn** opens a button **Overturn to: <option>** for each other option, with a field for the reason. **Ask about this decision** points the talk at the decision. It is on a decision with options and on a decision for your review.
 
 A decision of the kind `gate_case` is the verdict on one case of a gate. The card names the case, and shows its title and its steps, each with what it expects. Its answers are **Met** and **Not met**. **Not met** needs a reason, in an answer and in an overturn, and sends no control without one. A `gate_case` decision can have no case, such as one that asks for the verdict on a bug: its card shows the question and the evidence, with no steps.
+
+A `gate_case` decision of the class `visual` compares the built screen with its prototype. Its card has the badge `visual` and two frames, **Built** and **Prototype**, each with the name of its file. Press a frame to open the image at full size. The dialog has a tab for each side, and the tabs change the image in one place, so a difference shows. An answered card keeps its frames, at a smaller size. A side with no image reads **No image** and opens nothing. An image that cannot be read says so in its place, and Roubo reads it again 5 seconds later. When the case has no image at all, the note **No image** gives the reason, and you can still answer.
+
+The kernel keeps the images in `.specifications/<slug>/delivery/<delivery id>/images/` in the bench workspace, and the record names each one by its path from the folder `<delivery id>`, such as `images/<dispatch id>/<case>-built.png`. Roubo serves only a PNG, JPEG, GIF or WebP file of that folder.
 
 A decision of the kind `fix_rounds` is raised when a unit has used its fix rounds and its checks still fail, such as `WU-005 used 3 of 3 fix rounds and its checks still fail. Give it more rounds, or skip it?`. The card shows the failing check as its evidence and the units that the answer affects. Its buttons say what each option does, such as **More rounds, 3 more** and **Skip WU-005 and WU-008**, and a line under them names the units that a skip takes with it. A `fix_rounds` decision can also be about a bug of a gate, with the options **one more round** and **accept the bug**: its buttons show the options as the kernel wrote them, with no line about a skip. The kinds `choice` and `fault` show their options as the kernel wrote them.
 
@@ -567,40 +571,43 @@ http://localhost:3334/projects/demo/benches/fixture?delivery-state=delivery
 
 The fixture files are in [`shared/delivery-v3/fixtures/screens/`](../shared/delivery-v3/fixtures/screens/), one `<screen>.json` for each screen:
 
-| `delivery-state`  | The screen                                               |
-| ----------------- | -------------------------------------------------------- |
-| `delivery`        | The tab with its board and rail                          |
-| `run-time`        | The tab with a forecast, with 41 units                   |
-| `session-long`    | The line "Main session" with a lot of work               |
-| `nothing`         | A delivery where nothing needs you                       |
-| `unit`            | The unit view                                            |
-| `map`             | The dependency map, with 42 units                        |
-| `merge-ready`     | The merge view of a layer that can merge                 |
-| `merge-no-url`    | The merge view of a layer with no valid pull request URL |
-| `ready-cap`       | The prompt at the open cap                               |
-| `digest`          | Cases, time and digest                                   |
-| `time`            | Cases, time and digest, with the active run time         |
-| `steer`           | The steer screen                                         |
-| `setup`           | The **Set up Spec Bench** dialog                         |
-| `plan`            | The plan confirmation, with 26 units                     |
-| `plan-first`      | A plan with no past delivery                             |
-| `plan-unpriced`   | A plan with a model that has no price                    |
-| `plan-changed`    | A plan that changed after you saw it                     |
-| `decisions`       | The decision cards and the talk                          |
-| `session-asks`    | A host that asks for a permission                        |
-| `host-stopped`    | A stopped host                                           |
-| `session-outside` | A host that runs outside Roubo                           |
-| `relaunch`        | The dialog of a session that is still open               |
-| `relaunch-model`  | The dialog that changes the model                        |
-| `ledger-home`     | A delivery held by a changed ledger                      |
-| `ledger-changed`  | The change of the ledger, with its accept                |
-| `ledger-error`    | A changed ledger with an error                           |
-| `paused`          | A paused delivery                                        |
-| `wound-down`      | A wound-down delivery                                    |
-| `approval`        | The final approval                                       |
-| `complete`        | A complete delivery, with its actual values              |
-| `no-delivery`     | A bench with no delivery                                 |
-| `version`         | The version message                                      |
+| `delivery-state`      | The screen                                               |
+| --------------------- | -------------------------------------------------------- |
+| `delivery`            | The tab with its board and rail                          |
+| `run-time`            | The tab with a forecast, with 41 units                   |
+| `session-long`        | The line "Main session" with a lot of work               |
+| `nothing`             | A delivery where nothing needs you                       |
+| `unit`                | The unit view                                            |
+| `map`                 | The dependency map, with 42 units                        |
+| `merge-ready`         | The merge view of a layer that can merge                 |
+| `merge-no-url`        | The merge view of a layer with no valid pull request URL |
+| `ready-cap`           | The prompt at the open cap                               |
+| `digest`              | Cases, time and digest                                   |
+| `time`                | Cases, time and digest, with the active run time         |
+| `steer`               | The steer screen                                         |
+| `setup`               | The **Set up Spec Bench** dialog                         |
+| `plan`                | The plan confirmation, with 26 units                     |
+| `plan-first`          | A plan with no past delivery                             |
+| `plan-unpriced`       | A plan with a model that has no price                    |
+| `plan-changed`        | A plan that changed after you saw it                     |
+| `decisions`           | The decision cards and the talk                          |
+| `decision-visual`     | The card of a visual case with its two images            |
+| `decision-image-open` | The two images of a visual case at full size             |
+| `decision-no-image`   | The card of a visual case with no image                  |
+| `session-asks`        | A host that asks for a permission                        |
+| `host-stopped`        | A stopped host                                           |
+| `session-outside`     | A host that runs outside Roubo                           |
+| `relaunch`            | The dialog of a session that is still open               |
+| `relaunch-model`      | The dialog that changes the model                        |
+| `ledger-home`         | A delivery held by a changed ledger                      |
+| `ledger-changed`      | The change of the ledger, with its accept                |
+| `ledger-error`        | A changed ledger with an error                           |
+| `paused`              | A paused delivery                                        |
+| `wound-down`          | A wound-down delivery                                    |
+| `approval`            | The final approval                                       |
+| `complete`            | A complete delivery, with its actual values              |
+| `no-delivery`         | A bench with no delivery                                 |
+| `version`             | The version message                                      |
 
 A fixture file holds four keys, and may hold `history` and `spec`:
 
@@ -609,9 +616,9 @@ A fixture file holds four keys, and may hold `history` and `spec`:
 - `history`: the controls that the bench sent, handled or not. Without it, the history is the `controls`
 - `spec`: the specification that the **Set up Spec Bench** dialog offers for the project `demo`, with its `slug` and its counts of `cases`, `units` and `gates`. Only the file `setup.json` is read for it
 - `session`: the main session, with its state and what it asks of you
-- `open`: what the tab opens, or `null` to open nothing. It is an object with `kind` (`"view"` or `"dialog"`), `name` (a view such as `"unit"`, `"digest"`, `"decisions"`, `"steer"`, `"merge"` or `"map"`, or a dialog: `"setup"`, `"relaunch"`, `"relaunch-model"` or `"ledger"`) and `subject`: the unit that the unit view or the merge view shows, such as `"WU-002"`, the unit that the map selects, the decision that the decisions screen opens on, or `null` for the rest
+- `open`: what the tab opens, or `null` to open nothing. It is an object with `kind` (`"view"` or `"dialog"`), `name` (a view such as `"unit"`, `"digest"`, `"decisions"`, `"steer"`, `"merge"` or `"map"`, or a dialog: `"setup"`, `"images"`, `"relaunch"`, `"relaunch-model"` or `"ledger"`) and `subject`: the unit that the unit view or the merge view shows, such as `"WU-002"`, the unit that the map selects, the decision that the decisions screen or the `images` dialog opens on, or `null` for the rest
 
-A dialog of a delivery (`relaunch`, `relaunch-model` and `ledger`) opens over the Delivery tab of its record, as on a real bench. The `setup` dialog opens over a bench with no delivery. The model and the effort of the `setup` and `relaunch-model` dialogs come from the agent plugin that is installed, not from the file.
+A dialog of a delivery (`relaunch`, `relaunch-model` and `ledger`) opens over the Delivery tab of its record, as on a real bench. The `setup` dialog opens over a bench with no delivery. The `images` dialog opens with no view behind it, and shows the images of the decision that `subject` names. The images of the fixture files are in the folder `images` beside them. The model and the effort of the `setup` and `relaunch-model` dialogs come from the agent plugin that is installed, not from the file.
 
 The fixture screens draw with the same components as a real bench. Ages count from the time of the record, so they do not change from one run to the next. A name with no file shows `No fixture for <screen>`, and a file that does not pass its check shows **The fixture cannot be read**.
 

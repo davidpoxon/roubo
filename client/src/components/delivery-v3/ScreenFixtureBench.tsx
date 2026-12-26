@@ -2,23 +2,33 @@ import type { ReactNode } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import {
   SCREEN_FIXTURE_BENCH,
+  SCREEN_FIXTURE_BENCH_ID,
   SCREEN_FIXTURE_PROJECT_ID,
   noFixtureText,
+  type ScreenFixture,
   type ScreenFixtureResponse,
 } from "@roubo/shared/delivery-v3/screen-fixture";
 import { silenceText } from "@roubo/shared/delivery-v3/selectors/host";
+import { selectDecisionCards } from "@roubo/shared/delivery-v3/selectors/decisions";
 import { selectLedgerChange } from "@roubo/shared/delivery-v3/selectors/ledger";
 import { useScreenFixture } from "../../hooks/useScreenFixture";
 import Callout from "../ui/Callout";
 import { TAB_CLASS } from "../ui/Tabs";
 import VariantBadge from "../VariantBadge";
 import SpecBenchSetupModal from "../delivery/SpecBenchSetupModal";
+import { CaseImagesDialog } from "./CaseImage";
 import { DeliveryViewTab } from "./DeliveryTabSwitch";
 import { LedgerChangeDialog } from "./LedgerChange";
 import RelaunchDialog from "./RelaunchDialog";
 import { openedDialogOf, openedViewOf, screenFixtureBench } from "./screen-fixture-bench";
 
 function noop(): void {}
+
+// Whether the dialog of the fixture is the screen, with no view behind it.
+function dialogIsScreen(fixture: ScreenFixture): boolean {
+  const dialog = openedDialogOf(fixture);
+  return dialog === "setup" || dialog === "images";
+}
 
 // The change view of the changed ledger of the fixture's record, or null.
 function fixtureLedger(view: Extract<ScreenFixtureResponse, { found: true }>["view"]) {
@@ -46,6 +56,9 @@ function fixtureSilence(view: Extract<ScreenFixtureResponse, { found: true }>["v
 // host. It starts no session. A fixture that opens the `ledger` dialog
 // (DCB-WU-030) shows the change view of the changed ledger of its record
 // the same way, over the delivery that the change holds. It sends no accept.
+//
+// A fixture that opens the `images` dialog (DCP-WU-020) shows the two images of
+// a visual case at full size, in place of the view: the dialog is the screen.
 //
 // The fixture bench has no workspace, no session and no other tab. Without a
 // fixture bench on the server, or with no `delivery-state`, the page shows
@@ -119,7 +132,10 @@ export default function ScreenFixtureBench({ fallback }: { fallback: ReactNode }
             {state.state === "found" && openedDialogOf(state.fixture) === "ledger" && (
               <FixtureLedger view={state.view} />
             )}
-            {state.state === "found" && openedDialogOf(state.fixture) !== "setup" && (
+            {state.state === "found" && openedDialogOf(state.fixture) === "images" && (
+              <FixtureImages view={state.view} decision={state.fixture.open?.subject ?? null} />
+            )}
+            {state.state === "found" && !dialogIsScreen(state.fixture) && (
               <DeliveryViewTab
                 key={state.screen}
                 view={state.view}
@@ -134,6 +150,32 @@ export default function ScreenFixtureBench({ fallback }: { fallback: ReactNode }
         </Tabs>
       </div>
     </div>
+  );
+}
+
+// The two images of the visual case that the fixture opens. A decision that is
+// no visual case shows nothing.
+function FixtureImages({
+  view,
+  decision,
+}: {
+  view: Extract<ScreenFixtureResponse, { found: true }>["view"];
+  decision: string | null;
+}) {
+  if (view.contract !== "v3") return null;
+  const { open, closed } = selectDecisionCards(view.record);
+  const card = [...open, ...closed].find(({ id }) => id === decision);
+  if (card === undefined || card.images === null) return null;
+  return (
+    <CaseImagesDialog
+      images={card.images}
+      name={card.caseId ?? card.id}
+      deliveryId={view.record.delivery_id}
+      decisionId={card.id}
+      projectId={SCREEN_FIXTURE_PROJECT_ID}
+      benchId={SCREEN_FIXTURE_BENCH_ID}
+      onClose={noop}
+    />
   );
 }
 

@@ -89,7 +89,8 @@ const SessionSchema = z.object({
 
 /**
  * What the tab opens: a view or a dialog by its name, about one subject (a
- * unit, for the `unit` view, or a decision, for the `decisions` view) or none.
+ * unit, for the `unit` view, or a decision, for the `decisions` view and the
+ * `images` dialog) or none.
  */
 export const ScreenFixtureOpenSchema = z
   .object({
@@ -120,6 +121,9 @@ export const SCREEN_FIXTURE_OPENS: ReadonlyArray<
   // The `decisions` screen: the card of each decision and the talk
   // (DCB-WU-010). The subject is the decision it opens on, or null.
   { kind: "view", name: "decisions", needsSubject: false },
+  // The `decision-image-open` screen: the two images of a visual case at full
+  // size (DCP-WU-020). The subject is the decision.
+  { kind: "dialog", name: "images", needsSubject: true },
   // The `relaunch` screen: the relaunch of a stopped host while the session of
   // the bench is live in Roubo, which offers its terminal (DCB-WU-011).
   { kind: "dialog", name: "relaunch", needsSubject: false },

@@ -43,6 +43,7 @@ import deliveryV3AgentParamsRouter from "./routes/delivery-v3-agent-params.js";
 import deliveryV3ControlsRouter from "./routes/delivery-v3-controls.js";
 import deliveryV3PlanRouter from "./routes/delivery-v3-plan.js";
 import deliveryV3LedgerRouter from "./routes/delivery-v3-ledger.js";
+import deliveryImagesRouter from "./routes/delivery-images.js";
 import screenFixturesRouter from "./routes/screen-fixtures.js";
 import { registerScreenFixturesAtStart } from "./services/delivery-v3/screen-fixtures.js";
 import specbenchSpecsRouter from "./routes/specbench-specs.js";
@@ -158,6 +159,7 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   app.use("/api/projects", deliveryV3ControlsRouter);
   app.use("/api/projects", deliveryV3PlanRouter);
   app.use("/api/projects", deliveryV3LedgerRouter);
+  app.use("/api/projects", deliveryImagesRouter);
   app.use("/api/projects", specbenchSpecsRouter);
   app.use("/api/projects", issuesRouter);
   app.use("/api/projects", jigsRouter);

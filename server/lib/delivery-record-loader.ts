@@ -153,6 +153,28 @@ export function benchDeliveryEventSpillPath(
 }
 
 /**
+ * The folder of one delivery of a Spec Bench, which holds the files that the
+ * kernel keeps for that delivery alone: `delivery/<delivery id>` under the spec
+ * folder of the bench workspace. Throws UnsafePathError when the id is not the
+ * name of one folder, or when the path would leave the workspace.
+ */
+export function benchDeliveryFolder(
+  bench: Pick<Bench, "workspacePath" | "focusedSpecPath">,
+  deliveryId: string,
+): string {
+  const specFolder = deliverySpecFolder(bench);
+  const deliveries = resolveWithin(specFolder, path.dirname(DELIVERY_OUTBOX_FILE));
+  assertRealpathWithin(specFolder, deliveries, "delivery folder");
+  const folder = resolveWithin(deliveries, deliveryId);
+  // The contract lets an id be any text, such as "." or "a/b".
+  if (path.basename(folder) !== deliveryId) {
+    throw new UnsafePathError(`Invalid delivery id: ${deliveryId}`);
+  }
+  assertRealpathWithin(deliveries, folder, "delivery folder");
+  return folder;
+}
+
+/**
  * The delivery tooling's outbox of a Spec Bench's delivery (#1659): the
  * `delivery/outbox.jsonl` under the spec folder of the bench workspace. Throws
  * UnsafePathError when the path would leave the workspace.
