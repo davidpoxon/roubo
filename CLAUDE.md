@@ -96,7 +96,7 @@ To merge, the operator runs `/review-gate:merge-stack` for the highest layer tha
 - **Evidence**: a case passes when each test that shows it, and each lint guard that the case names, passes in the gate. A test that is skipped in one run must pass in another one. When a case has no such test or guard, or when one of them did not run, the case is undecided, also when another one passed. [docs/testing.md](docs/testing.md#where-a-helper-or-a-guard-goes) says when a check is a guard and not a test.
 - **Gate**: a gate runs `npm test`, and then `npm run test:perf` with nothing beside it, because it measures time. `npm test` skips the budget tests of the `.perf.` files. The two runs hold no lint guard and no browser journey, so also run these for the cases of the gate:
   - Each guard that a case names: `npm run lint:<subject>`.
-  - Each Playwright file (`e2e/**/*.spec.ts`) with a test that shows a case. Look for one also when a Vitest test shows the case. Run `npm run build` once, and then `npx playwright test <file>`.
+  - Each Playwright file (`e2e/**/*.spec.ts`) with a test that shows a case. Look for one also when a Vitest test shows the case. Run `npm run build` once after the checkout of the gate, also when a build is already there, and then `npx playwright test <file>`: these tests drive the built app.
 - **Commits**: a coder follows the commit rules of this file, in [Working agreements](#working-agreements) and in [CI gates you cannot infer from the code](#ci-gates-you-cannot-infer-from-the-code).
 
 ## Vocabulary
