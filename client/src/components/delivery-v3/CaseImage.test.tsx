@@ -58,30 +58,14 @@ describe("CaseImages", () => {
     );
   });
 
-  it("gives another address to the image of another delivery and to another file", () => {
-    // The browser shows the image of an address again with no request.
-    const srcOf = (deliveryId: string, built: string) => {
-      const { unmount } = render(
-        <CaseImages
-          images={{ built, prototype: null, reason: null }}
-          name="TC-013"
-          deliveryId={deliveryId}
-          decisionId="D-5"
-          projectId="demo"
-          benchId={4}
-        />,
-      );
-      const image = screen.getByRole("presentation", { hidden: true });
-      const src = image.getAttribute("src");
-      unmount();
-      return src;
-    };
-    const addresses = [
-      srcOf("delivery-1", "images/a.png"),
-      srcOf("delivery-2", "images/a.png"),
-      srcOf("delivery-1", "images/b.png"),
-    ];
-    expect(new Set(addresses).size).toBe(3);
+  it("keeps both images loaded, so a change of tab reads none again", async () => {
+    renderImages();
+    await userEvent.click(screen.getByRole("button", { name: /built image/ }));
+    const built = screen.getByRole("img", { name: "The built screen" });
+    await userEvent.click(screen.getByRole("tab", { name: "Prototype" }));
+    expect(screen.getByRole("img")).toHaveAccessibleName("The prototype");
+    await userEvent.click(screen.getByRole("tab", { name: "Built" }));
+    expect(screen.getByRole("img", { name: "The built screen" })).toBe(built);
   });
 
   it("adds the size of an image to its file once the browser knows it", () => {
