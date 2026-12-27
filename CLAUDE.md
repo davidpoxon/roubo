@@ -88,7 +88,14 @@ First, for each position: review the layer, push its branch with `git push`, and
 
 Give each layer to `gh stack link` as a pull request number, not as a branch name: a branch name also pushes the branch. A later push to a linked layer needs no new link. GitHub refuses each edit of the base of a linked pull request, also to the same base, so edit only its body. When a link fails and you cannot correct the cause, the layer is still published: return the words of the failure as a finding of severity `low`.
 
-To merge, the operator runs `/review-gate:merge-stack` for the highest layer that the merge notice names, and then runs the command that it prints. That command does the merge, so no agent runs it.
+No agent merges. The operator merges the pull request of the highest layer that the merge notice names, on GitHub. When the layers are linked, that merge also takes each layer of the stack below it. First make sure that they are linked, because a layer can be published without its link:
+
+```bash
+gh api "repos/davidpoxon/roubo/stacks?pull_request=<number that the notice names>" --jq '.[] | "stack \(.number) on \(.base.ref): \([.pull_requests[].number] | join(" "))"'
+```
+
+- When the stack is on `main` and holds each layer that the notice lists up to that number, merge the pull request that the notice names.
+- In each other case, merge the lowest layer first, and merge each next one only when its base is `main`. A merge of a pull request on the branch of another layer puts its change into that branch and not into `main`.
 
 ## Cases, gates and commits of a `deliver-next` run
 
