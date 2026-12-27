@@ -1095,8 +1095,17 @@ describe("cleanupAndRetryBench", () => {
       },
     ];
 
+    // The project moved since the bench was set up (HR-FR-014).
+    const repathState = await import("./project-repath-state.js");
+    repathState.markBenchesRepathed("test-project", [1], {
+      from: "/repos/old",
+      to: "/repos/test-project",
+    });
+
     const result = await benchManager.cleanupAndRetryBench("test-project", 1);
 
+    // The new workspace is made from the current path, so the bench is not stale.
+    expect(repathState.isBenchStaleFromRepath("test-project", 1)).toBe(false);
     expect(result.error).toBeUndefined();
     expect(result.id).toBe(1);
     expect(result.branch).toBe("bench-1");

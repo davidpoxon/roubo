@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { waitFor } from "@testing-library/react";
-import { renderHookWithProviders } from "../test/renderWithProviders";
+import { makeQueryClient, renderHookWithProviders } from "../test/renderWithProviders";
 import {
   useProjects,
   useCheckConfig,
@@ -76,6 +76,51 @@ describe("useUnregisterProject", () => {
     expect(server.requests("DELETE /projects/:projectId")).toEqual([
       { path: "/projects/p1?force=true" },
     ]);
+  });
+});
+
+// The project set is on the project list, the bench views, the cut list and the
+// settings screens (HR-FR-014, HR-TC-033).
+describe("a change of the project set", () => {
+  const VIEWS = [
+    ["projects"],
+    ["benches"],
+    ["issues", "lantern"],
+    ["project-settings", "lantern"],
+    ["project-integration", "lantern"],
+    ["raw-config", "lantern"],
+    ["jigs", "lantern"],
+  ];
+
+  it.each([
+    [
+      "register",
+      () => {
+        const { mutate, isSuccess } = useRegisterProject();
+        return { isSuccess, change: () => mutate("/repos/lantern") };
+      },
+    ],
+    [
+      "unregister",
+      () => {
+        const { mutate, isSuccess } = useUnregisterProject();
+        return { isSuccess, change: () => mutate({ projectId: "lantern" }) };
+      },
+    ],
+  ])("makes each view read again after a %s", async (_what, useChange) => {
+    server.answer("POST /projects", makeProject({ id: "lantern", repoPath: "/repos/lantern" }));
+    server.answer("DELETE /projects/:projectId");
+    const queryClient = makeQueryClient();
+    for (const key of [...VIEWS, ["settings"]]) queryClient.setQueryData(key, "old");
+    const { result } = renderHookWithProviders(useChange, { queryClient });
+
+    result.current.change();
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    const stale = (key: readonly string[]) => queryClient.getQueryState(key)?.isInvalidated;
+    expect(VIEWS.filter((key) => !stale(key))).toEqual([]);
+    // The settings of the app do not depend on the projects.
+    expect(stale(["settings"])).toBe(false);
   });
 });
 

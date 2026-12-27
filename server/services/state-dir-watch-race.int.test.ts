@@ -94,7 +94,18 @@ vi.mock("./plugin-manager.js", async () => {
   };
 });
 
-vi.mock("./project-registry.js", () => ({ applyProjectsFileEdit: vi.fn(() => []) }));
+vi.mock("./project-registry.js", () => ({
+  applyProjectsFileEdit: vi.fn(() =>
+    Promise.resolve({
+      outcome: "applied",
+      registered: [],
+      repathed: [],
+      unregistered: [],
+      refused: [],
+      settingsChanged: [],
+    }),
+  ),
+}));
 
 let home: string;
 let dir: string;
