@@ -120,15 +120,15 @@ jobs:
       - name: Package the app
         working-directory: electron
         run: npm run make -- --targets=@electron-forge/maker-zip
-      # HR-TC-012 needs Docker, and the arm64 macOS runners of GitHub cannot run
-      # it: they have no nested virtualization. The test fails without Docker in CI
-      # and does not skip, so it is left out here by its name. The Linux jobs of
-      # e2e.yml run it. HR-TC-039 needs no Docker, and shows here that an update of
-      # a plugin keeps the process of its component.
+      # HR-TC-011 and HR-TC-012 need Docker, and the arm64 macOS runners of GitHub
+      # cannot run it: they have no nested virtualization. The two tests fail without
+      # Docker in CI and do not skip, so they are left out here by their names. The
+      # Linux jobs of e2e.yml run them. HR-TC-039 needs no Docker, and shows here that
+      # an update of a plugin keeps the process of its component.
       - name: Run the hot-reload journeys against the packaged app
         env:
           E2E_RUN_MODE: packaged
-        run: npx playwright test --project=hot-reload --grep-invert "@budget|HR-TC-012"
+        run: npx playwright test --project=hot-reload --grep-invert "@budget|HR-TC-011|HR-TC-012"
       - name: Upload the traces of a failed run
         if: failure()
         uses: actions/upload-artifact@v7

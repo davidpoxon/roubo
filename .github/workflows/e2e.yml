@@ -149,14 +149,14 @@ jobs:
           - name: Linux
             os: ubuntu-latest
             leave_out: '@budget'
-          # HR-TC-012 needs Docker, and the arm64 macOS runners of GitHub cannot
-          # run it: they have no nested virtualization. The test fails without
-          # Docker in CI and does not skip, so it is left out here by its name.
-          # The Linux jobs run it. HR-TC-039 needs no Docker, and shows here that
-          # an update of a plugin keeps the process of its component.
+          # HR-TC-011 and HR-TC-012 need Docker, and the arm64 macOS runners of
+          # GitHub cannot run it: they have no nested virtualization. The two tests
+          # fail without Docker in CI and do not skip, so they are left out here by
+          # their names. The Linux jobs run them. HR-TC-039 needs no Docker, and
+          # shows here that an update of a plugin keeps the process of its component.
           - name: macOS
             os: macos-latest
-            leave_out: '@budget|HR-TC-012'
+            leave_out: '@budget|HR-TC-011|HR-TC-012'
     permissions:
       contents: read
       packages: read
