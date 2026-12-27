@@ -6,6 +6,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import type {
@@ -127,6 +128,7 @@ import {
   updatedNotice,
   type PluginSetChange,
 } from "./plugin-dir-watch.js";
+import { prepareAgentLaunch } from "./agent-launch-pipeline.js";
 import { makeWaitFor, quiet } from "../test/waits.js";
 import { isAlive } from "../test/process.js";
 import { allowConsole } from "../../shared/test/console.js";
@@ -227,6 +229,26 @@ function entrySource(marker?: string, tag = "one"): string {
   ].join("\n");
 }
 
+const JSONRPC_PATH = createRequire(import.meta.url).resolve("vscode-jsonrpc/node");
+
+// The entry of an agent plugin that launches its CLI with `arg`.
+function agentEntrySource(arg: string, marker?: string): string {
+  return `${entrySource(marker)}
+const rpc = require(${JSON.stringify(JSONRPC_PATH)});
+const connection = rpc.createMessageConnection(
+  new rpc.StreamMessageReader(process.stdin),
+  new rpc.StreamMessageWriter(process.stdout),
+);
+connection.onRequest("translateLaunch", () => (${JSON.stringify({
+    schemaVersion: 1,
+    kind: "agent-launch",
+    command: "my-agent-cli",
+    args: [arg],
+  })}));
+connection.listen();
+`;
+}
+
 /** Build a plugin directory in the scratch dir, outside the watched root. */
 function buildPlugin(
   name: string,
@@ -236,6 +258,7 @@ function buildPlugin(
     version?: string;
     marker?: string;
     componentMode?: "imperative";
+    launchArg?: string;
   } = {},
 ): string {
   const dir = path.join(scratch, name);
@@ -244,7 +267,12 @@ function buildPlugin(
     path.join(dir, "roubo-plugin.yaml"),
     manifestYaml(opts.id ?? name, opts.kind, opts.version, opts.componentMode),
   );
-  fs.writeFileSync(path.join(dir, "index.cjs"), entrySource(opts.marker));
+  fs.writeFileSync(
+    path.join(dir, "index.cjs"),
+    opts.launchArg === undefined
+      ? entrySource(opts.marker)
+      : agentEntrySource(opts.launchArg, opts.marker),
+  );
   return dir;
 }
 
@@ -683,6 +711,29 @@ describe("a plugin directory changed in place", () => {
     expect(record("my-agent")?.status).toBe("enabled");
     expect(outcomeLines("my-agent", "applied").at(-1)).toMatch(/ action=swap$/);
     await waitFor(() => !isAlive(oldPid), 6_000);
+  }, 30_000);
+
+  it("HR-TC-013 launches an agent with the rebuilt code after the swap", async () => {
+    const launchArgs = async () => {
+      const { descriptor } = await prepareAgentLaunch({
+        pluginId: "my-agent",
+        projectId: "lantern",
+        benchId: 1,
+        workspacePath: base,
+        sessionId: "session-1",
+      });
+      return descriptor.args;
+    };
+    await startWatch();
+    await dropRunningPlugin("my-agent", { kind: "agent", launchArg: "--build=one" });
+    expect(await launchArgs()).toEqual(["--build=one"]);
+    hoisted.events = [];
+
+    fs.writeFileSync(path.join(root, "my-agent", "index.cjs"), agentEntrySource("--build=two"));
+
+    await waitFor(() => hoisted.events.length === 1);
+    expect(summaries()).toEqual(["Plugin my-agent updated."]);
+    expect(await launchArgs()).toEqual(["--build=two"]);
   }, 30_000);
 
   it("HR-TC-013 rejects a new manifest that names another id with the rejected-manifest copy and keeps the process", async () => {
