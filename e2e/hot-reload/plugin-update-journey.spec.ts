@@ -267,7 +267,6 @@ test("HR-TC-012: an update of a plugin that a bench uses keeps the container of 
     const stream = page.waitForResponse((r) => r.url().includes("/api/notifications/stream"));
     await page.goto("/settings");
     await stream;
-    await page.getByRole("tab", { name: "Marketplace", exact: true }).click();
 
     // Each status that the server gives the bench from the consent to the end of
     // the step, for "stays active throughout".
@@ -278,6 +277,7 @@ test("HR-TC-012: an update of a plugin that a bench uses keeps the container of 
 
     const consent = page.getByRole("dialog", { name: "Update Database?" });
     const update = async () => {
+      await page.getByRole("tab", { name: "Marketplace", exact: true }).click({ timeout: 10_000 });
       await page
         .getByRole("article")
         .filter({ hasText: PLUGIN_ID })
