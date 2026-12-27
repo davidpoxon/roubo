@@ -33,7 +33,7 @@ import * as pluginProvenanceState from "../services/plugin-provenance-state.js";
 import * as credentialStore from "../services/credential-store.js";
 import { resetProbeRunnerCache } from "../services/agent-probe-runner.js";
 import { PROJECT_ID_RE, resolveWithin } from "../lib/safe-path.js";
-import { accountHome, stateWipeRefusal } from "../lib/e2e-state-dir.js";
+import { stateWipeContext, stateWipeRefusal } from "../lib/e2e-state-dir.js";
 import {
   IntegrationConfigSchema,
   type AssignedIssue,
@@ -121,19 +121,13 @@ const fixtureProjects = new Map<string, FixtureProjectEntry>();
 // tree: `~/.roubo-dev/<checkout>/workspaces/` is shared with the developer's own
 // `npm run dev` benches, so a blanket wipe would destroy real work.
 //
-// Carries the same ROUBO_PRODUCTION + `.roubo-dev/` guard as
-// wipePersistedTestState (see its comment for why a destructive op keeps its own
-// guard rather than trusting only the ROUBO_E2E route gate), and logs rather
-// than throws so a failure here cannot abort the caller's other cleanup steps.
+// Carries the same guard as wipePersistedTestState (see its comment for why a
+// destructive op keeps its own guard rather than trusting only the ROUBO_E2E
+// route gate), and logs rather than throws so a failure here cannot abort the
+// caller's other cleanup steps.
 function removeProjectWorkspaces(projectId: string, caller: string): void {
   try {
-    if (process.env.ROUBO_PRODUCTION) {
-      throw new Error("removeProjectWorkspaces refuses to run when ROUBO_PRODUCTION is set");
-    }
-    const rouboDir = state.getRouboDir();
-    if (!rouboDir.includes(`${path.sep}.roubo-dev${path.sep}`)) {
-      throw new Error(`removeProjectWorkspaces refuses to touch a non-dev roubo dir: ${rouboDir}`);
-    }
+    assertStateWipeAllowed();
     fs.rmSync(state.getProjectWorkspacesDir(projectId), { recursive: true, force: true });
   } catch (err) {
     console.error(
@@ -327,7 +321,8 @@ interface ParsedResetConfig {
 // WU-069: helper for the /__reset path; safely truncates the on-disk state
 // files the route owns and removes any per-project integration overrides
 // dropped by a previous spec. Missing files / dirs are treated as success.
-// Refuses to run when ROUBO_PRODUCTION is set, and also refuses if the
+// Refuses to run when ROUBO_PRODUCTION is set, unless the run is the one of the
+// packaged app (HR-TC-053, server/lib/e2e-state-dir.ts), and also refuses if the
 // resolved roubo dir does not look like a dev path (state.ts:resolveRouboDir
 // returns `~/.roubo-dev/<bench>` in dev and `~/.roubo` in production). The
 // path-shape check is defence-in-depth: `resolveRouboDir` runs once at
@@ -346,10 +341,7 @@ interface ParsedResetConfig {
 // the state directory of the developer, and a reset of it is refused.
 function assertStateWipeAllowed(): string {
   const rouboDir = state.getRouboDir();
-  const refusal = stateWipeRefusal(rouboDir, {
-    production: Boolean(process.env.ROUBO_PRODUCTION),
-    accountHome: accountHome(),
-  });
+  const refusal = stateWipeRefusal(rouboDir, stateWipeContext());
   if (refusal !== null) throw new Error(refusal);
   return rouboDir;
 }
@@ -517,8 +509,8 @@ router.post("/__reset", async (req: Request, res: Response) => {
     // but initialize() rehydrates from projects.json, so without this an
     // earlier spec's registration survives the reset and breaks 10x
     // determinism (NFR-018). Safe because the route is ROUBO_E2E-gated and
-    // the helper itself refuses to run unless ROUBO_PRODUCTION is unset and
-    // the resolved roubo dir lives under `.roubo-dev/`.
+    // the helper itself refuses to run on a state directory that the e2e run
+    // did not make (server/lib/e2e-state-dir.ts).
     wipePersistedTestState();
     // #990 (CPHMTP-TC-011): drop the in-process caches for the plugin provenance
     // ledger and the ROUBO_E2E in-memory keyring that wipePersistedTestState just

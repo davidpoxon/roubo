@@ -1,4 +1,5 @@
 import net from "node:net";
+import os from "node:os";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("./services/env.js", () => ({
@@ -185,6 +186,19 @@ describe("startServer", { concurrent: false }, () => {
       // The e2e harness must never run against the production ~/.roubo state
       // (bench terminals inherit ROUBO_PRODUCTION from the app), so the
       // contradictory combination fails fast instead of half-working.
+      await expect(startServer({ port: 0 })).rejects.toThrow(/ROUBO_E2E.*ROUBO_PRODUCTION/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("refuses the e2e run of the packaged app on the state directory of the account", async () => {
+    vi.stubEnv("ROUBO_E2E", "1");
+    vi.stubEnv("ROUBO_PRODUCTION", "1");
+    vi.stubEnv("ROUBO_E2E_PACKAGED", "1");
+    // The home of this test file, as if it were the one of the account.
+    vi.spyOn(os, "userInfo").mockReturnValue({ ...os.userInfo(), homedir: os.homedir() });
+    try {
       await expect(startServer({ port: 0 })).rejects.toThrow(/ROUBO_E2E.*ROUBO_PRODUCTION/);
     } finally {
       vi.unstubAllEnvs();
