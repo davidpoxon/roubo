@@ -68,6 +68,7 @@
     "lint:doc-links": "node scripts/doc-links-guard.mjs",
     "lint:test-helper-copies": "node scripts/test-helper-copies-guard.mjs",
     "lint:client-reach": "node scripts/client-reach-guard.mjs",
+    "lint:restart-instructions": "node scripts/restart-instruction-guard.mjs",
     "generate:schema": "tsx scripts/generate-schema.ts",
     "generate:routes": "tsx scripts/generate-route-inventory.ts",
     "format": "prettier --write .",

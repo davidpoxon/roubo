@@ -38,7 +38,11 @@ import {
 } from "../../../hooks/usePlugins";
 import type { PluginRecord } from "@roubo/shared";
 import PluginsTab from "./PluginsTab";
-import { makeGithubRecord as record } from "../../../../../shared/test/plugins";
+import {
+  makeAgentRecord,
+  makeGithubRecord as record,
+  makePermissions,
+} from "../../../../../shared/test/plugins";
 
 const mockedUsePlugins = vi.mocked(_usePlugins);
 const mockedEnable = vi.mocked(_useEnable);
@@ -279,5 +283,32 @@ describe("PluginsTab (IP-TC-001, IP-TC-018)", () => {
     await waitFor(() => {
       expect(installBtn).toHaveFocus();
     });
+  });
+});
+
+describe("PluginsTab after a plugin install (HR-TC-044)", () => {
+  it("HR-TC-044 offers the consent of a newly installed plugin with no instruction to restart", () => {
+    mockedUsePlugins.mockReturnValue({
+      data: {
+        hostApiVersion: "1.0.0",
+        plugins: [makeAgentRecord({ id: "my-agent", source: "user", status: "disabled" })],
+      },
+      isLoading: false,
+      error: null,
+    } as unknown as ReturnType<typeof _usePlugins>);
+    mockedConsentStatus.mockReturnValue({
+      data: { declared: makePermissions(), firstParty: false },
+    } as unknown as ReturnType<typeof _useConsentStatus>);
+
+    render(
+      <ToastProvider>
+        <PluginsTab />
+      </ToastProvider>,
+    );
+
+    expect(screen.getByRole("button", { name: "Review permissions" })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(
+      /re-?(start|launch|open)\S* ((the|your|this) )?(roubo|app)\b/i,
+    );
   });
 });

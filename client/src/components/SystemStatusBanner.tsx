@@ -26,7 +26,7 @@ const STRINGS = {
       : `Roubo could not load your shell environment: running ${status.shell} failed.`,
   effect:
     "Terminals and AI coding agent sessions are running with a minimal PATH, so tools that your shell profile sets up may be missing.",
-  cure: "Quit and reopen Roubo to load it again. If this keeps happening, check that your shell profile starts quickly and without errors.",
+  cure: "Quit and reopen Roubo to load it again. If this keeps happening, check that your shell profile starts quickly and without errors.", // restart-guard: allow: the login-shell environment is read once, at boot
   dismiss: "Dismiss",
 };
 
