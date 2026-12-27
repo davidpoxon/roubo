@@ -37,6 +37,7 @@ import { hasConsent } from "./plugin-consent-state.js";
 import { staleBenchIds } from "./plugin-swap-state.js";
 import {
   addOwnedWatchRoot,
+  DEFAULT_OUTCOME_REASONS,
   hashInputFiles,
   isInsideWatchRoots,
   logApply,
@@ -271,7 +272,8 @@ function sleep(ms: number): Promise<void> {
  * `pollMs` apart see the same tree, so a copy (`node_modules` included, which
  * the watch does not see) has stopped, and then lists the fingerprint files.
  * False when the copy has not stopped after `timeoutMs`, or when `dir` became
- * a symlink out of every watch root during a wait: it is then not read.
+ * a symlink out of every watch root: that is checked before each look and
+ * before the manifest is read, and not between two files of one look.
  */
 export function pluginDirCompleteness(
   pollMs = PLUGIN_COMPLETE_POLL_MS,
@@ -391,6 +393,18 @@ async function handlePresent(dir: string, dirName: string): Promise<HandlerResul
   ) {
     await pluginManager.forgetInvalidEntry(record.id);
     record = userRecordOf(dirName);
+  }
+
+  // The directory can have become a symlink out of every watch root while it
+  // was inspected. It is then neither registered nor swapped, since both read
+  // it again and start its entry (HR-NFR-001).
+  if (!isInsideWatchRoots(dir)) {
+    const action = record?.manifest ? "swap" : "register";
+    return result("refused", action, {
+      pluginId: record?.id ?? dirName,
+      summary: `Plugin ${record?.id ?? dirName} not ${action === "swap" ? "updated" : "registered"}: ${DEFAULT_OUTCOME_REASONS.outside}.`,
+      error: { path: dirName, first: DEFAULT_OUTCOME_REASONS.outside },
+    });
   }
 
   if (!valid) {

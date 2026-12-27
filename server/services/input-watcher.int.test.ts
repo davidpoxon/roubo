@@ -263,6 +263,29 @@ describe("watchInput allowlist", () => {
       expect(settled).toHaveBeenCalledTimes(1);
     },
   );
+
+  it("HR-NFR-001 refuses a symlink into a project that is removed while its gate waits", async () => {
+    const plugins = path.join(stateDir, "plugins");
+    fs.mkdirSync(plugins);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const settled = vi.fn(async () => {
+      hoisted.projects = [];
+      return true;
+    });
+    const w = track(
+      watchInput(plugins, { surface: "plugin", settleMs: 50, rearmPollMs: 100, settled }, handler),
+    );
+    await w.ready;
+
+    const link = path.join(plugins, "linked");
+    fs.symlinkSync(projectDir, link);
+    await waitFor(() => applyLines().length > 0);
+    await quiet(SETTLE_AND_POLL);
+
+    expect(applyLines()).toHaveLength(1);
+    expect(applyLines()[0]).toContain(`path=${link} outcome=refused hash8=none `);
+    expect(handler).not.toHaveBeenCalled();
+  });
 });
 
 describe("watchInput dedupe and self-write", () => {
@@ -862,16 +885,14 @@ describe("watchInput when the system drops, repeats or delays events", () => {
   });
 
   it("HR-NFR-001 lists nothing of a watched directory that became a symlink out of every root before its watch was ready", async () => {
-    const plugins = path.join(stateDir, "plugins");
-    fs.mkdirSync(plugins);
+    const watched = path.join(projectDir, ".roubo");
+    fs.mkdirSync(watched);
     fs.mkdirSync(path.join(outsideDir, "p1"));
-    silentChokidar(plugins);
+    silentChokidar(watched);
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
-    const w = track(
-      watchInput(plugins, { ...OPTS, surface: "plugin", rearmPollMs: 60_000 }, handler),
-    );
-    fs.renameSync(plugins, path.join(stateDir, "plugins-away"));
-    fs.symlinkSync(outsideDir, plugins);
+    const w = track(watchInput(watched, { ...OPTS, rearmPollMs: 60_000 }, handler));
+    fs.renameSync(watched, path.join(projectDir, "roubo-away"));
+    fs.symlinkSync(outsideDir, watched);
     const readdir = vi.spyOn(fs, "readdirSync");
     await w.ready;
 

@@ -721,7 +721,7 @@ export function watchInput(
     // rescans, so a run now would only churn the surface.
     if (!fs.existsSync(dir)) return;
     const start = performance.now();
-    const roots = getWatchRoots();
+    let roots = getWatchRoots();
     const emit = (
       outcome: ApplyOutcome,
       hash: string | null,
@@ -795,7 +795,10 @@ export function watchInput(
       } catch {
         complete = false;
       }
-      if (disposed || refuseOutside()) return;
+      if (disposed) return;
+      // A project can be removed during the wait, and its root with it.
+      roots = getWatchRoots();
+      if (refuseOutside()) return;
       if (complete === false) {
         seen.set(unit, { polled: before, list: watched, whole: before });
         if (mode !== "seed") {
@@ -884,7 +887,8 @@ export function watchInput(
   async function scan(initial: boolean): Promise<void> {
     // The directory was checked before the arm, and can have become a symlink
     // out of every root while chokidar got ready. It is then not listed, and
-    // the next lifecycle check disarms the watch.
+    // the next lifecycle check disarms the watch. As in `arm`, a directory that
+    // is a root itself always passes: a root is taken where its symlink leads.
     if (!realpathAllowed(dir, getWatchRoots())) return;
     const targets = new Set(listUnits());
     if (!initial) for (const known of lastApplied.keys()) targets.add(known);

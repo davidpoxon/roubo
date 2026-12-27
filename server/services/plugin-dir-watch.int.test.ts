@@ -117,6 +117,7 @@ vi.mock("./plugin-provenance-state.js", () => ({
 import * as pluginManager from "./plugin-manager.js";
 import {
   appInstallOutcome,
+  handlePluginDirChange,
   installedNotice,
   manifestFirstError,
   notUpdatedLiveNotice,
@@ -731,6 +732,33 @@ describe("the completeness gate of a plugin directory", () => {
       dropRoot();
     },
   );
+});
+
+describe("the handler of a plugin directory", () => {
+  it("HR-TC-046 does not register a directory that becomes a symlink outside every root while its handler runs", async () => {
+    const dropRoot = addOwnedWatchRoot(root);
+    const outside = buildPlugin("outside");
+    const target = dropPlugin("swapped");
+    // The handler lists the directory just before it inspects the manifest.
+    const list = fs.readdirSync.bind(fs) as (dir: string) => string[];
+    vi.spyOn(fs, "readdirSync").mockImplementationOnce(((dir: string) => {
+      const names = list(dir);
+      fs.rmSync(target, { recursive: true });
+      fs.symlinkSync(outside, target);
+      return names;
+    }) as unknown as typeof fs.readdirSync);
+
+    await expect(handlePluginDirChange({ path: target, hash: "changed" })).resolves.toMatchObject({
+      outcome: "refused",
+      event: {
+        summary: "Plugin swapped not registered: the input resolves outside every allowed root.",
+      },
+    });
+
+    expect(fs.lstatSync(target).isSymbolicLink()).toBe(true);
+    expect(pluginManager.listInstalled()).toEqual([]);
+    dropRoot();
+  });
 });
 
 describe("a plugin directory changed in place", () => {
