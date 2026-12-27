@@ -1,0 +1,14 @@
+# The database of the HR-TC-012 journey, which commits this file to its fixture
+# project. Redis is healthy once it answers PING, so the bench reports the
+# component running only when it can take a query. No data is kept.
+services:
+  db:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:${HOST_PORT}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
