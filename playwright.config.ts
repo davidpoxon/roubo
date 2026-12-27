@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+import { RUN_MODE } from "./e2e/hot-reload/hardening-run-mode.js";
 import { WORKER_SERVER, WORKER_SERVERS, WORKERS } from "./e2e/worker-servers.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -27,7 +28,8 @@ const E2E_BUNDLED_PLUGINS_DIR = path.resolve(__dirname, "e2e", "fixtures", "bund
 // config change.
 const E2E_FIXTURE_BIN_DIR = path.resolve(__dirname, "e2e", "fixtures", "bin");
 
-// The projects share one config, and each drives the built app:
+// The projects share one config, and each drives the built app, unless
+// E2E_RUN_MODE names another one:
 //   - e2e-flow: drives the BUILT Roubo app (server serving the built client
 //     via express.static) with ROUBO_E2E=1 enabling POST /test/__reset. Holds
 //     the IP-WU-063 user-flow specs
@@ -103,16 +105,31 @@ const E2E_FIXTURE_BIN_DIR = path.resolve(__dirname, "e2e", "fixtures", "bin");
 //     CURSOR_CWD_LOG_PATH under the same gate, and the e2e catalog fixture
 //     (server/services/catalog-client.ts) lists the overlay as a `cursor-cli`
 //     agent-kind entry.
-//   - hot-reload: same built-app surface, holds the HR-TC-001 / HR-TC-045
-//     save-roubo.yaml journey drift guard and the HR-TC-002 stale-bench
-//     journey drift guard. Both edit a fixture project's roubo.yaml on disk
-//     while the server runs; HR-TC-001 / HR-TC-045 read the server's
-//     `[input-watcher]` apply lines through GET /test/__input-watcher-log.
-//     Their bench legs rely on the `process` component overlay under
+//   - hot-reload: each journey changes an input that Roubo watches while the server
+//     runs, and never restarts the server. In a run with E2E_RUN_MODE it drives
+//     `npm run dev` or the packaged app in place of the built app (HR-TC-053,
+//     e2e/hot-reload/hardening-run-mode.ts). It holds:
+//       - HR-TC-001 / HR-TC-045: save roubo.yaml. They read the server's
+//         `[input-watcher]` apply lines through GET /test/__input-watcher-log.
+//       - HR-TC-002: a bench that runs is stale after a save of roubo.yaml.
+//       - HR-TC-011: install a plugin from the marketplace and use it at once.
+//       - HR-TC-012: update a plugin while a bench uses it. The benches of this
+//         journey and of HR-TC-011 run a container, so both need Docker with the
+//         compose command.
+//       - HR-TC-013: rebuild the entry file of a plugin, and launch the new code.
+//       - HR-TC-023: change the default agent in Settings and launch with it.
+//       - HR-TC-026: add a project to projects.json by hand.
+//       - HR-TC-035: a save of roubo.yaml keeps the text of an open form.
+//       - HR-TC-039: a change of each input keeps the terminal, the agent session
+//         and the component of a bench.
+//       - HR-TC-048: the time from a save to its notice, for each input. It takes
+//         minutes, so its tag `@budget` leaves it to perf.yml.
+//     The bench legs rely on the `process` component overlay under
 //     ROUBO_BUNDLED_PLUGINS_DIR, which mirrors the real plugin's translate
 //     mapping. Every fixture project binds a component to `process`, so a
 //     component starts only in a spec that enables and consents the overlay
-//     before it sets up a bench.
+//     before it sets up a bench. HR-TC-039 and HR-TC-048 put a copy of it in the
+//     user plugins folder, because they also update it.
 //   - project-settings: same built-app surface, holds the IP-WU-068 specs
 //     (IP-TC-177/178/179/182). These rely on the `bundled-overlays/` stub
 //     plugins replacing the real github-com / ghe / jira-self-hosted under
@@ -132,7 +149,7 @@ export default defineConfig({
     // dialog, a menu or a page is a wait. The app shows none of them to a user who
     // asks for reduced motion (#1973).
     contextOptions: { reducedMotion: "reduce" },
-    baseURL: WORKER_SERVER.baseUrl,
+    baseURL: RUN_MODE.baseUrl(WORKER_SERVER),
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
@@ -188,43 +205,42 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
   ],
-  webServer: WORKER_SERVERS.map(({ port, baseUrl, home, tmp, plugins }) => ({
-    // The check stops the run when the build is not of the code here (#2112).
-    command: "node scripts/check-e2e-build.mjs && npm run start -w server",
-    env: {
-      ROUBO_PORT: String(port),
-      ROUBO_E2E: "1",
-      // USERPROFILE is the home directory on Windows, and TEMP and TMP name its
-      // temp directory.
-      HOME: home,
-      USERPROFILE: home,
-      TMPDIR: tmp,
-      TEMP: tmp,
-      TMP: tmp,
-      // The stubbed plugin (IP-WU-060) and its siblings are in no plugins root by
-      // default. From here plugin-manager finds them, next to the bundled overlays.
-      ROUBO_USER_PLUGINS_DIR: plugins,
-      ROUBO_BUNDLED_PLUGINS_DIR: E2E_BUNDLED_PLUGINS_DIR,
-      // AP-TC-087 (#1083): make `roubo-e2e-claude-stub` resolvable, and switch on
-      // its argv capture. `importLoginShellEnv()` merges the login shell's PATH by
-      // prepending only entries this value does not already carry, so the fixture
-      // dir survives that merge.
-      PATH: [E2E_FIXTURE_BIN_DIR, process.env.PATH ?? ""].filter(Boolean).join(path.delimiter),
-      ROUBO_E2E_AGENT_ARGV_LOG: "1",
-      // Neutralise host-app env inherited by bench terminals (issue #877):
-      // with ROUBO_PRODUCTION set, the server under test would resolve state
-      // to `<home>/.roubo` and startServer now refuses to boot alongside
-      // ROUBO_E2E. Every consumer is a truthiness check, so empty strings
-      // override the inherited values (Playwright merges this env over the
-      // parent's).
-      ROUBO_PRODUCTION: "",
-    },
-    url: baseUrl,
-    // A server that already listens on the port belongs to another run, and has
-    // the directories of that run.
-    reuseExistingServer: false,
-    timeout: 60_000,
-    stdout: "pipe",
-    stderr: "pipe",
-  })),
+  // E2E_RUN_MODE chooses between the built app, `npm run dev` and the packaged app
+  // (e2e/hot-reload/hardening-run-mode.ts).
+  webServer: WORKER_SERVERS.flatMap((server) =>
+    RUN_MODE.processes(server).map((own) => ({
+      command: own.command,
+      env: {
+        ROUBO_PORT: String(server.port),
+        ROUBO_E2E: "1",
+        // USERPROFILE is the home directory on Windows, and TEMP and TMP name its
+        // temp directory.
+        HOME: server.home,
+        USERPROFILE: server.home,
+        TMPDIR: server.tmp,
+        TEMP: server.tmp,
+        TMP: server.tmp,
+        // The stubbed plugin (IP-WU-060) and its siblings are in no plugins root by
+        // default. From here plugin-manager finds them, next to the bundled overlays.
+        ROUBO_USER_PLUGINS_DIR: server.plugins,
+        ROUBO_BUNDLED_PLUGINS_DIR: E2E_BUNDLED_PLUGINS_DIR,
+        // AP-TC-087 (#1083): make `roubo-e2e-claude-stub` resolvable, and switch on
+        // its argv capture. `importLoginShellEnv()` merges the login shell's PATH by
+        // prepending only entries this value does not already carry, so the fixture
+        // dir survives that merge.
+        PATH: [E2E_FIXTURE_BIN_DIR, process.env.PATH ?? ""].filter(Boolean).join(path.delimiter),
+        ROUBO_E2E_AGENT_ARGV_LOG: "1",
+        // ROUBO_PRODUCTION, which only the packaged app may have, and the ports of
+        // the dev client.
+        ...own.env,
+      },
+      url: own.url,
+      // A server that already listens on the port belongs to another run, and has
+      // the directories of that run.
+      reuseExistingServer: false,
+      timeout: 60_000,
+      stdout: "pipe",
+      stderr: "pipe",
+    })),
+  ),
 });

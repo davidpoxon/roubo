@@ -12,6 +12,12 @@ name: e2e
 # The `e2e` job needs every shard: it fails when one shard fails, and it is the
 # check that a pull request waits for, so its name stays.
 #
+# For a pull request and for main, the `reload-dev` job also runs the hot-reload
+# journeys under `npm run dev`, on Linux and on macOS (HR-TC-053). perf.yml runs
+# them against the packaged app. The `e2e` job needs this job too.
+#
+# A test with the tag `@budget` takes minutes, so no job here runs it: perf.yml does.
+#
 # The duration is the sum of the `npx playwright test` steps of the shards, not
 # the wait for the result, which is about the time of the slowest shard.
 #
@@ -89,7 +95,7 @@ jobs:
         run: |
           set -e
           start=$(date +%s)
-          dbus-run-session -- sh -c 'printf "\n" | gnome-keyring-daemon --unlock --components=secrets && exec npx playwright test --shard="$SHARD/2"'
+          dbus-run-session -- sh -c 'printf "\n" | gnome-keyring-daemon --unlock --components=secrets && exec npx playwright test --grep-invert @budget --shard="$SHARD/2"'
           end=$(date +%s)
           duration=$((end - start))
           echo "Playwright shard ${SHARD} of 2 ran in ${duration}s"
@@ -128,8 +134,60 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # HR-TC-053: the hot-reload journeys with the server and the client of
+  # `npm run dev` (e2e/hot-reload/hardening-run-mode.ts).
+  reload-dev:
+    name: hot reload under npm run dev (${{ matrix.name }})
+    # Not in the ten runs of e2e-reliability.yml, which measure the built app.
+    if: ${{ inputs.run_index == 'pr-check' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+            leave_out: '@budget'
+          # HR-TC-011 and HR-TC-012 need Docker, and the arm64 macOS runners of
+          # GitHub cannot run it: they have no nested virtualization. The two tests
+          # fail without Docker in CI and do not skip, so they are left out here by
+          # their names. The Linux jobs run them. HR-TC-039 needs no Docker, and
+          # shows here that an update of a plugin keeps the process of its component.
+          - name: macOS
+            os: macos-latest
+            leave_out: '@budget|HR-TC-011|HR-TC-012'
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - uses: ./.github/actions/npm-ci
+      - run: npx playwright install --only-shell chromium
+      # The server and the client run from their sources, but the stub plugins and
+      # the SDK run from their build. The run also checks that the build is new.
+      - run: npm run build
+      # No keyring: a server with ROUBO_E2E keeps the credentials in its memory.
+      - name: Run the hot-reload journeys
+        env:
+          E2E_RUN_MODE: dev
+          LEAVE_OUT: ${{ matrix.leave_out }}
+        run: npx playwright test --project=hot-reload --grep-invert "$LEAVE_OUT"
+      - name: Upload the traces of a failed run
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-traces-${{ inputs.run_index }}-dev-${{ matrix.name }}-attempt-${{ github.run_attempt }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 14
+
   e2e:
-    needs: shard
+    needs: [shard, reload-dev]
     # Also after a failed shard, so that this job fails. A job that is skipped
     # because a job it needs failed would count as a check that passed.
     if: ${{ !cancelled() }}
@@ -153,6 +211,12 @@ jobs:
         if: ${{ needs.shard.result != 'success' }}
         run: |
           echo "::error::A shard of the Playwright suite did not pass (${{ needs.shard.result }})."
+          exit 1
+      # The job is skipped in a run of e2e-reliability.yml.
+      - name: Fail unless hot reload passed under npm run dev
+        if: ${{ needs.reload-dev.result != 'success' && needs.reload-dev.result != 'skipped' }}
+        run: |
+          echo "::error::The hot-reload journeys did not pass under npm run dev (${{ needs.reload-dev.result }})."
           exit 1
       - name: Add up the durations of the shards
         id: total

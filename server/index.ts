@@ -72,6 +72,8 @@ import * as pluginDirWatch from "./services/plugin-dir-watch.js";
 import * as stateDirWatch from "./services/state-dir-watch.js";
 import * as catalogClient from "./services/catalog-client.js";
 import * as migrate from "./services/migrate.js";
+import { getRouboDir } from "./services/state.js";
+import { stateWipeContext, stateWipeRefusal } from "./lib/e2e-state-dir.js";
 import { resolveClientDist } from "./clientDist.js";
 import { DELIVERY_EVENT_HOOK_PATH } from "@roubo/shared/delivery-bench";
 
@@ -122,7 +124,13 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   // mutate (migrate.run() writes state.json even on the no-op path). This
   // combination arises when the harness is launched from a bench terminal that
   // inherited the app's env; refusing here beats a half-working harness.
-  if (process.env.ROUBO_E2E === "1" && process.env.ROUBO_PRODUCTION) {
+  // The e2e run of the packaged app is the exception (HR-TC-053): it names itself
+  // with ROUBO_E2E_PACKAGED, and its ~/.roubo must be in a throwaway home.
+  if (
+    process.env.ROUBO_E2E === "1" &&
+    process.env.ROUBO_PRODUCTION &&
+    stateWipeRefusal(getRouboDir(), stateWipeContext()) !== null
+  ) {
     throw new Error(
       "Refusing to start: ROUBO_E2E=1 and ROUBO_PRODUCTION are both set, so the e2e harness would run against the production ~/.roubo state. Unset ROUBO_PRODUCTION (bench terminals inherit it from the app; see issue #877).",
     );
@@ -264,8 +272,8 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
     // is held, not started, until it is consented (HR-FR-008). The e2e
     // harness serves its fixture plugins from the user plugins root with no
     // ConsentRecord and consents them per spec, so it launches without the
-    // hold, as its reset re-initializes without it. The packaged app sets
-    // ROUBO_PRODUCTION, and startServer refuses to start with both set.
+    // hold, as its reset re-initializes without it. The app of a user never
+    // sets ROUBO_E2E.
     await pluginManager.initialize({ holdUnconsented: process.env.ROUBO_E2E !== "1" });
   } catch (err) {
     console.error("Plugin manager initialization failed:", (err as Error).message);

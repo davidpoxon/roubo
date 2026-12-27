@@ -48,32 +48,60 @@ function isAtOrBelow(dir: string, target: string): boolean {
   return !outside;
 }
 
+/** What decides whether an e2e run may wipe the state directory of its server. */
+export interface StateWipeContext {
+  /** `ROUBO_PRODUCTION` is set, so the state directory is the `~/.roubo` of the released app. */
+  production: boolean;
+  /**
+   * `ROUBO_E2E_PACKAGED` is `1`: the run drives the server of the packaged app
+   * (HR-TC-053), whose state belongs in `~/.roubo`. A terminal of the released app
+   * hands on `ROUBO_PRODUCTION` (#877), but never this one.
+   */
+  packagedRun: boolean;
+  accountHome: string | null;
+}
+
+/** The context of this process. */
+export function stateWipeContext(): StateWipeContext {
+  return {
+    production: Boolean(process.env.ROUBO_PRODUCTION),
+    packagedRun: process.env.ROUBO_E2E_PACKAGED === "1",
+    accountHome: accountHome(),
+  };
+}
+
 /**
- * Why `/test/__reset` must not wipe this state directory, or null when it may.
+ * Why an e2e run must not wipe this state directory, or null when it may.
  *
- * The reset empties `projects.json` and `state.json`, and removes more from the
- * state directory of the server. So it runs only on a directory that an e2e run made
- * for itself: never with `ROUBO_PRODUCTION`, never on a path that is not a dev
- * state directory, and never on a state directory of the account, which a
- * local e2e run used before #1839.
+ * `/test/__reset` empties `projects.json` and `state.json`, and removes more from
+ * the state directory of the server. So it runs only on a directory that an e2e run
+ * made for itself: never on a state directory of the account, which a local e2e run
+ * used before #1839, and never on a path that is not a dev state directory.
+ *
+ * With `ROUBO_PRODUCTION` it runs only for the e2e run of the packaged app, which
+ * asks for it by name and starts the server with a throwaway home. That run is also
+ * refused when the system does not know the home of the account, because nothing
+ * then tells the two homes apart.
  */
 export function stateWipeRefusal(
   rouboDir: string,
-  options: { production: boolean; accountHome: string | null },
+  { production, packagedRun, accountHome: home }: StateWipeContext,
 ): string | null {
-  if (options.production) {
-    return "wipePersistedTestState refuses to run when ROUBO_PRODUCTION is set";
+  if (production && !packagedRun) {
+    return "the e2e harness refuses to wipe the state directory when ROUBO_PRODUCTION is set";
   }
-  if (!rouboDir.includes(`${path.sep}.roubo-dev${path.sep}`)) {
-    return `wipePersistedTestState refuses to wipe a non-dev roubo dir: ${rouboDir}`;
+  if (production && home === null) {
+    return "the e2e harness refuses to wipe the state directory of the packaged app when the home directory of the account is not known";
   }
-  if (options.accountHome !== null) {
-    const home = options.accountHome;
+  if (!production && !rouboDir.includes(`${path.sep}.roubo-dev${path.sep}`)) {
+    return `the e2e harness refuses to wipe a non-dev roubo dir: ${rouboDir}`;
+  }
+  if (home !== null) {
     const target = realPathOf(rouboDir);
     // Each state directory is resolved whole, and not only the home above it:
     // the directory itself can be a link, or be on disk in another letter case.
     if (ACCOUNT_STATE_DIRS.some((name) => isAtOrBelow(realPathOf(path.join(home, name)), target))) {
-      return `wipePersistedTestState refuses to wipe the state directory of this account: ${rouboDir}. Start the server of an e2e run with a throwaway home directory, as playwright.config.ts does.`;
+      return `the e2e harness refuses to wipe the state directory of this account: ${rouboDir}. Start the server of an e2e run with a throwaway home directory, as playwright.config.ts does.`;
     }
   }
   return null;

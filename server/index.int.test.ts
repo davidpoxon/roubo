@@ -1,4 +1,6 @@
 import net from "node:net";
+import os from "node:os";
+import path from "node:path";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("./services/env.js", () => ({
@@ -107,6 +109,7 @@ vi.mock("./services/migrate.js", () => ({
 }));
 
 import * as benchManager from "./services/bench-manager.js";
+import { freshly } from "./test/modules.js";
 import { startServer } from "./index.js";
 import { allowConsole } from "../shared/test/console.js";
 
@@ -188,6 +191,30 @@ describe("startServer", { concurrent: false }, () => {
       await expect(startServer({ port: 0 })).rejects.toThrow(/ROUBO_E2E.*ROUBO_PRODUCTION/);
     } finally {
       vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([
+    // The home of this test file, as if it were the one of the account.
+    ["on the ~/.roubo of the account", () => ({ ...os.userInfo(), homedir: os.homedir() })],
+    ["when the home of the account is not known", () => ({ ...os.userInfo(), homedir: "" })],
+  ])("refuses the e2e run of the packaged app %s", async (_when, account) => {
+    vi.stubEnv("ROUBO_E2E", "1");
+    vi.stubEnv("ROUBO_PRODUCTION", "1");
+    vi.stubEnv("ROUBO_E2E_PACKAGED", "1");
+    const userInfo = vi.spyOn(os, "userInfo").mockReturnValue(account());
+    try {
+      // The server finds its state directory when it loads.
+      const { getRouboDir } = await freshly(() => import("./services/state.js"));
+      expect(getRouboDir()).toBe(path.join(os.homedir(), ".roubo"));
+      const packaged = await import("./index.js");
+      await expect(packaged.startServer({ port: 0 })).rejects.toThrow(
+        /ROUBO_E2E.*ROUBO_PRODUCTION/,
+      );
+    } finally {
+      userInfo.mockRestore();
+      vi.unstubAllEnvs();
+      vi.resetModules();
     }
   });
 

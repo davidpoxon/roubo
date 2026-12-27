@@ -1,7 +1,16 @@
 name: perf
 
-# Runs the RUN_PERF_HARNESS-gated performance budgets (every test file with
-# .perf. in the name) once per merge to main.
+# Runs what takes too long, or depends too much on the runner, for a pull request.
+# It runs once per merge to main:
+#   - `perf`: the RUN_PERF_HARNESS-gated performance budgets (every test file with
+#     .perf. in the name).
+#   - `save-latency`: the time from a save to its notice in the browser (HR-TC-048).
+#   - `packaged-macos`: the hot-reload journeys against the packaged app (HR-TC-053).
+#     The job makes the app first. e2e.yml runs the same journeys under
+#     `npm run dev`.
+#
+# A run takes longer than the time between two merges can be. The later merge then
+# cancels the run of the earlier one, and only the last one gives a result.
 #
 # Decision, per #1183:
 #   - The budgets are wall-clock assertions, which is exactly why they are gated
@@ -27,7 +36,8 @@ on:
 jobs:
   perf:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # HR-TC-049 alone takes 10 minutes, because it measures an idle server.
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: read
@@ -55,3 +65,75 @@ jobs:
           name: perf-evidence-${{ github.run_id }}
           path: perf-evidence/perf-evidence.log
           retention-days: 30
+
+  save-latency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - uses: ./.github/actions/npm-ci
+      - run: npx playwright install --only-shell chromium
+      - run: npm run build
+      - name: Measure the time from a save to its notice
+        shell: bash
+        env:
+          # One server, so that nothing runs beside the measurement.
+          E2E_WORKERS: '1'
+        run: |
+          mkdir -p perf-evidence
+          npx playwright test --project=hot-reload --grep @budget 2>&1 | tee perf-evidence/save-latency.log
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: save-latency-${{ github.run_id }}
+          path: |
+            perf-evidence/save-latency.log
+            test-results/
+          retention-days: 30
+
+  packaged-macos:
+    # arm64, as the app that release.yml builds.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - uses: ./.github/actions/npm-ci
+      - run: npx playwright install --only-shell chromium
+      - run: npm run build
+      # The steps of a release, with the zip as the only installer. The app has no
+      # signature of Roubo, because this job has no certificate.
+      - name: Package the app
+        working-directory: electron
+        run: npm run make -- --targets=@electron-forge/maker-zip
+      # HR-TC-011 and HR-TC-012 need Docker, and the arm64 macOS runners of GitHub
+      # cannot run it: they have no nested virtualization. The two tests fail without
+      # Docker in CI and do not skip, so they are left out here by their names. The
+      # Linux jobs of e2e.yml run them. HR-TC-039 needs no Docker, and shows here that
+      # an update of a plugin keeps the process of its component.
+      - name: Run the hot-reload journeys against the packaged app
+        env:
+          E2E_RUN_MODE: packaged
+        run: npx playwright test --project=hot-reload --grep-invert "@budget|HR-TC-011|HR-TC-012"
+      - name: Upload the traces of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-traces-packaged-macos-${{ github.run_id }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 14
