@@ -19,8 +19,9 @@ import {
 // takes, read through the same shared selectors, so a button and the route's
 // 409 never disagree. Wind down asks first in a DESIGN.md Dialog (one decision,
 // the consequential action last); React Aria traps the focus in it and returns
-// it to Wind down on close. Resume launches the session again with the
-// record's resume argument; the others write a control to the outbox, and the
+// it to Wind down on close. The route of Resume starts no session, because
+// the record is of the old contract (DCP-TC-093), and the error shows under
+// the row; the others write a control to the outbox, and the
 // health chip follows the session's `lifecycle.changed`. A blocking class of
 // the bench's last cross-check holds Approve back (SB-FR-029), and the reason
 // beneath it names the class; so does a 409 CROSSCHECK_BLOCKED that the route
@@ -82,8 +83,8 @@ export default function LifecycleControls({
               {({ close }) => (
                 <>
                   <p className="text-13 text-text-body">
-                    The session finishes the unit it is on and starts no other. Resume the delivery
-                    to go on later.
+                    The session finishes the unit it is on and starts no other. Roubo does not start
+                    this delivery again.
                   </p>
                   <div className={DIALOG_ACTIONS_CLASS}>
                     <Button onPress={close}>Cancel</Button>

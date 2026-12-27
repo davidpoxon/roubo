@@ -15,8 +15,8 @@ import type { Bench } from "@roubo/shared";
 // DCB-TC-115: a delivery with the old contract in the BUILT app. The operator
 // sets up a Spec Bench in the Set up Spec Bench dialog, and the main session
 // launches. A scripted stand-in for the old kernel then writes the record of the
-// old contract into the bench workspace, as the session does, and the operator confirms the plan, answers a decision
-// and gives the final approval in the old views. Each control reaches the
+// old contract into the bench workspace, as the session does, and the operator
+// confirms the plan, answers a decision and gives the final approval in the old views. Each control reaches the
 // delivery in the shape of the old control contract, and the old views show
 // the delivery as complete.
 //

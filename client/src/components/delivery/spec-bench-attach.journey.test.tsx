@@ -23,21 +23,15 @@
 //     create-time binding decides whether the bench launches anything;
 //   - server/routes/delivery.ts answers the snapshot, the event reads and the
 //     resume, through the real record loader over the bench's workspace, the
-//     real event log and the real lifecycle check, and the resume launches
-//     through the real launcher, which mints the token in the real registry and
-//     builds the launch descriptor;
-//   - server/routes/delivery-hooks.ts takes the fake tooling's events, checks
-//     the token, appends them to the event log, and broadcasts a delivery frame
-//     through the real server/services/sse.ts.
+//     real event log and the real lifecycle check, and refuses the resume.
 //
 // The stand-ins below those routes are in `client/src/test/spec-bench-server.ts`.
 //
 // The delivery was started elsewhere: its record is copied into the spec folder
 // of the project checkout and committed there, two units in, and no session
 // runs it. An attached bench launches nothing; its worktree checks the
-// committed record out, so the bench reads it from its workspace. Resume
-// launches the session with the record's resume argument, and the fake delivery
-// tooling, handed that launch descriptor, posts its first event with the token.
+// committed record out, so the bench reads it from its workspace. Resume is
+// refused, because the record is of the old contract.
 //
 // Failure-output contract: each SB-TC-007 step runs inside step(), which on a
 // divergence reports the step that diverged, the expected versus the actual at
@@ -45,7 +39,6 @@
 
 import "../../test/server-terminal-stub";
 import {
-  WorkspaceTooling,
   declareServerJourney,
   RouboServer,
   SPEC_SUMMARY_ROUTE,
@@ -71,7 +64,6 @@ import {
 } from "../../test/spec-bench-journey";
 import { healthChip } from "../../test/delivery-views";
 import { git } from "../../../../shared/test/git";
-import { deliveryEventNow } from "../../../../shared/test/delivery";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it, expect } from "vitest";
@@ -105,7 +97,6 @@ const OUTSIDE_BLOCKED_BY = {
   setup: "Spec Bench variant and its set up from a spec folder (SB-FR-001)",
   health: "delivery health chip and staleness (SB-FR-019)",
   map: "delivery map graph and list views (SB-FR-010)",
-  ingest: "delivery token and event ingest (SB-FR-007)",
 } as const;
 
 // ── Fixture project and record (SB-TC-007 preconditions) ──
@@ -200,8 +191,6 @@ declareIntegrationTest();
 describe("Spec Bench attach journey", { timeout: JOURNEY_TIMEOUT_MS }, () => {
   it("SB-TC-007: Operator attaches a Spec Bench to a delivery started elsewhere", async () => {
     const user = userEvent.setup();
-    const tooling = new WorkspaceTooling();
-    journey.server.setLaunchExecutor((descriptor) => tooling.launched(descriptor));
     const record = twoUnitsInRecord();
 
     // Step 1 is a setup step: the delivery started elsewhere is copied into
@@ -289,8 +278,8 @@ describe("Spec Bench attach journey", { timeout: JOURNEY_TIMEOUT_MS }, () => {
 
     await step(
       "4. Click Resume in the controls view",
-      "the real resume route launches the session with the record's resume argument, and the health chip turns active once the first event arrives",
-      owners(["lifecycle", "controls", "launcher"], ["health", "ingest"]),
+      "the real resume route starts no session for a record of the old contract (DCP-TC-093), the view says so, and the bench stays attached",
+      owners(["lifecycle", "controls", "launcher"], ["health"]),
       async () => {
         await user.click(screen.getByRole("button", { name: "Cost, health and controls" }));
         const controls = screen.getByRole("region", { name: "Cost, health and controls" });
@@ -298,35 +287,16 @@ describe("Spec Bench attach journey", { timeout: JOURNEY_TIMEOUT_MS }, () => {
         const resume = within(lifecycle).getByRole("button", { name: "Resume" });
         await waitFor(() => expect(resume).toBeEnabled());
         await user.click(resume);
-        await waitFor(() => expect(journey.server.launches).toHaveLength(1), { timeout: 3000 });
-        const [launch] = journey.server.launches;
+        expect(await within(controls).findByRole("alert")).toHaveTextContent(
+          "does not start again",
+        );
         const bench = journey.server.benches.find((b) => b.id === benchId);
-        // The descriptor is the one the real launcher built for the resume.
-        expect(launch.benchId).toBe(benchId);
-        expect(launch.specSlug).toBe(SPEC_SLUG);
-        expect(launch.workspacePath).toBe(bench?.workspacePath);
-        expect(launch.descriptor.resume, "the resume argument the session launched with").toBe(
-          record.delivery_id,
-        );
-        expect(bench?.deliverySessionId).toBe(`delivery-session-${benchId}-1`);
-        // Back on the map, through the view's breadcrumb (#1620). No event has
-        // arrived yet, so the chip is not active.
+        expect(journey.server.launches, "Resume started a session").toHaveLength(0);
+        expect(bench?.deliverySessionId).toBeUndefined();
+        expect(bench?.deliveryTokenHash, "Resume minted a delivery token").toBeUndefined();
+        // Back on the map, through the view's breadcrumb (#1620).
         await returnToMap(user);
-        expect(healthChip()).not.toHaveAttribute("data-tone", "active");
-
-        const status = await tooling.post([
-          deliveryEventNow(record.last_event_seq + 1, "unit.changed", { status: "running" }, "C"),
-        ]);
-        expect(status).toBe(202);
-        await waitFor(
-          () => {
-            const chip = healthChip();
-            expect(chip).toHaveAttribute("data-tone", "active");
-            expect(chip).toHaveAttribute("data-health", "fresh");
-            expect(screen.getByTestId("unit-node-C")).toHaveAttribute("data-status", "running");
-          },
-          { timeout: 3000 },
-        );
+        expect(healthChip()).toHaveAttribute("data-health", "attached");
       },
     );
   });

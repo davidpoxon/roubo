@@ -58,12 +58,7 @@ import {
   getSessionInputCount,
   getSessions,
 } from "../../../../server/services/terminal.js";
-import {
-  PROJECT_ID,
-  journeySteps,
-  ownersOf,
-  renderBenchPage,
-} from "../../test/spec-bench-journey";
+import { PROJECT_ID, journeySteps, ownersOf, renderBenchPage } from "../../test/spec-bench-journey";
 import { healthChip } from "../../test/delivery-views";
 import { describe, it, expect, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";

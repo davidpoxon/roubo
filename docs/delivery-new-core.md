@@ -24,19 +24,19 @@ The dialog offers the **Model** and the **Effort** of the main session. Each sho
 
 ### A record of the old contract
 
-A bench whose record is of the old contract (major 1) shows the old Delivery tab. Roubo starts no session for that record: **Resume** in that tab, and a resume through the API, are refused with `DELIVERY_OLD_CONTRACT` (status 409). A complete delivery is refused with `WRONG_LIFECYCLE_STATE`, as for a record of contract 3.
+A bench whose record is of the old contract (major 1) shows the old Delivery tab. Roubo does not continue that delivery: **Resume** in that tab, and a resume through the API, are refused with `DELIVERY_OLD_CONTRACT` (status 409). A complete delivery is refused with `WRONG_LIFECYCLE_STATE`, and one whose session is still live with `DELIVERY_SESSION_LIVE`, as for a record of contract 3. A new bench still launches a delivery of a spec whose committed record is of the old contract.
 
 ## Contract versions
 
 Roubo reads two major versions of the record.
 
-| Record version                                  | What the Delivery tab shows                                                    |
-| ----------------------------------------------- | ------------------------------------------------------------------------------ |
-| Major 1 (the old contract)                      | The old Delivery tab, which [starts no session](#a-record-of-the-old-contract) |
-| Major 3 (any `3.x.y`)                           | The tab that this page describes                                               |
-| Any other major, such as `2.0.0` or `4.0.0`     | The [version message](#an-unknown-version)                                     |
-| No record file                                  | [The set-up](#a-bench-with-no-delivery)                                        |
-| No readable version, or a file that is not JSON | [The read error](#a-record-with-an-error)                                      |
+| Record version                                  | What the Delivery tab shows                                                  |
+| ----------------------------------------------- | ---------------------------------------------------------------------------- |
+| Major 1 (the old contract)                      | The old Delivery tab, which [does not resume](#a-record-of-the-old-contract) |
+| Major 3 (any `3.x.y`)                           | The tab that this page describes                                             |
+| Any other major, such as `2.0.0` or `4.0.0`     | The [version message](#an-unknown-version)                                   |
+| No record file                                  | [The set-up](#a-bench-with-no-delivery)                                      |
+| No readable version, or a file that is not JSON | [The read error](#a-record-with-an-error)                                    |
 
 Contract 3.1.0 adds the [adjustments](#adjustments) to the record, and three controls: `fix.add` (**Add a bug**), `finding.promote` (**Promote**) and `steering.withdraw` (**Withdraw**). A delivery whose record has contract 3.0.0 shows no adjustments and takes none of these three controls. Its header has no link **Adjustments**, its steer screen has no button **Withdraw**, and its strip has no item **A new plan waits for you**.
 
@@ -187,10 +187,10 @@ The line says where the host runs, and what the bench offers for it:
 
 A host outside Roubo is a plain terminal that hosts the delivery. Roubo cannot open its terminal, and a relaunch would start a second host, so the bench offers neither. A host whose session in Roubo ended offers neither while its signs of life are fresh, since they can be the last ones of that session or come from a host outside Roubo, and the bench cannot tell which. Once they are old, the host counts as stopped.
 
-**Start the host again** is a resume of the delivery on the kernel of its record, from the line and from the item **The host session stopped** in the strip. The item also has **Change model**, which opens the dialog of the model and the effort before the start. The bench runs one host session:
+**Start the host again** is a resume of the delivery, from the line and from the item **The host session stopped** in the strip. The item also has **Change model**, which opens the dialog of the model and the effort before the start. The bench runs one host session:
 
 - While the session of the bench is still live in Roubo, the button opens **A session of this delivery is still open** and starts nothing. The session can wait for a permission or show an error. **Open the terminal** takes you to it, and the delivery continues from its record once you end that session there.
-- Otherwise the host starts again, with the model and the effort that the bench keeps. When the agent plugin no longer declares the kept model or effort, the start is refused, and the bench opens **Start the host again** with the model and the effort menus. Choose a value, and the bench keeps it and starts the host. The dialog offers no kernel.
+- Otherwise the host starts again, with the model and the effort that the bench keeps. When the agent plugin no longer declares the kept model or effort, the start is refused, and the bench opens **Start the host again** with the model and the effort menus. Choose a value, and the bench keeps it and starts the host.
 - An error of the start shows in the strip, or in the line while the strip is not on the tab.
 
 ### The permission mode, the work and the waits

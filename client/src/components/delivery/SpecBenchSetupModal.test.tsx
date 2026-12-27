@@ -398,7 +398,8 @@ describe("SpecBenchSetupModal waits for what it reads", () => {
   }
 });
 
-// DCB-WU-008: the model and the effort of the main session that the delivery agent declares in its configSchema.
+// DCB-WU-008: the model and the effort of the main session that the
+// delivery agent declares in its configSchema.
 describe("SpecBenchSetupModal model and effort", () => {
   const summary: SpecBenchSpecSummary = { slug: SPEC.slug, units: 4, gates: 2 };
 

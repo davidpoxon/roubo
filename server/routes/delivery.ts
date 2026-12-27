@@ -111,7 +111,8 @@
 //                                                    the record)
 //                                                    409 DELIVERY_RECORD_PRESENT: the bench
 //                                                        has a record of the old contract
-//                                                        or of contract 3; resume instead
+//                                                        or of contract 3; one of
+//                                                        contract 3 can resume
 //                                                    409 DELIVERY_NOT_LAUNCH_MODE: an
 //                                                        attached bench launches no fresh
 //                                                        delivery

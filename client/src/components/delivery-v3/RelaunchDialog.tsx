@@ -28,9 +28,8 @@ import { DIALOG_FRAME_CLASS, DIALOG_OVERLAY_CLASS } from "../ui/Dialog";
 //   model  "Start the host again": the model and the effort of the main
 //          session, from the values that the delivery agent declares, with the
 //          choice that the bench keeps, or the setting of the project or of
-//          Roubo. It offers no kernel: the kernel of the record stays. The
-//          start writes the choice first, so the bench keeps it for the next
-//          relaunch (DCB-TC-106). With a kept value that the agent plugin no
+//          Roubo. The start writes the choice first, so the bench keeps it for
+//          the next relaunch (DCB-TC-106). With a kept value that the agent plugin no
 //          longer declares, the dialog shows the error of the plugin
 //          (DCB-TC-107). While the start waits, its button is held and
 //          not disabled (see Button), because a disabled button can lose the
@@ -279,7 +278,7 @@ export function RelaunchModelDialog({
       )}
       <p className="text-12 text-text-secondary">
         For the main session only. This bench keeps the choice for the next relaunch. The delivery
-        agent and the kernel stay the same.
+        agent stays the same.
       </p>
       {error !== null && (
         <p role="alert" className="text-12 text-danger-text">

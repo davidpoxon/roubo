@@ -306,7 +306,7 @@ describe("the cross-check's blocking classes", () => {
     }
 
     // Step 3: under each blocking class, the controls the cross-check never
-    // blocks answer 202 or a lifecycle 409.
+    // blocks answer 202, a lifecycle 409, or for resume the 409 of the old contract.
     for (const cls of BLOCKING) {
       freshBench();
       await inject(cls);
@@ -328,7 +328,9 @@ describe("the cross-check's blocking classes", () => {
       expectAcceptedOrLifecycle(windDown, `${cls} wind-down`);
 
       const resume = await request(app).post(`${base}/resume`).send({});
-      expectAcceptedOrLifecycle(resume, `${cls} resume`);
+      // Refused for the old contract of the record, and not for the cross-check.
+      expect(resume.status, `${cls} resume`).toBe(409);
+      expect(resume.body.code, `${cls} resume`).toBe("DELIVERY_OLD_CONTRACT");
     }
   });
 
