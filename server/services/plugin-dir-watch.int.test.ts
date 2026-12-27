@@ -702,7 +702,7 @@ describe("the completeness gate of a plugin directory", () => {
     { wait: "its poll", look: 1 },
     { wait: "its last look", look: 2 },
   ])(
-    "HR-TC-046 reads nothing of a directory that becomes a symlink outside every root during $wait",
+    "HR-NFR-001 reads nothing of a directory that becomes a symlink outside every root during $wait",
     async ({ look }) => {
       const dropRoot = addOwnedWatchRoot(root);
       const outside = buildPlugin("outside");
@@ -735,7 +735,7 @@ describe("the completeness gate of a plugin directory", () => {
 });
 
 describe("the handler of a plugin directory", () => {
-  it("HR-TC-046 does not register a directory that becomes a symlink outside every root while its handler runs", async () => {
+  it("HR-NFR-001 does not register a directory that becomes a symlink outside every root while its handler runs", async () => {
     const dropRoot = addOwnedWatchRoot(root);
     const outside = buildPlugin("outside");
     const target = dropPlugin("swapped");

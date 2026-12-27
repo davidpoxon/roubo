@@ -272,8 +272,9 @@ function sleep(ms: number): Promise<void> {
  * `pollMs` apart see the same tree, so a copy (`node_modules` included, which
  * the watch does not see) has stopped, and then lists the fingerprint files.
  * False when the copy has not stopped after `timeoutMs`, or when `dir` became
- * a symlink out of every watch root: that is checked before each look and
- * before the manifest is read, and not between two files of one look.
+ * a symlink out of every watch root: that is checked before each look after the
+ * first, which follows the check of the run, and before the manifest is read,
+ * but not between two files of one look.
  */
 export function pluginDirCompleteness(
   pollMs = PLUGIN_COMPLETE_POLL_MS,
@@ -379,10 +380,35 @@ function rejectedManifest(
   });
 }
 
+/**
+ * The refusal of a directory that became a symlink out of every watch root
+ * while the handler waited, or null. It is then neither registered nor
+ * swapped, since both read it again and start its entry (HR-NFR-001). The next
+ * look of the watch refuses the symlink itself once more.
+ */
+function refusedOutside(
+  dir: string,
+  dirName: string,
+  record: PluginRecord | undefined,
+): HandlerResult | null {
+  if (isInsideWatchRoots(dir)) return null;
+  const pluginId = record?.id ?? dirName;
+  const update = Boolean(record?.manifest);
+  return result("refused", update ? "swap" : "register", {
+    pluginId,
+    summary: `Plugin ${pluginId} not ${update ? "updated" : "registered"}: ${DEFAULT_OUTCOME_REASONS.outside}.`,
+    error: { path: dirName, first: DEFAULT_OUTCOME_REASONS.outside },
+  });
+}
+
 async function handlePresent(dir: string, dirName: string): Promise<HandlerResult> {
   let record = userRecordOf(dirName);
   const inspection = await pluginManager.inspectPluginDir(dir);
   const valid = inspection !== null && inspection.error === null && inspection.manifest !== null;
+
+  // Checked after each wait: here, and again before a register or a swap.
+  const outside = refusedOutside(dir, dirName, record);
+  if (outside) return outside;
 
   // A registered plugin that never had a valid manifest has no process to
   // swap: once its directory is fixed it is registered again.
@@ -395,17 +421,8 @@ async function handlePresent(dir: string, dirName: string): Promise<HandlerResul
     record = userRecordOf(dirName);
   }
 
-  // The directory can have become a symlink out of every watch root while it
-  // was inspected. It is then neither registered nor swapped, since both read
-  // it again and start its entry (HR-NFR-001).
-  if (!isInsideWatchRoots(dir)) {
-    const action = record?.manifest ? "swap" : "register";
-    return result("refused", action, {
-      pluginId: record?.id ?? dirName,
-      summary: `Plugin ${record?.id ?? dirName} not ${action === "swap" ? "updated" : "registered"}: ${DEFAULT_OUTCOME_REASONS.outside}.`,
-      error: { path: dirName, first: DEFAULT_OUTCOME_REASONS.outside },
-    });
-  }
+  const outsideNow = refusedOutside(dir, dirName, record);
+  if (outsideNow) return outsideNow;
 
   if (!valid) {
     const pluginId = inspection?.id ?? record?.id ?? dirName;
