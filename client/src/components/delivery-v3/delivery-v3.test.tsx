@@ -18,7 +18,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
-import { renderWithProviders } from "../../test/renderWithProviders";
+import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
 import { openScreenBench, screenResponse, v3Tab, v3View } from "../../test/delivery-v3";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { SCREENS } from "../../../../shared/test/delivery-v3";
@@ -90,12 +90,20 @@ afterEach(() => {
 describe("DCB-TC-020: pass axe in each view and dialog", () => {
   for (const name of SCREEN_NAMES) {
     it(`test_dcb_tc_020_the_${name}_screen_has_no_axe_violation`, async () => {
-      openScreenBench(name);
+      const queryClient = makeQueryClient();
+      openScreenBench(name, queryClient);
       await screen.findByTestId("screen-fixture-bench");
       await waitFor(() => {
         expect(screen.queryByText(`Reading the fixture of ${name}...`)).toBeNull();
       });
-      // Each query of the screen settles before axe reads it.
+      // Each query of the screen settles before axe reads it. A read that
+      // lands while axe runs mounts its controls outside act(). The record of
+      // the old kernel draws its data a tick after its fetch ends, so the text
+      // of its wait must be gone too.
+      await waitFor(() => {
+        expect(queryClient.isFetching()).toBe(0);
+        expect(screen.queryByText("Reading the delivery record...")).toBeNull();
+      });
       await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
       expectNoAxeFindings(await axe(document.body, WCAG_21_AA));
     });
