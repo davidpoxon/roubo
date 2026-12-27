@@ -4,8 +4,8 @@
  * the process of this test, so `process.cpuUsage()` is what the server and Vitest
  * use together. The plugins are processes of their own and do not count.
  *
- * The evidence also names what the watches hold. Each project and each folder of
- * the app has a chokidar instance of its own.
+ * The watches of the server hold about 110 entries, over all chokidar instances.
+ * Each project and each folder of the app has an instance of its own.
  *
  * Gated by RUN_PERF_HARNESS=1, as each performance harness.
  */
@@ -37,6 +37,8 @@ const IDLE_MS = 10 * 60_000;
 // The work of the start ends before the window opens.
 const SETTLE_MS = 20_000;
 const BUDGET_PERCENT = 1;
+// About 110. A watch that goes into a repository or a plugin folder holds many more.
+const WATCHED_ENTRIES = { min: 95, max: 125 };
 
 const ids = (name: string) => Array.from({ length: COUNT }, (_, i) => `${name}-${i + 1}`);
 
@@ -91,6 +93,8 @@ describe.runIf(RUN)("HR-TC-049: the CPU time of an idle server", () => {
       );
 
       expect(percent).toBeLessThan(BUDGET_PERCENT);
+      expect(entries.length).toBeGreaterThanOrEqual(WATCHED_ENTRIES.min);
+      expect(entries.length).toBeLessThanOrEqual(WATCHED_ENTRIES.max);
       // The plugins that the server held did not stop in the window.
       expect(await enabledPlugins()).toBe(COUNT);
     },
