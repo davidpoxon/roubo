@@ -182,7 +182,7 @@ The client tests load their largest libraries from one bundle. Vitest makes it a
 
 ## Delivery of a spec
 
-One skill delivers a spec: `/product-dev:deliver-spec`. A Spec Bench starts and resumes each delivery with it, and [The Delivery tab of the new delivery core](./delivery-new-core.md) describes what Roubo shows of the delivery. The rules for an agent that codes a layer or verifies a gate of this repository are in [CLAUDE.md](../CLAUDE.md#a-layer-of-a-delivery).
+One skill delivers a spec: `/product-dev:deliver-spec`. A Spec Bench starts and resumes each delivery with it, and [The Delivery tab of the new delivery core](./delivery-new-core.md) describes what Roubo shows of the delivery. The rules for an agent that codes a layer of this repository are in [CLAUDE.md](../CLAUDE.md#a-layer-of-a-delivery), and the rules for its cases, gates and commits are in [the section after it](../CLAUDE.md#cases-gates-and-commits-of-a-delivery).
 
 ## Project structure
 
