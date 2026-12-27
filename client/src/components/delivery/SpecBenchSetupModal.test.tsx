@@ -181,7 +181,7 @@ describe("SpecBenchSetupModal tabs", () => {
       "launch",
       "auto",
       null,
-      { kernel: "current", agentParams: {} },
+      { agentParams: {} },
     );
   });
 
@@ -223,7 +223,7 @@ describe("SpecBenchSetupModal tabs", () => {
       "launch",
       "attended",
       null,
-      { kernel: "current", agentParams: {} },
+      { agentParams: {} },
     );
   });
 
@@ -293,7 +293,7 @@ describe("SpecBenchSetupModal Delivery agent menu", () => {
       "launch",
       "attended",
       "agent-two",
-      { kernel: "current", agentParams: {} },
+      { agentParams: {} },
     );
   });
 
@@ -398,9 +398,9 @@ describe("SpecBenchSetupModal waits for what it reads", () => {
   }
 });
 
-// DCB-WU-008: the kernel of the delivery, and the model and the effort of the
-// main session that the delivery agent declares in its configSchema.
-describe("SpecBenchSetupModal kernel, model and effort", () => {
+// DCB-WU-008: the model and the effort of the main session that the
+// delivery agent declares in its configSchema.
+describe("SpecBenchSetupModal model and effort", () => {
   const summary: SpecBenchSpecSummary = { slug: SPEC.slug, units: 4, gates: 2 };
 
   function declaring(
@@ -478,11 +478,8 @@ describe("SpecBenchSetupModal kernel, model and effort", () => {
     return options;
   }
 
-  it("dcb_wu_008 the demonstration: the kernel defaults to the current kernel, and the model and the effort show the setting of the project or of Roubo", async () => {
+  it("dcb_wu_008 the model and the effort show the setting of the project or of Roubo", async () => {
     const dialog = await pick(/^launch/i);
-    expect(within(dialog).getByRole("button", { name: /delivery kernel/i })).toHaveTextContent(
-      "Current kernel · /product-dev:deliver-spec",
-    );
     expect(within(dialog).getByRole("button", { name: /Model$/ })).toHaveTextContent(
       "Project setting · model-a",
     );
@@ -491,41 +488,14 @@ describe("SpecBenchSetupModal kernel, model and effort", () => {
     );
   });
 
-  it("says that the model and the effort are for the main session, and on the new core where the models of the units come from", async () => {
+  it("says that the model and the effort are for the main session, and where the models of the units come from", async () => {
     const dialog = await pick(/^launch/i);
-    const note = within(dialog).getByTestId("specbench-setup-agent-params-note");
-    expect(note.textContent).toBe(
-      "For the main session only. This bench keeps the choice for each relaunch.",
-    );
-    const user = userEvent.setup();
-    await user.click(within(dialog).getByRole("button", { name: /delivery kernel/i }));
-    await user.click(
-      await screen.findByRole("option", { name: "New delivery core · /product-dev:deliver-next" }),
-    );
-    expect(note.textContent).toBe(
+    expect(within(dialog).getByTestId("specbench-setup-agent-params-note").textContent).toBe(
       "For the main session only. This bench keeps the choice for each relaunch. The models of the units come from the plan, and you set them at the plan confirmation.",
     );
     // An agent that declares neither has no fields, and so no note.
     await chooseAgent(dialog, "Agent Neither");
     expect(within(dialog).queryByTestId("specbench-setup-agent-params-note")).toBeNull();
-  });
-
-  it("dcb_tc_110 launches on the new core when it is chosen", async () => {
-    const onConfirm = vi.fn();
-    const dialog = await pick(/^launch/i, onConfirm);
-    const user = userEvent.setup();
-    await user.click(within(dialog).getByRole("button", { name: /delivery kernel/i }));
-    await user.click(
-      await screen.findByRole("option", { name: "New delivery core · /product-dev:deliver-next" }),
-    );
-    await user.click(within(dialog).getByRole("button", { name: "Confirm" }));
-    expect(onConfirm).toHaveBeenCalledWith(
-      "/repos/demo/.specifications/fixture-spec",
-      "launch",
-      "attended",
-      null,
-      { kernel: "next", agentParams: {} },
-    );
   });
 
   it.each([
@@ -572,7 +542,7 @@ describe("SpecBenchSetupModal kernel, model and effort", () => {
       "launch",
       "attended",
       "agent-other",
-      { kernel: "current", agentParams: {} },
+      { agentParams: {} },
     );
   });
 
@@ -586,7 +556,7 @@ describe("SpecBenchSetupModal kernel, model and effort", () => {
       "launch",
       "attended",
       null,
-      { kernel: "current", agentParams: {} },
+      { agentParams: {} },
     );
     await user.click(within(dialog).getByRole("button", { name: /Model$/ }));
     await user.click(await screen.findByRole("option", { name: "Model B" }));
@@ -596,13 +566,12 @@ describe("SpecBenchSetupModal kernel, model and effort", () => {
       "launch",
       "attended",
       null,
-      { kernel: "current", agentParams: { model: "model-b" } },
+      { agentParams: { model: "model-b" } },
     );
   });
 
-  it("shows no kernel, model or effort on Attach", async () => {
+  it("shows no model or effort on Attach", async () => {
     const dialog = await pick(/^attach/i);
-    expect(within(dialog).queryByRole("button", { name: /delivery kernel/i })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: /Model$/ })).toBeNull();
   });
 });

@@ -216,7 +216,7 @@ describe("PUT /delivery/roles", () => {
 });
 
 describe("Lifecycle controls over the live path", () => {
-  it("SB-TC-050 pause, wind-down with its dialog, resume and approve post their endpoints, and the chip follows each lifecycle event", async () => {
+  it("SB-TC-050 pause, wind-down with its dialog and approve post their endpoints, a resume starts no session, and the chip follows each lifecycle event", async () => {
     renderTab();
     await snapshotShown();
     const user = userEvent.setup();
@@ -242,14 +242,12 @@ describe("Lifecycle controls over the live path", () => {
     expect(screen.getByTestId("delivery-health-chip")).toHaveTextContent("wound down");
     expect(lifecycleButton("Wind down")).toBeDisabled();
 
-    // Step 3: Resume relaunches the session with the record's resume argument.
+    // Step 3: Resume starts no session for a record of the old contract
+    // (DCP-TC-093), and the view says so. The session itself goes on.
     await user.click(lifecycleButton("Resume"));
-    await requestAnswered("POST", "resume", 202);
-    expect(launchDeliverySession).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(launchDeliverySession).mock.calls[0]?.[1]).toEqual({
-      resume: "demo-delivery-1",
-      kernel: "current",
-    });
+    await requestAnswered("POST", "resume", 409);
+    expect(await screen.findByText(/does not start again/)).toBeInTheDocument();
+    expect(launchDeliverySession).not.toHaveBeenCalled();
     await post([event("lifecycle.changed", { state: "running" })]);
     await chipReads("fresh");
 

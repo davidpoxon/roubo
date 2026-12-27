@@ -234,19 +234,17 @@ describe("createBench", () => {
     }
   });
 
-  // DCB-WU-008: the kernel and the model and effort chosen at set-up.
-  it("dcb_tc_110 dcb_tc_113 sends the kernel and the model of a Spec Bench launch", async () => {
+  // DCB-WU-008: the model and the effort chosen at set-up.
+  it("dcb_tc_113 sends the model of a Spec Bench launch", async () => {
     mockFetch.mockResolvedValue(jsonResponse({ id: 1 }));
     await createBench("p1", {
       variant: "specbench",
       deliveryMode: "launch",
-      kernel: "next",
       agentParams: { model: "model-b" },
     });
     const body = JSON.parse(String(mockFetch.mock.calls.at(-1)?.[1]?.body));
     expect(body.delivery).toEqual({
       mode: "launch",
-      kernel: "next",
       agentParams: { model: "model-b" },
     });
   });
@@ -256,19 +254,17 @@ describe("createBench", () => {
     await createBench("p1", {
       variant: "specbench",
       deliveryMode: "launch",
-      kernel: "current",
       agentParams: {},
     });
     const body = JSON.parse(String(mockFetch.mock.calls.at(-1)?.[1]?.body));
-    expect(body.delivery).toEqual({ mode: "launch", kernel: "current" });
+    expect(body.delivery).toEqual({ mode: "launch" });
   });
 
-  it("dcb_tc_110 sends no kernel and no agentParams in attach mode", async () => {
+  it("dcb_tc_113 sends no agentParams in attach mode", async () => {
     mockFetch.mockResolvedValue(jsonResponse({ id: 1 }));
     await createBench("p1", {
       variant: "specbench",
       deliveryMode: "attach",
-      kernel: "next",
       agentParams: { model: "model-b" },
     });
     const body = JSON.parse(String(mockFetch.mock.calls.at(-1)?.[1]?.body));

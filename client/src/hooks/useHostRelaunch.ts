@@ -5,8 +5,7 @@ import * as api from "../lib/api";
 import { deliveryQueryKey } from "./useDelivery";
 
 // The relaunch of the host session of a delivery of contract 3 (DCB-WU-011).
-// The relaunch is POST /delivery/resume: the delivery goes on from its record,
-// with the kernel of the record.
+// The relaunch is POST /delivery/resume: the delivery goes on from its record.
 //
 //   relaunch     With the session of the bench live in Roubo, it opens the
 //                `live` dialog, which offers the terminal of that session and

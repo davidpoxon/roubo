@@ -111,7 +111,8 @@
 //                                                    the record)
 //                                                    409 DELIVERY_RECORD_PRESENT: the bench
 //                                                        has a record of the old contract
-//                                                        or of contract 3; resume instead
+//                                                        or of contract 3; one of
+//                                                        contract 3 can resume
 //                                                    409 DELIVERY_NOT_LAUNCH_MODE: an
 //                                                        attached bench launches no fresh
 //                                                        delivery
@@ -121,16 +122,15 @@
 //                                                        BENCH_UNAVAILABLE and
 //                                                        AGENT_PARAM_UNDECLARED, as resume
 //   POST /:projectId/benches/:id/delivery/resume  -> 202 the session launched again with
-//                                                    the record's resume argument, from a
-//                                                    paused, wound down or running
-//                                                    lifecycle state (a session that ended
-//                                                    without a pause leaves it running).
-//                                                    The major version of the record is
-//                                                    read first: a record of contract 3
-//                                                    resumes from any phase but
-//                                                    `complete`, and the launch prompt
-//                                                    names the skill of the record's
-//                                                    kernel (DCB-WU-008)
+//                                                    the record's resume argument. The
+//                                                    major version of the record is read
+//                                                    first: a record of contract 3 resumes
+//                                                    from any phase but `complete`
+//                                                    (DCB-WU-008)
+//                                                    409 DELIVERY_OLD_CONTRACT + state: the
+//                                                        record is of the old contract, which
+//                                                        no session continues; no session
+//                                                        starts (DCP-TC-093)
 //                                                    409 WRONG_LIFECYCLE_STATE + state: the
 //                                                        lifecycle state, or the phase of a
 //                                                        record of contract 3, is complete,
@@ -1918,7 +1918,7 @@ router.post(
     const loaded = loadBenchDeliveryRecord(bench);
     if (loaded.ok) {
       res.status(409).json({
-        error: "The bench already has a delivery record: resume the delivery instead",
+        error: "The bench already has a delivery record of the old contract",
         code: "DELIVERY_RECORD_PRESENT",
       });
       return;
@@ -1984,33 +1984,20 @@ router.post(
       sendLaunchBlocked(res, bench, early, state);
       return;
     }
-    // The create-time launch may still be on its way: wait for it, so its
-    // session is recorded before the check that launchDeliverySession makes.
-    await benchManager.whenWorkspaceProvisioned(bench.projectId, bench.id);
-    await whenDeliveryBound(bench.projectId, bench.id);
-    try {
-      const launched = await launchDeliverySession(bench, {
-        resume: loaded.record.delivery_id,
-        kernel: "current",
-      });
-      res.status(202).json({
-        resume: loaded.record.delivery_id,
-        ...(launched.sessionId !== undefined && { sessionId: launched.sessionId }),
-      });
-    } catch (err) {
-      if (err instanceof DeliveryLaunchBlockedError) {
-        sendLaunchBlocked(res, bench, err.block, state);
-        return;
-      }
-      sendLaunchFailed(res, err);
-    }
+    // The skill of a delivery runs the new core, which does not continue a
+    // delivery of the old contract (DCP-TC-093).
+    res.status(409).json({
+      error:
+        "The delivery has a record of the old contract, which this version of Roubo does not start again",
+      code: "DELIVERY_OLD_CONTRACT",
+      state,
+    });
   },
 );
 
 // Resumes the delivery of a record of contract 3 (DCB-WU-008). The phase of the
 // record is its lifecycle state: a complete delivery has nothing to resume, and
-// each other phase resumes, as a paused, wound down or running delivery of the
-// old contract does. The launch names the skill of the new core.
+// each other phase resumes.
 async function resumeV3Delivery(
   res: Response,
   bench: Bench,

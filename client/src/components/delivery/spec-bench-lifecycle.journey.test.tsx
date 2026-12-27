@@ -20,9 +20,8 @@
 //     descriptor;
 //   - server/routes/delivery.ts answers the snapshot through the real record
 //     loader over the bench's workspace and the real event log, takes the role
-//     change and the wind-down into the real control outbox, and resumes the
-//     delivery through the real launcher, whose lifecycle and live-session
-//     checks decide whether it may;
+//     change and the wind-down into the real control outbox, and refuses the
+//     resume;
 //   - server/routes/delivery-hooks.ts takes the fake tooling's events, checks
 //     the token, appends them to the event log, reads each control back into
 //     the outbox, and broadcasts each change through the real
@@ -38,8 +37,8 @@
 // bench workspace with A and D done, B running and C waiting on B, and the
 // unit-coder role on the fast tier. In the journey it reads the operator's
 // controls from the controls endpoint and posts the events that apply them,
-// each with the token; wound down, its process ends, and resumed, it posts
-// with the new token the relaunch handed it.
+// each with the token; wound down, its process ends, and no session continues
+// the delivery, because its record is of the old contract.
 //
 // Failure-output contract: each SB-TC-057 step runs inside step(), which on a
 // divergence reports the step that diverged, the expected versus the actual at
@@ -59,13 +58,7 @@ import {
   getSessionInputCount,
   getSessions,
 } from "../../../../server/services/terminal.js";
-import {
-  PROJECT_ID,
-  SPEC_SLUG,
-  journeySteps,
-  ownersOf,
-  renderBenchPage,
-} from "../../test/spec-bench-journey";
+import { PROJECT_ID, journeySteps, ownersOf, renderBenchPage } from "../../test/spec-bench-journey";
 import { healthChip } from "../../test/delivery-views";
 import { describe, it, expect, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
@@ -151,7 +144,6 @@ describe("Spec Bench lifecycle journey", () => {
     journey.server.setLaunchExecutor((descriptor) => tooling.launched(descriptor));
     const bench = await setUpSpecBench(journey, tooling, initialRecord());
     expect(bench.deliverySessionId).toBe(journey.server.sessions[0]?.id);
-    const record = initialRecord();
     renderBenchPage(bench.id);
     await waitFor(
       () =>
@@ -311,8 +303,8 @@ describe("Spec Bench lifecycle journey", () => {
 
     await step(
       "4. Click Resume",
-      "the real resume route relaunches the session with the record's resume argument, and the chip returns to active once the session's lifecycle.changed arrives",
-      owners(["lifecycle", "controls"], ["launcher", "ingest"]),
+      "the real resume route starts no session for a record of the old contract (DCP-TC-093), the view says so, and the delivery stays wound down",
+      owners(["lifecycle", "controls"], ["launcher"]),
       async () => {
         // The bench's terminal list is read again every 5 seconds, so Resume
         // is enabled once it shows the wound-down session ended.
@@ -321,28 +313,15 @@ describe("Spec Bench lifecycle journey", () => {
         });
         await waitFor(() => expect(lifecycleButton("Resume")).toBeEnabled(), { timeout: 3000 });
         await user.click(lifecycleButton("Resume"));
-        await requestAnswered(journey.server, bench.id, "POST", "delivery/resume", 202);
+        await requestAnswered(journey.server, bench.id, "POST", "delivery/resume", 409);
 
-        expect(journey.server.launches, "Resume did not relaunch the session").toHaveLength(2);
-        const relaunch = journey.server.launches[1];
-        expect(relaunch.benchId).toBe(bench.id);
-        expect(relaunch.specSlug).toBe(SPEC_SLUG);
-        expect(relaunch.descriptor.resume, "the resume argument the session launched with").toBe(
-          record.delivery_id,
+        expect(await within(controlsView()).findByRole("alert")).toHaveTextContent(
+          "does not start again",
         );
-        expect(bench.deliverySessionId).toBe(journey.server.sessions[1]?.id);
+        expect(journey.server.launches, "Resume started a session").toHaveLength(1);
+        expect(bench.deliverySessionId).toBe(first.id);
         await returnToMap(user);
-        expect(healthChip()).not.toHaveAttribute("data-tone", "active");
-
-        await tooling.post([tooling.event("lifecycle.changed", { state: "running" })]);
-        await waitFor(
-          () => {
-            const chip = healthChip();
-            expect(chip).toHaveAttribute("data-tone", "active");
-            expect(chip).toHaveAttribute("data-health", "fresh");
-          },
-          { timeout: 3000 },
-        );
+        expect(healthChip()).toHaveAttribute("data-health", "wound down");
       },
     );
 

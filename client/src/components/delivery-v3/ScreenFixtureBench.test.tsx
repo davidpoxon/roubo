@@ -100,13 +100,12 @@ describe("DCB-WU-028 the fixture bench", () => {
     expect(await screen.findByTestId("v3-cases-unread")).toBeInTheDocument();
   });
 
-  it("dcb_wu_008_opens_the_set_up_dialog_with_the_kernel_field_for_the_setup_screen", async () => {
+  it("dcp_wu_035_opens_the_set_up_dialog_with_no_kernel_field_for_the_setup_screen", async () => {
     openScreenBench("setup");
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveAttribute("data-region", "dialog");
-    expect(within(dialog).getByRole("button", { name: /delivery kernel/i })).toHaveTextContent(
-      "Current kernel · /product-dev:deliver-spec",
-    );
+    expect(within(dialog).getByRole("button", { name: /delivery agent/i })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /kernel/i })).toBeNull();
     // The dialog is the screen: no view of the tab shows behind it.
     expect(screen.queryByTestId("delivery-none")).toBeNull();
     expect(shownRegions()).toEqual(["dialog"]);

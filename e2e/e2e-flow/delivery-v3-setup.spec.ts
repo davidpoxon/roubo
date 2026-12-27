@@ -10,12 +10,12 @@ import { TC_006_PLAN } from "./_support/testbench-plan.js";
 import { findSpecBench, destroyAllSessions, liveSessions } from "./_support/benches.js";
 import type { Bench } from "@roubo/shared";
 
-// DCB-TC-109: set up a delivery on the new delivery core with a model and an
+// DCB-TC-109: set up a delivery with a model and an
 // effort, in the BUILT app (DCB-WU-008, DCB-WU-009). The operator sets up a
-// Spec Bench in the Set up Spec Bench dialog with the new core, the model B
-// and the effort high. The main session starts with that model and effort,
-// and its launch prompt names the skill of the new core. A scripted stand-in
-// for that kernel then writes the first record of contract 3.0.0 into the
+// Spec Bench in the Set up Spec Bench dialog with the model B and the effort
+// high. The main session starts with that model and effort,
+// and its launch prompt names the skill of a delivery. A scripted stand-in
+// for the kernel then writes the first record of contract 3.0.0 into the
 // bench workspace, as the session does, and the Delivery tab shows the plan
 // confirmation.
 //
@@ -81,7 +81,7 @@ test("DCB-TC-109 dcb_tc_109 set up a delivery on the new core with a model and a
 
   let recordPath = "";
 
-  await test.step("1. open the set-up dialog: the kernel, the model and the effort show their defaults", async () => {
+  await test.step("1. open the set-up dialog: the model and the effort show their defaults", async () => {
     const res = await page.goto(`/projects/${PROJECT_ID}`);
     expect(res?.status()).toBe(200);
     await page.getByRole("button", { name: "Set up Spec Bench" }).click();
@@ -89,9 +89,9 @@ test("DCB-TC-109 dcb_tc_109 set up a delivery on the new core with a model and a
     await dialog.getByRole("button", { name: /specification/i }).click();
     await page.getByRole("option", { name: new RegExp(`^${KERNEL_SPEC_SLUG} · `) }).click();
     await expect(
-      dialog.getByRole("button", { name: /delivery kernel/i }),
-      `${SETUP}: the kernel field has the current kernel as its default`,
-    ).toContainText("Current kernel · /product-dev:deliver-spec");
+      dialog.getByRole("button", { name: /kernel/i }),
+      `${SETUP}: the dialog offers no kernel`,
+    ).toHaveCount(0);
     const params = dialog.getByTestId("specbench-setup-agent-params");
     await expect(params, `${SETUP}: the agent declares a model and an effort`).toBeVisible({
       timeout: 20_000,
@@ -106,10 +106,8 @@ test("DCB-TC-109 dcb_tc_109 set up a delivery on the new core with a model and a
     ).toContainText(/(Project|Roubo) setting · |Agent default/);
   });
 
-  await test.step("2. choose the new core, the model B and the effort high, and confirm", async () => {
+  await test.step("2. choose the model B and the effort high, and confirm", async () => {
     const dialog = page.getByRole("dialog", { name: "Set up Spec Bench" });
-    await dialog.getByRole("button", { name: /delivery kernel/i }).click();
-    await page.getByRole("option", { name: /^New delivery core/ }).click();
     const params = dialog.getByTestId("specbench-setup-agent-params");
     await params.getByRole("button", { name: /\bModel$/ }).click();
     await page.getByRole("option", { name: "Sonnet", exact: true }).click();
@@ -133,10 +131,9 @@ test("DCB-TC-109 dcb_tc_109 set up a delivery on the new core with a model and a
       .toBe(true);
     if (bench === undefined) throw new Error("no Spec Bench");
     createdBenchId = bench.id;
-    expect(bench.deliveryKernel, `${SETUP}: the bench stores the new core`).toBe("next");
 
     // Roubo starts one session, with the model B and the effort high, and its
-    // launch prompt names the skill of the new core.
+    // launch prompt names the skill of a delivery.
     await expect
       .poll(() => readCapturedArgv()?.at(-1) ?? null, {
         message: `${SETUP}: the session starts with its launch prompt`,
@@ -144,7 +141,7 @@ test("DCB-TC-109 dcb_tc_109 set up a delivery on the new core with a model and a
       })
       .toMatch(
         new RegExp(
-          `^Use the skill /product-dev:deliver-next to deliver the spec ${KERNEL_SPEC_SLUG}\\.`,
+          `^Use the skill /product-dev:deliver-spec to deliver the spec ${KERNEL_SPEC_SLUG}\\.`,
         ),
       );
     const argv = readCapturedArgv() ?? [];

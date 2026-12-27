@@ -146,6 +146,20 @@ import { expectConsole } from "../../shared/test/console.js";
 
 const fixtureRecord = () => deliveryRecord() as Record<string, unknown>;
 
+// A running delivery of contract 3, with the delivery id of the fixture above.
+const v3Record = (): Record<string, unknown> => ({
+  ...JSON.parse(
+    fs.readFileSync(
+      new URL(
+        "../../shared/delivery-v3/fixtures/delivery-record.running.valid.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ),
+  delivery_id: "demo-delivery-1",
+});
+
 let tmp: string;
 let repo: string;
 let specFolder: string;
@@ -359,11 +373,13 @@ describe("Attach mode", () => {
     expect(read.body.budget).toEqual({ estimate_usd: 3.2, soft_budget_usd: 5, spent_usd: 0.42 });
     expect(read.body.lifecycle).toMatchObject({ state: "running", armed: true });
 
-    // Step 3: resume launches with the record's resume argument, on a token
+    // Step 3: resume launches with the resume argument of a record of contract
+    // 3 (one of the old contract starts no session, DCP-TC-093), on a token
     // that replaces the one the attach handout gave out.
     const handout = await request(app).post(`/demo/benches/${bench.id}/delivery/attach`).send({});
     expect(handout.status).toBe(201);
     const hashBefore = bench.deliveryTokenHash;
+    writeRecord(bench, v3Record());
     expect(hashBefore).toMatch(/^[0-9a-f]{64}$/);
     const resumed = await request(app).post(`/demo/benches/${bench.id}/delivery/resume`).send({});
     expect(resumed.status).toBe(202);
@@ -460,7 +476,7 @@ describe("One delivery session per bench", () => {
 
   it("resumes once the launched session has ended, and records the new session", async () => {
     const { bench } = await createSpecBench("launch");
-    writeRecord(bench, fixtureRecord());
+    writeRecord(bench, v3Record());
     hoisted.liveSessions.delete("session-1");
 
     const resumed = await request(app).post(`/demo/benches/${bench.id}/delivery/resume`).send({});
@@ -472,7 +488,7 @@ describe("One delivery session per bench", () => {
 
   it("launches one session when two resumes arrive together", async () => {
     const { bench } = await createSpecBench("attach");
-    writeRecord(bench, fixtureRecord());
+    writeRecord(bench, v3Record());
     const url = `/demo/benches/${bench.id}/delivery/resume`;
 
     const answers = await Promise.all([
@@ -1287,7 +1303,7 @@ describe("Decision mode at set-up", () => {
   it("SB-TC-079: a resume passes no decision mode, because the record holds the mode", async () => {
     const { bench } = await createWithDelivery({ mode: "launch", decisionMode: "auto" });
     if (!bench) throw new Error("bench not created");
-    writeRecord(bench, fixtureRecord());
+    writeRecord(bench, v3Record());
     hoisted.liveSessions.delete("session-1");
 
     const resumed = await request(app).post(`/demo/benches/${bench.id}/delivery/resume`).send({});
@@ -1362,7 +1378,7 @@ describe("Delivery agent at set-up", () => {
     hoisted.availableAgents.add("agent-two");
     const { bench } = await createWithDelivery({ mode: "launch", agentPluginId: "agent-two" });
     if (!bench) throw new Error("bench not created");
-    writeRecord(bench, fixtureRecord());
+    writeRecord(bench, v3Record());
     hoisted.liveSessions.delete("session-1");
 
     // The restart: the bench comes back from its persisted record only.
@@ -1378,8 +1394,8 @@ describe("Delivery agent at set-up", () => {
     expect(launches[1].agentPluginId).toBe("agent-two");
   });
 
-  // DCB-WU-008: the kernel and the model and effort chosen at set-up.
-  describe("the kernel, the model and the effort", () => {
+  // DCB-WU-008: the model and the effort chosen at set-up.
+  describe("the model and the effort", () => {
     beforeEach(() => {
       hoisted.availableAgents.add("agent-two");
       hoisted.agentManifests = [
@@ -1400,34 +1416,6 @@ describe("Delivery agent at set-up", () => {
 
     afterEach(() => {
       hoisted.agentManifests = [];
-    });
-
-    it("dcb_tc_110 a launch with no kernel stores the current kernel", async () => {
-      const { res, bench } = await createWithDelivery({ mode: "launch" });
-      expect(res.status).toBe(201);
-      expect(bench?.deliveryKernel).toBe("current");
-      expect(launches[0].kernel).toBe("current");
-    });
-
-    it("dcb_tc_110 a launch on the new core keeps the kernel across a restart", async () => {
-      const { res, bench } = await createWithDelivery({ mode: "launch", kernel: "next" });
-      expect(res.status).toBe(201);
-      expect(res.body.deliveryKernel).toBe("next");
-      expect(launches[0].kernel).toBe("next");
-      expect(lastPersisted(res.body.id)?.deliveryKernel).toBe("next");
-      if (!bench) throw new Error("bench not created");
-      hoisted.persisted = [state.toPersistedBench(bench)];
-      benchManager.dropProjectBenches("demo");
-      benchManager.initialize();
-      expect(benchManager.getBench("demo", bench.id)?.deliveryKernel).toBe("next");
-    });
-
-    it("answers a kernel of other with 400 INVALID_KERNEL and creates no bench", async () => {
-      const { res } = await createWithDelivery({ mode: "launch", kernel: "other" });
-      expect(res.status).toBe(400);
-      expect(res.body.code).toBe("INVALID_KERNEL");
-      expect(benchManager.getBenches("demo")).toEqual([]);
-      expect(launches).toHaveLength(0);
     });
 
     it("dcb_tc_112 answers a model that the agent does not declare with 400 INVALID_AGENT_PARAMS", async () => {
@@ -1459,14 +1447,12 @@ describe("Delivery agent at set-up", () => {
       expect(launches[1]).not.toHaveProperty("agentParams");
     });
 
-    it("attach keeps no kernel and no model", async () => {
+    it("attach keeps no model", async () => {
       const { res, bench } = await createWithDelivery({
         mode: "attach",
-        kernel: "next",
         agentParams: { model: "model-z" },
       });
       expect(res.status).toBe(201);
-      expect(bench).not.toHaveProperty("deliveryKernel");
       expect(bench).not.toHaveProperty("deliveryAgentParams");
     });
   });

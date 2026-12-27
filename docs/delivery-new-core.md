@@ -6,7 +6,7 @@ The tab reads one file, the record of the delivery, at `.specifications/<slug>/d
 
 The tab sends controls to the kernel too. It confirms the plan and a plan that a change of the spec proposes later, answers the decisions, talks with the agent, steers the delivery, adds a bug, promotes a finding, withdraws a directive, changes its open cap and its round limit, switches its mode, pauses, resumes and winds it down, accepts a changed ledger, and gives the final approval. See [Confirm the plan](#confirm-the-plan), [Decisions and the talk](#decisions-and-the-talk), [Control the delivery](#control-the-delivery) and [Accept a changed ledger](#accept-a-changed-ledger).
 
-The page follows a delivery in order: [choose the kernel at set-up](#choose-the-kernel-at-set-up), [confirm the plan](#confirm-the-plan), watch and [answer](#decisions-and-the-talk) while it runs, [merge each layer on the forge](#merge-on-the-forge), [steer and control](#control-the-delivery) it, and [give the final approval](#the-final-approval). [A first delivery, step by step](#a-first-delivery-step-by-step) puts the same steps in one list.
+The page follows a delivery in order: [set up the delivery](#set-up-a-delivery), [confirm the plan](#confirm-the-plan), watch and [answer](#decisions-and-the-talk) while it runs, [merge each layer on the forge](#merge-on-the-forge), [steer and control](#control-the-delivery) it, and [give the final approval](#the-final-approval). [A first delivery, step by step](#a-first-delivery-step-by-step) puts the same steps in one list.
 
 ## What you do and what Roubo does
 
@@ -14,40 +14,29 @@ The page follows a delivery in order: [choose the kernel at set-up](#choose-the-
 - **The kernel moves the work.** It reads the controls that the tab writes, and it writes the record that the tab reads. A control that the tab sent shows as [sent, applied or refused](#the-state-of-a-control).
 - **The Roubo API has no authentication.** The bench, project, component and tool routes, and the routes of the bench that write a delivery control, trust the machine: the server listens on `127.0.0.1` only, and each program on that machine can call a route, also one that writes a control. Do not expose the port of Roubo to a network that you do not trust. See [Authentication](./api.md#authentication).
 
-## Choose the kernel at set-up
+## Set up a delivery
 
-A delivery runs on a kernel. The **Set up Spec Bench** dialog offers two, in the mode **Launch a delivery**:
+The **Set up Spec Bench** dialog starts a delivery in the mode **Launch a delivery**. Each delivery runs with the skill `/product-dev:deliver-spec`, and the dialog offers no choice of a kernel. The launch prompt starts with that skill: `Use the skill /product-dev:deliver-spec to deliver the spec <slug>.`. A resume names the delivery too: `Use the skill /product-dev:deliver-spec to resume the delivery <id> of the spec <slug>.`.
 
-| Kernel in the dialog             | Skill in the launch prompt  |
-| -------------------------------- | --------------------------- |
-| **Current kernel** (the default) | `/product-dev:deliver-spec` |
-| **New delivery core**            | `/product-dev:deliver-next` |
+An earlier version of Roubo offered two kernels and stored the choice on the bench. A stored choice has no effect now: the bench loads, and its delivery starts with the same skill. The API ignores the field `kernel` of a set-up request.
 
-Each entry of the field **Delivery kernel** shows its skill after its name. The dialog does not show the launch prompt, so read the skill there. The launch prompt starts with that skill, such as `Use the skill /product-dev:deliver-next to deliver the spec <slug>.`. A resume names the delivery too: `Use the skill /product-dev:deliver-next to resume the delivery <id> of the spec <slug>.`. The mode **Attach to a record** has no kernel field.
+The dialog offers the **Model** and the **Effort** of the main session. Each shows only when the delivery agent declares it in its configuration schema, and its menu holds the values that the agent declares. A line under them says `For the main session only. This bench keeps the choice for each relaunch.`, and it adds that the models of the units come from the plan, and that you set them at the plan confirmation. The first entry of each menu keeps the setting of the project or of Roubo, and names it, such as `Project setting · <value>`, `Roubo setting · <value>` or `Agent default`. A choice reaches the agent as a setting of that launch, above the settings of the project and of Roubo. With no choice, the bench stores no key for the field. The bench keeps the choice, so a later relaunch starts with it. A value that the delivery agent does not declare is refused with `INVALID_AGENT_PARAMS` (status 400), and no bench is created.
 
-The dialog also offers the **Model** and the **Effort** of the main session. Each shows only when the delivery agent declares it in its configuration schema, and its menu holds the values that the agent declares. A line under them says `For the main session only. This bench keeps the choice for each relaunch.`, and with **New delivery core** it adds that the models of the units come from the plan, and that you set them at the plan confirmation. The first entry of each menu keeps the setting of the project or of Roubo, and names it, such as `Project setting · <value>`, `Roubo setting · <value>` or `Agent default`. A choice reaches the agent as a setting of that launch, above the settings of the project and of Roubo. With no choice, the bench stores no key for the field. The bench keeps the choice, so a later relaunch starts with it. A value that the delivery agent does not declare is refused with `INVALID_AGENT_PARAMS` (status 400), and no bench is created.
+### A record of the old contract
 
-### The way back to the old kernel
-
-The choice of the kernel holds while the bench has no record of a delivery. Once a record of a major that Roubo reads exists, its major version decides, and the stored kernel is not read:
-
-1. A record of contract 3 belongs to the new core. Each relaunch and each resume names `/product-dev:deliver-next`.
-2. A record of the old contract (major 1) belongs to the current kernel. Each relaunch and each resume names `/product-dev:deliver-spec`, and the tab is the old Delivery tab.
-3. A record of a major that Roubo does not read has no kernel here: a resume or a relaunch of it is refused. See [An unknown version](#an-unknown-version).
-
-To run a spec on the old kernel, set up the bench with **Current kernel**. It is the default, so a bench set up with no change to the field, and a bench from before the choice, runs on the old kernel. A new bench starts with the record that is committed for its spec, if there is one, and that record decides the kernel too. A delivery that already has a record of contract 3 does not change kernel: it continues on the new core, and the dialog of a relaunch offers no kernel.
+A bench whose record is of the old contract (major 1) shows the old Delivery tab. Roubo does not continue that delivery: **Resume** in that tab, and a resume through the API, are refused with `DELIVERY_OLD_CONTRACT` (status 409). A complete delivery is refused with `WRONG_LIFECYCLE_STATE`, and one whose session is still live with `DELIVERY_SESSION_LIVE`, as for a record of contract 3. A new bench still launches a delivery of a spec whose committed record is of the old contract.
 
 ## Contract versions
 
 Roubo reads two major versions of the record.
 
-| Record version                                  | What the Delivery tab shows                |
-| ----------------------------------------------- | ------------------------------------------ |
-| Major 1 (the old contract)                      | The old Delivery tab, unchanged            |
-| Major 3 (any `3.x.y`)                           | The tab that this page describes           |
-| Any other major, such as `2.0.0` or `4.0.0`     | The [version message](#an-unknown-version) |
-| No record file                                  | [The set-up](#a-bench-with-no-delivery)    |
-| No readable version, or a file that is not JSON | [The read error](#a-record-with-an-error)  |
+| Record version                                  | What the Delivery tab shows                                                  |
+| ----------------------------------------------- | ---------------------------------------------------------------------------- |
+| Major 1 (the old contract)                      | The old Delivery tab, which [does not resume](#a-record-of-the-old-contract) |
+| Major 3 (any `3.x.y`)                           | The tab that this page describes                                             |
+| Any other major, such as `2.0.0` or `4.0.0`     | The [version message](#an-unknown-version)                                   |
+| No record file                                  | [The set-up](#a-bench-with-no-delivery)                                      |
+| No readable version, or a file that is not JSON | [The read error](#a-record-with-an-error)                                    |
 
 Contract 3.1.0 adds the [adjustments](#adjustments) to the record, and three controls: `fix.add` (**Add a bug**), `finding.promote` (**Promote**) and `steering.withdraw` (**Withdraw**). A delivery whose record has contract 3.0.0 shows no adjustments and takes none of these three controls. Its header has no link **Adjustments**, its steer screen has no button **Withdraw**, and its strip has no item **A new plan waits for you**.
 
@@ -198,10 +187,10 @@ The line says where the host runs, and what the bench offers for it:
 
 A host outside Roubo is a plain terminal that hosts the delivery. Roubo cannot open its terminal, and a relaunch would start a second host, so the bench offers neither. A host whose session in Roubo ended offers neither while its signs of life are fresh, since they can be the last ones of that session or come from a host outside Roubo, and the bench cannot tell which. Once they are old, the host counts as stopped.
 
-**Start the host again** is a resume of the delivery on the kernel of its record, from the line and from the item **The host session stopped** in the strip. The item also has **Change model**, which opens the dialog of the model and the effort before the start. The bench runs one host session:
+**Start the host again** is a resume of the delivery, from the line and from the item **The host session stopped** in the strip. The item also has **Change model**, which opens the dialog of the model and the effort before the start. The bench runs one host session:
 
 - While the session of the bench is still live in Roubo, the button opens **A session of this delivery is still open** and starts nothing. The session can wait for a permission or show an error. **Open the terminal** takes you to it, and the delivery continues from its record once you end that session there.
-- Otherwise the host starts again, with the model and the effort that the bench keeps. When the agent plugin no longer declares the kept model or effort, the start is refused, and the bench opens **Start the host again** with the model and the effort menus. Choose a value, and the bench keeps it and starts the host. The dialog offers no kernel.
+- Otherwise the host starts again, with the model and the effort that the bench keeps. When the agent plugin no longer declares the kept model or effort, the start is refused, and the bench opens **Start the host again** with the model and the effort menus. Choose a value, and the bench keeps it and starts the host.
 - An error of the start shows in the strip, or in the line while the strip is not on the tab.
 
 ### The permission mode, the work and the waits
@@ -534,7 +523,7 @@ The form and the finding each show the control as sent, then as applied, or as r
 
 With this page alone, you can run a delivery from set-up to its end. Each step names the part of the page that holds the details.
 
-1. **Set up the bench.** Open **Set up Spec Bench**, choose the mode **Launch a delivery** and choose the **Specification**. Choose **New delivery core** in the field **Delivery kernel**, which then shows `/product-dev:deliver-next`, and press **Confirm**. When the dialog shows `A delivery record is already committed for this spec`, that record decides the kernel, not the field. See [Choose the kernel at set-up](#choose-the-kernel-at-set-up).
+1. **Set up the bench.** Open **Set up Spec Bench**, choose the mode **Launch a delivery** and choose the **Specification**. Press **Confirm**. See [Set up a delivery](#set-up-a-delivery).
 2. **Confirm the plan.** Once the record reaches the phase awaiting confirmation, press **Open delivery** on the card of the bench. The tab shows the plan. Read the estimates, the units and the permission mode, set the model and the effort of each unit that the plan leaves open, and press **Confirm the plan**. When the notice **The plan changed after you saw it** shows, read the new plan and press **Use the new plan** first. See [Confirm the plan](#confirm-the-plan).
 3. **Watch the delivery run.** The board shows each stack and the strip shows what needs you. Answer a decision in the rail or on its card, or talk with the agent. See [What needs you](#what-needs-you) and [Decisions and the talk](#decisions-and-the-talk).
 4. **Find why a unit waits.** Press **Dependencies** in the header, select the unit, and read **Needs** and **Needed by** in the bar. See [The dependency map](#the-dependency-map).
@@ -543,17 +532,6 @@ With this page alone, you can run a delivery from set-up to its end. Each step n
 7. **Accept a changed ledger.** When the strip shows the item **The ledger changed outside the kernel**, press **Review the change**, read each changed path with its value before and after, and press **Accept ledger** with its digest. The header then counts one more repair, such as `1 repair accepted`. When the dialog shows an error instead, correct or restore the ledger file: the dialog offers no accept until the kernel can read it. See [Accept a changed ledger](#accept-a-changed-ledger).
 8. **Start the host again.** When the line **Main session** reads `Stopped` and the strip shows the item **The host session stopped**, press **Start the host again**. When the dialog says **A session of this delivery is still open**, open its terminal and end that session first, with the **X** that shows when you point at the tab of the session. Then press the button again. The delivery continues from its record. See [The host session](#the-host-session).
 9. **Give the final approval.** Repeat step 5 until each layer is merged. When each gate has passed, press **Give the final approval**. See [The final approval](#the-final-approval).
-
-### The way back, step by step
-
-1. When the bench is set up already, check that it has no record of a delivery. A bench with a record of contract 3 continues on the new core, and its dialog offers no kernel. The kernel is chosen only at set-up, so a bench with no record that was set up with **New delivery core** stays on it: for the old kernel, clear that bench and set up a new one.
-2. Open **Set up Spec Bench**, choose the mode **Launch a delivery** and choose the **Specification**. When the dialog then shows `A delivery record is already committed for this spec`, the new bench starts with that record, and the record decides the kernel, not the field. With a committed record of contract 3, the way back is not open. The line does not name the contract: the file `delivery-observation.json` in the folder of the spec has the key `contract` in a record of contract 3 only. See [Contract versions](#contract-versions).
-3. Leave the field **Delivery kernel** on **Current kernel**, or choose it. It is the default.
-4. Check that the field shows `/product-dev:deliver-spec` after the name of the kernel, and press **Confirm**. The delivery starts with the launch prompt `Use the skill /product-dev:deliver-spec to deliver the spec <slug>.`, which the dialog does not show.
-5. Once the kernel has written its record, press **Open delivery** on the card of the bench. The tab is the old Delivery tab.
-6. To wind the delivery down, press **Cost, health and controls** in that tab, then **Wind down**, and then **Confirm wind down**. Wait until the tab shows the state `wound_down`. To start the session again after a wind-down, or after it ended, press **Resume** in the same place. **Resume** is disabled while a session of the delivery is live: open the terminal of the bench and end that session first, with the **X** that shows when you point at the tab of the session. Each relaunch and each resume of a record of the old contract names `/product-dev:deliver-spec`, and the tab stays the old Delivery tab.
-
-See [The way back to the old kernel](#the-way-back-to-the-old-kernel) for the rule that decides the kernel of a bench.
 
 ## Open each screen from a fixture record
 

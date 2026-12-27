@@ -75,8 +75,8 @@ export function sendLaunchFailed(res: Response, err: unknown): void {
 }
 
 /**
- * Starts the host session of the delivery of the record with the skill of the
- * new core, to resume it (DCB-WU-008). Answers the id of the session, or
+ * Starts the host session of the delivery of the record, to resume it
+ * (DCB-WU-008). Answers the id of the session, or
  * undefined once a refusal is sent. It starts no session while the session of
  * the bench is live.
  */
@@ -94,10 +94,7 @@ export async function startV3Host(
   await benchManager.whenWorkspaceProvisioned(bench.projectId, bench.id);
   await whenDeliveryBound(bench.projectId, bench.id);
   try {
-    const launched = await launchDeliverySession(bench, {
-      resume: record.delivery_id,
-      kernel: "next",
-    });
+    const launched = await launchDeliverySession(bench, { resume: record.delivery_id });
     return { sessionId: launched.sessionId };
   } catch (err) {
     if (err instanceof DeliveryLaunchBlockedError) {
