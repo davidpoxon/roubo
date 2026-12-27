@@ -1,0 +1,26 @@
+# The lantern-2 project of the HR-TC-026 journey, which copies this folder to
+# ~/Developer/lantern-2 of the server under test. Its issues are those of the
+# `cut-list-refresh` scenario of the stub plugin.
+project:
+  name: lantern-2
+  displayName: Lantern 2
+  type: web
+  repo: acme/widgets
+layout:
+  type: single-repo
+components:
+  app:
+    plugin:
+      id: process
+    config:
+      command: "echo noop"
+ports:
+  app:
+    base: 39700
+benches:
+  max: 1
+integration:
+  plugin: e2e-stub
+  sources:
+    Repository:
+      - "acme/widgets"
