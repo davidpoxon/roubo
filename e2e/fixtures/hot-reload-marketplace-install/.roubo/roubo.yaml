@@ -1,0 +1,22 @@
+# The lantern project of the HR-TC-011 journey, which commits this file to its
+# fixture project beside the compose file of the database. Its one component
+# binds the `database` plugin before that plugin is installed.
+project:
+  name: lantern
+  displayName: Lantern
+  type: web
+layout:
+  type: single-repo
+components:
+  database:
+    plugin:
+      id: database
+    config:
+      composeFile: docker-compose.yml
+      service: db
+ports:
+  database:
+    # A range of its own: the other worker can hold the range of another journey.
+    base: 39800
+benches:
+  max: 1
