@@ -35,7 +35,7 @@ beforeEach(() => {
   live.addBench({ id: 1, projectId: "lantern", branch: "bench-1", workspacePath: workspace });
 });
 
-describe("Clear of a bench whose project moved", () => {
+describe("Clear of a bench by the repository of its workspace", () => {
   it("removes the workspace and the branch after the folder of the project was renamed", async () => {
     const moved = path.join(live.dir, "lantern-moved");
     fs.renameSync(repo, moved);
@@ -79,6 +79,16 @@ describe("Clear of a bench whose project moved", () => {
 
     expect(fs.existsSync(workspace)).toBe(false);
     expect(branches(clone)).toEqual(["bench-1", "main"]);
+  });
+
+  it("deletes the branch when a removal that failed part-way left only the workspace", async () => {
+    fs.rmSync(path.join(repo, ".git", "worktrees"), { recursive: true });
+
+    benchManager.teardownBench("lantern", 1);
+    await cleared("lantern", 1);
+
+    expect(fs.existsSync(workspace)).toBe(false);
+    expect(branches(repo)).toEqual(["main"]);
   });
 
   it("keeps the bench stale when the Clear fails", async () => {

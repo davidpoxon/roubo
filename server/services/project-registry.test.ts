@@ -399,6 +399,27 @@ describe("applyProjectsFileEdit project set (HR-FR-014)", () => {
     },
   );
 
+  it("rejects a roubo.yaml that lands later with the name of another project", async () => {
+    mockedParseConfig.mockReturnValueOnce({ valid: false, errors: ["roubo.yaml not found"] });
+    await registryModule.applyProjectsFileEdit({
+      projects: [
+        { id: "lantern", repoPath: "/repos/lantern" },
+        { id: "lantern-2", repoPath: "/repos/lantern-2" },
+      ],
+    });
+    const config = makeConfig();
+    mockedParseConfig.mockReturnValueOnce({
+      valid: true,
+      config: { ...config, project: { ...config.project, name: "lantern" } },
+    });
+
+    expect(registryModule.applyConfig("lantern-2")).toMatchObject({
+      outcome: "rejected",
+      error: { first: "project.name: project lantern has the name lantern" },
+    });
+    expect(registryModule.getProject("lantern-2")?.configValid).toBe(false);
+  });
+
   it("rejects the whole file when an added project's ports overlap another's", async () => {
     mockedCheckPortConflicts.mockImplementation((project) =>
       project.id === "lantern-2" ? ["Port conflict: lantern-2.web overlaps with lantern.web"] : [],

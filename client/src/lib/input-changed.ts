@@ -86,6 +86,7 @@ export const PROJECT_SET_QUERY_KEYS: readonly QueryKey[] = [
   ["jig-default"],
   ["jigs"],
   ["project-agents"],
+  ["agent-presets"],
 ];
 
 /** The plugin whose credential slot a token put in auth.json goes into. */

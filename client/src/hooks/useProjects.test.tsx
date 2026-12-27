@@ -94,6 +94,7 @@ describe("a change of the project set", () => {
     ["issue-type-mappings", "lantern"],
     ["integration-fields", "lantern"],
     ["project-agents", "lantern"],
+    ["agent-presets", "lantern"],
     ["filter-facets", "lantern", "github-com"],
   ];
 

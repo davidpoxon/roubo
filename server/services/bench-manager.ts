@@ -951,9 +951,11 @@ async function owningRepository(
 ): Promise<string | undefined> {
   const admin = linkedAdminDir(workspacePath);
   if (!admin) return projectPath;
+  const commonDir = path.dirname(path.dirname(admin.dir));
+  // Also when the admin dir is gone: a removal by git that failed part-way
+  // deletes it and leaves the workspace.
+  if (commonDir === canonicalPath(path.join(projectPath, ".git"))) return projectPath;
   if (admin.exists) {
-    const commonDir = path.dirname(path.dirname(admin.dir));
-    if (commonDir === canonicalPath(path.join(projectPath, ".git"))) return projectPath;
     // The link names an admin dir of another workspace: git decides, as before.
     if (findAdminDir(commonDir, workspacePath) !== admin.dir) return projectPath;
     return path.basename(commonDir) === ".git" ? path.dirname(commonDir) : commonDir;

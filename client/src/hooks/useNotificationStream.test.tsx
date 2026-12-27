@@ -588,6 +588,7 @@ describe("useNotificationStream", () => {
           ["jig-default"],
           ["jigs"],
           ["project-agents"],
+          ["agent-presets"],
         ],
       ],
       ["bench-state", { surface: "bench", input: "state.json" }, [["benches"], ["bench", "p1", 4]]],

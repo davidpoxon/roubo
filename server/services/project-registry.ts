@@ -746,7 +746,20 @@ export function applyConfig(projectId: string): ConfigApplyResult {
   } else {
     const others = Array.from(projects.values()).filter((p) => p.id !== projectId);
     const conflicts = checkPortConflicts({ id: projectId, config: result.config }, others);
-    if (conflicts.length > 0) {
+    // The workspaces are in a folder of the project name, so a name that another
+    // project has would put the benches of both in one folder.
+    const name = result.config.project.name;
+    const sameName =
+      name === current.config?.project.name
+        ? undefined
+        : others.find((p) => p.id === name || p.config?.project.name === name);
+    if (sameName) {
+      const message = `project.name: project ${sameName.id} has the name ${name}`;
+      rejected = {
+        first: message,
+        record: { ...base, config: undefined, configValid: false, configError: message },
+      };
+    } else if (conflicts.length > 0) {
       rejected = {
         first: firstErrorLine(`Port conflicts detected: ${conflicts[0]}`),
         record: {
