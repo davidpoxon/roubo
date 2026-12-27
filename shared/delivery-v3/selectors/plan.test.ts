@@ -649,7 +649,7 @@ describe("the estimates of a plan of contract 3.2.0", () => {
 
   it("counts the units that are not in the ranges, and names each model with no price", () => {
     const { plan, stacks } = estimated();
-    const none = { est_minutes: null, est_minutes_low: null, est_minutes_high: null };
+    const none = { est_minutes: 0, est_minutes_low: null, est_minutes_high: null };
     const model = selectPlan({
       stacks,
       plan: {

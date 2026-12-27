@@ -1,0 +1,32 @@
+{
+  "contract": "3.2.0",
+  "delivery_id": "demo-delivery-3",
+  "seq": 45,
+  "at": "2026-12-15T09:40:00Z",
+  "kind": "decision.raised",
+  "subject": "D-2",
+  "data": {
+    "id": "D-2",
+    "kind": "gate_case",
+    "unit": "WU-002",
+    "case": "DCP-TC-013",
+    "question": "Does the built screen agree with the prototype?",
+    "options": [],
+    "default": null,
+    "evidence": null,
+    "significant": true,
+    "class": "visual",
+    "images": {
+      "built": "images/dispatch-7/DCP-TC-013-built.png",
+      "prototype": null
+    },
+    "status": "raised",
+    "answer": null,
+    "rationale": null,
+    "affected_units": ["WU-002"],
+    "by": null,
+    "note": null,
+    "raised_at": "2026-12-15T09:36:00Z",
+    "resolved_at": null
+  }
+}

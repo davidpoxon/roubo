@@ -18,9 +18,9 @@ export function hasRanges(plan: DeliveryV3Plan): boolean {
 /** The cost range of the plan, or null when no unit of the plan has a price. */
 export function planCostRange(plan: DeliveryV3Plan): EstimateValues | null {
   // A total of zero while a model has no price is no cost of zero: each unit
-  // of the plan runs on such a model.
-  const noCost =
-    (plan.unpriced_models ?? []).length > 0 && (plan.est_cost_usd_high ?? plan.est_cost_usd) === 0;
+  // of the plan runs on such a model. A high value of null is no zero: it says
+  // that the total is not known, and the plan can hold a forecast all the same.
+  const noCost = (plan.unpriced_models ?? []).length > 0 && plan.est_cost_usd_high === 0;
   return noCost
     ? null
     : { low: plan.est_cost_usd_low, mid: plan.est_cost_usd, high: plan.est_cost_usd_high };

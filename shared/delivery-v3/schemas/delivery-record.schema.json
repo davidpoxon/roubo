@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://roubo.dev/schema/delivery-record/v3.1.0.json",
-  "title": "The record of a delivery, contract 3.1.0",
-  "description": "The file <spec>/delivery-observation.json. seq is the number of the last event that the record covers. Each entry of $defs is also the data of an event: see delivery-event.schema.json. Each closed list holds the values of the ledger model dc/2 only. Contract 3.1.0 adds adjustments and withdrawn_at of a directive to 3.0.0, and nothing else: a record without them, with the contract 3.0.0, is a record of 3.0.0.",
+  "$id": "https://roubo.dev/schema/delivery-record/v3.2.0.json",
+  "title": "The record of a delivery, contract 3.2.0",
+  "description": "The file <spec>/delivery-observation.json. seq is the number of the last event that the record covers. Each entry of $defs is also the data of an event: see delivery-event.schema.json. Each closed list holds the values of the ledger model dc/2 only. Contract 3.1.0 adds adjustments and withdrawn_at of a directive to 3.0.0, and nothing else: a record without them, with the contract 3.0.0, is a record of 3.0.0. Contract 3.2.0 adds the low and the high value of each estimate, fix_cost, operator_wait, forecast, forecast_two_thirds, ledgers_used and unpriced_models of the plan, size and staffed_by of a unit of the plan, operator_wait_minutes of timings, changed_paths of a unit, and class and images of a decision. A record without them, with the contract 3.1.0, is a record of 3.1.0. A low or a high value is null when the estimate is not known, and the key of 3.1.0 beside it holds the middle value. The estimates hold neither fix_cost nor operator_wait.",
   "type": "object",
   "properties": {
-    "contract": {"const": "3.1.0"},
+    "contract": {"const": "3.2.0"},
     "delivery_id": {"$ref": "#/$defs/id"},
     "spec_slug": {"$ref": "#/$defs/id"},
     "seq": {"$ref": "#/$defs/count"},
@@ -39,8 +39,20 @@
         "confirmed": {"type": "boolean"},
         "parallel_limit": {"type": "integer", "minimum": 1},
         "est_cost_usd": {"$ref": "#/$defs/amount"},
+        "est_cost_usd_low": {"$ref": "#/$defs/amount_or_null"},
+        "est_cost_usd_high": {"$ref": "#/$defs/amount_or_null"},
         "est_minutes": {"$ref": "#/$defs/amount"},
+        "est_minutes_low": {"$ref": "#/$defs/amount_or_null"},
+        "est_minutes_high": {"$ref": "#/$defs/amount_or_null"},
         "est_run_minutes": {"$ref": "#/$defs/amount_or_null"},
+        "est_run_minutes_low": {"$ref": "#/$defs/amount_or_null"},
+        "est_run_minutes_high": {"$ref": "#/$defs/amount_or_null"},
+        "fix_cost": {"$ref": "#/$defs/range_or_null"},
+        "operator_wait": {"$ref": "#/$defs/range_or_null"},
+        "forecast": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/forecast"}]},
+        "forecast_two_thirds": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/forecast_in_total"}]},
+        "ledgers_used": {"$ref": "#/$defs/count"},
+        "unpriced_models": {"$ref": "#/$defs/ids"},
         "roles": {
           "type": "object",
           "additionalProperties": {
@@ -55,8 +67,10 @@
         },
         "units": {"type": "array", "items": {"$ref": "#/$defs/plan_unit"}}
       },
-      "required": ["hash", "confirmed", "parallel_limit", "est_cost_usd", "est_minutes", "est_run_minutes", "roles",
-                   "units"],
+      "required": ["hash", "confirmed", "parallel_limit", "est_cost_usd", "est_cost_usd_low", "est_cost_usd_high",
+                   "est_minutes", "est_minutes_low", "est_minutes_high", "est_run_minutes", "est_run_minutes_low",
+                   "est_run_minutes_high", "fix_cost", "operator_wait", "forecast", "ledgers_used", "unpriced_models",
+                   "roles", "units"],
       "additionalProperties": false
     },
     "settings": {"$ref": "#/$defs/settings"},
@@ -87,7 +101,8 @@
         "median_minutes_to_merged": {"$ref": "#/$defs/amount_or_null"},
         "run_started_at": {"$ref": "#/$defs/time_or_null"},
         "run_ended_at": {"$ref": "#/$defs/time_or_null"},
-        "est_remaining_run_minutes": {"$ref": "#/$defs/amount_or_null"}
+        "est_remaining_run_minutes": {"$ref": "#/$defs/amount_or_null"},
+        "operator_wait_minutes": {"$ref": "#/$defs/amount_or_null"}
       },
       "required": ["idle_share", "median_minutes_to_merged", "run_started_at", "run_ended_at",
                    "est_remaining_run_minutes"],
@@ -106,6 +121,39 @@
     "count": {"type": "integer", "minimum": 0},
     "amount": {"type": "number", "minimum": 0},
     "amount_or_null": {"anyOf": [{"type": "null"}, {"type": "number", "minimum": 0}]},
+    "range": {
+      "type": "object",
+      "properties": {
+        "low": {"$ref": "#/$defs/amount_or_null"},
+        "mid": {"$ref": "#/$defs/amount_or_null"},
+        "high": {"$ref": "#/$defs/amount_or_null"}
+      },
+      "required": ["low", "mid", "high"],
+      "additionalProperties": false
+    },
+    "range_or_null": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/range"}]},
+    "forecast": {
+      "type": "object",
+      "properties": {
+        "cost_left": {"$ref": "#/$defs/range_or_null"},
+        "active_minutes_left": {"$ref": "#/$defs/range_or_null"},
+        "units_ended": {"$ref": "#/$defs/count"},
+        "at": {"$ref": "#/$defs/time"}
+      },
+      "required": ["cost_left", "active_minutes_left", "units_ended", "at"],
+      "additionalProperties": false
+    },
+    "forecast_in_total": {
+      "type": "object",
+      "properties": {
+        "cost": {"$ref": "#/$defs/range_or_null"},
+        "active_minutes": {"$ref": "#/$defs/range_or_null"},
+        "units_ended": {"$ref": "#/$defs/count"},
+        "at": {"$ref": "#/$defs/time"}
+      },
+      "required": ["cost", "active_minutes", "units_ended", "at"],
+      "additionalProperties": false
+    },
     "time": {"type": "string", "format": "date-time"},
     "time_or_null": {"anyOf": [{"type": "null"}, {"type": "string", "format": "date-time"}]},
     "source": {"enum": ["bench", "session"]},
@@ -133,6 +181,7 @@
     "decision_status": {"enum": ["raised", "answered", "taken", "overturned", "withdrawn"]},
     "author": {"enum": ["operator", "agent", "judge"]},
     "speaker": {"enum": ["operator", "agent"]},
+    "staffed_by": {"enum": ["table", "operator"]},
     "pr": {
       "type": "object",
       "properties": {
@@ -176,11 +225,18 @@
         "role": {"$ref": "#/$defs/id_or_null"},
         "model": {"$ref": "#/$defs/id_or_null"},
         "effort": {"$ref": "#/$defs/id_or_null"},
+        "size": {"$ref": "#/$defs/id_or_null"},
+        "staffed_by": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/staffed_by"}]},
         "est_cost_usd": {"$ref": "#/$defs/amount"},
-        "est_minutes": {"$ref": "#/$defs/amount"}
+        "est_cost_usd_low": {"$ref": "#/$defs/amount_or_null"},
+        "est_cost_usd_high": {"$ref": "#/$defs/amount_or_null"},
+        "est_minutes": {"$ref": "#/$defs/amount"},
+        "est_minutes_low": {"$ref": "#/$defs/amount_or_null"},
+        "est_minutes_high": {"$ref": "#/$defs/amount_or_null"}
       },
-      "required": ["id", "title", "kind", "repo", "stack", "depends_on", "role", "model", "effort", "est_cost_usd",
-                   "est_minutes"],
+      "required": ["id", "title", "kind", "repo", "stack", "depends_on", "role", "model", "effort", "size",
+                   "staffed_by", "est_cost_usd", "est_cost_usd_low", "est_cost_usd_high", "est_minutes",
+                   "est_minutes_low", "est_minutes_high"],
       "additionalProperties": false
     },
     "layer": {
@@ -335,7 +391,8 @@
           },
           "required": ["agent", "checks", "operator_merge", "kernel", "other_wait"],
           "additionalProperties": false
-        }
+        },
+        "changed_paths": {"$ref": "#/$defs/ids"}
       },
       "required": ["id", "status", "attempt", "rounds", "head", "pr", "checks", "wait", "cost_usd", "phase_times"],
       "additionalProperties": false
@@ -364,6 +421,8 @@
         "default": {"$ref": "#/$defs/text_or_null"},
         "evidence": {"$ref": "#/$defs/text_or_null"},
         "significant": {"type": "boolean"},
+        "class": {"$ref": "#/$defs/id_or_null"},
+        "images": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/images"}]},
         "status": {"$ref": "#/$defs/decision_status"},
         "answer": {"$ref": "#/$defs/text_or_null"},
         "rationale": {"$ref": "#/$defs/text_or_null"},
@@ -375,6 +434,16 @@
       },
       "required": ["id", "kind", "unit", "case", "question", "options", "default", "evidence", "significant",
                    "status", "answer", "rationale", "affected_units", "by", "note", "raised_at", "resolved_at"],
+      "additionalProperties": false
+    },
+    "images": {
+      "type": "object",
+      "properties": {
+        "built": {"$ref": "#/$defs/id_or_null"},
+        "prototype": {"$ref": "#/$defs/id_or_null"},
+        "reason": {"$ref": "#/$defs/text_or_null"}
+      },
+      "required": ["built", "prototype", "reason"],
       "additionalProperties": false
     },
     "refused": {

@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { V3_WAIT_REASONS, parseDeliveryV3Record, type DeliveryV3Record } from "../contract";
 import { MOVE_TEXT, WAIT_REASON_TEXT, selectBoard, waitLine, type BoardModel } from "./board";
 import { at } from "../../test/items.js";
-import { v3Layer, v3RecordWithStacks } from "../../test/delivery-v3.js";
+import { screenView, v3Layer, v3RecordWithStacks } from "../../test/delivery-v3.js";
 
 const RECORD = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -92,6 +92,8 @@ describe("selectBoard", () => {
     };
     raw.contract = "3.4.0";
     raw.adjustments = [];
+    // The plan with the keys that a record from 3.2.0 on must have.
+    raw.plan = { ...screenView("run-time").record.plan };
     raw.later_field = { any: "value" };
     raw.host.later_field = 1;
     raw.plan.later_field = true;

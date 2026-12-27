@@ -67,7 +67,15 @@ function withRanges(record: DeliveryV3Record): DeliveryV3Record["plan"] {
       coder: { model: "model-a", effort: "medium" },
       verifier: { model: "model-b", effort: "high" },
     },
-    units: record.plan.units.map((unit) => ({ ...unit, size: "medium", staffed_by: "table" })),
+    units: record.plan.units.map((unit) => ({
+      ...unit,
+      size: "medium",
+      staffed_by: "table",
+      est_cost_usd_low: unit.est_cost_usd / 2,
+      est_cost_usd_high: unit.est_cost_usd * 2,
+      est_minutes_low: unit.est_minutes / 2,
+      est_minutes_high: unit.est_minutes * 2,
+    })),
   };
 }
 
@@ -185,7 +193,12 @@ test("DCP-TC-021 follow the estimates from the plan to the complete delivery", a
       plan: {
         ...plan,
         confirmed: true,
-        forecast_two_thirds: { cost: range(41, 48, 57), active_minutes: range(270, 320, 390) },
+        forecast_two_thirds: {
+          cost: range(41, 48, 57),
+          active_minutes: range(270, 320, 390),
+          units_ended: 2,
+          at: minutesBefore(complete.updated_at, 120),
+        },
       },
       cost: { ...complete.cost, spent_usd: 47.2, soft_budget_usd: 60 },
       timings: {
