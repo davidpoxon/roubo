@@ -33,7 +33,6 @@ import { planCostRange, planRunTimeRange } from "./forecast";
 import {
   NOT_KNOWN,
   isKnown,
-  middleOf,
   timeRangeText,
   usdRangeText,
   waitText,
@@ -173,9 +172,16 @@ function isUnpriced(plan: DeliveryV3Plan, unit: DeliveryV3PlanUnit): boolean {
   return model !== null && (plan.unpriced_models ?? []).includes(model);
 }
 
-/** The estimate of the cost of a unit as one value, or null when it is not known. */
-export function unitCostEstimate(plan: DeliveryV3Plan, unit: DeliveryV3PlanUnit): number | null {
-  return isUnpriced(plan, unit) ? null : middleOf(costOf(unit));
+/**
+ * The estimate of the cost of a unit, as the plan confirmation writes it: the
+ * rough range of contract 3.2.0 (`USD 5 to 14`), or the one value of an older
+ * plan with no currency (`2.50`), because it stands behind the cost so far. Null
+ * when the plan does not know it, or the model of the unit has no price.
+ */
+export function unitCostEstimate(plan: DeliveryV3Plan, unit: DeliveryV3PlanUnit): string | null {
+  const cost = costOf(unit);
+  if (isUnpriced(plan, unit) || !isKnown(cost)) return null;
+  return usdRangeText(cost, (amount) => amount.toFixed(2));
 }
 
 function unitModel(plan: DeliveryV3Plan, unit: DeliveryV3PlanUnit): PlanUnitModel {

@@ -27,11 +27,6 @@ function boundsOf(values: EstimateValues | null | undefined): [number, number] |
   return low === null || high === null ? null : [low, high];
 }
 
-/** The middle value of an estimate, or null when the estimate is not known. */
-export function middleOf(values: EstimateValues): number | null {
-  return isKnown(values) ? (values.mid ?? null) : null;
-}
-
 /** Whether the estimate has a value to show. */
 export function isKnown(values: EstimateValues | null | undefined): boolean {
   return boundsOf(values) !== null;
