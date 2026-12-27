@@ -109,6 +109,7 @@ vi.mock("./services/migrate.js", () => ({
 }));
 
 import * as benchManager from "./services/bench-manager.js";
+import { freshly } from "./test/modules.js";
 import { startServer } from "./index.js";
 import { allowConsole } from "../shared/test/console.js";
 
@@ -202,10 +203,9 @@ describe("startServer", { concurrent: false }, () => {
     vi.stubEnv("ROUBO_PRODUCTION", "1");
     vi.stubEnv("ROUBO_E2E_PACKAGED", "1");
     const userInfo = vi.spyOn(os, "userInfo").mockReturnValue(account());
-    // The server finds its state directory when it loads.
-    vi.resetModules();
     try {
-      const { getRouboDir } = await import("./services/state.js");
+      // The server finds its state directory when it loads.
+      const { getRouboDir } = await freshly(() => import("./services/state.js"));
       expect(getRouboDir()).toBe(path.join(os.homedir(), ".roubo"));
       const packaged = await import("./index.js");
       await expect(packaged.startServer({ port: 0 })).rejects.toThrow(
