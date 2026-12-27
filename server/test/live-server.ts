@@ -8,12 +8,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach } from "vitest";
-import { stringify } from "yaml";
 import { allowConsole } from "../../shared/test/console.js";
 import { startServer, type ServerHandle } from "../index.js";
 import * as credentialStore from "../services/credential-store.js";
 import { getRouboDir } from "../services/state.js";
-import { makeConfig } from "./fixtures.js";
+import { writeConfig } from "./live-projects.js";
 
 export interface LiveServer {
   /** The address of the server. */
@@ -33,9 +32,7 @@ export const configFile = (id: string): string =>
 
 /** Write the folder of a project, and answer its entry in `projects.json`. */
 export function writeProject(id: string, base = 41_000): { id: string; repoPath: string } {
-  fs.mkdirSync(path.dirname(configFile(id)), { recursive: true });
-  const { project, ...rest } = makeConfig({ ports: { frontend: { base } } });
-  fs.writeFileSync(configFile(id), stringify({ project: { ...project, name: id }, ...rest }));
+  writeConfig(projectFolder(id), id, { ports: { frontend: { base } } });
   return { id, repoPath: projectFolder(id) };
 }
 

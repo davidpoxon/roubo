@@ -42,7 +42,8 @@ function clear(): void {
   benchManager.__test.reloadFromState();
 }
 
-function writeConfig(repoPath: string, id: string, config: Partial<RouboConfig>): void {
+/** Write a `roubo.yaml` in this repository. The name of its project is `id`. */
+export function writeConfig(repoPath: string, id: string, config: Partial<RouboConfig>): void {
   const { project, ...rest } = makeConfig(config);
   fs.mkdirSync(path.join(repoPath, ".roubo"), { recursive: true });
   fs.writeFileSync(

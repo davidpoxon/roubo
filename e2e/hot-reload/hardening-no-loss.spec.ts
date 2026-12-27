@@ -69,22 +69,17 @@ class TerminalView {
   }
 }
 
-/** Open the terminal, and answer the process id that its shell gives for itself. */
+/**
+ * Open the terminal, wait for its scrollback, and answer the process id that its
+ * shell gives for itself.
+ */
 async function shellPid(baseURL: string, sessionId: string, question: string): Promise<string> {
   const view = await TerminalView.open(baseURL, sessionId);
   try {
+    await view.shows(new RegExp(MARK));
     // The shell puts the parts together, so the typed line does not match.
     view.type(`echo ${question}"="$$"."`);
     return (await view.shows(new RegExp(`${question}=(\\d+)\\.`)))[1];
-  } finally {
-    view.close();
-  }
-}
-
-async function scrollbackHasMark(baseURL: string, sessionId: string): Promise<void> {
-  const view = await TerminalView.open(baseURL, sessionId);
-  try {
-    await view.shows(new RegExp(MARK));
   } finally {
     view.close();
   }
@@ -149,7 +144,12 @@ test("HR-TC-039: a change of each input keeps the terminal, the agent session an
   const terminal = await openSession(request, benchId, {});
   const agent = await openSession(request, benchId, { agentPluginId: CLAUDE_PLUGIN_ID });
 
-  /** Each of the three, as it is now. */
+  const first = await TerminalView.open(baseURL, terminal);
+  first.type(`echo ${MARK}`);
+  await first.shows(new RegExp(MARK));
+  first.close();
+
+  /** Each of the three, as it is now. The terminal also has its scrollback. */
   async function live(question: string) {
     const bench = (await readBenches(request, PROJECT_ID)).find(({ id }) => id === benchId);
     const web = bench?.components.web;
@@ -169,10 +169,6 @@ test("HR-TC-039: a change of each input keeps the terminal, the agent session an
     ].sort(byId),
     web: { status: "running", runs: true },
   });
-  const first = await TerminalView.open(baseURL, terminal);
-  first.type(`echo ${MARK}`);
-  await first.shows(new RegExp(MARK));
-  first.close();
   await openPage(page, `/projects/${PROJECT_ID}/benches/${benchId}`);
 
   for (const surface of SURFACES) {
@@ -183,7 +179,6 @@ test("HR-TC-039: a change of each input keeps the terminal, the agent session an
       expect(await live(`after-${surface.name}`), `after a change of ${surface.name}`).toEqual(
         before,
       );
-      await scrollbackHasMark(baseURL, terminal);
     });
   }
 });
