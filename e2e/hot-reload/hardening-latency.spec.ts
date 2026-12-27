@@ -36,9 +36,14 @@ test(
           const notice = noticesOf(page, surface.notice(n));
           const start = performance.now();
           surface.save(n, configFile);
-          await expect(notice, `the notice of save ${n} of ${surface.name}`).toBeVisible({
-            timeout: 15_000,
-          });
+          // `toBeVisible` looks again after up to 500 ms, which would count as latency.
+          await expect
+            .poll(() => notice.isVisible(), {
+              message: `the notice of save ${n} of ${surface.name}`,
+              intervals: [20],
+              timeout: 15_000,
+            })
+            .toBe(true);
           times.push(performance.now() - start);
           // The next save has the same words, so its notice must be the only one.
           await notice.getByRole("button", { name: "Dismiss" }).click();
