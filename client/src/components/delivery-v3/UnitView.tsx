@@ -191,7 +191,7 @@ function stackText(facts: UnitFacts): string {
 function costText(facts: UnitFacts): string {
   if (facts.costUsd === null) return "no cost in the record";
   const cost = `USD ${facts.costUsd.toFixed(2)}`;
-  return facts.estCostUsd === null ? cost : `${cost} of ${facts.estCostUsd.toFixed(2)}`;
+  return facts.estCostText === null ? cost : `${cost} of ${facts.estCostText}`;
 }
 
 function UnitPanel({ facts }: { facts: UnitFacts }) {

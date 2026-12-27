@@ -333,7 +333,7 @@ A ready layer that does not stand on the trunk names each layer under it that ha
 
 Press the title of a layer to open its unit. A layer that can merge opens [its merge](#merge-on-the-forge) instead, and **Timeline of the unit** there opens the unit view. The back button and the id and title of the unit stand above two columns. The first column is the timeline: the events of the unit that the bench holds, newest first, each with its local time, a word for its kind and a sentence. The second column has three panels:
 
-- **Unit**: the facts of the unit from the record. They are State, Waits for, Owes, Stack, Agent, Cost, Needs and Needed by, in this order. Agent is the model and the effort of the unit, such as `model-a, medium`.
+- **Unit**: the facts of the unit from the record. They are State, Waits for, Owes, Stack, Agent, Cost, Needs and Needed by, in this order. Agent is the model and the effort of the unit, such as `model-a, medium`. Cost is the cost so far and the estimate of the plan, as the rough range that the [plan confirmation](#confirm-the-plan) shows, such as `USD 3.10 of USD 5 to 14`. A plan of contract 3.0.0 or 3.1.0 has one value, such as `USD 0.80 of 2.50`. When the plan does not know the estimate, the cost stands alone.
 - **Rounds**: the rounds of the unit against the round limit, with the result of each round that the timeline names.
 - **Layer**: the layer of the unit, the layers that must merge first, its attempt, its checks and the forge facts of its layer. For a layer that can merge, the panel also shows the wait for the merge, the note to merge one layer at a time and the button **Merge on GitHub**.
 

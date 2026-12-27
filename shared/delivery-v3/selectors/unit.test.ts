@@ -68,11 +68,11 @@ describe("selectUnitFacts", () => {
 
 describe("the estimate of the cost of a unit", () => {
   const estimateIn = (record: DeliveryV3Record) =>
-    selectUnitFacts(record, "WU-002", NOW).estCostUsd;
+    selectUnitFacts(record, "WU-002", NOW).estCostText;
 
-  it("is the one value of a plan before contract 3.2.0, and the middle value from it on", () => {
-    expect(estimateIn(deliveryV3Record())).toBe(2.5);
-    expect(estimateIn(screenView("plan").record)).toBe(8.9);
+  it("is the one value of a plan before contract 3.2.0, and the rough range of the plan from it on", () => {
+    expect(estimateIn(deliveryV3Record())).toBe("2.50");
+    expect(estimateIn(screenView("plan").record)).toBe("USD 5 to 14");
   });
 
   it("is no zero when the plan does not know it, or when the model has no price", () => {
