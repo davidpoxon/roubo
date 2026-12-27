@@ -35,6 +35,11 @@
  * `awaitWriteFinish` is not used: the settle window does that job without the
  * extra two seconds it adds.
  *
+ * Each watched directory has a chokidar instance of its own. With 20 projects
+ * and 20 plugins, CI measured 22 instances that hold 104 entries in total
+ * (about 110 is the accepted size), and an idle server that uses 0.16 percent
+ * of one core (HR-TC-049).
+ *
  * The handler receives `{ path, hash }` only. It reads its input itself and
  * resolves to `'applied' | 'rejected' | 'refused'` (or `{ outcome, action, event }`
  * on a surface that reports an action or the target ids, summary and first

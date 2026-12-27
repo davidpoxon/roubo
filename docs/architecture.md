@@ -42,6 +42,8 @@ Roubo keeps all of its state under `~/.roubo/`:
 
 A project added to, moved in or removed from `projects.json` by hand while Roubo runs takes effect with no relaunch: the project is registered, re-pathed or unregistered, and its `roubo.yaml` and jig watches follow it. A re-path marks the project's benches stale, since each was set up from the old path, and a project with active benches is not removed.
 
+Roubo opens one chokidar file watcher each for the state directory, the plugins directory and the `.roubo/` directory of each project. These watchers hold about 110 entries in total with 20 projects and 20 plugins, which is the accepted size: CI measured 22 watchers, 104 entries and 0.16 percent of one CPU core over 10 idle minutes. The jig watches are separate and are not in these counts.
+
 A terminal session file outlives the server. After a restart the session comes back as ended, with its scrollback, and keeps the record of how an agent session ended (a launch failure, or an unexpected exit) so a tab opened later still says why.
 
 ## Project registration
