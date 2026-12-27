@@ -26,10 +26,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Compiling preload.cts emits preload.cjs (CommonJS), which works with default sandbox:true.
 export const PRELOAD_FILENAME = "preload.cjs";
 
-// A release downloads in the background, and `notifyUser` shows the stock dialog of
-// the library, with Restart and Later (HR-FR-018). Give it no `onNotifyUser`, and call
-// neither `quitAndInstall` nor `app.relaunch` here: only Restart in that dialog may
-// relaunch Roubo. After Later, the updater of the platform installs on the next quit.
+// On macOS, a release downloads in the background, and `notifyUser` shows the stock
+// dialog of the library, with Restart and Later (HR-FR-018). Give it no `onNotifyUser`,
+// and call neither `quitAndInstall` nor `app.relaunch` here: only Restart in that dialog
+// may relaunch Roubo. After Later, the updater of macOS installs on the next quit. On
+// Linux the library does nothing.
 if (app.isPackaged) {
   updateElectronApp({ repo: "davidpoxon/roubo", updateInterval: "1 hour", notifyUser: true });
 }
