@@ -121,6 +121,7 @@ import {
   manifestFirstError,
   notUpdatedLiveNotice,
   onPluginSetChanged,
+  pluginDirCompleteness,
   runAppPluginWrite,
   staleUpdateNotice,
   startPluginDirWatch,
@@ -129,6 +130,7 @@ import {
   type PluginSetChange,
 } from "./plugin-dir-watch.js";
 import { prepareAgentLaunch } from "./agent-launch-pipeline.js";
+import { addOwnedWatchRoot } from "./input-watcher.js";
 import { makeWaitFor, quiet } from "../test/waits.js";
 import { isAlive } from "../test/process.js";
 import { allowConsole } from "../../shared/test/console.js";
@@ -692,6 +694,43 @@ describe("a plugin directory added by hand", () => {
     expect(hoisted.events.filter((e) => e.outcome !== "applied")).toEqual([]);
     expect(record("slow-copy")).toBeDefined();
   }, 20_000);
+});
+
+describe("the completeness gate of a plugin directory", () => {
+  it.each([
+    { wait: "its poll", look: 1 },
+    { wait: "its last look", look: 2 },
+  ])(
+    "HR-TC-046 reads nothing of a directory that becomes a symlink outside every root during $wait",
+    async ({ look }) => {
+      const dropRoot = addOwnedWatchRoot(root);
+      const outside = buildPlugin("outside");
+      const target = dropPlugin("swapped");
+      const files = fs.readdirSync(target).length;
+      // One look lists the directory and then stats each file of it. The
+      // symlink takes the place of the directory at the last stat of the look.
+      const lstat = fs.promises.lstat.bind(fs.promises);
+      let stats = 0;
+      vi.spyOn(fs.promises, "lstat").mockImplementation((async (file: string) => {
+        const stat = await lstat(file);
+        stats += 1;
+        if (stats === look * files) {
+          fs.rmSync(target, { recursive: true });
+          fs.symlinkSync(outside, target);
+        }
+        return stat;
+      }) as unknown as typeof fs.promises.lstat);
+      const readdir = vi.spyOn(fs.promises, "readdir");
+      const readFile = vi.spyOn(fs, "readFileSync");
+
+      await expect(pluginDirCompleteness(5)(target)).resolves.toBe(false);
+
+      expect(fs.lstatSync(target).isSymbolicLink()).toBe(true);
+      expect(readdir).toHaveBeenCalledTimes(look);
+      expect(readFile).not.toHaveBeenCalled();
+      dropRoot();
+    },
+  );
 });
 
 describe("a plugin directory changed in place", () => {

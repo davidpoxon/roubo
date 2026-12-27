@@ -38,6 +38,7 @@ import { staleBenchIds } from "./plugin-swap-state.js";
 import {
   addOwnedWatchRoot,
   hashInputFiles,
+  isInsideWatchRoots,
   logApply,
   watchInput,
   type HandlerResult,
@@ -269,7 +270,8 @@ function sleep(ms: number): Promise<void> {
  * The completeness gate of a plugin directory: it resolves once two looks
  * `pollMs` apart see the same tree, so a copy (`node_modules` included, which
  * the watch does not see) has stopped, and then lists the fingerprint files.
- * False when the copy has not stopped after `timeoutMs`.
+ * False when the copy has not stopped after `timeoutMs`, or when `dir` became
+ * a symlink out of every watch root during a wait: it is then not read.
  */
 export function pluginDirCompleteness(
   pollMs = PLUGIN_COMPLETE_POLL_MS,
@@ -278,15 +280,15 @@ export function pluginDirCompleteness(
   return async (dir) => {
     const end = Date.now() + timeoutMs;
     let previous = await treeLook(dir);
-    for (;;) {
-      if (previous === null) return pluginFingerprintFiles(dir);
+    while (previous !== null) {
       await sleep(pollMs);
+      if (!isInsideWatchRoots(dir)) return false;
       const next = await treeLook(dir);
       if (next === previous) break;
       if (Date.now() > end) return false;
       previous = next;
     }
-    return pluginFingerprintFiles(dir);
+    return isInsideWatchRoots(dir) && pluginFingerprintFiles(dir);
   };
 }
 

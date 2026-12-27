@@ -140,7 +140,9 @@ export interface WatchInputOptions {
    * The completeness gate of a directory input, run after the settle window and
    * before the hash. `false` means the input is not complete, and the run ends
    * `rejected`. `true` hashes every file below the directory. A list of paths,
-   * absolute or relative to the input, hashes those files only.
+   * absolute or relative to the input, hashes those files only. An input that
+   * resolves out of every root after the gate is refused, whatever it returns;
+   * a gate that waits checks `isInsideWatchRoots` before it reads again.
    */
   settled?: (absPath: string) => Promise<boolean | readonly string[]>;
   /**
@@ -430,6 +432,16 @@ function realpathAllowed(p: string, roots: readonly string[]): boolean {
     return true;
   }
   return roots.some((root) => isWithin(real, root));
+}
+
+/**
+ * Whether an input of a watch is still inside an allowed root, or absent. A
+ * completeness gate (`settled`) that waits asks this again before each read:
+ * the input can have become a symlink out of every root in the meantime. It
+ * then returns `false`, and the run refuses the input unread.
+ */
+export function isInsideWatchRoots(absPath: string): boolean {
+  return realpathAllowed(absPath, getWatchRoots());
 }
 
 function walkFiles(dir: string, prefix = ""): string[] {
@@ -753,15 +765,18 @@ export function watchInput(
       return same;
     };
 
-    // The input can have become a symlink out of every root since the watch
-    // was armed: it is refused unread, and the handler does not run.
-    if (!realpathAllowed(unit, roots)) {
+    // An input that is a symlink out of every root is refused unread, and the
+    // handler does not run. It can become one at any time, so the run checks
+    // before it reads the input, and again after each wait.
+    const refuseOutside = (): boolean => {
+      if (realpathAllowed(unit, roots)) return false;
       const none = () => [];
       if (!take(none, none) && mode !== "seed") {
         emit("refused", null, undefined, undefined, DEFAULT_OUTCOME_REASONS.outside);
       }
-      return;
-    }
+      return true;
+    };
+    if (refuseOutside()) return;
 
     let files: readonly string[] | null = null;
     let isDir = false;
@@ -780,7 +795,7 @@ export function watchInput(
       } catch {
         complete = false;
       }
-      if (disposed) return;
+      if (disposed || refuseOutside()) return;
       if (complete === false) {
         seen.set(unit, { polled: before, list: watched, whole: before });
         if (mode !== "seed") {
@@ -867,6 +882,10 @@ export function watchInput(
   }
 
   async function scan(initial: boolean): Promise<void> {
+    // The directory was checked before the arm, and can have become a symlink
+    // out of every root while chokidar got ready. It is then not listed, and
+    // the next lifecycle check disarms the watch.
+    if (!realpathAllowed(dir, getWatchRoots())) return;
     const targets = new Set(listUnits());
     if (!initial) for (const known of lastApplied.keys()) targets.add(known);
     const runs: Promise<void>[] = [];
