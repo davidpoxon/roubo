@@ -16,9 +16,7 @@ The page follows a delivery in order: [set up the delivery](#set-up-a-delivery),
 
 ## Set up a delivery
 
-The **Set up Spec Bench** dialog starts a delivery in the mode **Launch a delivery**. Each delivery runs with the skill `/product-dev:deliver-spec`, and the dialog offers no choice of a kernel. The launch prompt starts with that skill: `Use the skill /product-dev:deliver-spec to deliver the spec <slug>.`. A resume names the delivery too: `Use the skill /product-dev:deliver-spec to resume the delivery <id> of the spec <slug>.`.
-
-An earlier version of Roubo offered two kernels and stored the choice on the bench. A stored choice has no effect now: the bench loads, and its delivery starts with the same skill. The API ignores the field `kernel` of a set-up request.
+The **Set up Spec Bench** dialog starts a delivery in the mode **Launch a delivery**. Each delivery runs with the skill `/product-dev:deliver-spec`, the one delivery skill. The launch prompt starts with that skill: `Use the skill /product-dev:deliver-spec to deliver the spec <slug>.`. A resume names the delivery too: `Use the skill /product-dev:deliver-spec to resume the delivery <id> of the spec <slug>.`.
 
 The dialog offers the **Model** and the **Effort** of the main session. Each shows only when the delivery agent declares it in its configuration schema, and its menu holds the values that the agent declares. A line under them says `For the main session only. This bench keeps the choice for each relaunch.`, and it adds that the models of the units come from the plan, and that you set them at the plan confirmation. The first entry of each menu keeps the setting of the project or of Roubo, and names it, such as `Project setting · <value>`, `Roubo setting · <value>` or `Agent default`. A choice reaches the agent as a setting of that launch, above the settings of the project and of Roubo. With no choice, the bench stores no key for the field. The bench keeps the choice, so a later relaunch starts with it. A value that the delivery agent does not declare is refused with `INVALID_AGENT_PARAMS` (status 400), and no bench is created.
 
@@ -92,7 +90,7 @@ The plan view has two columns. A notice of a changed or refused plan stands abov
 The first column shows:
 
 - **Roles**: each role with what it does, its model and its effort, and **Change role**
-- **Plan**: the number of the units, the stacks and the gates, with the hash of the plan in the head. Under it is a table with a group of rows for each stack, and a group for the gates. A row of a unit has its id, its title, its kind and size, its model, its effort, where these two come from, its cost and its time. **From** reads `table` for a pair of the staffing table, `you` for a pair that you changed, and `not known` when the plan does not say, as in a plan of contract 3.0.0 or 3.1.0. The text above the table says how many past deliveries the ranges come from. A unit with no size reads `no size` and counts as medium. The head of a stack names its repository.
+- **Plan**: the number of the units, the stacks and the gates, with the hash of the plan in the head. Under it is a table with a group of rows for each stack, and a group for the gates. A row of a unit has its id, its title, its kind and size, its model, its effort, where these two come from, its cost and its time. The cost and the time are each a range, and a plan of contract 3.0.0 or 3.1.0 has one value for each. **From** reads `table` for a pair of the staffing table, `you` for a pair that you changed, and `not known` when the plan does not say, as in a plan of contract 3.0.0 or 3.1.0. The text above the table says how many past deliveries the ranges come from. A unit with no size reads `no size` and counts as medium. The head of a stack names its repository.
 
 The second column holds the parts below, from the top:
 

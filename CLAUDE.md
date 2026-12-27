@@ -67,9 +67,9 @@ Roubo is tool-agnostic across AI coding agents (Claude Code, Codex, Gemini CLI, 
 - Open the pull requests ready, not draft: `gh stack submit --auto --open`. `--auto` titles a branch of more than one commit with its branch name, so retitle each such pull request to a conventional subject with `gh pr edit`.
 - Never run `gh stack merge`, with or without `--yes`. Merging is the user's action.
 
-### A layer of a `deliver-next` run
+### A layer of a delivery
 
-The brief of the coder gives the stack position of the layer, the layer below it and the base of the stack. In such a run these rules replace the `gh stack submit` rule above, and `gh stack link` is the only stack command that a coder runs.
+One skill delivers a spec: `/product-dev:deliver-spec`. The brief of the coder gives the stack position of the layer, the layer below it and the base of the stack. In a delivery these rules replace the `gh stack submit` rule above, and `gh stack link` is the only stack command that a coder runs.
 
 First, for each position: review the layer, push its branch with `git push`, and open its pull request ready, with a conventional title and the base that the brief names. Do this before any link, because `gh stack link` titles a pull request that it opens with the branch name.
 
@@ -107,7 +107,7 @@ gh api "repos/davidpoxon/roubo/stacks?pull_request=<number that the notice names
 - When the stack is on `main` and holds each layer that the notice lists up to that number, merge the pull request that the notice names.
 - In each other case, merge the lowest layer first, and merge each next one only when its base is `main`. A merge of a pull request on the branch of another layer puts its change into that branch and not into `main`.
 
-## Cases, gates and commits of a `deliver-next` run
+## Cases, gates and commits of a delivery
 
 - **Mark**: a test shows a spec case when its title, or the title of a `describe` block around it, names the case id. [docs/testing.md](docs/testing.md#one-owning-test-for-each-spec-case) says which test owns a case.
 - **Evidence**: a case passes when each test that shows it, and each lint guard that the case names, passes in the gate. A test that is skipped in one run must pass in another one. When a case has no such test or guard, or when one of them did not run, the case is undecided, also when another one passed. [docs/testing.md](docs/testing.md#where-a-helper-or-a-guard-goes) says when a check is a guard and not a test.
