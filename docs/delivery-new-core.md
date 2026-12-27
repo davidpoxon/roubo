@@ -24,7 +24,7 @@ The dialog offers the **Model** and the **Effort** of the main session. Each sho
 
 ### A record of the old contract
 
-A bench whose record is of the old contract (major 1) shows it read-only, with the badge `read-only`. The Delivery tab keeps the views of the old Delivery tab (the map, the decisions, the cost view and the cases), with no control that starts, resumes or changes the delivery, and with no gate sitting. The TestBench shows the cases read-only, and the bench card offers no **Answer**.
+A bench whose record is of the old contract (major 1) shows it read-only, with the badge `read-only`. The Delivery tab keeps the views of the old Delivery tab (the map, the decisions, the cost view and the cases), with no control that starts, resumes or changes the delivery, and with no gate sitting. The TestBench shows the cases read-only, and the bench card offers no **Answer**. A gate sitting that was still open can only be closed, on the TestBench.
 
 While the record is not complete, the tab also shows the badge `old kernel` and a note: no kernel can continue the delivery, and a new delivery seats the units that merged. **Set up a new delivery** in the note opens the set-up dialog on the specification of the bench.
 

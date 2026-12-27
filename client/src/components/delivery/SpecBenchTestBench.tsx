@@ -117,7 +117,10 @@ function SpecBenchTestBenchByView(props: {
   onOpenDelivery?: (() => void) | undefined;
 }) {
   const { bench } = props;
-  const reader = deliveryReaderOf(useDeliveryView(bench.projectId, bench.id));
+  const view = useDeliveryView(bench.projectId, bench.id);
+  const reader = deliveryReaderOf(view);
+  // Only a view that was read says that the record is of the old contract.
+  const oldRecord = view.data?.contract === "old";
   if (reader === "none") return <SittingTestBench {...props} />;
   return (
     <section
@@ -136,8 +139,11 @@ function SpecBenchTestBenchByView(props: {
             data-testid="specbench-no-sitting"
             className="text-13 text-text-secondary"
           >
-            {reader === "old" ? OLD_RECORD_SITTING_NOTICE : UNREAD_SITTING_NOTICE}
+            {oldRecord ? OLD_RECORD_SITTING_NOTICE : UNREAD_SITTING_NOTICE}
           </p>
+          {oldRecord && (bench.deliverySitting !== undefined || bench.gatePin !== undefined) && (
+            <LeftOverSitting bench={bench} />
+          )}
           <TestBenchPanel
             projectId={bench.projectId}
             benchId={bench.id}
@@ -148,6 +154,27 @@ function SpecBenchTestBenchByView(props: {
         </>
       )}
     </section>
+  );
+}
+
+// A sitting that was open when the old kernel went keeps the bench on its pinned
+// gate. Its close gives the bench back and changes nothing of the delivery.
+function LeftOverSitting({ bench }: { bench: Bench }) {
+  const stage = useSittingStage(bench.projectId, bench.id);
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <p className="text-13 text-text-secondary">
+        This bench still holds a gate sitting. Close it to run the bench from its workspace again.
+      </p>
+      <Button onPress={() => stage.mutate({ action: "close" })} isDisabled={stage.isPending}>
+        Close the sitting
+      </Button>
+      {stage.isError && (
+        <p role="alert" className="basis-full text-12 text-danger-text">
+          {stage.error.message}
+        </p>
+      )}
+    </div>
   );
 }
 

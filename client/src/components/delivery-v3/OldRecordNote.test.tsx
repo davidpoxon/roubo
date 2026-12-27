@@ -91,4 +91,18 @@ describe("the note on a record of the old kernel", () => {
       delivery: { mode: "launch" },
     });
   });
+
+  it("confirms no second bench when the dialog is closed while the first is created", async () => {
+    server.answer("POST /projects/:projectId/benches", () => new Promise<never>(() => {}));
+    renderNote();
+    await userEvent.click(screen.getByRole("button", { name: "Set up a new delivery" }));
+    const confirm = await screen.findByRole("button", { name: "Confirm" });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await userEvent.click(confirm);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Set up a new delivery" }));
+    const dialog = await screen.findByRole("dialog", { name: "Set up Spec Bench" });
+    expect(within(dialog).getByRole("button", { name: /Confirm/ })).toBeDisabled();
+    expect(server.requests("POST /projects/:projectId/benches")).toHaveLength(1);
+  });
 });

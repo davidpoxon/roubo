@@ -1,12 +1,16 @@
 // The bench card and the Test bench tab read the tab switch before they select
 // a view (DCB-FR-002): a record of contract 3 never reaches the old reads.
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type { Bench } from "@roubo/shared";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import SpecBenchCardSummary from "../delivery/SpecBenchCardSummary";
-import SpecBenchTestBench, { UNREAD_SITTING_NOTICE } from "../delivery/SpecBenchTestBench";
+import SpecBenchTestBench, {
+  OLD_RECORD_SITTING_NOTICE,
+  UNREAD_SITTING_NOTICE,
+} from "../delivery/SpecBenchTestBench";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { serveDeliveryView } from "../../test/delivery-v3";
 import { server } from "../../test/fake-server";
@@ -64,6 +68,21 @@ describe("SpecBenchCardSummary", () => {
 });
 
 describe("SpecBenchTestBench", () => {
+  it("opens no sitting for a record of the old contract, and closes one that is left over", async () => {
+    serveDeliveryView({ contract: "old" });
+    const close = "DELETE /projects/:projectId/benches/:benchId/delivery/sittings/current";
+    server.answer(close);
+    renderWithProviders(
+      <SpecBenchTestBench
+        bench={{ ...bench, deliverySitting: {} as NonNullable<Bench["deliverySitting"]> }}
+      />,
+    );
+    expect(await screen.findByText(OLD_RECORD_SITTING_NOTICE)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open the sitting" })).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Close the sitting" }));
+    await waitFor(() => expect(server.requests(close)).toHaveLength(1));
+  });
+
   it("shows the read-only TestBench with no gate sitting for a record of contract 3", async () => {
     serveDeliveryView({
       contract: "v3",

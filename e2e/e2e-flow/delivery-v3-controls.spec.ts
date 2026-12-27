@@ -483,7 +483,7 @@ const DIALOG_LOADED: Partial<Record<string, (page: Page) => Promise<void>>> = {
 // The `old-record` screen draws the views of the old Delivery tab, whose map
 // nodes, gate markers and cases button have accessible names that do not hold
 // their visible text as it reads. The names predate the screen, so this one
-// rule stays off there until they are corrected.
+// rule is off there.
 const DISABLED_RULES: Partial<Record<string, string[]>> = {
   "old-record": ["label-content-name-mismatch"],
 };

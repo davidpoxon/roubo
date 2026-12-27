@@ -19,10 +19,13 @@ export default function OldRecordNote({ bench }: { bench: Bench }) {
   const navigate = useNavigate();
   const slug = bench.focusedSpecPath?.split("/").filter(Boolean).pop();
 
-  const close = () => {
-    createBench.reset();
-    setSettingUp(false);
+  // A create that is still running keeps its state, so the dialog that is
+  // opened again cannot confirm a second bench. A settled one is cleared.
+  const open = () => {
+    if (!createBench.isPending) createBench.reset();
+    setSettingUp(true);
   };
+  const close = () => setSettingUp(false);
 
   const confirm = (
     focusedSpecPath: string,
@@ -63,7 +66,7 @@ export default function OldRecordNote({ bench }: { bench: Bench }) {
         The old kernel is gone, so no kernel can continue this delivery. Set up a new delivery: it
         seats the units that merged.
       </p>
-      <Button variant="primary" onPress={() => setSettingUp(true)}>
+      <Button variant="primary" onPress={open}>
         Set up a new delivery
       </Button>
       {isSettingUp && (

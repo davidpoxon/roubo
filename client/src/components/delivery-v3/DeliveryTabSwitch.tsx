@@ -5,7 +5,7 @@ import { classifyLifecycleState } from "@roubo/shared/delivery-selectors";
 import type { DeliveryV3Plan } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryView, DeliveryViewError } from "@roubo/shared/delivery-v3/view";
 import { deliveryReaderOf, useDeliveryView, useHasQueryClient } from "../../hooks/useDeliveryView";
-import { useDelivery } from "../../hooks/useDelivery";
+import { useDelivery, useDeliverySessionLive } from "../../hooks/useDelivery";
 import { deliveryReadErrorOf } from "../../lib/api";
 import Callout from "../ui/Callout";
 import DeliveryStartup from "../delivery/DeliveryStartup";
@@ -21,8 +21,8 @@ import VersionMessage from "./VersionMessage";
 //   old      the record of the old kernel, read-only (see OldRecordDelivery):
 //            its badges, the note while it is not complete, and the views of
 //            the old Delivery tab with no control. A view that cannot be read
-//            shows it too: the old tab reads its own data and names its own
-//            errors.
+//            shows those views only, with no badge and no note: the old tab
+//            reads its own data and names its own errors.
 //   v3       the v3 Delivery tab
 //   none     the set-up of today, under "No delivery on this bench"
 //   unknown  the version message, with no delivery data and no control
@@ -67,7 +67,13 @@ function DeliveryTabByView({ isShown, ...props }: DeliveryTabSwitchProps & { isS
         </p>
       );
     case "old":
-      return <OldRecordDelivery {...props} />;
+      // A view that no read returned does not say which contract the record
+      // has, so it claims no old kernel: the read-only tab shows its own errors.
+      return data === undefined ? (
+        <ReadOnlyDeliveryTab {...props} />
+      ) : (
+        <OldRecordDelivery {...props} />
+      );
     case "none":
     case "unknown":
     case "invalid":
@@ -86,10 +92,23 @@ function DeliveryTabByView({ isShown, ...props }: DeliveryTabSwitchProps & { isS
 const BADGE_CLASS =
   "rounded-chip bg-bg-hover px-1.5 py-0.5 font-mono text-11 font-medium text-text-secondary";
 
+function ReadOnlyDeliveryTab(props: ComponentProps<typeof DeliveryTabPanel>) {
+  return (
+    <DeliveryReadOnlyContext.Provider value={true}>
+      <DeliveryTabPanel {...props} />
+    </DeliveryReadOnlyContext.Provider>
+  );
+}
+
 // A record of the old kernel (DCP-TC-091, the `old-record` screen): a header
 // with its badges, the note while the record is not complete, and the record
 // in the views of the old Delivery tab, which show no control. A record that
 // cannot be read is not known to be complete, so it shows the note too.
+//
+// A new bench of a spec whose committed record is of the old contract shows
+// that record until its own session writes one. While the bench prepares or its
+// session runs, the start-up shows in place of the note, so the note does not
+// send the operator to set up a second delivery.
 function OldRecordDelivery(props: ComponentProps<typeof DeliveryTabPanel>) {
   const { bench } = props;
   const delivery = useDelivery(bench.projectId, bench.id);
@@ -98,6 +117,9 @@ function OldRecordDelivery(props: ComponentProps<typeof DeliveryTabPanel>) {
     ? classifyLifecycleState(delivery.data.lifecycle.state) !== "complete"
     : readError !== undefined && readError.code !== "DELIVERY_RECORD_MISSING";
   const slug = bench.focusedSpecPath?.split("/").filter(Boolean).pop();
+  const sessionLive = useDeliverySessionLive(bench);
+  const starting =
+    bench.deliveryBindMode === "launch" && (sessionLive || bench.status === "preparing");
 
   return (
     <div data-testid="old-record" className="flex h-full min-h-0 flex-col gap-4">
@@ -112,11 +134,15 @@ function OldRecordDelivery(props: ComponentProps<typeof DeliveryTabPanel>) {
         {incomplete && <span className={BADGE_CLASS}>old kernel</span>}
         <span className={BADGE_CLASS}>read-only</span>
       </header>
-      {incomplete && <OldRecordNote bench={bench} />}
+      {starting ? (
+        <div data-region="notice" className="shrink-0">
+          <DeliveryStartup bench={bench} onOpenTerminal={props.onOpenTerminal} />
+        </div>
+      ) : (
+        incomplete && <OldRecordNote bench={bench} />
+      )}
       <div data-region="record" className="flex min-h-0 flex-1 flex-col">
-        <DeliveryReadOnlyContext.Provider value={true}>
-          <DeliveryTabPanel {...props} />
-        </DeliveryReadOnlyContext.Provider>
+        <ReadOnlyDeliveryTab {...props} />
       </div>
     </div>
   );

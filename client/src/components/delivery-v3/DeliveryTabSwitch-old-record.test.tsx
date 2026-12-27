@@ -31,11 +31,42 @@ const bench = {
 
 function serveRecord(state: "paused" | "complete") {
   const snapshot = deliverySnapshot(7);
+  const gate = snapshot.gatesById["gate-after-b"];
+  if (gate === undefined) throw new Error("the fixture has no gate-after-b");
   server.answer("GET /projects/:projectId/benches/:benchId/delivery", {
     ...snapshot,
     lifecycle: { ...snapshot.lifecycle, state },
     sitting: { gateId: "gate-after-b", state: "ready" },
+    gatesById: {
+      ...snapshot.gatesById,
+      "gate-after-b": {
+        ...gate,
+        gate: {
+          ...gate.gate,
+          status: "provisional",
+          provisionalCases: [{ case: "FX-TC-001", mark: "met", evidence: "", confirmed: false }],
+        },
+      },
+    },
     decisionsById: {
+      "decision-2": {
+        id: "decision-2",
+        question: "Which name does the record use?",
+        options: ["unit", "unit_id"],
+        default: "unit",
+        status: "defaulted",
+        raised_at: "2026-10-16T09:06:00Z",
+      },
+      "decision-3": {
+        id: "decision-3",
+        question: "Which folder holds the images?",
+        options: ["images", "assets"],
+        default: "images",
+        status: "answered",
+        author: "agent",
+        chosen: "images",
+        raised_at: "2026-10-16T09:07:00Z",
+      },
       "decision-1": {
         id: "decision-1",
         question: "One file per unit or one per stack?",
@@ -48,10 +79,10 @@ function serveRecord(state: "paused" | "complete") {
   });
 }
 
-async function openRecord() {
+async function openRecord(of: Bench = bench) {
   renderWithProviders(
     <MemoryRouter>
-      <DeliveryTabSwitch bench={bench} />
+      <DeliveryTabSwitch bench={of} />
     </MemoryRouter>,
   );
   await screen.findByTestId("delivery-snapshot");
@@ -75,6 +106,39 @@ beforeEach(() => {
 });
 
 describe("a record of the old kernel", () => {
+  it("claims no old kernel for a view that no read returned", async () => {
+    server.answer(
+      "GET /projects/:projectId/benches/:benchId/delivery/view",
+      refusal(500, { error: "The view cannot be read" }),
+    );
+    serveRecord("paused");
+    await openRecord();
+    expect(screen.queryByTestId("old-record-header")).toBeNull();
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Pause|Resume|Wind down/ })).toBeNull();
+  });
+
+  it("shows the start-up in place of the note while the bench runs its new session", async () => {
+    server.answer("GET /projects/:projectId/benches/:benchId/terminals", [
+      {
+        id: "session-1",
+        benchKey: "demo:4",
+        label: "delivery",
+        status: "live",
+        createdAt: "2026-10-16T09:10:00Z",
+      },
+    ]);
+    server.answer("GET /projects/:projectId/benches/:benchId/delivery/spec-summary", {
+      slug: "demo-spec",
+      units: 0,
+      gates: 0,
+    });
+    serveRecord("paused");
+    await openRecord({ ...bench, deliverySessionId: "session-1" });
+    expect(await screen.findByRole("status", { name: "Delivery start-up" })).toBeInTheDocument();
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
   it("DCP-TC-091 shows the badges old kernel and read-only and the note while it is not complete", async () => {
     serveRecord("paused");
     await openRecord();
@@ -101,7 +165,17 @@ describe("a record of the old kernel", () => {
     expect(screen.queryByRole("region", { name: /sitting/ })).toBeNull();
 
     await openDecisionsView(user);
+    expect(screen.getByRole("article", { name: "Decision decision-2" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Overturn/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /Raise decision.*decision-1/ }));
     expect(screen.getByRole("article", { name: "Decision decision-1" })).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "Agent decision decision-3" })).toBeInTheDocument();
+    for (const name of [/Overturn/, /Accept/, /Discuss/, /Answer/]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    await user.click(screen.getByRole("button", { name: /Raise this review card.*gate-after-b/ }));
+    expect(screen.getByRole("list", { name: /marks of gate gate-after-b/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Open sitting/ })).toBeNull();
     expect(screen.queryByRole("group", { name: "Options of decision-1" })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: /Send/ })).toBeNull();
