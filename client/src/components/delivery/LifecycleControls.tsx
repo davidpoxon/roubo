@@ -13,6 +13,7 @@ import {
   useLifecycleControl,
   useResumeDelivery,
 } from "../../hooks/useDelivery";
+import { useDeliveryReadOnly } from "./delivery-read-only";
 
 // The delivery's lifecycle controls (SB-FR-022, SB-FR-034): Pause, Wind down,
 // Resume and Approve. Each is enabled exactly in the lifecycle states its route
@@ -27,7 +28,8 @@ import {
 // beneath it names the class; so does a 409 CROSSCHECK_BLOCKED that the route
 // answers for a class the view had not read yet, in the same place. The cost
 // view passes its title as `heading` (#1623): the buttons then close the title
-// row, and the reason and any error sit under it.
+// row, and the reason and any error sit under it. A read-only tab, of a record
+// of the old kernel (DCP-TC-091), shows the title row with no button.
 
 export default function LifecycleControls({
   bench,
@@ -46,6 +48,7 @@ export default function LifecycleControls({
   // What opens the row before the buttons, such as the view's title.
   heading?: ReactNode;
 }) {
+  const readOnly = useDeliveryReadOnly();
   const control = useLifecycleControl(bench.projectId, bench.id);
   const resume = useResumeDelivery(bench.projectId, bench.id);
   const approve = useApproveDelivery(bench.projectId, bench.id);
@@ -61,6 +64,10 @@ export default function LifecycleControls({
       : blockedClasses !== undefined
         ? { code: "CROSSCHECK_BLOCKED", text: approve.error?.message ?? "" }
         : null;
+
+  if (readOnly) {
+    return <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{heading}</div>;
+  }
 
   return (
     <div className="space-y-2">

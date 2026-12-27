@@ -11,6 +11,7 @@ import {
 } from "@roubo/shared/delivery-selectors";
 import { focusRing } from "../ui/focus-ring";
 import { DeliveryPanel, DeliveryStatStrip } from "./DeliveryPanel";
+import { useDeliveryReadOnly } from "./delivery-read-only";
 import { DeliveryStat } from "./DeliveryProgress";
 
 // The summary panels on the Delivery tab's rail (#1618): "Burn and health" (spent, jams and cases met in one stat
@@ -184,6 +185,7 @@ export function NextBoundaryPanel({
   onOpenSteering: () => void;
   className?: string;
 }) {
+  const readOnly = useDeliveryReadOnly();
   const { boundary, queued } = selectBoundaryPanel(snapshot);
   const unit = boundary === null ? undefined : ownValue(snapshot.unitsById, boundary.unitId);
   return (
@@ -203,8 +205,11 @@ export function NextBoundaryPanel({
               <span aria-hidden="true">·</span>
             </>
           )}
-          <PanelLink label="Write a steering note" onPress={onOpenSteering}>
-            steer
+          <PanelLink
+            label={readOnly ? "Open the steering notes" : "Write a steering note"}
+            onPress={onOpenSteering}
+          >
+            {readOnly ? "steering" : "steer"}
           </PanelLink>
         </>
       }

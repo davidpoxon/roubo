@@ -1151,15 +1151,15 @@ describe("BenchCard", () => {
       expect(screen.getByTestId("specbench-card-live")).toHaveTextContent("A running");
       expect(screen.getByTestId("specbench-card-health")).toHaveTextContent("fresh");
       expect(screen.getByRole("button", { name: "Open delivery" })).toBeInTheDocument();
-      // The oldest open decision is the one to answer first.
-      expect(screen.getByRole("button", { name: "Answer D-004" })).toBeInTheDocument();
+      // No kernel continues a delivery of the old contract (DCP-TC-091).
+      expect(screen.queryByRole("button", { name: /^Answer/ })).toBeNull();
       // The branch sits in the head, beside the title.
       expect(screen.getByText("Bench 3").parentElement).toContainElement(
         screen.getByTestId("bench-card-branch"),
       );
     });
 
-    it("opens the Delivery tab from Open delivery, and the decision pile from Answer", async () => {
+    it("opens the Delivery tab from Open delivery", async () => {
       makeDefaultMutations();
       mockNavigate.mockClear();
       answer(withDecisions());
@@ -1169,9 +1169,6 @@ describe("BenchCard", () => {
       expect(mockNavigate).toHaveBeenCalledTimes(1);
       expect(mockNavigate).toHaveBeenLastCalledWith("/projects/demo/benches/3");
       expect(localStorage.getItem("roubo-bench-view-state")).toContain('"activeTab":"delivery"');
-      await user.click(screen.getByRole("button", { name: "Answer D-004" }));
-      expect(mockNavigate).toHaveBeenCalledTimes(2);
-      expect(mockNavigate).toHaveBeenLastCalledWith("/projects/demo/benches/3#decisions");
     });
 
     it("opens the Delivery tab once on Enter on Open delivery, not also through the card's own Enter", async () => {

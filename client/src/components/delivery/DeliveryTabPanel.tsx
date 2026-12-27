@@ -32,6 +32,7 @@ import { useDeliveryDigest } from "../../hooks/useDeliveryDigest";
 import type { DeliveryDigestEntry } from "@roubo/shared/delivery-digest";
 import DeliveryCasesView from "./DeliveryCasesView";
 import DeliveryStartup from "./DeliveryStartup";
+import { useDeliveryReadOnly } from "./delivery-read-only";
 import { BurnHealthPanel, DecisionSummaryPanel, NextBoundaryPanel } from "./DeliverySummaryRail";
 
 // The Spec Bench's Delivery tab (SB-FR-009). It shows one view at a time
@@ -102,6 +103,10 @@ import { BurnHealthPanel, DecisionSummaryPanel, NextBoundaryPanel } from "./Deli
 // the reported key and stops passing it, and a return to the tab under the
 // same link leaves the focus where it is.
 //
+// A read-only tab (DeliveryReadOnlyContext), of a record of the old kernel
+// (DCP-TC-091), shows each view with no control that starts, resumes or
+// changes a delivery, and no gate sitting.
+//
 // `onSittingOpened` is called once a provisional gate's review card opened the
 // gate's sitting (SB-FR-038), so the bench can show the sitting's cases.
 export default function DeliveryTabPanel({
@@ -119,8 +124,11 @@ export default function DeliveryTabPanel({
 }) {
   const specFolder = bench.focusedSpecPath;
   const slug = specFolder?.split("/").filter(Boolean).pop();
-  const bindText =
-    bench.deliveryBindMode === "attach"
+  const readOnly = useDeliveryReadOnly();
+  // A record of the old kernel has no delivery that runs, so it names no bind.
+  const bindText = readOnly
+    ? undefined
+    : bench.deliveryBindMode === "attach"
       ? "attached to a running delivery"
       : bench.deliveryBindMode === "launch"
         ? "launched from this bench"
@@ -285,6 +293,7 @@ function DeliverySnapshotView({
 }) {
   const sessionStartBlocked = useDeliverySessionStartBlocked(bench);
   const sessionLive = useDeliverySessionLive(bench);
+  const readOnly = useDeliveryReadOnly();
   // The cross-check is a read of its own: a failed read leaves the rail as it
   // is, and the snapshot shows whatever it does.
   const crossCheck = useDeliveryCrossCheck(bench.projectId, bench.id);
@@ -456,12 +465,15 @@ function DeliverySnapshotView({
             data-testid="delivery-header"
             className="flex flex-wrap items-center gap-x-4 gap-y-2"
           >
-            <span
-              data-testid="delivery-slug"
-              className="font-mono text-16 font-medium text-text-primary"
-            >
-              {slug ?? "no spec"}
-            </span>
+            {/* The header of a read-only record names the spec. */}
+            {!readOnly && (
+              <span
+                data-testid="delivery-slug"
+                className="font-mono text-16 font-medium text-text-primary"
+              >
+                {slug ?? "no spec"}
+              </span>
+            )}
             <DeliveryHeaderProgress snapshot={snapshot} onOpen={openCases} />
             <DeliveryRail
               snapshot={snapshot}
@@ -489,7 +501,7 @@ function DeliverySnapshotView({
             </p>
           )}
         </div>
-        {snapshot.sitting !== undefined && (
+        {!readOnly && snapshot.sitting !== undefined && (
           <div className="shrink-0">
             <GateSitting sitting={snapshot.sitting} />
           </div>
@@ -563,7 +575,7 @@ function DeliverySnapshotView({
             benchId={bench.id}
             snapshot={snapshot}
             target={view.target}
-            sitting={snapshot.sitting}
+            sitting={readOnly ? undefined : snapshot.sitting}
             onClose={returnToMap}
           />
         </div>

@@ -13,6 +13,7 @@ import Callout from "../ui/Callout";
 import { FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles";
 import { useSteeringNote } from "../../hooks/useDelivery";
 import { DeliveryPanel } from "./DeliveryPanel";
+import { useDeliveryReadOnly } from "./delivery-read-only";
 
 // The boundary panel and the steering composer of the Delivery tab (SB-FR-016,
 // SB-FR-017), in the "Steering" panel of the decisions view (#1622): the
@@ -184,6 +185,7 @@ export default function BoundaryPanel({
   benchId: number;
   snapshot: DeliverySnapshot;
 }) {
+  const readOnly = useDeliveryReadOnly();
   const { boundary, queued } = selectBoundaryPanel(snapshot);
   const settled = selectSteeringNotes(snapshot).filter((note) => note.state !== "queued");
   const queuedNotes = queued.filter((item) => item.kind === "steering-note").length;
@@ -196,9 +198,11 @@ export default function BoundaryPanel({
   ].join(" · ");
   return (
     <DeliveryPanel testId="delivery-steering-controls" title="Steering" meta={meta}>
-      <div className="border-b border-border">
-        <SteeringComposer projectId={projectId} benchId={benchId} boundary={boundary} />
-      </div>
+      {!readOnly && (
+        <div className="border-b border-border">
+          <SteeringComposer projectId={projectId} benchId={benchId} boundary={boundary} />
+        </div>
+      )}
 
       <section data-testid="delivery-boundary-panel" aria-label="Next boundary">
         <h4 className="px-3 py-2 text-12 text-text-secondary">

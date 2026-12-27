@@ -14,6 +14,7 @@ import Button from "../ui/Button";
 import Callout from "../ui/Callout";
 import { useDecisionControl, type DecisionControlKind } from "../../hooks/useDelivery";
 import { DeliveryPanel } from "./DeliveryPanel";
+import { useDeliveryReadOnly } from "./delivery-read-only";
 import { PILE_LOWER_BAR, PILE_LOWER_ITEM, PILE_TOP_CARD } from "./pile-styles";
 import ReviewPile from "./ReviewPile";
 
@@ -31,6 +32,8 @@ import ReviewPile from "./ReviewPile";
 // that leaves the pile (its answer or its overturn landed) leaves with
 // `drop-away`. An overturned decision is applied, so it closes the panel as a
 // row, below the review cards.
+//
+// A read-only tab shows the options of a card as text, with no button.
 //
 // An option answers an open decision: Enter or a click sends the answer, which
 // waits in the bench's outbox until the session reads it back. A defaulted
@@ -214,6 +217,7 @@ function TopCard({
   isSending: boolean;
   onSend: (kind: DecisionControlKind, option: string) => void;
 }) {
+  const readOnly = useDeliveryReadOnly();
   return (
     <article
       data-testid={`decision-card-${decision.id}`}
@@ -230,13 +234,19 @@ function TopCard({
       {state.kind === "open" && (
         <>
           <HoldsList decision={decision} holds={holds} />
-          <OptionButtons
-            decision={decision}
-            options={decision.options}
-            label={`Options of ${decision.id}`}
-            isDisabled={isSending || state.pendingAnswer !== undefined}
-            onChoose={(option) => onSend("answer", option)}
-          />
+          {readOnly ? (
+            <p data-testid="decision-options" className="text-12 text-text-body">
+              Options: {decision.options.join(", ")}
+            </p>
+          ) : (
+            <OptionButtons
+              decision={decision}
+              options={decision.options}
+              label={`Options of ${decision.id}`}
+              isDisabled={isSending || state.pendingAnswer !== undefined}
+              onChoose={(option) => onSend("answer", option)}
+            />
+          )}
           {state.pendingAnswer !== undefined && (
             <p data-testid="decision-applied" className="text-12 text-text-secondary">
               Answered with {state.pendingAnswer}, pending until the session reads it back.
@@ -255,7 +265,7 @@ function TopCard({
             <p className="text-12 text-text-secondary">
               Overturned to {state.pendingOverturn}, pending until the session reads it back.
             </p>
-          ) : (
+          ) : readOnly ? null : (
             <OptionButtons
               decision={decision}
               options={decision.options.filter((option) => option !== state.applied)}

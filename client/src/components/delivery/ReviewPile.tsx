@@ -23,6 +23,7 @@ import {
 import { gateUnconfirmedCount, toConfirmText } from "./delivery-map-model";
 import { timelineTime } from "./delivery-timeline-model";
 import ProvisionalMarkCard from "./ProvisionalMark";
+import { useDeliveryReadOnly } from "./delivery-read-only";
 import { PILE_LOWER_BAR, PILE_LOWER_ITEM, PILE_TOP_CARD } from "./pile-styles";
 import { recordedProvisionalMark } from "./provisional-mark-model";
 
@@ -59,6 +60,9 @@ import { recordedProvisionalMark } from "./provisional-mark-model";
 // Open sitting: it opens the gate's sitting, with the build pinned at the gate
 // commit, where each mark is confirmed or changed. The card leaves the pile once
 // every mark is confirmed.
+//
+// A read-only tab, of a record of the old kernel (DCP-TC-091), shows each card
+// with no action: no Accept, no Overturn, no Discuss and no Open sitting.
 
 // How long a leaving card stays for its drop-away: motion.duration.fast.
 export const REVIEW_DROP_AWAY_MS = 150;
@@ -314,6 +318,7 @@ function TopCard({
   takeFocus: boolean;
 }) {
   const cardRef = useFocusWhen<HTMLElement>(takeFocus);
+  const readOnly = useDeliveryReadOnly();
   const [discussingAtReview, setDiscussing] = useState(false);
   const discussing = reviewOpen && discussingAtReview;
   const threadId = `review-thread-${decision.id}`;
@@ -347,52 +352,56 @@ function TopCard({
           {decision.rationale}
         </p>
       )}
-      <div data-testid="review-actions" className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="primary"
-          isDisabled={actionsDisabled}
-          onPress={() => onAction({ kind: "accept", decisionId: decision.id })}
-        >
-          Accept
-        </Button>
-        {/* One Overturn for each other option sits between Accept and Discuss,
+      {!readOnly && (
+        <>
+          <div data-testid="review-actions" className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="primary"
+              isDisabled={actionsDisabled}
+              onPress={() => onAction({ kind: "accept", decisionId: decision.id })}
+            >
+              Accept
+            </Button>
+            {/* One Overturn for each other option sits between Accept and Discuss,
             so Tab reaches Accept, each Overturn action and Discuss in that
             order (SB-NFR-004). */}
-        {others.length > 0 && (
-          <div
-            role="group"
-            aria-label={`Overturn ${decision.id} with`}
-            className="flex flex-wrap gap-2"
-          >
-            {others.map((option) => (
-              <Button
-                key={option}
-                isDisabled={actionsDisabled}
-                onPress={() => onAction({ kind: "overturn", decisionId: decision.id, option })}
+            {others.length > 0 && (
+              <div
+                role="group"
+                aria-label={`Overturn ${decision.id} with`}
+                className="flex flex-wrap gap-2"
               >
-                Overturn: {option}
-              </Button>
-            ))}
+                {others.map((option) => (
+                  <Button
+                    key={option}
+                    isDisabled={actionsDisabled}
+                    onPress={() => onAction({ kind: "overturn", decisionId: decision.id, option })}
+                  >
+                    Overturn: {option}
+                  </Button>
+                ))}
+              </div>
+            )}
+            <Button
+              aria-expanded={discussing}
+              aria-controls={discussing ? threadId : undefined}
+              aria-describedby={reviewOpen ? undefined : `${threadId}-unavailable`}
+              isDisabled={!reviewOpen}
+              onPress={() => setDiscussing((open) => !open)}
+            >
+              Discuss
+            </Button>
           </div>
-        )}
-        <Button
-          aria-expanded={discussing}
-          aria-controls={discussing ? threadId : undefined}
-          aria-describedby={reviewOpen ? undefined : `${threadId}-unavailable`}
-          isDisabled={!reviewOpen}
-          onPress={() => setDiscussing((open) => !open)}
-        >
-          Discuss
-        </Button>
-      </div>
-      {!reviewOpen && (
-        <p
-          id={`${threadId}-unavailable`}
-          data-testid="review-thread-unavailable"
-          className="text-12 text-text-secondary"
-        >
-          {REVIEW_THREAD_UNAVAILABLE}
-        </p>
+          {!reviewOpen && (
+            <p
+              id={`${threadId}-unavailable`}
+              data-testid="review-thread-unavailable"
+              className="text-12 text-text-secondary"
+            >
+              {REVIEW_THREAD_UNAVAILABLE}
+            </p>
+          )}
+        </>
       )}
       {queued !== undefined && (
         <p>
@@ -483,6 +492,7 @@ function GateTopCard({
   takeFocus: boolean;
 }) {
   const cardRef = useFocusWhen<HTMLElement>(takeFocus);
+  const readOnly = useDeliveryReadOnly();
   const marks = gate.provisionalCases ?? [];
   return (
     <article
@@ -511,11 +521,13 @@ function GateTopCard({
           </li>
         ))}
       </ul>
-      <div data-testid="review-actions" className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" isDisabled={isOpening} onPress={onOpenSitting}>
-          Open sitting
-        </Button>
-      </div>
+      {!readOnly && (
+        <div data-testid="review-actions" className="flex flex-wrap items-center gap-2">
+          <Button variant="primary" isDisabled={isOpening} onPress={onOpenSitting}>
+            Open sitting
+          </Button>
+        </div>
+      )}
       {openError !== undefined && (
         <p role="alert" className="text-12 text-danger-text">
           {openError}

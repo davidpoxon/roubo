@@ -5,7 +5,7 @@
 // The old tab and the start-up are stand-ins here: their own suites cover
 // them, and DCB-TC-114 runs those suites unchanged.
 import { act, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench } from "@roubo/shared";
 import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
 import { deliveryViewQueryKey } from "../../hooks/useDeliveryView";
@@ -15,6 +15,7 @@ import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { v3View, serveDeliveryView, unitElement } from "../../test/delivery-v3";
 import { at } from "../../../../shared/test/items";
 import { refusal, server } from "../../test/fake-server";
+import { deliverySnapshot } from "../../test/delivery-fixtures";
 vi.mock("../delivery/DeliveryTabPanel", () => ({
   default: () => <div data-testid="old-delivery-tab">old tab</div>,
 }));
@@ -33,6 +34,15 @@ const bench = {
   focusedSpecPath: "/repos/demo/.specifications/demo-spec",
   deliveryBindMode: "launch",
 } as Bench;
+
+// The old record is complete, so it shows no note: its own suite covers that.
+beforeEach(() => {
+  const snapshot = deliverySnapshot(7);
+  server.answer("GET /projects/:projectId/benches/:benchId/delivery", {
+    ...snapshot,
+    lifecycle: { ...snapshot.lifecycle, state: "complete" },
+  });
+});
 
 afterEach(() => {
   vi.useRealTimers();

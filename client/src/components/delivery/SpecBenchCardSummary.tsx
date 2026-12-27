@@ -14,7 +14,6 @@ import { useBenchViewState } from "../../hooks/useBenchViewState";
 import { useDelivery } from "../../hooks/useDelivery";
 import { deliveryReaderOf, useDeliveryView, useHasQueryClient } from "../../hooks/useDeliveryView";
 import { openLayersText, phaseLabel, type DeliveryView } from "@roubo/shared/delivery-v3/view";
-import { DECISION_PILE_HASH } from "../../hooks/useDeepLink";
 import { useNow } from "../../hooks/useNow";
 import { deliveryReadErrorOf } from "../../lib/api";
 import Button from "../ui/Button";
@@ -25,8 +24,8 @@ import { readErrorTitle } from "./delivery-read-error";
 // What a Spec Bench's card shows in place of the component list (#1624), read
 // from the bench's delivery snapshot: the spec slug, the cases met, the spend
 // and a meter of the cases, then the decisions waiting, the live unit and the
-// delivery's health. The card offers "Open delivery", and "Answer" while a
-// decision waits. A record the bench cannot read shows why, and offers
+// delivery's health. The card offers "Open delivery" and no control of the
+// delivery: no kernel continues one of the old contract (DCP-TC-091). A record the bench cannot read shows why, and offers
 // "Open bench" only: a record that does not conform in danger-text, with the
 // note that the controls wait for it, and a missing record in secondary text.
 //
@@ -145,7 +144,6 @@ function OldCardSummary({ bench }: { bench: Bench }) {
           setActiveTab("delivery");
           void navigate(benchPath);
         }}
-        onAnswer={() => void navigate(`${benchPath}${DECISION_PILE_HASH}`)}
       />
     );
   }
@@ -185,21 +183,17 @@ function SnapshotSummary({
   slug,
   snapshot,
   onOpenDelivery,
-  onAnswer,
 }: {
   bench: Bench;
   slug: string;
   snapshot: DeliverySnapshot;
   onOpenDelivery: () => void;
-  onAnswer: () => void;
 }) {
   const now = useNow(DELIVERY_HEALTH_TICK_MS);
   const { cases } = selectProgress(snapshot);
   const { spentUsd } = selectBurn(snapshot);
   const fill = cases.total === 0 ? 0 : cases.met / cases.total;
-  // The pile is newest first, so the oldest open decision is its last.
   const open = selectDecisionPile(snapshot).filter(isDecisionOpen);
-  const oldest = open.at(-1);
   const live = selectUnitsInStackOrder(snapshot).find(isLiveUnit);
   const attached = bench.deliveryBindMode === "attach" && bench.deliverySessionId === undefined;
   const health = selectHealth(snapshot, now, { attached });
@@ -243,7 +237,6 @@ function SnapshotSummary({
         <Button variant="primary" onPress={onOpenDelivery}>
           Open delivery
         </Button>
-        {oldest !== undefined && <Button onPress={onAnswer}>Answer {oldest.id}</Button>}
       </CardActions>
     </div>
   );

@@ -334,24 +334,9 @@
       "count": 3
     }
   },
-  "client/src/components/delivery/spec-bench-auto-mode.journey.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 1
-    }
-  },
-  "client/src/components/delivery/spec-bench-decision.journey.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 4
-    }
-  },
   "client/src/components/delivery/spec-bench-digest.journey.test.tsx": {
     "test-query/role-before-test-id": {
       "count": 10
-    }
-  },
-  "client/src/components/delivery/spec-bench-gate-sitting.journey.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 4
     }
   },
   "client/src/components/delivery/spec-bench-health-cost.journey.test.tsx": {
@@ -372,11 +357,6 @@
   "client/src/components/delivery/spec-bench-published-contract.journey.test.tsx": {
     "test-query/role-before-test-id": {
       "count": 4
-    }
-  },
-  "client/src/components/delivery/spec-bench-review.journey.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 2
     }
   },
   "client/src/components/delivery/spec-bench-setup.journey.test.tsx": {
