@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
@@ -12,7 +13,7 @@ const LINK = "roubo://project/shop/bench/7";
 type Handler = (event: unknown, ...args: unknown[]) => unknown;
 type MenuItem = { label?: string; submenu?: MenuItem[]; click?: () => void };
 
-function fakeElectron({ lock = true } = {}) {
+function fakeElectron({ lock = true, packaged = false } = {}) {
   const toMain = new EventEmitter();
   const toPage = new EventEmitter();
   const handlers = new Map<string, Handler>();
@@ -52,19 +53,39 @@ function fakeElectron({ lock = true } = {}) {
   let setReady: () => void = () => undefined;
   const ready = new Promise<void>((resolve) => (setReady = resolve));
   const app = Object.assign(new EventEmitter(), {
-    isPackaged: false,
+    isPackaged: packaged,
+    isReady: () => false,
     whenReady: () => ready,
     quit: vi.fn(),
+    exit: vi.fn(),
+    relaunch: vi.fn(),
     requestSingleInstanceLock: () => lock,
     setAsDefaultProtocolClient: vi.fn(),
     getVersion: () => "1.2.3",
     dock: { setBadge: vi.fn() },
   });
+  // Each check downloads the release that the feed has, when it has one.
+  const feed: { release?: string } = {};
+  const autoUpdater = Object.assign(new EventEmitter(), {
+    setFeedURL: vi.fn((_options: { url: string }) => undefined),
+    checkForUpdates: () => {
+      if (feed.release) autoUpdater.emit("update-downloaded", {}, "", feed.release);
+    },
+    quitAndInstall: vi.fn(),
+  });
+  // Nobody answers the dialog, unless the test does.
+  const dialog = {
+    showMessageBox: vi.fn(
+      (_options: { buttons: string[] }) => new Promise<{ response: number }>(() => undefined),
+    ),
+  };
   const clipboard = { writeText: vi.fn() };
   const setApplicationMenu = vi.fn((_menu: MenuItem[]) => undefined);
   const page: { roubo?: NonNullable<Window["roubo"]> } = {};
   const module = {
     app,
+    autoUpdater,
+    dialog,
     BrowserWindow: FakeWindow,
     clipboard,
     contextBridge: {
@@ -85,7 +106,10 @@ function fakeElectron({ lock = true } = {}) {
     module,
     app,
     answers,
+    autoUpdater,
     clipboard,
+    dialog,
+    feed,
     notifications,
     page,
     setApplicationMenu,
@@ -103,7 +127,7 @@ function stubProcess(values: { platform?: NodeJS.Platform; argv?: string[] }) {
   vi.stubGlobal("process", Object.create(process, Object.getOwnPropertyDescriptors(values)));
 }
 
-async function launch(options?: { lock?: boolean }) {
+async function launch(options?: { lock?: boolean; packaged?: boolean }) {
   electron = fakeElectron(options);
   vi.doMock("electron", () => electron.module);
   await import("./main.js");
@@ -187,6 +211,85 @@ describe("the start of the desktop app", () => {
     expect(electron.app.quit).not.toHaveBeenCalled();
     serverStopped();
     await vi.waitFor(() => expect(electron.app.quit).toHaveBeenCalled());
+  });
+});
+
+describe("a new release (HR-FR-018)", () => {
+  const MINUTE = 60_000;
+  const nodeRequire = createRequire(import.meta.url);
+  const electronPath = nodeRequire.resolve("electron");
+  const updaterPath = nodeRequire.resolve("update-electron-app");
+
+  // The real `update-electron-app` runs on the fake Electron. It is CommonJS and
+  // requires Electron itself, which `vi.doMock` does not reach, so the fake goes
+  // into the cache of `require`.
+  beforeEach(() => {
+    vi.doMock("update-electron-app", () => {
+      nodeRequire.cache[electronPath] = {
+        id: electronPath,
+        loaded: true,
+        exports: electron.module,
+      } as NodeJS.Module;
+      return nodeRequire(updaterPath);
+    });
+    allowConsole("log", /^(feedURL|requestHeaders|update-downloaded)/);
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(nodeRequire.cache, electronPath);
+    Reflect.deleteProperty(nodeRequire.cache, updaterPath);
+  });
+
+  /** The packaged app is open, on a clock that the test moves. */
+  async function openPackagedApp() {
+    stubProcess({ platform: "darwin" });
+    await launch({ packaged: true });
+    await openWindow();
+    vi.useFakeTimers();
+  }
+
+  function expectStillRunning() {
+    const { app, autoUpdater } = electron;
+    expect(autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+    expect(app.relaunch).not.toHaveBeenCalled();
+    expect(app.quit).not.toHaveBeenCalled();
+    expect(app.exit).not.toHaveBeenCalled();
+    expect(shutdown).not.toHaveBeenCalled();
+  }
+
+  it("HR-TC-042 downloads within the hour, asks in the stock dialog, and keeps running after Later", async () => {
+    await openPackagedApp();
+    const { app, autoUpdater, dialog, feed } = electron;
+    dialog.showMessageBox.mockImplementation(async ({ buttons }) => ({
+      response: buttons.indexOf("Later"),
+    }));
+    app.emit("ready");
+    expect(autoUpdater.setFeedURL.mock.calls[0][0].url).toContain("/davidpoxon/roubo/darwin-");
+    feed.release = "v1.3.0";
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(dialog.showMessageBox.mock.calls).toEqual([
+      [
+        {
+          type: "info",
+          title: "Application Update",
+          message: "v1.3.0",
+          detail:
+            "A new version has been downloaded. Restart the application to apply the updates.",
+          buttons: ["Restart", "Later"],
+        },
+      ],
+    ]);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expectStillRunning();
+  });
+
+  it("HR-TC-043 does not relaunch in the hour after the download, while nobody answers", async () => {
+    await openPackagedApp();
+    electron.feed.release = "v1.3.0";
+    electron.app.emit("ready");
+    expect(electron.dialog.showMessageBox).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expectStillRunning();
   });
 });
 
