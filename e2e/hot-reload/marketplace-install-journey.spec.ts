@@ -217,7 +217,7 @@ test("HR-TC-011: a plugin installed from the marketplace runs at once, and a new
         .click({ timeout: WAIT_MS });
       confirmedAt = Date.now();
       await dialog.getByRole("button", { name: "Install plugin" }).click({ timeout: WAIT_MS });
-      // The installed plugins are on the tab beside the marketplace.
+      // The installed plugins are on the Plugins tab.
       await page.getByRole("tab", { name: "Plugins", exact: true }).click({ timeout: WAIT_MS });
     });
     await waitUntil(async () => missed !== "" || tile.isVisible(), WAIT_MS);
@@ -299,7 +299,10 @@ test("HR-TC-011: a plugin installed from the marketplace runs at once, and a new
       ["inspect", "--format", "{{.State.Status}}", database?.containerId ?? "none"],
       { encoding: "utf-8", timeout: 20_000 },
     );
-    const state = container.stdout.trim() || container.stderr.trim();
+    // With no docker program there is no output, and the error says so.
+    const state = container.error
+      ? container.error.message
+      : container.stdout.trim() || container.stderr.trim();
     observe(
       STEPS.S004,
       "S004-O01",
