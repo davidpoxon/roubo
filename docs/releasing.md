@@ -132,7 +132,15 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
 
 5. **Verify the release is publicly visible.** Run the checks in [Verifying a public release](#verifying-a-public-release). This step is mandatory and cannot be done with `gh`, because `gh` authenticates as you and will show a release the public cannot see.
 
-6. **Confirm rollout expectations.** Clients poll on the interval set in [`electron/src/main.ts`](../electron/src/main.ts) (currently one hour) and only while the app is running, so uptake is gradual. Users who checked for updates before the release went live are not re-prompted until their next poll.
+6. **Check the update on a Mac that has the previous release.** No automated test covers the install itself: `HR-TC-042` in [`electron/src/main-start.test.ts`](../electron/src/main-start.test.ts) runs the updater on a fake Electron, and the real one needs a signed app and a published release. Use an Apple silicon Mac with the previous public release in `/Applications`, and wait until check 2 of [Verifying a public release](#verifying-a-public-release) offers the new version.
+   1. Open Roubo, confirm the old version in **Roubo → About Roubo**, then start a bench and open a terminal in it. Roubo checks for an update when it starts and then each hour, and downloads it with no prompt to quit.
+   2. Wait for the update dialog. It names the new release, says "A new version has been downloaded. Restart the application to apply the updates.", and has two buttons, **Restart** and **Later**.
+   3. Click **Later** and keep working for five minutes. Roubo must not relaunch, and the bench and the terminal must stay up.
+   4. Quit with **Roubo → Quit Roubo**, wait a few seconds for the install, and open Roubo again. **Roubo → About Roubo** must show the new version.
+
+   When a step differs, file an issue that names `HR-TC-042`, the step, what you expected and what you saw.
+
+7. **Confirm rollout expectations.** Clients poll on the interval set in [`electron/src/main.ts`](../electron/src/main.ts) (currently one hour) and only while the app is running, so uptake is gradual. Users who checked for updates before the release went live are not re-prompted until their next poll.
 
 ## Verifying a public release
 
