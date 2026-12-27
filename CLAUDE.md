@@ -79,7 +79,7 @@ The layer below can merge while the coder works, and its branch can then be dele
 gh pr view <number or branch of the layer below> --json state --jq .state
 ```
 
-When it prints `MERGED`, the rule of `lowest` holds, whatever position the brief gives. Open the pull request on `main` in place of the base that the brief names. When it is open already, make sure that its base is now `main`. Run no link, and do not rebase: the kernel moves the layer. This is no failed link, so report no finding for it.
+When it prints `MERGED`, the rule of `lowest` holds, whatever position the brief gives. Open the pull request on `main` in place of the base that the brief names. When it is open already, GitHub changes its base to `main` itself, so do not edit the base. Run no link, and do not rebase: the kernel moves the layer. This is no failed link, so report no finding for it.
 
 Then follow the rule of the position:
 
@@ -96,7 +96,7 @@ Then follow the rule of the position:
 
 - **`starts`**: the layer leads a new stack, whose base is the branch of the layer below. Do not add it to the stack of the layer below. `gh stack link` refuses a single pull request, so the new stack appears on GitHub with its second layer: the coder of the `continues` layer above runs `gh stack link --remote origin --base <branch of the layer below the first> <first layer> <own pull request>`, which is the form of `continues` that makes a stack. For the `starts` layer itself, the pull request on that base is the whole publish step.
 
-Give each layer to `gh stack link` as a pull request number, not as a branch name: a branch name also pushes the branch. A later push to a linked layer needs no new link. GitHub refuses each edit of the base of a linked pull request, also to the same base, so edit only its body. When a link fails and you cannot correct the cause, the layer is still published: return the words of the failure as a finding of severity `low`.
+Give each layer to `gh stack link` as a pull request number, not as a branch name: a branch name also pushes the branch. A later push to a linked layer needs no new link. GitHub refuses each edit of the base of a linked pull request, also to the same base, so edit only its body. When a link fails, read the state of the layer below again: when it is `MERGED`, the rule above for a merged layer holds. When a link fails for another cause and you cannot correct it, the layer is still published: return the words of the failure as a finding of severity `low`.
 
 No agent merges. The operator merges the pull request of the highest layer that the merge notice names, on GitHub. When the layers are linked, that merge also takes each layer of the stack below it. First make sure that they are linked, because a layer can be published without its link:
 
