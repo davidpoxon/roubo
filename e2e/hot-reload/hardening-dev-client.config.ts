@@ -6,11 +6,21 @@ import path from "node:path";
 import { mergeConfig } from "vite";
 import client from "../../client/vite.config.js";
 
+// The server listens on 127.0.0.1 only. `localhost` can also name ::1, and Node then
+// gives the first address 250 ms. When Vite is busy for longer, for example on a slow
+// runner, Node can drop a good connection. Then ::1 refuses, and the request gets a
+// 502. A single address has no such limit.
+const server = `127.0.0.1:${process.env.DEV_API_PORT}`;
+
 export default mergeConfig(client, {
   // Each worker has a temp directory of its own, so two clients share no cache.
   cacheDir: path.join(os.tmpdir(), "roubo-e2e-vite"),
   server: {
     strictPort: true,
-    proxy: { "/test/__": { target: `http://localhost:${process.env.DEV_API_PORT}` } },
+    proxy: {
+      "/api": { target: `http://${server}` },
+      "/ws": { target: `ws://${server}` },
+      "/test/__": { target: `http://${server}` },
+    },
   },
 });
