@@ -45,7 +45,7 @@ import * as processManager from "./process-manager.js";
 import * as ledger from "./resource-ownership-ledger.js";
 import * as pluginManager from "./plugin-manager.js";
 import * as pluginSwapState from "./plugin-swap-state.js";
-import { clearBenchRepathed } from "./project-repath-state.js";
+import { clearBenchRepathed, setUpPathOfBench } from "./project-repath-state.js";
 import { validateComponentBindings } from "./component-binding-validator.js";
 import * as marketplace from "./marketplace.js";
 import {
@@ -75,6 +75,7 @@ import {
   findWorktreeEntry,
   listAdminDirs,
   parseWorktreeList,
+  linkedAdminDir,
 } from "./worktree-registry.js";
 import { getLoginShell, loginShellScriptArgs } from "./env.js";
 import { assertSafeWorkspacePath, UnsafePathError } from "../lib/safe-path.js";
@@ -294,6 +295,63 @@ function configOfBench(bench: Bench | undefined): RouboConfig | undefined {
   return config ? benchConfig(bench, config) : undefined;
 }
 
+/** The components of a bench of state.json, each stopped, as a launch loads them. */
+function componentsOfRecord(
+  ps: PersistedBench,
+  config: RouboConfig,
+): Record<string, ComponentStatus> {
+  const components: Record<string, ComponentStatus> = {};
+  // Legacy benches (from before this field) have no componentSetupState at all: those
+  // were created under the old full-provisioning flow, so setup ran.
+  // Coerce every component to setupComplete: true for that whole bench.
+  // When componentSetupState is present but lacks an entry for a specific
+  // component, the component was added to roubo.yaml after the bench was
+  // created, so fall back to the same default createBench applies: !setup.
+  const isLegacy = ps.componentSetupState === undefined;
+  // A bench reads the component definitions it was set up with (HR-FR-003):
+  // a legacy record with no snapshot reads the live config.
+  const definitions = benchConfig(ps, config);
+  for (const [name, componentConfig] of Object.entries(definitions.components)) {
+    const persistedFlag = ps.componentSetupState?.[name];
+    const setupComplete = isLegacy
+      ? true
+      : (persistedFlag ?? (componentHasSetup(componentConfig) ? false : true));
+    // A runtime-reported URL is durable, so it comes back with the bench
+    // (#1206): the one-shot step that minted it usually will not run again.
+    // Re-vet it on the way in, exactly as the workspace path is: this
+    // is the second admission route for a value that reaches `open` and
+    // /bin/sh, and state.json is untrusted on disk, so a persisted URL gets
+    // the same gate a freshly reported one does rather than riding in.
+    components[name] = {
+      name,
+      status: "stopped",
+      setupComplete,
+      url: normalizeReportedUrl(ps.componentUrls?.[name]),
+    };
+  }
+  return components;
+}
+
+/**
+ * Give each bench of the project that has no components the ones of its record.
+ * A bench has none when the server started while the project had no valid
+ * config, such as after its folder moved. The registry calls this when a config
+ * of the project loads.
+ */
+export function loadMissingComponents(projectId: string): void {
+  const config = projectRegistry.getProject(projectId)?.config;
+  if (!config) return;
+  const bare = [...benches.values()].filter(
+    (bench) => bench.projectId === projectId && Object.keys(bench.components).length === 0,
+  );
+  if (bare.length === 0) return;
+  const records = stateService.loadState().benches;
+  for (const bench of bare) {
+    const record = records.find((ps) => ps.projectId === projectId && ps.id === bench.id);
+    if (record) bench.components = componentsOfRecord(record, config);
+  }
+}
+
 export function initialize() {
   const persisted = stateService.loadState();
   // The boot read is what a later hand edit of state.json is diffed against
@@ -323,38 +381,7 @@ export function initialize() {
     }
 
     const project = projectRegistry.getProject(ps.projectId);
-    const components: Record<string, ComponentStatus> = {};
-
-    if (project?.config) {
-      // Legacy benches (from before this field) have no componentSetupState at all: those
-      // were created under the old full-provisioning flow, so setup ran.
-      // Coerce every component to setupComplete: true for that whole bench.
-      // When componentSetupState is present but lacks an entry for a specific
-      // component, the component was added to roubo.yaml after the bench was
-      // created, so fall back to the same default createBench applies: !setup.
-      const isLegacy = ps.componentSetupState === undefined;
-      // A bench reads the component definitions it was set up with (HR-FR-003):
-      // a legacy record with no snapshot reads the live config.
-      const definitions = benchConfig(ps, project.config);
-      for (const [name, componentConfig] of Object.entries(definitions.components)) {
-        const persistedFlag = ps.componentSetupState?.[name];
-        const setupComplete = isLegacy
-          ? true
-          : (persistedFlag ?? (componentHasSetup(componentConfig) ? false : true));
-        // A runtime-reported URL is durable, so it comes back with the bench
-        // (#1206): the one-shot step that minted it usually will not run again.
-        // Re-vet it on the way in, exactly as the workspace path above is: this
-        // is the second admission route for a value that reaches `open` and
-        // /bin/sh, and state.json is untrusted on disk, so a persisted URL gets
-        // the same gate a freshly reported one does rather than riding in.
-        components[name] = {
-          name,
-          status: "stopped",
-          setupComplete,
-          url: normalizeReportedUrl(ps.componentUrls?.[name]),
-        };
-      }
-    }
+    const components = project?.config ? componentsOfRecord(ps, project.config) : {};
 
     const bench: Bench = {
       id: ps.id,
@@ -831,13 +858,20 @@ async function execGitChecked(
  * removed by hand. It never runs `git worktree prune`, which is project-wide and
  * would also remove worktrees Roubo does not own.
  *
- * Returns the reason when the workspace directory could not be removed.
+ * The project can have moved since the workspace was made (HR-FR-014), so the
+ * repository is the one that owns the workspace, and not always `projectPath`:
+ * see owningRepository.
+ *
+ * Returns the reason when the workspace directory could not be removed, and the
+ * owning repository, or undefined for it when that repository is gone.
  */
 async function removeBenchWorktree(
-  repoPath: string,
+  projectPath: string,
   workspacePath: string,
   ctx: { benchId: number; strict: boolean; label: string },
-): Promise<{ leftoverReason?: string }> {
+): Promise<{ leftoverReason?: string; owner: string | undefined }> {
+  const owner = await owningRepository(projectPath, workspacePath);
+  const repoPath = owner ?? projectPath;
   let removedByGit = false;
   const removeThroughGit = async (target: string) => {
     const args = ["worktree", "remove", "--force", target];
@@ -892,10 +926,53 @@ async function removeBenchWorktree(
         `[bench-manager] Could not remove workspace directory ` +
           `${workspacePath} for bench ${ctx.benchId}: ${err}`,
       );
-      return { leftoverReason: (err as Error).message };
+      return { leftoverReason: (err as Error).message, owner };
     }
   }
-  return {};
+  return { owner };
+}
+
+/**
+ * The repository that owns the workspace, for the git commands that remove it
+ * after the project moved to another path (HR-FR-014):
+ *
+ * - The repository that the workspace names is still there, so the project was
+ *   moved to another clone: that repository, and not the clone of the project.
+ * - It is gone, but `projectPath` has the workspace: its folder was moved. Git
+ *   refuses to remove the workspace until its link is repaired, so repair it.
+ * - It is gone, and `projectPath` does not know the workspace: undefined. A
+ *   branch of that name in the clone of the project is not one of the bench.
+ *
+ * Without a readable link in the workspace, it is `projectPath`.
+ */
+async function owningRepository(
+  projectPath: string,
+  workspacePath: string,
+): Promise<string | undefined> {
+  const admin = linkedAdminDir(workspacePath);
+  if (!admin) return projectPath;
+  if (admin.exists) {
+    const commonDir = path.dirname(path.dirname(admin.dir));
+    if (commonDir === canonicalPath(path.join(projectPath, ".git"))) return projectPath;
+    // The link names an admin dir of another workspace: git decides, as before.
+    if (findAdminDir(commonDir, workspacePath) !== admin.dir) return projectPath;
+    return path.basename(commonDir) === ".git" ? path.dirname(commonDir) : commonDir;
+  }
+  const list = await execGit(["worktree", "list", "--porcelain"], projectPath);
+  if (list.code !== 0) return projectPath;
+  const entry = findWorktreeEntry(parseWorktreeList(list.stdout), workspacePath);
+  if (!entry) return undefined;
+  await execGit(["worktree", "repair", entry.path], projectPath);
+  return projectPath;
+}
+
+/**
+ * The path that the workspace of the bench was made from, when the project
+ * moved since and that repository is still there. Else the path of the project.
+ */
+function repositoryOfBench(project: RegisteredProject, benchId: number): string {
+  const setUpFrom = setUpPathOfBench(project.id, benchId);
+  return setUpFrom !== undefined && fs.existsSync(setUpFrom) ? setUpFrom : project.repoPath;
 }
 
 /** Resolves when `promise` settles or after `ms`, whichever is first. */
@@ -2482,11 +2559,11 @@ async function runTeardownBackground(
       leftoverWorkspacePath = bench.workspacePath;
       leftoverBranch = bench.branch;
 
-      const { leftoverReason } = await removeBenchWorktree(project.repoPath, bench.workspacePath, {
-        benchId,
-        strict: true,
-        label: "Teardown",
-      });
+      const { leftoverReason, owner } = await removeBenchWorktree(
+        repositoryOfBench(project, benchId),
+        bench.workspacePath,
+        { benchId, strict: true, label: "Teardown" },
+      );
       if (leftoverReason === undefined) {
         leftoverWorkspacePath = undefined;
       } else {
@@ -2494,9 +2571,11 @@ async function runTeardownBackground(
       }
 
       // Best-effort branch delete: tolerate "branch not found" in case the
-      // user already deleted it when they cleaned up the workspace
-      const branchResult = await execGit(["branch", "-D", bench.branch], project.repoPath);
-      if (branchResult.code !== 0) {
+      // user already deleted it when they cleaned up the workspace. When the
+      // repository of the bench is gone, its branch is gone too.
+      const branchResult =
+        owner === undefined ? undefined : await execGit(["branch", "-D", bench.branch], owner);
+      if (branchResult !== undefined && branchResult.code !== 0) {
         const detail = branchResult.stderr.trim() || `exit code ${branchResult.code}`;
         if (!/not found|does not exist/i.test(detail)) {
           console.error(
@@ -2532,6 +2611,9 @@ async function runTeardownBackground(
     // Final removal from memory: after this, GET /bench returns 404
     benches.delete(key);
     workspaceReady.delete(key);
+    // Not sooner: a Clear that fails keeps the bench and its old workspace, so
+    // the bench stays stale from the re-path (HR-FR-014).
+    clearBenchRepathed(projectId, benchId);
   } catch (err) {
     const failedStep = bench.teardownSteps.find((s) => s.status === "running");
     if (failedStep) {
@@ -2601,9 +2683,6 @@ function clearBenchRuntimeState(
   // Drop the bench from any plugin swap's stale marks (HR-FR-009), so a bench
   // created later with the same number does not read stale.
   pluginSwapState.clearBenchStale(projectId, benchId);
-  // And from a project re-path's stale marks (HR-FR-014): a bench set up later
-  // with the same number is set up at the project's current path.
-  clearBenchRepathed(projectId, benchId);
 
   // Drop this bench's cached ProvisionDescriptors (#888, CP-TC-002). Now
   // that provisionComponent trusts the descriptor cache on start rather than
@@ -3212,7 +3291,7 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
 
     // A directory rmSync cannot remove is logged by the helper; the re-provision's
     // own pre-flight then retries it, so it is not fatal here.
-    await removeBenchWorktree(project.repoPath, bench.workspacePath, {
+    await removeBenchWorktree(repositoryOfBench(project, benchId), bench.workspacePath, {
       benchId,
       strict: true,
       label: "Cleanup & Retry",
@@ -3231,10 +3310,16 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
   for (const name of Object.keys(bench.components)) {
     componentDescriptors.delete(descriptorKindKey(projectId, benchId, name));
   }
-  bench.componentSnapshot = takeComponentSnapshot(project.config);
+  // The project can have moved, or its roubo.yaml changed, during the awaits
+  // above, so read it again.
+  const latest = projectRegistry.getProject(projectId);
+  const current = latest?.config
+    ? { ...latest, config: latest.config }
+    : { ...project, config: project.config };
+  bench.componentSnapshot = takeComponentSnapshot(current.config);
   // The new workspace is made from the project's current path (HR-FR-014).
   clearBenchRepathed(projectId, benchId);
-  const config = benchConfig(bench, project.config);
+  const config = benchConfig(bench, current.config);
   const isMetaRepo = config.layout.type === "meta-repo" && !!config.layout.submodules;
 
   bench.status = "preparing";
@@ -3242,7 +3327,7 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
   bench.teardownSteps = [];
   bench.provisioningSteps = makeWorktreeProvisioningSteps(
     isMetaRepo,
-    project.settings.worktreeSource.branchFromDefault,
+    current.settings.worktreeSource.branchFromDefault,
   );
   // The workspace is re-created from scratch, so bench-level setup has to run
   // again against the new worktree (#997). Reset to false unconditionally, for
@@ -3261,7 +3346,7 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
   // whenWorkspaceProvisioned for this bench must see this retry round, not the
   // (already-settled) one from the original create.
   const retryKey = benchKey(projectId, benchId);
-  const retryProvisioningPromise = startWorktreeProvisioning(bench, project);
+  const retryProvisioningPromise = startWorktreeProvisioning(bench, current);
   // Only drop the entry if it's still ours: a second retry started before this
   // one settles will have already overwritten it with its own promise.
   void retryProvisioningPromise.then(() => {
@@ -5279,6 +5364,7 @@ export const __test = {
     for (const bench of before) {
       if (benches.has(benchKey(bench.projectId, bench.id))) continue;
       clearBenchRuntimeState(bench.projectId, bench.id, Object.keys(bench.components));
+      clearBenchRepathed(bench.projectId, bench.id);
     }
   },
 };

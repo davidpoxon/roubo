@@ -241,6 +241,7 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
     dropBenches: benchManager.dropProjectBenches,
     removeWorkspaces: benchManager.removeProjectBenchWorkspaces,
     listStaleBenchIds: benchManager.getStaleBenchIds,
+    loadMissingComponents: benchManager.loadMissingComponents,
   });
 
   console.log("Running migration check...");

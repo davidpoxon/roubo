@@ -225,4 +225,29 @@ describe("project add, re-path and remove", () => {
     expect(listed()).toEqual(["lantern"]);
     expect(registry.getProject("lantern")).toBeDefined();
   });
+
+  it("keeps the notice of a rejected entry through an app write, and applies the entry once it is valid", async () => {
+    const lantern2 = path.join(DEVELOPER, "lantern-2");
+    // The ports of lantern.
+    saveYaml(lantern2, "lantern-2", 3);
+    handEdit((data) => [...data.projects, { id: "lantern-2", repoPath: lantern2 }]);
+    await waitFor(() => events().length === 1);
+    expect(events()[0]).toMatchObject({ outcome: "rejected", input: "projects.json" });
+
+    registry.updateProjectSettings("lantern", {
+      worktreeSource: { branchFromDefault: false, pullLatest: false },
+    });
+    await quiet(WATCH);
+    expect(events()).toHaveLength(1);
+    expect(registry.getProject("lantern-2")).toBeUndefined();
+
+    // The write of the unregister takes the other project of these ports away.
+    await registry.unregisterProject("lantern");
+    await waitFor(() => events().length > 1);
+    expect(events().at(-1)).toMatchObject({
+      outcome: "applied",
+      summary: "Project lantern-2 registered from ~/Developer/lantern-2.",
+    });
+    expect(registry.getProjects().map((p) => p.id)).toEqual(["lantern-2"]);
+  });
 });

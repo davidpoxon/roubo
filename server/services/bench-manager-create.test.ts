@@ -892,7 +892,11 @@ describe("background provisioning", () => {
     expectConsole("warn", "Pre-flight worktree remove failed");
     setupCreateBenchMocks();
     setupProcessMocks();
-    vi.mocked(fs.existsSync).mockReturnValueOnce(true).mockReturnValueOnce(true);
+    // The workspace, the admin dir that it names, and the workspace again.
+    vi.mocked(fs.existsSync)
+      .mockReturnValueOnce(true)
+      .mockReturnValueOnce(true)
+      .mockReturnValueOnce(true);
     // The worktree's .git file names its admin dir, whose gitdir records it back.
     const files: Record<string, string> = {
       "/home/.roubo/workspaces/test-project/bench-1/.git":

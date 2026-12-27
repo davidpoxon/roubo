@@ -36,6 +36,11 @@ export function markBenchesRepathed(
   });
 }
 
+/** The project path that a stale bench was set up from, or undefined for one that is not. */
+export function setUpPathOfBench(projectId: string, benchId: number): string | undefined {
+  return marked.get(benchKey(projectId, benchId));
+}
+
 /** Whether a re-path of its project left the bench stale. */
 export function isBenchStaleFromRepath(projectId: string, benchId: number): boolean {
   return marked.has(benchKey(projectId, benchId));

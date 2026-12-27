@@ -160,6 +160,11 @@ export interface LiveBenchSource {
    * name how many benches are stale (HR-FR-004). Without it no bench counts.
    */
   listStaleBenchIds?(projectId: string): number[];
+  /**
+   * Loads the components of each bench that has none, since the project had no
+   * valid config when the server started. Called when a config loads.
+   */
+  loadMissingComponents?(projectId: string): void;
 }
 
 let liveBenchSource: LiveBenchSource | null = null;
@@ -170,6 +175,7 @@ export function registerLiveBenchSource(source: LiveBenchSource | null): void {
 
 function emitConfigLoaded(project: RegisteredProject): void {
   if (!project.configValid) return;
+  liveBenchSource?.loadMissingComponents?.(project.id);
   for (const cb of configLoadedListeners) {
     try {
       cb(project);
@@ -348,8 +354,11 @@ function projectBenchIds(projectId: string): number[] {
  * The first reason a projects.json hand edit cannot be applied, or null when
  * every entry is valid (HR-FR-014). An entry is invalid when it has no
  * repoPath, when its repoPath is not an absolute path, or when its id is
- * listed twice. A project the edit adds or moves is also invalid when its
- * ports overlap those of another project that the edit leaves registered.
+ * listed twice. A project the edit adds or moves is also invalid when another
+ * project has its path, when the name in its roubo.yaml is not its id, since
+ * the workspaces are in a folder of that name, or when its ports overlap those
+ * of another project that the edit leaves registered. A project whose name
+ * already differed keeps it through a move.
  * `loaded` holds the record of each project the edit adds or moves.
  */
 function projectsFileError(
@@ -381,7 +390,13 @@ function projectsFileError(
     if (!seen.has(project.id) && projectBenchIds(project.id).length > 0) after.push(project);
   }
   for (const project of loaded.values()) {
+    const samePath = after.find((p) => p.id !== project.id && p.repoPath === project.repoPath);
+    if (samePath) return `projects ${samePath.id} and ${project.id} have the same repoPath`;
     if (!project.config) continue;
+    const name = project.config.project.name;
+    if (name !== project.id && name !== projects.get(project.id)?.config?.project.name) {
+      return `the roubo.yaml of project ${project.id} names the project ${name}`;
+    }
     const others = after.filter((p) => p.id !== project.id && p.config !== undefined);
     const conflicts = checkPortConflicts({ id: project.id, config: project.config }, others);
     if (conflicts.length > 0) return conflicts[0];

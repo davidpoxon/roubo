@@ -1,12 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import * as api from "../lib/api";
 import { PROJECT_SET_QUERY_KEYS } from "../lib/input-changed";
+import { refreshQueries } from "../lib/issue-source-queries";
 
 /** Refresh every view that reads the project set, after a register or an unregister. */
 function invalidateProjectSet(queryClient: ReturnType<typeof useQueryClient>): void {
-  for (const queryKey of PROJECT_SET_QUERY_KEYS) {
-    void queryClient.invalidateQueries({ queryKey });
-  }
+  refreshQueries(queryClient, [...PROJECT_SET_QUERY_KEYS]);
 }
 
 export function useProjects() {

@@ -89,7 +89,12 @@ describe("a change of the project set", () => {
     ["project-settings", "lantern"],
     ["project-integration", "lantern"],
     ["raw-config", "lantern"],
-    ["jigs", "lantern"],
+    ["jigs", "project", "lantern"],
+    ["jig-default", "lantern"],
+    ["issue-type-mappings", "lantern"],
+    ["integration-fields", "lantern"],
+    ["project-agents", "lantern"],
+    ["filter-facets", "lantern", "github-com"],
   ];
 
   it.each([

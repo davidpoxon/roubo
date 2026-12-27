@@ -682,7 +682,10 @@ function targetKey(target: NoticeTarget): string {
  * rest are sent here. An app write that leaves the file valid runs no handler,
  * since the watch takes it as a self-write, so `onSelfWrite` sends an applied
  * event for every open target of the file then, except a target that
- * `dismiss` took as cleared by the app's own notice of that write.
+ * `dismiss` took as cleared by the app's own notice of that write. The app
+ * writes projects.json over the entries that the file has, so an entry that was
+ * rejected is still in it. That file runs through its handler again, and the
+ * notice stays while the handler rejects it.
  */
 function clearingRejections(handler: (change: InputChange) => Promise<HandlerResult>): {
   handler: (change: InputChange) => Promise<HandlerResult>;
@@ -751,7 +754,27 @@ function clearingRejections(handler: (change: InputChange) => Promise<HandlerRes
     onSelfWrite: (change) => {
       const surface = stateFileSurface(change.path);
       if (surface === undefined) return;
-      clearOpen(path.basename(change.path) as StateFile, surface);
+      const file = path.basename(change.path) as StateFile;
+      if (file !== "projects.json" || !open.has(file)) {
+        clearOpen(file, surface);
+        return;
+      }
+      handler(change)
+        .then((result) => {
+          if (typeof result !== "object" || result.outcome === "rejected") return;
+          const { outcome, event } = result;
+          clearOpen(file, surface, outcome === "applied" ? targetKey(targetOf(event)) : undefined);
+          broadcastInputChanged({
+            surface,
+            outcome,
+            input: file,
+            ...event,
+            summary: event?.summary ?? `${FILE_LEADS[file]} applied.`,
+          });
+        })
+        .catch((err: unknown) => {
+          console.warn(`[state-dir-watch] ${file} was not applied: ${(err as Error).message}`);
+        });
     },
     dismiss: (file, target) => {
       const targets = open.get(file);

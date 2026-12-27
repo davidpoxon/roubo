@@ -229,7 +229,11 @@ describe("applyProjectsFileEdit project set (HR-FR-014)", () => {
     mockedLoadProjects.mockReturnValue({
       projects: [{ id: "lantern", repoPath: "/repos/lantern" }],
     });
-    mockedParseConfig.mockReturnValue({ valid: true, config: makeConfig() });
+    mockedParseConfig.mockImplementation((repoPath) => {
+      const config = makeConfig();
+      const name = path.basename(repoPath).replace("-moved", "");
+      return { valid: true, config: { ...config, project: { ...config.project, name } } };
+    });
     mockedGetPersistedBenches.mockReturnValue([]);
     vi.mocked(state.saveProjects).mockReset();
     registryModule.initialize();
@@ -351,6 +355,16 @@ describe("applyProjectsFileEdit project set (HR-FR-014)", () => {
       "a relative repoPath",
       [{ id: "lantern-2", repoPath: "Developer/lantern-2" }],
       "repoPath of project lantern-2 is not an absolute path",
+    ],
+    [
+      "the repoPath of another project",
+      [{ id: "lantern-2", repoPath: "/repos/lantern/" }],
+      "projects lantern and lantern-2 have the same repoPath",
+    ],
+    [
+      "a roubo.yaml of another name",
+      [{ id: "lantern-2", repoPath: "/repos/harbour" }],
+      "the roubo.yaml of project lantern-2 names the project harbour",
     ],
     [
       "a duplicate id",
