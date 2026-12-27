@@ -74,6 +74,10 @@ export const NO_SITTING_NOTICE =
  */
 export const UNREAD_SITTING_NOTICE = "The cases can be read now. Marks open with a gate sitting.";
 
+// The same line for a record of the old contract, which takes no sitting.
+export const OLD_RECORD_SITTING_NOTICE =
+  "The cases can be read. No gate sitting opens for a record of the old kernel.";
+
 type TestBenchView = "sitting" | "all";
 
 /** Hides a view of the tab that is not selected. It stays mounted, and inert. */
@@ -94,15 +98,17 @@ export const DELIVERY_STOPPED_NOTICE =
 // `onOpenDelivery` opens the bench's Delivery tab, where the start-up of the
 // delivery shows while its record is missing.
 //
-// The tab reads the view of the delivery first (DCB-FR-002) and selects its
-// view by the reader: a record of the old contract, or none, shows the tab
-// below; any other record (contract 3, a major Roubo does not read, or one that
-// cannot be read) shows the read-only TestBench with no gate sitting.
+// The tab reads the view of the delivery first (DCB-FR-002). A bench with no
+// record shows the tab below; any record (of the old contract, contract 3, a
+// major Roubo does not read, or one that cannot be read), and a view that no
+// read returned, shows the read-only TestBench with no gate sitting. A sitting
+// changes its delivery, and no kernel continues one of the old contract
+// (DCP-TC-091).
 export default function SpecBenchTestBench(props: {
   bench: Bench;
   onOpenDelivery?: (() => void) | undefined;
 }) {
-  if (!useHasQueryClient()) return <OldSpecBenchTestBench {...props} />;
+  if (!useHasQueryClient()) return <SittingTestBench {...props} />;
   return <SpecBenchTestBenchByView {...props} />;
 }
 
@@ -111,8 +117,11 @@ function SpecBenchTestBenchByView(props: {
   onOpenDelivery?: (() => void) | undefined;
 }) {
   const { bench } = props;
-  const reader = deliveryReaderOf(useDeliveryView(bench.projectId, bench.id));
-  if (reader === "old" || reader === "none") return <OldSpecBenchTestBench {...props} />;
+  const view = useDeliveryView(bench.projectId, bench.id);
+  const reader = deliveryReaderOf(view);
+  // Only a view that was read says that the record is of the old contract.
+  const oldRecord = view.data?.contract === "old";
+  if (reader === "none") return <SittingTestBench {...props} />;
   return (
     <section
       aria-label="Test bench"
@@ -130,8 +139,11 @@ function SpecBenchTestBenchByView(props: {
             data-testid="specbench-no-sitting"
             className="text-13 text-text-secondary"
           >
-            {UNREAD_SITTING_NOTICE}
+            {oldRecord ? OLD_RECORD_SITTING_NOTICE : UNREAD_SITTING_NOTICE}
           </p>
+          {oldRecord && (bench.deliverySitting !== undefined || bench.gatePin !== undefined) && (
+            <LeftOverSitting bench={bench} />
+          )}
           <TestBenchPanel
             projectId={bench.projectId}
             benchId={bench.id}
@@ -145,7 +157,32 @@ function SpecBenchTestBenchByView(props: {
   );
 }
 
-function OldSpecBenchTestBench({
+// A sitting that was open when the old kernel went keeps the bench on its pinned
+// gate. Its close gives the bench back and changes nothing of the delivery.
+function LeftOverSitting({ bench }: { bench: Bench }) {
+  const stage = useSittingStage(bench.projectId, bench.id);
+  // The bench is read again only on its next poll.
+  if (stage.isSuccess) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <p className="text-13 text-text-secondary">
+        This bench still holds a gate sitting. Close it to run the bench from its workspace again.
+      </p>
+      <Button onPress={() => stage.mutate({ action: "close" })} isDisabled={stage.isPending}>
+        Close the sitting
+      </Button>
+      {stage.isError && (
+        <p role="alert" className="basis-full text-12 text-danger-text">
+          {stage.error.message}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// The Test bench tab with the gate sitting of a delivery of the old contract.
+// Exported for the tests of the sitting.
+export function SittingTestBench({
   bench,
   onOpenDelivery,
 }: {

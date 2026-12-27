@@ -29,7 +29,8 @@ import { makeQueryClient, renderWithProviders } from "../../test/renderWithProvi
 import { refusal, server } from "../../test/fake-server";
 
 import { DELIVERY_REFETCH_MS } from "../../hooks/useDelivery";
-import SpecBenchTestBench, {
+import {
+  SittingTestBench as SpecBenchTestBench,
   DELIVERY_STARTING_NOTICE,
   DELIVERY_STOPPED_NOTICE,
   GATE_CASES_STAGGER_MS,

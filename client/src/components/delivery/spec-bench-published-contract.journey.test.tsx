@@ -330,7 +330,6 @@ const RENDERED_SECTIONS = [
   "delivery-decision-controls",
   "delivery-steering-controls",
   "delivery-role-controls",
-  "delivery-lifecycle-controls",
 ] as const;
 
 // Where the folded snapshot carries each required section of the record.
@@ -399,9 +398,6 @@ async function setUpAttachedSpecBench(
   );
   const absent = RENDERED_SECTIONS.filter((id) => screen.queryByTestId(id) === null);
   expect(absent, `the Delivery tab renders no ${absent.join(", ")}`).toEqual([]);
-  expect(screen.getByTestId("delivery-tab-panel")).toHaveTextContent(
-    "attached to a running delivery",
-  );
   expect(screen.getByTestId(`unit-node-${UNIT_ID}`)).toHaveAttribute("data-status", "pending");
   return { descriptor };
 }

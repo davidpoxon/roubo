@@ -24,19 +24,23 @@ The dialog offers the **Model** and the **Effort** of the main session. Each sho
 
 ### A record of the old contract
 
-A bench whose record is of the old contract (major 1) shows the old Delivery tab. Roubo does not continue that delivery: **Resume** in that tab, and a resume through the API, are refused with `DELIVERY_OLD_CONTRACT` (status 409). A complete delivery is refused with `WRONG_LIFECYCLE_STATE`, and one whose session is still live with `DELIVERY_SESSION_LIVE`, as for a record of contract 3. A new bench still launches a delivery of a spec whose committed record is of the old contract.
+A bench whose record is of the old contract (major 1) shows it read-only, with the badge `read-only`. The Delivery tab keeps the views of the old Delivery tab (the map, the decisions, the cost view and the cases), with no control that starts, resumes or changes the delivery, and with no gate sitting. The TestBench shows the cases read-only, and the bench card offers no **Answer**. A gate sitting that was still open can only be closed, on the TestBench.
+
+While the record is not complete, the tab also shows the badge `old kernel` and a note: no kernel can continue the delivery, and a new delivery seats the units that merged. **Set up a new delivery** in the note opens the set-up dialog on the specification of the bench. While a new bench starts or runs its own delivery session, and after that launch failed, the tab shows the start-up in place of the note, with no launch button.
+
+Roubo does not continue a delivery of the old contract: a resume through the API is refused with `DELIVERY_OLD_CONTRACT` (status 409). A complete delivery is refused with `WRONG_LIFECYCLE_STATE`, and one whose session is still live with `DELIVERY_SESSION_LIVE`, as for a record of contract 3. A new bench still launches a delivery of a spec whose committed record is of the old contract.
 
 ## Contract versions
 
 Roubo reads two major versions of the record.
 
-| Record version                                  | What the Delivery tab shows                                                  |
-| ----------------------------------------------- | ---------------------------------------------------------------------------- |
-| Major 1 (the old contract)                      | The old Delivery tab, which [does not resume](#a-record-of-the-old-contract) |
-| Major 3 (any `3.x.y`)                           | The tab that this page describes                                             |
-| Any other major, such as `2.0.0` or `4.0.0`     | The [version message](#an-unknown-version)                                   |
-| No record file                                  | [The set-up](#a-bench-with-no-delivery)                                      |
-| No readable version, or a file that is not JSON | [The read error](#a-record-with-an-error)                                    |
+| Record version                                  | What the Delivery tab shows                            |
+| ----------------------------------------------- | ------------------------------------------------------ |
+| Major 1 (the old contract)                      | The record, [read-only](#a-record-of-the-old-contract) |
+| Major 3 (any `3.x.y`)                           | The tab that this page describes                       |
+| Any other major, such as `2.0.0` or `4.0.0`     | The [version message](#an-unknown-version)             |
+| No record file                                  | [The set-up](#a-bench-with-no-delivery)                |
+| No readable version, or a file that is not JSON | [The read error](#a-record-with-an-error)              |
 
 Contract 3.1.0 adds the [adjustments](#adjustments) to the record, and three controls: `fix.add` (**Add a bug**), `finding.promote` (**Promote**) and `steering.withdraw` (**Withdraw**). A delivery whose record has contract 3.0.0 shows no adjustments and takes none of these three controls. Its header has no link **Adjustments**, its steer screen has no button **Withdraw**, and its strip has no item **A new plan waits for you**.
 
@@ -48,7 +52,7 @@ The tab reads the record again as it changes, so a later delivery of another con
 
 - For a record of contract 3, the card shows the phase and the open layers, and offers **Open delivery**.
 - For a version that Roubo does not read, the card reads `Contract version <version> is not read here`, and for a record that cannot be read it reads `The delivery record cannot be read`. Both offer **Open bench** only.
-- In each of these three cases the TestBench shows the cases read-only, with no gate sitting.
+- In each of these three cases, and for a record of the old contract, the TestBench shows the cases read-only, with no gate sitting.
 
 The **Set up Spec Bench** dialog also reads a committed record of contract 3, and shows its phase and its progress.
 

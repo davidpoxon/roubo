@@ -6,6 +6,7 @@ import Callout from "../ui/Callout";
 import { focusRing } from "../ui/focus-ring";
 import { useRoleChange } from "../../hooks/useDelivery";
 import { DeliveryPanel } from "./DeliveryPanel";
+import { useDeliveryReadOnly } from "./delivery-read-only";
 
 // The role matrix of the Delivery tab (SB-FR-021): a "Role matrix" panel with
 // one DESIGN.md Role matrix row per role of the delivery, as a dense hairline
@@ -15,7 +16,8 @@ import { DeliveryPanel } from "./DeliveryPanel";
 // effort or both and saving writes one role-change control (PUT
 // .../delivery/roles); the row shows pending from the outbox the snapshot
 // carries, until the session's `roles.applied` reads the control back and
-// makes the tier and effort the role's current ones.
+// makes the tier and effort the role's current ones. A read-only tab names the
+// tier and the effort as text, with no menu and no Save.
 
 // The tier aliases the model menu always offers. The contract gives a tier no
 // vocabulary, so every tier the delivery already names is offered too.
@@ -76,6 +78,7 @@ function RoleRow({
   saving: boolean;
   onSave: (change: RoleChange) => void;
 }) {
+  const readOnly = useDeliveryReadOnly();
   // The drafts start at the tier and effort in effect; the row is keyed by
   // both and by the pending pair, so a read-back starts them again from the
   // new values.
@@ -96,48 +99,57 @@ function RoleRow({
       <span className="min-w-28 break-all font-mono text-13 font-medium text-text-primary">
         {row.role}
       </span>
-      <select
-        data-testid={`role-model-${row.role}`}
-        aria-label={`Model of ${row.role}`}
-        value={draft}
-        disabled={disabled}
-        onChange={(event) => setDraft(event.target.value)}
-        className={SELECT_CLASS}
-      >
-        {options.map((tier) => (
-          <option key={tier} value={tier}>
-            {tier}
-          </option>
-        ))}
-      </select>
-      <select
-        data-testid={`role-effort-${row.role}`}
-        aria-label={`Effort of ${row.role}`}
-        value={effortDraft}
-        disabled={disabled}
-        onChange={(event) => setEffortDraft(event.target.value)}
-        className={SELECT_CLASS}
-      >
-        {effortDraft === NO_EFFORT && (
-          <option value={NO_EFFORT} disabled>
-            no effort
-          </option>
-        )}
-        {efforts.map((effort) => (
-          <option key={effort} value={effort}>
-            {effort}
-          </option>
-        ))}
-      </select>
-      <Button
-        onPress={() =>
-          onSave({ tier: draft, ...(effortDraft !== NO_EFFORT && { effort: effortDraft }) })
-        }
-        isDisabled={disabled || saving || unchanged || asPending}
-        aria-label={`Save the model and effort of ${row.role}`}
-      >
-        Save
-      </Button>
+      {readOnly ? (
+        <span data-testid={`role-model-${row.role}`} className="font-mono text-12 text-text-body">
+          {row.tier}
+          {row.effort !== null && ` · ${row.effort}`}
+        </span>
+      ) : (
+        <>
+          <select
+            data-testid={`role-model-${row.role}`}
+            aria-label={`Model of ${row.role}`}
+            value={draft}
+            disabled={disabled}
+            onChange={(event) => setDraft(event.target.value)}
+            className={SELECT_CLASS}
+          >
+            {options.map((tier) => (
+              <option key={tier} value={tier}>
+                {tier}
+              </option>
+            ))}
+          </select>
+          <select
+            data-testid={`role-effort-${row.role}`}
+            aria-label={`Effort of ${row.role}`}
+            value={effortDraft}
+            disabled={disabled}
+            onChange={(event) => setEffortDraft(event.target.value)}
+            className={SELECT_CLASS}
+          >
+            {effortDraft === NO_EFFORT && (
+              <option value={NO_EFFORT} disabled>
+                no effort
+              </option>
+            )}
+            {efforts.map((effort) => (
+              <option key={effort} value={effort}>
+                {effort}
+              </option>
+            ))}
+          </select>
+          <Button
+            onPress={() =>
+              onSave({ tier: draft, ...(effortDraft !== NO_EFFORT && { effort: effortDraft }) })
+            }
+            isDisabled={disabled || saving || unchanged || asPending}
+            aria-label={`Save the model and effort of ${row.role}`}
+          >
+            Save
+          </Button>
+        </>
+      )}
       <span
         data-testid={`role-spent-${row.role}`}
         className="font-mono text-12 tabular-nums text-text-secondary"
@@ -177,12 +189,13 @@ export default function RoleMatrix({
   const options = tierOptions(rows);
   const efforts = effortOptions(rows);
   const change = useRoleChange(projectId, benchId);
+  const readOnly = useDeliveryReadOnly();
   return (
     <DeliveryPanel
       testId="delivery-role-controls"
       title="Role matrix"
       label="Roles"
-      meta="changes apply at the next unit boundary"
+      meta={readOnly ? undefined : "changes apply at the next unit boundary"}
     >
       {rows.length === 0 ? (
         <p className="px-3 py-2 text-12 text-text-secondary">The delivery names no role.</p>

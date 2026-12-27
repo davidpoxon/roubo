@@ -16,6 +16,20 @@
 //            when no fixture file has the name of the screen
 //        500 INVALID_FIXTURE: the fixture file cannot be read as a fixture
 //
+//   GET /demo/benches/0/delivery
+//     -> 200 DeliverySnapshot: the record that the `old-record` screen shows
+//            (see screenFixtureSnapshot). With no such record the route passes
+//            the request on.
+//
+//   GET /demo/benches/0/delivery/crosscheck
+//   GET /demo/benches/0/delivery/digest
+//   POST /demo/benches/0/delivery/digest/seen
+//   GET /demo/benches/0/delivery/time
+//     -> the reads that the views of the old record make beside its snapshot:
+//            a time split with no time in it,
+//            a cross-check that has not run, a digest with nothing new, and 204
+//            and nothing kept
+//
 //   GET /demo/benches/0/delivery/v3/timeline?unit=
 //     -> 200 {events}: the timeline that the unit view of the fixture bench
 //            reads: the events about the unit in the `events` of the fixture
@@ -58,6 +72,11 @@
 //            no agent setting, so the `setup` screen names the settings of
 //            Roubo for the model and the effort.
 import { Router } from "express";
+import type {
+  DeliveryCrossCheckResponse,
+  DeliveryTimeResponse,
+} from "@roubo/shared/delivery-bench";
+import type { DeliveryDigest } from "@roubo/shared/delivery-digest";
 import rateLimit from "express-rate-limit";
 import { caseImageSideOf, sendDecisionImage } from "../lib/delivery-image.js";
 import type { DiscoveredSpec } from "../lib/testbench-spec-discovery.js";
@@ -68,6 +87,7 @@ import {
   screenFixtureDigest,
   screenFixtureImage,
   screenFixturePlan,
+  screenFixtureSnapshot,
   screenFixtureSpec,
   screenFixtureTimeline,
   screenFixtureRegistration,
@@ -109,6 +129,55 @@ router.get(
     }
   },
 );
+
+router.get("/demo/benches/0/delivery", screenFixtureRateLimiter, (_req, res, next) => {
+  const registration = screenFixtureRegistration();
+  if (registration === undefined) return next();
+  const snapshot = screenFixtureSnapshot(registration.dir);
+  if (snapshot === null) return next();
+  res.json(snapshot);
+});
+
+router.get("/demo/benches/0/delivery/crosscheck", screenFixtureRateLimiter, (_req, res, next) => {
+  if (screenFixtureRegistration() === undefined) return next();
+  const crossCheck: DeliveryCrossCheckResponse = {
+    disagreements: [],
+    refreshedAt: null,
+    sourceError: null,
+  };
+  res.json(crossCheck);
+});
+
+router.get("/demo/benches/0/delivery/digest", screenFixtureRateLimiter, (_req, res, next) => {
+  const registration = screenFixtureRegistration();
+  if (registration === undefined) return next();
+  const seq = screenFixtureSnapshot(registration.dir)?.seq ?? 0;
+  const digest: DeliveryDigest = { lastViewedSeq: seq, seq, source: "events", entries: [] };
+  res.json(digest);
+});
+
+router.post("/demo/benches/0/delivery/digest/seen", screenFixtureRateLimiter, (_req, res, next) => {
+  if (screenFixtureRegistration() === undefined) return next();
+  res.status(204).end();
+});
+
+router.get("/demo/benches/0/delivery/time", screenFixtureRateLimiter, (_req, res, next) => {
+  const registration = screenFixtureRegistration();
+  if (registration === undefined) return next();
+  const at =
+    screenFixtureSnapshot(registration.dir)?.staleness.updatedAt ?? new Date(0).toISOString();
+  const time: DeliveryTimeResponse = {
+    from: at,
+    to: at,
+    totalMs: 0,
+    parts: { agent: 0, operator: 0, gate: 0, no_session: 0 },
+    asOf: at,
+    open: false,
+    units: [],
+    notes: { historyTruncated: false, reviewCloseInferred: false, sessionTimesUnknown: false },
+  };
+  res.json(time);
+});
 
 router.get("/demo/benches/0/delivery/v3/timeline", screenFixtureRateLimiter, (req, res, next) => {
   const registration = screenFixtureRegistration();

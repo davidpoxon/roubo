@@ -22,16 +22,16 @@
 //     session launcher (server/services/delivery-session-launcher.ts), whose
 //     create-time binding decides whether the bench launches anything;
 //   - server/routes/delivery.ts answers the snapshot, the event reads and the
-//     resume, through the real record loader over the bench's workspace, the
-//     real event log and the real lifecycle check, and refuses the resume.
+//     resume, through the real record loader over the bench's workspace and
+//     the real event log.
 //
 // The stand-ins below those routes are in `client/src/test/spec-bench-server.ts`.
 //
 // The delivery was started elsewhere: its record is copied into the spec folder
 // of the project checkout and committed there, two units in, and no session
 // runs it. An attached bench launches nothing; its worktree checks the
-// committed record out, so the bench reads it from its workspace. Resume is
-// refused, because the record is of the old contract.
+// committed record out, so the bench reads it from its workspace. The tab
+// offers no Resume, because the record is of the old contract.
 //
 // Failure-output contract: each SB-TC-007 step runs inside step(), which on a
 // divergence reports the step that diverged, the expected versus the actual at
@@ -277,23 +277,18 @@ describe("Spec Bench attach journey", { timeout: JOURNEY_TIMEOUT_MS }, () => {
     );
 
     await step(
-      "4. Click Resume in the controls view",
-      "the real resume route starts no session for a record of the old contract (DCP-TC-093), the view says so, and the bench stays attached",
+      "4. Open the controls view",
+      "the view offers no Resume and no other lifecycle control for a record of the old contract (DCP-TC-091), no session starts, and the bench stays attached",
       owners(["lifecycle", "controls", "launcher"], ["health"]),
       async () => {
         await user.click(screen.getByRole("button", { name: "Cost, health and controls" }));
         const controls = screen.getByRole("region", { name: "Cost, health and controls" });
-        const lifecycle = within(controls).getByRole("region", { name: "Lifecycle" });
-        const resume = within(lifecycle).getByRole("button", { name: "Resume" });
-        await waitFor(() => expect(resume).toBeEnabled());
-        await user.click(resume);
-        expect(await within(controls).findByRole("alert")).toHaveTextContent(
-          "does not start again",
-        );
+        expect(within(controls).queryByRole("region", { name: "Lifecycle" })).toBeNull();
+        expect(within(controls).queryByRole("button", { name: "Resume" })).toBeNull();
         const bench = journey.server.benches.find((b) => b.id === benchId);
-        expect(journey.server.launches, "Resume started a session").toHaveLength(0);
+        expect(journey.server.launches, "a session started").toHaveLength(0);
         expect(bench?.deliverySessionId).toBeUndefined();
-        expect(bench?.deliveryTokenHash, "Resume minted a delivery token").toBeUndefined();
+        expect(bench?.deliveryTokenHash, "a delivery token was minted").toBeUndefined();
         // Back on the map, through the view's breadcrumb (#1620).
         await returnToMap(user);
         expect(healthChip()).toHaveAttribute("data-health", "attached");

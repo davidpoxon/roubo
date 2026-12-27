@@ -8,6 +8,7 @@ import { DeliveryHealthPanel } from "./DeliveryJams";
 import DeliveryModeControl from "./DeliveryModeControl";
 import { DeliveryPanel } from "./DeliveryPanel";
 import DeliveryTimeSplit from "./DeliveryTimeSplit";
+import { useDeliveryReadOnly } from "./delivery-read-only";
 import LifecycleControls from "./LifecycleControls";
 import RoleMatrix from "./RoleMatrix";
 
@@ -16,7 +17,8 @@ import RoleMatrix from "./RoleMatrix";
 // panel, the Time panel (#1671), the Health and Role matrix panels side by side
 // on a wide view, the Decision mode panel and the Drift ledger panel. The view
 // only composes them; each panel reads the snapshot or its own read and writes
-// its own controls.
+// its own controls. A read-only tab has no Decision mode panel: the header of
+// the map view names the mode.
 
 const BADGE_CLASS =
   "rounded-chip bg-bg-hover px-1.5 py-0.5 font-mono text-11 font-medium text-text-secondary";
@@ -44,6 +46,7 @@ export default function DeliveryCostView({
   driftLedgerRef: Ref<HTMLDivElement>;
   onOpenUnit: (unitId: string) => void;
 }) {
+  const readOnly = useDeliveryReadOnly();
   return (
     <>
       <LifecycleControls
@@ -83,21 +86,23 @@ export default function DeliveryCostView({
             snapshot={snapshot}
             disabled={ended}
           />
-          <DeliveryPanel
-            testId="delivery-mode-panel"
-            title="Decision mode"
-            meta="a switch applies at the next unit boundary"
-            className="col-span-full"
-          >
-            <div className="p-3">
-              <DeliveryModeControl
-                projectId={bench.projectId}
-                benchId={bench.id}
-                snapshot={snapshot}
-                disabled={ended}
-              />
-            </div>
-          </DeliveryPanel>
+          {!readOnly && (
+            <DeliveryPanel
+              testId="delivery-mode-panel"
+              title="Decision mode"
+              meta="a switch applies at the next unit boundary"
+              className="col-span-full"
+            >
+              <div className="p-3">
+                <DeliveryModeControl
+                  projectId={bench.projectId}
+                  benchId={bench.id}
+                  snapshot={snapshot}
+                  disabled={ended}
+                />
+              </div>
+            </DeliveryPanel>
+          )}
           <div
             ref={driftLedgerRef}
             tabIndex={-1}

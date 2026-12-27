@@ -1,6 +1,7 @@
 // The views of a delivery on contract 3, the tab that shows one, and the
 // screens of `shared/delivery-v3/fixtures/screens`. The records and their parts
 // are in `shared/test/delivery.ts` and `shared/test/delivery-v3.ts`.
+import type { QueryClient } from "@tanstack/react-query";
 import type { ComponentProps } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
@@ -87,7 +88,7 @@ export function screenTab(
 }
 
 /** Open the page of the fixture bench, on the screen `name` when one is given. */
-export function openScreenBench(name?: string) {
+export function openScreenBench(name?: string, queryClient?: QueryClient) {
   const query = name === undefined ? "" : `?delivery-state=${name}`;
   return renderWithProviders(
     <MemoryRouter initialEntries={[`/projects/demo/benches/fixture${query}`]}>
@@ -98,5 +99,6 @@ export function openScreenBench(name?: string) {
         />
       </Routes>
     </MemoryRouter>,
+    { queryClient },
   );
 }

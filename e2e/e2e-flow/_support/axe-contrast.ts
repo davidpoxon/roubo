@@ -205,15 +205,21 @@ export const WCAG_21_AA_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
  * Run the rules of WCAG 2.1 A and AA over the whole document and assert zero
  * violations of any impact (DCB-TC-020, DCB-TC-128). `incomplete` results are
  * ignored as in {@link expectNoContrastViolations}. axe must already be
- * injected on the page.
+ * injected on the page. `disabled` names rules that a screen does not run yet:
+ * give the reason where you name one.
  */
-export async function expectNoWcagAaViolations(page: Page, label: string): Promise<void> {
-  const scan = async (tags: string[]) => {
+export async function expectNoWcagAaViolations(
+  page: Page,
+  label: string,
+  disabled: string[] = [],
+): Promise<void> {
+  const scan = async ({ tags, off }: { tags: string[]; off: string[] }) => {
     const globalAxe = (
       window as unknown as { axe: { run: (...args: unknown[]) => Promise<unknown> } }
     ).axe;
     const results = (await globalAxe.run(document, {
       runOnly: { type: "tag", values: tags },
+      rules: Object.fromEntries(off.map((id) => [id, { enabled: false }])),
       resultTypes: ["violations"],
     })) as {
       violations: Array<{
@@ -232,15 +238,21 @@ export async function expectNoWcagAaViolations(page: Page, label: string): Promi
       })),
     }));
   };
-  const violations = await inTallWindow(page, () => page.evaluate(scan, WCAG_21_AA_TAGS));
+  const violations = await inTallWindow(page, () =>
+    page.evaluate(scan, { tags: WCAG_21_AA_TAGS, off: disabled }),
+  );
   expect(violations, `${label}: axe WCAG 2.1 AA violations`).toEqual([]);
 }
 
 /** {@link expectNoWcagAaViolations} in the light and the dark theme, then light again. */
-export async function expectNoWcagAaViolationsBothThemes(page: Page, label: string): Promise<void> {
+export async function expectNoWcagAaViolationsBothThemes(
+  page: Page,
+  label: string,
+  disabled: string[] = [],
+): Promise<void> {
   for (const theme of ["light", "dark"] as const) {
     await setTheme(page, theme);
-    await expectNoWcagAaViolations(page, `${label} (${theme})`);
+    await expectNoWcagAaViolations(page, `${label} (${theme})`, disabled);
   }
   await setTheme(page, "light");
 }

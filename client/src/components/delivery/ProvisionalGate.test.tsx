@@ -28,7 +28,7 @@ import {
 } from "../../test/delivery-fixtures";
 
 import ReviewPile from "./ReviewPile";
-import SpecBenchTestBench from "./SpecBenchTestBench";
+import { SittingTestBench as SpecBenchTestBench } from "./SpecBenchTestBench";
 import { stubDeliveryStream } from "../../test/event-source";
 import { StreamedDeliveryTab } from "../../test/StreamedDeliveryTab";
 import { openCase } from "../../test/delivery-views";

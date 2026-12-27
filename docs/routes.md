@@ -2,7 +2,7 @@
 
 # Route inventory
 
-Every HTTP route the Roubo server registers: 212 in total, extracted from the router mount table in [`server/index.ts`](../server/index.ts) and the handlers under [`server/routes/`](../server/routes/).
+Every HTTP route the Roubo server registers: 217 in total, extracted from the router mount table in [`server/index.ts`](../server/index.ts) and the handlers under [`server/routes/`](../server/routes/).
 
 This file is generated. Run `npm run generate:routes` after adding, removing, or renaming a route; the `route-inventory-drift` job in `pr-check` fails when the committed inventory does not match the source.
 
@@ -186,6 +186,11 @@ Request and response shapes are not derivable from the route registrations, so t
 | POST   | `/api/projects/:projectId/testbench/specs/validate`                                        | `server/routes/testbench.ts`                |
 | POST   | `/api/projects/check-config`                                                               | `server/routes/projects.ts`                 |
 | GET    | `/api/projects/demo/agents`                                                                | `server/routes/screen-fixtures.ts`          |
+| GET    | `/api/projects/demo/benches/0/delivery`                                                    | `server/routes/screen-fixtures.ts`          |
+| GET    | `/api/projects/demo/benches/0/delivery/crosscheck`                                         | `server/routes/screen-fixtures.ts`          |
+| GET    | `/api/projects/demo/benches/0/delivery/digest`                                             | `server/routes/screen-fixtures.ts`          |
+| POST   | `/api/projects/demo/benches/0/delivery/digest/seen`                                        | `server/routes/screen-fixtures.ts`          |
+| GET    | `/api/projects/demo/benches/0/delivery/time`                                               | `server/routes/screen-fixtures.ts`          |
 | GET    | `/api/projects/demo/benches/0/delivery/v3/decisions/:decisionId/images/:side`              | `server/routes/screen-fixtures.ts`          |
 | GET    | `/api/projects/demo/benches/0/delivery/v3/digest`                                          | `server/routes/screen-fixtures.ts`          |
 | POST   | `/api/projects/demo/benches/0/delivery/v3/digest/seen`                                     | `server/routes/screen-fixtures.ts`          |
