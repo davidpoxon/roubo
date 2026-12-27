@@ -307,6 +307,8 @@ describe("PluginsTab after a plugin install (HR-TC-044)", () => {
     );
 
     expect(screen.getByRole("button", { name: "Review permissions" })).toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent(/re-?(start|launch|open)\S* (the )?(roubo|app)\b/i);
+    expect(document.body).not.toHaveTextContent(
+      /re-?(start|launch|open)\S* ((the|your|this) )?(roubo|app)\b/i,
+    );
   });
 });

@@ -5,10 +5,11 @@
 // it runs, so an instruction to restart or relaunch it for one of those is
 // false.
 //
-// A match is a verb (`restart`, `relaunch` or `quit and reopen`, in any case
-// and inflection, with or without a hyphen after `re`) followed by the app
-// (`Roubo`, `the app`, `the Roubo app`, `your Roubo` or `of Roubo`). Markdown
-// and JSX markup and line breaks between the words do not hide a match.
+// A match is a verb (`restart`, `relaunch` or `reopen`, in any case and
+// inflection, with or without a hyphen after `re`) followed by the app
+// (`Roubo`, `the app`, `your app`, `this app`, `the desktop app`, `your Roubo`
+// or `of Roubo`). Markdown and JSX markup and line breaks between the words do
+// not hide a match. Other wordings, such as `quit Roubo and reopen it`, pass.
 //
 // Every match needs its own allow marker on a line that it spans:
 // `restart-guard: allow: <reason>`, with the reason that the restart is still
@@ -41,8 +42,8 @@ const ALLOWANCE = /restart-guard: allow:[ \t]*[A-Za-z]/g;
 // What can stand between two words: space, Markdown emphasis, code and link
 // marks, a non-breaking space, a JSX space expression and an HTML or JSX tag.
 const GAP = String.raw`(?:\s|&nbsp;|\{\s*["'\x60]\s*["'\x60]\s*\}|<\/?[A-Za-z][^<>]*>|[*_~\x60\[\]"'>])+`;
-const VERB = String.raw`(?:re-?(?:start|launch)(?:s|es|ed|ing)?|quit(?:s|ting)?${GAP}and${GAP}re-?open(?:s|ed|ing)?)`;
-const APP = String.raw`(?:of${GAP})?(?:(?:(?:the|your)${GAP})?roubo|the${GAP}app)`;
+const VERB = String.raw`re-?(?:start|launch|open)(?:s|es|ed|ing)?`;
+const APP = String.raw`(?:of${GAP})?(?:(?:(?:the|your)${GAP})?roubo|(?:the|your|this)${GAP}(?:desktop${GAP})?app)`;
 const INSTRUCTION = new RegExp(String.raw`\b${VERB}${GAP}${APP}\b`, "gi");
 
 /**
