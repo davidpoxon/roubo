@@ -71,7 +71,17 @@ Roubo is tool-agnostic across AI coding agents (Claude Code, Codex, Gemini CLI, 
 
 The brief of the coder gives the stack position of the layer, the layer below it and the base of the stack. In such a run these rules replace the `gh stack submit` rule above, and `gh stack link` is the only stack command that a coder runs.
 
-First, for each position: review the layer, push its branch with `git push`, and open its pull request ready, with a conventional title and the base that the brief names. Do this before any link, because `gh stack link` titles a pull request that it opens with the branch name. Then follow the rule of the position:
+First, for each position: review the layer, push its branch with `git push`, and open its pull request ready, with a conventional title and the base that the brief names. Do this before any link, because `gh stack link` titles a pull request that it opens with the branch name.
+
+The layer below can merge while the coder works, and its branch can then be deleted. So read its state before you open the pull request, and again before a link:
+
+```bash
+gh pr view <number or branch of the layer below> --json state --jq .state
+```
+
+When it prints `MERGED`, the rule of `lowest` holds, whatever position the brief gives. Open the pull request on `main` in place of the base that the brief names. When it is open already, make sure that its base is now `main`. Run no link, and do not rebase: the kernel moves the layer. This is no failed link, so report no finding for it.
+
+Then follow the rule of the position:
 
 - **`lowest`**: the layer is a plain pull request. Run no stack command.
 - **`continues`**: link the pull request above the pull request of the layer below. First find the open stack that holds the layer below:
@@ -82,7 +92,7 @@ First, for each position: review the layer, push its branch with `git push`, and
 
   When it prints a stack number, add the layer to that stack: `gh stack link --remote origin <stack number> <own pull request>`.
 
-  When it prints nothing, make the stack: `gh stack link --remote origin --base <base of the stack> <layer below> <own pull request>`. Use this form only when the pull request of the layer below has the base of the stack as its base. Otherwise an earlier link failed: follow the bases down from the layer below to the pull request that has that base, and name each pull request from that one up to your own. A list that leaves out a lower layer gives the next layer the wrong base.
+  When it prints nothing, make the stack: `gh stack link --remote origin --base <base of the stack> <layer below> <own pull request>`. When the base of the stack that the brief names is the branch of a merged pull request, use `main` in its place. Use this form only when the pull request of the layer below has the base of the stack as its base. Otherwise an earlier link failed: follow the bases down from the layer below to the pull request that has that base, and name each pull request from that one up to your own. A list that leaves out a lower layer gives the next layer the wrong base.
 
 - **`starts`**: the layer leads a new stack, whose base is the branch of the layer below. Do not add it to the stack of the layer below. `gh stack link` refuses a single pull request, so the new stack appears on GitHub with its second layer: the coder of the `continues` layer above runs `gh stack link --remote origin --base <branch of the layer below the first> <first layer> <own pull request>`, which is the form of `continues` that makes a stack. For the `starts` layer itself, the pull request on that base is the whole publish step.
 
