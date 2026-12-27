@@ -1,0 +1,39 @@
+# The manifest of the `database` plugin that the HR-TC-012 journey installs and
+# updates. e2e/hot-reload/plugin-update-source.ts writes it into each release as
+# roubo-plugin.yaml, with the version of that release in place of the one here.
+# It has another name here, so that the e2e servers do not load this folder as an
+# installed plugin (e2e/worker-servers.ts).
+#
+# It holds the part of the published manifest that the journey needs. The whole
+# one is in e2e/fixtures/first-party-manifests/database/roubo-plugin.yaml.
+id: database
+name: Database
+version: 0.0.0
+description: E2E stand-in for the database component plugin. Not for production.
+kind: component
+roubo: ^1.0.0
+entry: ./index.mjs
+contractVersion: 1
+descriptorSchemaVersion: 1
+configSchema:
+  type: object
+  required:
+    - composeFile
+    - service
+  properties:
+    composeFile:
+      type: string
+      minLength: 1
+    service:
+      type: string
+      minLength: 1
+permissions:
+  network:
+    hosts: []
+  credentials:
+    slots: []
+  filesystem:
+    paths: []
+  processes: false
+  ports: false
+  docker: {}
