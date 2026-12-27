@@ -576,7 +576,20 @@ describe("useNotificationStream", () => {
       [
         "projects",
         { surface: "project-config", input: "projects.json" },
-        [["projects"], ["benches"], ["issues"]],
+        [
+          ["projects"],
+          ["benches"],
+          ["bench"],
+          ...ISSUE_SOURCE_KEYS,
+          ["project-settings"],
+          ["raw-config"],
+          ["integration-fields"],
+          ["issue-type-mappings"],
+          ["jig-default"],
+          ["jigs"],
+          ["project-agents"],
+          ["agent-presets"],
+        ],
       ],
       ["bench-state", { surface: "bench", input: "state.json" }, [["benches"], ["bench", "p1", 4]]],
       [

@@ -203,6 +203,21 @@ describe("BenchCard", () => {
       expect(tooltip).not.toHaveTextContent(YAML_REASON);
     });
 
+    it("a bench that a re-path of its project left stale names the move, and Clear bench carries the reason in place of a restart", async () => {
+      makeDefaultMutations();
+      renderCard(makeBench({ stale: true, staleFromRepath: true }));
+      const reason = /Clear the bench and set it up again to work from the new path/;
+      const marker = screen.getByRole("note");
+      expect(marker).toHaveTextContent("stale · Set up before the project moved");
+      expect(marker).toHaveAccessibleDescription(reason);
+      // A restart keeps the workspace, so it would not undo the move.
+      expect(
+        screen.queryByRole("button", { name: /Restart with new config/ }),
+      ).not.toBeInTheDocument();
+      const tooltip = await hoverForTooltip(screen.getByRole("button", { name: "Clear bench" }));
+      expect(tooltip).toHaveTextContent(reason);
+    });
+
     it("HR-TC-007: Restart with new config carries the reason and what it does", async () => {
       makeDefaultMutations();
       renderCard(makeBench({ stale: true }));

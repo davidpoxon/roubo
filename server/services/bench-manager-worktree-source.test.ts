@@ -1067,6 +1067,36 @@ describe("cleanupAndRetryBench", () => {
     expect((err as { code: string }).code).toBe("INVALID_STATE");
   });
 
+  it("makes the workspace from the path that the project moved to during the cleanup", async () => {
+    setupExistingBench();
+    setupProcessMocks();
+    vi.mocked(fs.existsSync).mockReturnValue(false);
+    const before = projectRegistry.getProject("test-project");
+    if (!before) throw new Error("expected project");
+    vi.mocked(execModule.runCommand).mockImplementation((_cmd, args) => {
+      if (args[1] === "list") {
+        vi.mocked(projectRegistry.getProject).mockReturnValue({
+          ...before,
+          repoPath: "/repos/new",
+        });
+      }
+      return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+    });
+    const bench = benchManager.getBench("test-project", 1);
+    if (!bench) throw new Error("expected bench");
+    bench.status = "error";
+    bench.error = "Setup failed";
+
+    await benchManager.cleanupAndRetryBench("test-project", 1);
+
+    await vi.waitFor(() => {
+      const add = vi
+        .mocked(execModule.runCommand)
+        .mock.calls.find(([, args]) => args[0] === "worktree" && args[1] === "add");
+      expect(add?.[2]).toBe("/repos/new");
+    });
+  });
+
   it("cleans up resources and re-provisions an error bench", async () => {
     setupExistingBench();
     setupProcessMocks();
@@ -1095,8 +1125,17 @@ describe("cleanupAndRetryBench", () => {
       },
     ];
 
+    // The project moved since the bench was set up (HR-FR-014).
+    const repathState = await import("./project-repath-state.js");
+    repathState.markBenchesRepathed("test-project", [1], {
+      from: "/repos/old",
+      to: "/repos/test-project",
+    });
+
     const result = await benchManager.cleanupAndRetryBench("test-project", 1);
 
+    // The new workspace is made from the current path, so the bench is not stale.
+    expect(repathState.isBenchStaleFromRepath("test-project", 1)).toBe(false);
     expect(result.error).toBeUndefined();
     expect(result.id).toBe(1);
     expect(result.branch).toBe("bench-1");

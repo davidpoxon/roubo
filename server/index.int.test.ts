@@ -46,6 +46,7 @@ vi.mock("./services/bench-manager.js", () => ({
   getBenches: vi.fn(() => []),
   getLiveBenchIds: vi.fn(() => []),
   getStaleBenchIds: vi.fn(() => []),
+  loadMissingComponents: vi.fn(),
   dropProjectBenches: vi.fn(() => 0),
   removeProjectBenchWorkspaces: vi.fn(async () => ({ leftovers: [] })),
   refreshComponentStatuses: vi.fn(() => Promise.resolve()),
@@ -70,6 +71,7 @@ vi.mock("./services/terminal.js", () => ({
 vi.mock("./services/jig-manager.js", () => ({
   startAppJigsWatcher: vi.fn(),
   startWatchers: vi.fn(),
+  watchProjectJigs: vi.fn(() => () => undefined),
   stopAllWatchers: vi.fn(),
   listGlobalJigs: vi.fn(() => []),
 }));
@@ -318,6 +320,7 @@ describe("startServer", { concurrent: false }, () => {
         getBenches: vi.fn(() => []),
         getLiveBenchIds: vi.fn(() => []),
         getStaleBenchIds: vi.fn(() => []),
+        loadMissingComponents: vi.fn(),
         dropProjectBenches: vi.fn(() => 0),
         removeProjectBenchWorkspaces: vi.fn(async () => ({ leftovers: [] })),
         refreshComponentStatuses: vi.fn(() => Promise.resolve()),
@@ -342,6 +345,7 @@ describe("startServer", { concurrent: false }, () => {
       vi.doMock("./services/jig-manager.js", () => ({
         startAppJigsWatcher: vi.fn(),
         startWatchers: vi.fn(),
+        watchProjectJigs: vi.fn(() => () => undefined),
         stopAllWatchers: vi.fn(),
         listGlobalJigs: vi.fn(() => []),
       }));

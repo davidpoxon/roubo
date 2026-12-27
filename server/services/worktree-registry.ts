@@ -116,3 +116,24 @@ export function findAdminDir(commonDir: string, workspacePath: string): string |
   }
   return listAdminDirs(commonDir).find(recordsTarget)?.dir;
 }
+
+/**
+ * The admin dir that the `.git` file of the workspace names, and whether it is
+ * still there. A folder of a repository that moved leaves the workspaces of the
+ * repository with a path that is gone. Undefined for a directory that is gone,
+ * or that is not a linked worktree.
+ */
+export function linkedAdminDir(
+  workspacePath: string,
+): { dir: string; exists: boolean } | undefined {
+  try {
+    const gitfile = fs.readFileSync(path.join(workspacePath, ".git"), "utf-8");
+    const match = /^gitdir: (.+)$/m.exec(gitfile);
+    if (!match) return undefined;
+    const dir = canonicalPath(path.resolve(workspacePath, match[1].trim()));
+    if (path.basename(path.dirname(dir)) !== "worktrees") return undefined;
+    return { dir, exists: fs.existsSync(dir) };
+  } catch {
+    return undefined;
+  }
+}

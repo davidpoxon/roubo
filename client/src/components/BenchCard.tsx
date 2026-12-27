@@ -23,6 +23,7 @@ import { TooltipTrigger } from "react-aria-components";
 import StaleBenchMarker, {
   RESTART_WITH_CONFIG_LABEL,
   RESTART_WITH_CONFIG_TOOLTIP,
+  REPATH_STALE_BENCH_REASON,
   STALE_BENCH_REASON,
   SWAP_STALE_BENCH_REASON,
 } from "./StaleBenchMarker";
@@ -89,7 +90,13 @@ export default function BenchCard({
   const isProvisioning = bench.status === "preparing";
   // Why a stale bench is stale. The marker carries it as its description, and
   // the action of the card shows it in its tooltip (#1854).
-  const staleReason = bench.staleFromSwap === true ? SWAP_STALE_BENCH_REASON : STALE_BENCH_REASON;
+  const staleCause = {
+    fromSwap: bench.staleFromSwap === true,
+    fromRepath: bench.staleFromRepath === true,
+  };
+  let staleReason = STALE_BENCH_REASON;
+  if (staleCause.fromRepath) staleReason = REPATH_STALE_BENCH_REASON;
+  else if (staleCause.fromSwap) staleReason = SWAP_STALE_BENCH_REASON;
   const canTeardown = bench.status !== "clearing";
   const cannotRestart = isBusy || restartWithConfig.isPending;
   const isPrimaryStartCTA =
@@ -167,7 +174,7 @@ export default function BenchCard({
                   className={`flex items-center gap-2 ${isSpecbench ? "shrink-0" : "ml-auto min-w-0"}`}
                 >
                   {bench.stale === true && (
-                    <StaleBenchMarker fromSwap={bench.staleFromSwap === true} />
+                    <StaleBenchMarker {...staleCause} reason={staleReason} />
                   )}
                   <StatusIndicator
                     tone={statusTone}
@@ -275,7 +282,9 @@ export default function BenchCard({
               </div>
             )}
 
-            {bench.stale === true && !bench.error && (
+            {/* A restart keeps the workspace, so it cannot undo a re-path (HR-FR-014):
+                "Clear bench" then carries the reason. */}
+            {bench.stale === true && !staleCause.fromRepath && !bench.error && (
               <div onClick={(e) => e.stopPropagation()} className="mt-2 shrink-0">
                 <TooltipTrigger delay={500}>
                   <Button
@@ -336,6 +345,14 @@ export default function BenchCard({
                 isDisabled={!canTeardown}
                 tone="danger"
                 label={isProvisioning ? "Cancel preparing" : "Clear bench"}
+                tooltip={
+                  staleCause.fromRepath && !isProvisioning ? (
+                    <>
+                      <span className="block">Clear bench</span>{" "}
+                      <span className="block mt-1">{staleReason}</span>
+                    </>
+                  ) : undefined
+                }
                 onPress={() => setConfirmOpen(true)}
               >
                 {isProvisioning ? <X size={14} /> : <Trash2 size={14} />}

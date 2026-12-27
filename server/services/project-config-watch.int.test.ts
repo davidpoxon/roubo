@@ -40,6 +40,7 @@ vi.mock("./cut-list-query-service.js", () => ({
 import * as registry from "./project-registry.js";
 import { atomicWrite } from "./state.js";
 import { resetSelfWriteTokens } from "./self-write-tokens.js";
+import { armed } from "../test/config-watch.js";
 import { makeWaitFor, quiet } from "../test/waits.js";
 import { inputEventsOf } from "../test/input-events.js";
 import { useStreamedFrames } from "../test/sse-frames.js";
@@ -88,12 +89,6 @@ function makeProjectDir(name: string, yaml: string): string {
   fs.mkdirSync(path.join(dir, ".roubo"), { recursive: true });
   fs.writeFileSync(path.join(dir, ".roubo", "roubo.yaml"), yaml);
   return dir;
-}
-
-async function armed(projectId: string): Promise<void> {
-  const watch = registry.__test.configWatch(projectId);
-  if (!watch) throw new Error(`no roubo.yaml watch for ${projectId}`);
-  await watch.ready;
 }
 
 beforeEach(async () => {
