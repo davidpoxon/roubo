@@ -33,7 +33,9 @@ const bench = {
   variant: "specbench",
   focusedSpecPath: "/repos/demo/.specifications/demo-spec",
   deliveryBindMode: "launch",
-} as Bench;
+  notifications: [],
+  createdAt: "2026-10-16T09:00:00Z",
+} as unknown as Bench;
 
 // The old record is complete, so it shows no note: its own suite covers that.
 beforeEach(() => {

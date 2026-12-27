@@ -139,6 +139,40 @@ describe("a record of the old kernel", () => {
     expect(screen.queryByRole("note")).toBeNull();
   });
 
+  it("shows the start-up in place of the note on a new bench with no session yet", async () => {
+    server.answer("GET /projects/:projectId/benches/:benchId/delivery/spec-summary", {
+      slug: "demo-spec",
+      units: 0,
+      gates: 0,
+    });
+    serveRecord("paused");
+    await openRecord({ ...bench, status: "idle", createdAt: new Date().toISOString() });
+    expect(screen.getByRole("status", { name: "Delivery start-up" })).toBeInTheDocument();
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("offers no second set-up and no launch on a new bench whose launch failed", async () => {
+    server.answer("GET /projects/:projectId/benches/:benchId/delivery/spec-summary", {
+      slug: "demo-spec",
+      units: 0,
+      gates: 0,
+    });
+    serveRecord("paused");
+    const createdAt = new Date().toISOString();
+    await openRecord({
+      ...bench,
+      status: "idle",
+      createdAt,
+      notifications: [
+        { id: "n-1", type: "agent-launch-failed", createdAt },
+      ] as unknown as Bench["notifications"],
+    });
+    const startUp = screen.getByRole("status", { name: "Delivery start-up" });
+    expect(startUp).toHaveTextContent("Clear this bench and set it up again");
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Launch/ })).toBeNull();
+  });
+
   it("DCP-TC-091 shows the badges old kernel and read-only and the note while it is not complete", async () => {
     serveRecord("paused");
     await openRecord();

@@ -161,6 +161,8 @@ function SpecBenchTestBenchByView(props: {
 // gate. Its close gives the bench back and changes nothing of the delivery.
 function LeftOverSitting({ bench }: { bench: Bench }) {
   const stage = useSittingStage(bench.projectId, bench.id);
+  // The bench is read again only on its next poll.
+  if (stage.isSuccess) return null;
   return (
     <div className="flex flex-wrap items-center gap-3">
       <p className="text-13 text-text-secondary">

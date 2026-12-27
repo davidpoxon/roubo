@@ -26,7 +26,7 @@ The dialog offers the **Model** and the **Effort** of the main session. Each sho
 
 A bench whose record is of the old contract (major 1) shows it read-only, with the badge `read-only`. The Delivery tab keeps the views of the old Delivery tab (the map, the decisions, the cost view and the cases), with no control that starts, resumes or changes the delivery, and with no gate sitting. The TestBench shows the cases read-only, and the bench card offers no **Answer**. A gate sitting that was still open can only be closed, on the TestBench.
 
-While the record is not complete, the tab also shows the badge `old kernel` and a note: no kernel can continue the delivery, and a new delivery seats the units that merged. **Set up a new delivery** in the note opens the set-up dialog on the specification of the bench.
+While the record is not complete, the tab also shows the badge `old kernel` and a note: no kernel can continue the delivery, and a new delivery seats the units that merged. **Set up a new delivery** in the note opens the set-up dialog on the specification of the bench. While a new bench starts or runs its own delivery session, and after that launch failed, the tab shows the start-up in place of the note, with no launch button.
 
 Roubo does not continue a delivery of the old contract: a resume through the API is refused with `DELIVERY_OLD_CONTRACT` (status 409). A complete delivery is refused with `WRONG_LIFECYCLE_STATE`, and one whose session is still live with `DELIVERY_SESSION_LIVE`, as for a record of contract 3. A new bench still launches a delivery of a spec whose committed record is of the old contract.
 

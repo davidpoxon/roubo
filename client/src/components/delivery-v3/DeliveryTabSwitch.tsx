@@ -1,14 +1,15 @@
-import type { ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import type { Bench } from "@roubo/shared";
 import { DELIVERY_RECORD_FILE } from "@roubo/shared/delivery-bench";
 import { classifyLifecycleState } from "@roubo/shared/delivery-selectors";
 import type { DeliveryV3Plan } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryView, DeliveryViewError } from "@roubo/shared/delivery-v3/view";
 import { deliveryReaderOf, useDeliveryView, useHasQueryClient } from "../../hooks/useDeliveryView";
-import { useDelivery, useDeliverySessionLive } from "../../hooks/useDelivery";
+import { useDelivery } from "../../hooks/useDelivery";
 import { deliveryReadErrorOf } from "../../lib/api";
 import Callout from "../ui/Callout";
 import DeliveryStartup from "../delivery/DeliveryStartup";
+import { useDeliveryStartup } from "../delivery/delivery-startup";
 import DeliveryTabPanel from "../delivery/DeliveryTabPanel";
 import { DeliveryReadOnlyContext } from "../delivery/delivery-read-only";
 import OldRecordNote from "./OldRecordNote";
@@ -100,15 +101,39 @@ function ReadOnlyDeliveryTab(props: ComponentProps<typeof DeliveryTabPanel>) {
   );
 }
 
+/**
+ * How long after its create a bench counts as new. The delivery session's id is
+ * not kept over a restart, so an older bench with no session is one of the old
+ * kernel and not one whose session is still to start.
+ */
+export const NEW_BENCH_MS = 10 * 60_000;
+
+const START_UP_PHASES: ReadonlySet<string> = new Set([
+  "starting",
+  "planning",
+  "awaiting-operator",
+  "launch-failed",
+]);
+
+// Whether the bench's own delivery session is starting or running.
+function useNewSessionStartUp(bench: Bench): boolean {
+  const startup = useDeliveryStartup(bench);
+  const [openedAt] = useState(() => Date.now());
+  if (bench.deliveryBindMode !== "launch") return false;
+  if (bench.status === "preparing" || startup?.session?.status === "live") return true;
+  const isNew = openedAt - Date.parse(bench.createdAt) < NEW_BENCH_MS;
+  return isNew && startup !== undefined && START_UP_PHASES.has(startup.phase);
+}
+
 // A record of the old kernel (DCP-TC-091, the `old-record` screen): a header
 // with its badges, the note while the record is not complete, and the record
 // in the views of the old Delivery tab, which show no control. A record that
 // cannot be read is not known to be complete, so it shows the note too.
 //
 // A new bench of a spec whose committed record is of the old contract shows
-// that record until its own session writes one. While the bench prepares or its
-// session runs, the start-up shows in place of the note, so the note does not
-// send the operator to set up a second delivery.
+// that record until its own session writes one. While that start-up goes on,
+// or after its launch failed, the start-up shows in place of the note, so the
+// note does not send the operator to set up a second delivery.
 function OldRecordDelivery(props: ComponentProps<typeof DeliveryTabPanel>) {
   const { bench } = props;
   const delivery = useDelivery(bench.projectId, bench.id);
@@ -117,9 +142,7 @@ function OldRecordDelivery(props: ComponentProps<typeof DeliveryTabPanel>) {
     ? classifyLifecycleState(delivery.data.lifecycle.state) !== "complete"
     : readError !== undefined && readError.code !== "DELIVERY_RECORD_MISSING";
   const slug = bench.focusedSpecPath?.split("/").filter(Boolean).pop();
-  const sessionLive = useDeliverySessionLive(bench);
-  const starting =
-    bench.deliveryBindMode === "launch" && (sessionLive || bench.status === "preparing");
+  const starting = useNewSessionStartUp(bench);
 
   return (
     <div data-testid="old-record" className="flex h-full min-h-0 flex-col gap-4">
@@ -136,7 +159,8 @@ function OldRecordDelivery(props: ComponentProps<typeof DeliveryTabPanel>) {
       </header>
       {starting ? (
         <div data-region="notice" className="shrink-0">
-          <DeliveryStartup bench={bench} onOpenTerminal={props.onOpenTerminal} />
+          {/* The launch route refuses a bench that holds a record. */}
+          <DeliveryStartup bench={bench} onOpenTerminal={props.onOpenTerminal} canLaunch={false} />
         </div>
       ) : (
         incomplete && <OldRecordNote bench={bench} />
