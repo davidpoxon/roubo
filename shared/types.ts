@@ -1718,34 +1718,6 @@ export function isSpecBenchDecisionMode(value: unknown): value is SpecBenchDecis
 }
 
 /**
- * The kernel that runs a Spec Bench's delivery: `current`, the kernel that
- * writes the record of the old contract, or `next`, the new delivery core,
- * which writes the record of contract 3. Each runs as a skill of the
- * product-dev plugin, and the launch prompt names it (DELIVERY_KERNEL_SKILLS).
- * A bench with no stored kernel runs on `current`, so each bench from before
- * the choice keeps its kernel. The set-up dialog offers both, with `current` as
- * its default.
- */
-export const DELIVERY_KERNELS = ["current", "next"] as const;
-export type DeliveryKernel = (typeof DELIVERY_KERNELS)[number];
-export const DEFAULT_DELIVERY_KERNEL: DeliveryKernel = "current";
-
-export function isDeliveryKernel(value: unknown): value is DeliveryKernel {
-  return typeof value === "string" && (DELIVERY_KERNELS as readonly string[]).includes(value);
-}
-
-/** The skill that the launch prompt of a delivery on each kernel names. */
-export const DELIVERY_KERNEL_SKILLS: Readonly<Record<DeliveryKernel, string>> = {
-  current: "/product-dev:deliver-spec",
-  next: "/product-dev:deliver-next",
-};
-
-/** The skill that the launch prompt of a delivery on `kernel` names. */
-export function deliveryKernelSkill(kernel: DeliveryKernel): string {
-  return DELIVERY_KERNEL_SKILLS[kernel];
-}
-
-/**
  * The model and the effort that the operator chose at set-up for the main
  * delivery session. Each key is one of the values that the delivery agent
  * declares in its `configSchema`. A key that is absent leaves the field to the
@@ -1798,11 +1770,6 @@ export interface SpecBenchDeliveryRequest {
    * where the running delivery already has its session.
    */
   agentPluginId?: string;
-  /**
-   * Launch mode only: the kernel of the delivery. Absent means the current
-   * kernel; an unknown value is a 400 `INVALID_KERNEL`. Ignored in attach mode.
-   */
-  kernel?: DeliveryKernel;
   /**
    * Launch mode only: the model and the effort of the main session. A value
    * that the delivery agent does not declare is a 400 `INVALID_AGENT_PARAMS`.
@@ -2026,13 +1993,6 @@ export interface Bench {
    * default agent plugin, resolved at each launch.
    */
   deliveryAgentPluginId?: string;
-  /**
-   * Spec Bench only: the kernel chosen at set-up for a launch-mode bench. Absent
-   * means the current kernel, as for a bench set up before the choice existed.
-   * A launch reads it only while the bench has no record: once a record exists,
-   * the major version of the record selects the kernel of each relaunch.
-   */
-  deliveryKernel?: DeliveryKernel;
   /**
    * Spec Bench only: the model and the effort chosen for the main session.
    * Each launch hands them to the agent as per-launch settings, above the
@@ -2516,8 +2476,12 @@ export interface PersistedBench {
   deliveryDecisionMode?: SpecBenchDecisionMode;
   /** Persisted mirror of Bench.deliveryAgentPluginId. Spec Bench only. */
   deliveryAgentPluginId?: string;
-  /** Persisted mirror of Bench.deliveryKernel. Spec Bench only. */
-  deliveryKernel?: DeliveryKernel;
+  /**
+   * The kernel that a set-up of an earlier version stored, `current` or `next`.
+   * It has no meaning now: a state file that holds it loads, no launch reads
+   * it, and it leaves the record when the bench is next saved.
+   */
+  deliveryKernel?: string;
   /** Persisted mirror of Bench.deliveryAgentParams. Spec Bench only. */
   deliveryAgentParams?: DeliveryAgentParams;
   /** Persisted mirror of Bench.gatePin. Spec Bench only. */

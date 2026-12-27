@@ -598,9 +598,7 @@ describe("DCB-TC-105: resume a delivery after a wind-down", () => {
     expect(res.status).toBe(201);
     expect(res.body).toEqual({ control_seq: 1, sessionId: "host-2" });
     expect(launches.requests).toHaveLength(1);
-    expect(launches.requests).toMatchObject([
-      { kernel: "next", descriptor: { resume: "demo-delivery-3" } },
-    ]);
+    expect(launches.requests).toMatchObject([{ descriptor: { resume: "demo-delivery-3" } }]);
     v3.token = at(launches.requests, 0).descriptor.token;
     expect((await readKinds()).map((control) => control.kind)).toEqual(["resume"]);
   });

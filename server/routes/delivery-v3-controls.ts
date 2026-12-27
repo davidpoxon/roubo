@@ -43,7 +43,7 @@
 //
 //   A resume in the phase wound_down (DCB-WU-012, DCB-TC-105). A wound-down
 //   delivery has no host session to read the control, so the route starts one
-//   first, with the skill of the new core, as POST .../delivery/resume does,
+//   first, as POST .../delivery/resume does,
 //   and writes the control only once the session started:
 //     -> 201 {control_seq, sessionId?}: the host session started, and the
 //            store wrote the one `resume` that the new host reads

@@ -23,7 +23,7 @@ import type { TerminalSession } from "@roubo/shared";
 // session ends, and a scripted stand-in for the kernel writes a record in the
 // phase wound_down. The bench shows the phase and offers the resume. The
 // resume writes one `resume` and starts one host session that names
-// /product-dev:deliver-next; the new host then reads the control and writes
+// /product-dev:deliver-spec; the new host then reads the control and writes
 // the phase running.
 //
 // The session runs the `claude-code` overlay (see playwright.config.ts): its
@@ -102,7 +102,7 @@ test.describe("DCB-TC-105 resume a delivery after a wind-down", () => {
         data: {
           variant: "specbench",
           focusedSpecPath: `.specifications/${KERNEL_SPEC_SLUG}`,
-          delivery: { mode: "launch", kernel: "next", agentPluginId: AGENT_PLUGIN_ID },
+          delivery: { mode: "launch", agentPluginId: AGENT_PLUGIN_ID },
         },
       });
       expect(created.status(), `${HOST}: create the Spec Bench`).toBe(201);
@@ -189,7 +189,7 @@ test.describe("DCB-TC-105 resume a delivery after a wind-down", () => {
       ).toEqual([[1, "resume"]]);
       // A prefix of plain text: the delivery id comes from the record, so it is
       // compared as text and never read as a pattern.
-      const prompt = `Use the skill /product-dev:deliver-next to resume the delivery ${deliveryId} of the spec ${KERNEL_SPEC_SLUG}.`;
+      const prompt = `Use the skill /product-dev:deliver-spec to resume the delivery ${deliveryId} of the spec ${KERNEL_SPEC_SLUG}.`;
       await expect
         .poll(() => readCapturedArgv()?.at(-1)?.slice(0, prompt.length) ?? null, {
           message: `${RESUME}: the host session starts with its launch prompt`,

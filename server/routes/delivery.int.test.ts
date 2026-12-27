@@ -827,7 +827,7 @@ describe("the unit span file of the folded events", () => {
 // DCB-WU-008: launch, resume and attach read the major version of the record
 // first, so a record of contract 3 is a record of the new core and not a
 // version mismatch. The launch port stands in for the terminal, and the skill of
-// the relaunch is covered in services/delivery-session-launcher-kernel.test.ts.
+// the relaunch is covered in services/delivery-session-launcher-relaunch.int.test.ts.
 describe("launch, resume and attach over a record of contract 3", () => {
   const V3_RECORD = fileURLToPath(
     new URL(
@@ -854,7 +854,6 @@ describe("launch, resume and attach over a record of contract 3", () => {
       {
         workspacePath: bench.workspacePath,
         specSlug: "fixture-spec",
-        kernel: "next",
         descriptor: { resume: record.delivery_id },
       },
     ]);

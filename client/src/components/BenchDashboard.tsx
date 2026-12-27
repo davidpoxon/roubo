@@ -354,8 +354,8 @@ export default function BenchDashboard() {
   }, []);
 
   // Create a Spec Bench bound to the picked spec folder, delivery mode and
-  // decision mode (SB-FR-001, SB-FR-031), and on a launch the kernel and the
-  // model and effort of the session (DCB-WU-008). The dialog closes on success and the
+  // decision mode (SB-FR-001, SB-FR-031), and on a launch the model and
+  // the effort of the session (DCB-WU-008). The dialog closes on success and the
   // Benches page shows the new bench's card while it prepares; the bench opens
   // on its Delivery tab.
   const handleSpecBenchConfirm = useCallback(
@@ -376,7 +376,7 @@ export default function BenchDashboard() {
           deliveryMode,
           decisionMode,
           ...(agentPluginId !== null && { agentPluginId }),
-          ...(launch !== null && { kernel: launch.kernel, agentParams: launch.agentParams }),
+          ...(launch !== null && { agentParams: launch.agentParams }),
         },
         {
           onSuccess: () => {

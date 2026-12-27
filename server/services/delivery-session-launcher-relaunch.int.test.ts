@@ -1,6 +1,6 @@
 // The relaunch of a stopped host (DCB-WU-011). The relaunch of a delivery of
 // contract 3 is POST /delivery/resume: it starts one host session in the bench
-// workspace with the skill of the new core, refuses a second session while the
+// workspace, refuses a second session while the
 // session of the bench is live in Roubo, starts with the model and the effort
 // that PUT /agent-params kept, and starts nothing with a kept model that the
 // agent plugin no longer declares.
@@ -101,6 +101,7 @@ import {
 
 const SLUG = "fixture-spec";
 const here = path.dirname(fileURLToPath(import.meta.url));
+const OLD_RECORD = path.resolve(here, "../../shared/__fixtures__/delivery-record.json");
 const V3_RECORD = path.resolve(
   here,
   "../../shared/delivery-v3/fixtures/delivery-record.running.valid.json",
@@ -146,7 +147,6 @@ function writeRecord(seconds: number): void {
 
 function specBench(overrides: Partial<Bench> = {}): Bench {
   const bench = makeSpecBench(workspace, {
-    deliveryKernel: "next",
     deliveryAgentPluginId: AGENT.id,
     ...overrides,
   });
@@ -185,7 +185,7 @@ afterEach(() => {
 });
 
 describe("DCB-TC-097: start a stopped host again from the bench", () => {
-  it("dcb_tc_097 the relaunch of an ended host with a last beat 121 seconds old starts one session in the workspace that names /product-dev:deliver-next", async () => {
+  it("dcb_tc_097 the relaunch of an ended host with a last beat 121 seconds old starts one session in the workspace that resumes the delivery", async () => {
     // The host session in Roubo has ended.
     const bench = specBench({ deliverySessionId: "session-1" });
     writeRecord(121);
@@ -198,12 +198,49 @@ describe("DCB-TC-097: start a stopped host again from the bench", () => {
     const launch = launches[0];
     if (launch === undefined) throw new Error("no launch");
     expect(launch.workspacePath).toBe(workspace);
-    expect(launch.kernel).toBe("next");
     // A prefix of plain text: the delivery id comes from the record, so it is
     // compared as text and never read as a pattern.
-    const prompt = `Use the skill /product-dev:deliver-next to resume the delivery ${deliveryId} of the spec ${SLUG}.`;
+    const prompt = `Use the skill /product-dev:deliver-spec to resume the delivery ${deliveryId} of the spec ${SLUG}.`;
     expect(deliveryLaunchPrompt(launch).slice(0, prompt.length)).toBe(prompt);
     expect(bench.deliverySessionId).toBe("session-2");
+  });
+});
+
+describe("DCP-TC-093: one skill name", () => {
+  it("DCP-TC-093 names /product-dev:deliver-spec in each launch prompt, and starts no session for a record of the old contract", async () => {
+    const bench = specBench();
+    const promptOf = async (options: { resume?: string }): Promise<string> => {
+      await launchDeliverySession(bench, options);
+      const launch = launches.at(-1);
+      if (launch === undefined) throw new Error("no launch");
+      // The host stops, so the next launch can start.
+      hoisted.live.clear();
+      return deliveryLaunchPrompt(launch);
+    };
+
+    // Step 1: a new delivery, a relaunch with no record, and a relaunch with a
+    // record of contract 3.
+    expect(await promptOf({})).toMatch(
+      /^Use the skill \/product-dev:deliver-spec to deliver the spec fixture-spec\./,
+    );
+    expect(await promptOf({ resume: "delivery-a" })).toMatch(
+      /^Use the skill \/product-dev:deliver-spec to resume the delivery delivery-a of the spec /,
+    );
+    writeRecord(121);
+    expect(await promptOf({ resume: deliveryId })).toMatch(
+      /^Use the skill \/product-dev:deliver-spec to resume the delivery /,
+    );
+
+    // Step 2: a record of the old contract that is not complete.
+    launches = [];
+    fs.copyFileSync(
+      OLD_RECORD,
+      path.join(workspace, ".specifications", SLUG, DELIVERY_RECORD_FILE),
+    );
+    const res = await request(app).post(`${base}/resume`);
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ code: "DELIVERY_OLD_CONTRACT", state: "running" });
+    expect(launches).toHaveLength(0);
   });
 });
 
@@ -277,8 +314,6 @@ describe("DCB-TC-106: change the model and the effort before a relaunch", () => 
     const first = await request(app).post(`${base}/resume`);
     expect(first.status).toBe(202);
     expect(launches.at(-1)?.agentParams).toEqual({ model: "model-b", effort: "high" });
-    // The kernel stays the kernel of the record.
-    expect(launches.at(-1)?.kernel).toBe("next");
 
     // The host stops again: the next relaunch keeps the choice.
     hoisted.live.clear();

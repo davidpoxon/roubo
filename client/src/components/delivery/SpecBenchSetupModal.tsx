@@ -4,17 +4,10 @@ import { AlertTriangle, Workflow } from "lucide-react";
 import type {
   DeliveryAgentParamField,
   DeliveryAgentParams,
-  DeliveryKernel,
   SpecBenchBindMode,
   SpecBenchDecisionMode,
 } from "@roubo/shared";
-import {
-  DEFAULT_DELIVERY_KERNEL,
-  DEFAULT_SPEC_BENCH_DECISION_MODE,
-  DELIVERY_AGENT_PARAM_FIELDS,
-  deliveryKernelSkill,
-  isDeliveryKernel,
-} from "@roubo/shared";
+import { DEFAULT_SPEC_BENCH_DECISION_MODE, DELIVERY_AGENT_PARAM_FIELDS } from "@roubo/shared";
 import { DELIVERY_RECORD_FILE } from "@roubo/shared/delivery-bench";
 import { stampAriaModal } from "../../lib/aria-modal";
 import { useTestbenchSpecs } from "../../hooks/useTestbenchSpecs";
@@ -46,13 +39,6 @@ const DEFAULT_MODE: SpecBenchBindMode = "launch";
 // the request then names no agent, and the launch resolves the default.
 const DEFAULT_AGENT_VALUE = "__default_agent__";
 
-// The kernels of a delivery (DCB-WU-008), with the current kernel first: it is
-// the default. Each names the skill that the launch prompt names.
-const KERNELS: Array<{ id: DeliveryKernel; label: string }> = [
-  { id: "current", label: "Current kernel" },
-  { id: "next", label: "New delivery core" },
-];
-
 // The Model and Effort menus' value for "no choice": the request then names no
 // value, and the session starts with the setting of the project or of Roubo.
 const INHERIT_VALUE = "__inherit__";
@@ -62,10 +48,9 @@ const PARAM_LABELS: Record<DeliveryAgentParamField, string> = {
   effort: "Effort",
 };
 
-// The choice the launch hands the session: the kernel, and the model and the
-// effort the operator chose. A field with no choice has no key.
+// The choice the launch hands the session: the model and the effort the
+// operator chose. A field with no choice has no key.
 export interface SpecBenchLaunchChoice {
-  kernel: DeliveryKernel;
   agentParams: DeliveryAgentParams;
 }
 
@@ -93,9 +78,8 @@ function plural(count: number, noun: string): string {
 // agent plugin the delivery session launches with (#1616: the default agent
 // plugin unless another available one is chosen), who decides in the delivery
 // (SB-FR-031: attended by default), and a line saying the bench's workspace
-// and ports are assigned at create. Launch also offers the kernel of the
-// delivery (DCB-WU-008: the current kernel by default) and, for the delivery
-// agent, the model and the effort that the agent declares in its configSchema,
+// and ports are assigned at create. Launch also offers, for the delivery
+// agent (DCB-WU-008), the model and the effort that the agent declares in its configSchema,
 // each with the setting of the project or of Roubo as the default; an agent
 // that declares no such choice shows no such field. Attach to a record:
 // the same menu, the record's place in the spec folder (the bench joins the
@@ -104,7 +88,7 @@ function plural(count: number, noun: string): string {
 // of that committed record, or that there is none. It launches nothing, so it
 // has no agent menu. Confirm calls onConfirm with the spec folder, the tab's
 // mode, the decision mode, on Launch the chosen agent plugin id (null for the
-// default), and on Launch the kernel with the chosen model and effort (null on
+// default), and on Launch the chosen model and effort (null on
 // Attach), and the host owns the create call. Dismissal never calls onConfirm.
 export default function SpecBenchSetupModal({
   isOpen,
@@ -150,7 +134,6 @@ export default function SpecBenchSetupModal({
   const agents = (agentsQuery.data?.agents ?? []).filter((agent) => agent.unavailable === null);
   const [agentChoice, setAgentChoice] = useState<string | null>(null);
   const chosenAgentId = agents.some((agent) => agent.id === agentChoice) ? agentChoice : null;
-  const [kernel, setKernel] = useState<DeliveryKernel>(DEFAULT_DELIVERY_KERNEL);
   const [paramChoices, setParamChoices] = useState<DeliveryAgentParams>({});
   // The agent that runs the delivery: the chosen one, or the default as the
   // launch resolves it. Its configSchema decides which model and effort the
@@ -185,7 +168,6 @@ export default function SpecBenchSetupModal({
     setMode(DEFAULT_MODE);
     setDecisionMode(DEFAULT_SPEC_BENCH_DECISION_MODE);
     setAgentChoice(null);
-    setKernel(DEFAULT_DELIVERY_KERNEL);
     setParamChoices({});
     onClose();
   };
@@ -317,26 +299,6 @@ export default function SpecBenchSetupModal({
                 )}
                 <div className="space-y-1.5">
                   <p aria-hidden="true" className="text-13 font-medium text-text-primary">
-                    Delivery kernel
-                  </p>
-                  <Select
-                    ariaLabel="Delivery kernel"
-                    value={kernel}
-                    onChange={(next) => {
-                      if (isDeliveryKernel(next)) setKernel(next);
-                    }}
-                    items={KERNELS.map((k) => ({
-                      value: k.id,
-                      label: `${k.label} · ${deliveryKernelSkill(k.id)}`,
-                    }))}
-                  />
-                  <p className="text-12 text-text-secondary">
-                    The current kernel is the default. A record in the workspace decides for itself,
-                    so a relaunch never changes the kernel.
-                  </p>
-                </div>
-                <div className="space-y-1.5">
-                  <p aria-hidden="true" className="text-13 font-medium text-text-primary">
                     Delivery agent
                   </p>
                   <Select
@@ -406,9 +368,9 @@ export default function SpecBenchSetupModal({
                       data-testid="specbench-setup-agent-params-note"
                       className="text-12 text-text-secondary"
                     >
-                      For the main session only. This bench keeps the choice for each relaunch.
-                      {kernel !== DEFAULT_DELIVERY_KERNEL &&
-                        " The models of the units come from the plan, and you set them at the plan confirmation."}
+                      For the main session only. This bench keeps the choice for each relaunch. The
+                      models of the units come from the plan, and you set them at the plan
+                      confirmation.
                     </p>
                   </>
                 )}
@@ -500,7 +462,7 @@ export default function SpecBenchSetupModal({
                     mode,
                     decisionMode,
                     mode === "launch" ? chosenAgentId : null,
-                    mode === "launch" ? { kernel, agentParams } : null,
+                    mode === "launch" ? { agentParams } : null,
                   );
                 }
               }}

@@ -23,7 +23,7 @@ import type { TerminalSession } from "@roubo/shared";
 // Bench launches its host session with the new core, the session ends, and a
 // scripted stand-in for the kernel writes a record whose last beat is 121
 // seconds old. The line "Main session" and the strip show the stopped host,
-// the relaunch starts one session that names /product-dev:deliver-next, and a
+// the relaunch starts one session that names /product-dev:deliver-spec, and a
 // new beat shows a live session.
 //
 // The session runs the `claude-code` overlay (see playwright.config.ts): its
@@ -121,7 +121,7 @@ test.describe("DCB-TC-097 the relaunch of a stopped host", () => {
         data: {
           variant: "specbench",
           focusedSpecPath: `.specifications/${KERNEL_SPEC_SLUG}`,
-          delivery: { mode: "launch", kernel: "next", agentPluginId: AGENT_PLUGIN_ID },
+          delivery: { mode: "launch", agentPluginId: AGENT_PLUGIN_ID },
         },
       });
       expect(created.status(), `${HOST}: create the Spec Bench`).toBe(201);
@@ -206,7 +206,7 @@ test.describe("DCB-TC-097 the relaunch of a stopped host", () => {
       await expect(stoppedItem.getByRole("button", { name: "Start the host again" })).toBeVisible();
     });
 
-    await test.step("2. press the relaunch: Roubo starts one session that names /product-dev:deliver-next", async () => {
+    await test.step("2. press the relaunch: Roubo starts one session that names /product-dev:deliver-spec", async () => {
       const resumed = page.waitForResponse(
         (res) => res.request().method() === "POST" && res.url().endsWith("/delivery/resume"),
       );
@@ -214,7 +214,7 @@ test.describe("DCB-TC-097 the relaunch of a stopped host", () => {
       expect((await resumed).status(), `${HOST}: the relaunch is accepted`).toBe(202);
       // A prefix of plain text: the delivery id comes from the record, so it is
       // compared as text and never read as a pattern.
-      const prompt = `Use the skill /product-dev:deliver-next to resume the delivery ${deliveryId} of the spec ${KERNEL_SPEC_SLUG}.`;
+      const prompt = `Use the skill /product-dev:deliver-spec to resume the delivery ${deliveryId} of the spec ${KERNEL_SPEC_SLUG}.`;
       await expect
         .poll(() => readCapturedArgv()?.at(-1)?.slice(0, prompt.length) ?? null, {
           message: `${HOST}: the session starts with its launch prompt`,

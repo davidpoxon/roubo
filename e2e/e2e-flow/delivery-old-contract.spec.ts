@@ -12,12 +12,10 @@ import { TC_006_PLAN } from "./_support/testbench-plan.js";
 import { findSpecBench, destroyAllSessions } from "./_support/benches.js";
 import type { Bench } from "@roubo/shared";
 
-// DCB-TC-115: a delivery with the old contract, as before the kernel choice
-// (DCB-WU-008), in the BUILT app. The operator sets up a Spec Bench in the
-// Set up Spec Bench dialog with the default kernel, so the main session
-// launches with the skill of the current kernel. A scripted stand-in for that
-// kernel then writes the record of the old contract into the bench workspace,
-// as the session does, and the operator confirms the plan, answers a decision
+// DCB-TC-115: a delivery with the old contract in the BUILT app. The operator
+// sets up a Spec Bench in the Set up Spec Bench dialog, and the main session
+// launches. A scripted stand-in for the old kernel then writes the record of the
+// old contract into the bench workspace, as the session does, and the operator confirms the plan, answers a decision
 // and gives the final approval in the old views. Each control reaches the
 // delivery in the shape of the old control contract, and the old views show
 // the delivery as complete.
@@ -185,7 +183,7 @@ test("DCB-TC-115 dcb_tc_115 deliver with the old contract as before", async ({ p
   let recordPath = "";
   let record: DeliveryRecord | undefined;
 
-  await test.step("1. set up the bench with the default kernel", async () => {
+  await test.step("1. set up the bench", async () => {
     const res = await page.goto(`/projects/${PROJECT_ID}`);
     expect(res?.status()).toBe(200);
     await page.getByRole("button", { name: "Set up Spec Bench" }).click();
@@ -195,10 +193,6 @@ test("DCB-TC-115 dcb_tc_115 deliver with the old contract as before", async ({ p
     const dialog = page.getByRole("dialog", { name: "Set up Spec Bench" });
     await dialog.getByRole("button", { name: /specification/i }).click();
     await page.getByRole("option", { name: new RegExp(`^${KERNEL_SPEC_SLUG} · `) }).click();
-    await expect(
-      dialog.getByRole("button", { name: /delivery kernel/i }),
-      `${SETUP}: the kernel field shows the current kernel as its default`,
-    ).toContainText("Current kernel · /product-dev:deliver-spec");
     await expect(dialog.getByRole("button", { name: "Confirm" })).toBeEnabled({ timeout: 20_000 });
     await dialog.getByRole("button", { name: "Confirm" }).click();
     await expect(dialog).toBeHidden({ timeout: 20_000 });
@@ -215,9 +209,8 @@ test("DCB-TC-115 dcb_tc_115 deliver with the old contract as before", async ({ p
       .toBe(true);
     if (bench === undefined) throw new Error("no Spec Bench");
     createdBenchId = bench.id;
-    expect(bench.deliveryKernel, `${SETUP}: the bench stores the current kernel`).toBe("current");
 
-    // The session starts with the skill of the current kernel.
+    // The session starts with its launch prompt.
     await expect
       .poll(() => readCapturedArgv()?.at(-1) ?? null, {
         message: `${SETUP}: the session starts with its launch prompt`,
