@@ -1,0 +1,22 @@
+# The manifest of the `my-agent` plugin that the HR-TC-013 journey installs and
+# rebuilds. e2e/hot-reload/plugin-rebuild-journey.spec.ts copies it into the
+# plugins folder as roubo-plugin.yaml. It has another name here, so that the e2e
+# servers do not load this folder as an installed plugin (e2e/worker-servers.ts).
+id: my-agent
+name: My Agent
+version: 1.0.0
+description: E2E stand-in for the agent plugin of a plugin author. Not for production.
+kind: agent
+roubo: ^1.0.0
+entry: ./dist/index.js
+contractVersion: 1
+permissions:
+  network:
+    hosts: []
+  credentials:
+    slots: []
+  filesystem:
+    paths: []
+  processes: false
+  ports: false
+  docker: false
