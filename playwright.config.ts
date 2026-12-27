@@ -112,8 +112,11 @@ const E2E_FIXTURE_BIN_DIR = path.resolve(__dirname, "e2e", "fixtures", "bin");
 //       - HR-TC-001 / HR-TC-045: save roubo.yaml. They read the server's
 //         `[input-watcher]` apply lines through GET /test/__input-watcher-log.
 //       - HR-TC-002: a bench that runs is stale after a save of roubo.yaml.
-//       - HR-TC-012: update a plugin while a bench uses it. Its bench runs a
-//         container, so this journey needs Docker with the compose command.
+//       - HR-TC-011: install a plugin from the marketplace and use it at once.
+//       - HR-TC-012: update a plugin while a bench uses it. The benches of this
+//         journey and of HR-TC-011 run a container, so both need Docker with the
+//         compose command.
+//       - HR-TC-013: rebuild the entry file of a plugin, and launch the new code.
 //       - HR-TC-023: change the default agent in Settings and launch with it.
 //       - HR-TC-026: add a project to projects.json by hand.
 //       - HR-TC-035: a save of roubo.yaml keeps the text of an open form.
