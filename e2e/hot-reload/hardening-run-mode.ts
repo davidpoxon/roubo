@@ -46,7 +46,7 @@ function packagedApp(): { executable: string; entry: string } {
     : undefined;
   if (folder === undefined) {
     throw new Error(
-      `E2E_RUN_MODE=packaged needs a packaged app in ${PACKAGES}. perf.yml makes it.`,
+      `E2E_RUN_MODE=packaged needs a packaged app in ${PACKAGES}. docs/development.md says how to make it.`,
     );
   }
   const contents = path.join(PACKAGES, folder, "Roubo.app", "Contents");

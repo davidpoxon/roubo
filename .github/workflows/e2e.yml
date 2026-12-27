@@ -13,8 +13,9 @@ name: e2e
 # check that a pull request waits for, so its name stays.
 #
 # For a pull request and for main, the `reload-dev` job also runs the hot-reload
-# journeys under `npm run dev`, on Linux and on macOS (HR-TC-053). perf.yml runs
-# them against the packaged app. The `e2e` job needs this job too.
+# journeys under `npm run dev` on Linux (HR-TC-053). The `e2e` job needs this job
+# too. No job here uses a macOS runner: the runs on macOS are made by hand on a
+# Mac (docs/development.md).
 #
 # A test with the tag `@budget` takes minutes, so no job here runs it: perf.yml does.
 #
@@ -137,26 +138,11 @@ jobs:
   # HR-TC-053: the hot-reload journeys with the server and the client of
   # `npm run dev` (e2e/hot-reload/hardening-run-mode.ts).
   reload-dev:
-    name: hot reload under npm run dev (${{ matrix.name }})
+    name: hot reload under npm run dev
     # Not in the ten runs of e2e-reliability.yml, which measure the built app.
     if: ${{ inputs.run_index == 'pr-check' }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Linux
-            os: ubuntu-latest
-            leave_out: '@budget'
-          # HR-TC-011 and HR-TC-012 need Docker, and the arm64 macOS runners of
-          # GitHub cannot run it: they have no nested virtualization. The two tests
-          # fail without Docker in CI and do not skip, so they are left out here by
-          # their names. The Linux jobs run them. HR-TC-039 needs no Docker, and
-          # shows here that an update of a plugin keeps the process of its component.
-          - name: macOS
-            os: macos-latest
-            leave_out: '@budget|HR-TC-011|HR-TC-012'
     permissions:
       contents: read
       packages: read
@@ -175,13 +161,12 @@ jobs:
       - name: Run the hot-reload journeys
         env:
           E2E_RUN_MODE: dev
-          LEAVE_OUT: ${{ matrix.leave_out }}
-        run: npx playwright test --project=hot-reload --grep-invert "$LEAVE_OUT"
+        run: npx playwright test --project=hot-reload --grep-invert @budget
       - name: Upload the traces of a failed run
         if: ${{ failure() }}
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-traces-${{ inputs.run_index }}-dev-${{ matrix.name }}-attempt-${{ github.run_attempt }}
+          name: playwright-traces-${{ inputs.run_index }}-dev-attempt-${{ github.run_attempt }}
           path: test-results/
           if-no-files-found: warn
           retention-days: 14
