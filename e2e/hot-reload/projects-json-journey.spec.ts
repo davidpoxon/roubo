@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { PersistedProjects } from "@roubo/shared";
 import { waitUntil } from "../agent-plugins/_support/tolerated-wait.js";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
-import { resetWithScenario } from "../e2e-flow/_support/scenario.js";
+import { loadAppShell, resetWithScenario } from "../e2e-flow/_support/scenario.js";
 import { WORKER_SERVER } from "../worker-servers.js";
 import { noticeTexts } from "./_support/input-changes.js";
 
@@ -64,10 +64,10 @@ const SLICE = {
       "Watch roubo.yaml per project: re-parse on save, keep last good, notify, mark running benches stale",
   },
   stateFiles: {
-    title: "Watch ~/.roubo state files: apply hand edits",
+    title: "Watch ~/.roubo state files: apply hand edits, suppress the app's own writes",
   },
   projectLifecycle: {
-    title: "Project add, remove, and re-path propagate to every view and watch",
+    title: "Project add, remove, and re-path propagate to every view and re-arm the watchers",
   },
 } as const;
 
@@ -123,7 +123,7 @@ test("HR-TC-026: a project added to projects.json by hand registers, lists its i
 }) => {
   // The app is open before the edit, so each change has to reach it in place.
   const stream = page.waitForResponse((r) => r.url().includes("/api/notifications/stream"));
-  await page.goto("/");
+  await loadAppShell(page);
   await stream;
 
   await test.step("S001: append a project entry for ~/Developer/lantern-2 to projects.json and save", async () => {
