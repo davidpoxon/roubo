@@ -9,7 +9,6 @@ import {
   waitForAvailableAgents,
 } from "../agent-plugins/_support/agent-env.js";
 import {
-  clickIfPresent,
   describeSessions,
   openLaunchMenu,
   openTerminalTab,
@@ -196,7 +195,9 @@ test("HR-TC-023: a default agent changed in Settings is the one that the 'Agent'
     const rows = await preset.evaluateAll((items) =>
       items.map((item) => item.getAttribute("aria-label")),
     );
-    await clickIfPresent(preset);
+    // Tolerated and with a limit: a row that is missing or blocked is reported by
+    // the observation below, with its label, and not by the limit of the test.
+    await preset.click({ timeout: 5_000 }).catch(() => {});
 
     const { live, seen } = await waitForLiveSession(request, BENCH, CODEX_PLUGIN_ID);
     // Each stub CLI writes its own command line, so these say which one ran.
