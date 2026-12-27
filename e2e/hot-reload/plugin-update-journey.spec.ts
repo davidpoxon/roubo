@@ -166,7 +166,7 @@ async function resetServer(request: APIRequestContext): Promise<void> {
   await uninstallPlugin(request);
 }
 
-let source: PluginSource;
+let source: PluginSource | undefined;
 let benchStarted = false;
 
 test.beforeEach(async ({ request }) => {
@@ -175,15 +175,19 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  await source.stop();
-  // The container is not a child of the server, so it would outlive the run.
-  if (benchStarted) {
+  try {
+    // The container is not a child of the server, so it would outlive the run.
+    if (benchStarted) {
+      await request.post(`/api/projects/${PROJECT_ID}/benches/2/stop`, { data: {} });
+      docker("compose", "-p", `roubo-${PROJECT_ID}-bench-2`, "down", "--volumes");
+    }
+  } finally {
     benchStarted = false;
-    await request.post(`/api/projects/${PROJECT_ID}/benches/2/stop`, { data: {} });
-    docker("compose", "-p", `roubo-${PROJECT_ID}-bench-2`, "down", "--volumes");
+    await source?.stop();
+    source = undefined;
+    // The next spec file of this worker has the same server.
+    await resetServer(request);
   }
-  // The next spec file of this worker has the same server.
-  await resetServer(request);
 });
 
 test("HR-TC-012: an update of a plugin that a bench uses keeps the container of the bench, its status and its database (S001-S003)", async ({
@@ -202,7 +206,7 @@ test("HR-TC-012: an update of a plugin that a bench uses keeps the container of 
 
   // Precondition: "'database' is installed, consented".
   await emptyFirstPartyCatalog(request);
-  await source.release(request, OLD_VERSION);
+  await source?.release(request, OLD_VERSION);
   await installPlugin(request);
 
   // Precondition: "A project 'lantern' is registered", with a database component.
@@ -241,7 +245,7 @@ test("HR-TC-012: an update of a plugin that a bench uses keeps the container of 
     .toBe(`bench 2 active, '${COMPONENT}' running`);
 
   // Precondition: "a newer catalog version exists".
-  await source.release(request, NEW_VERSION);
+  await source?.release(request, NEW_VERSION);
 
   let containerId: string | undefined;
   let before = "";
@@ -272,20 +276,31 @@ test("HR-TC-012: an update of a plugin that a bench uses keeps the container of 
       statuses.add((await bench2(request))?.status ?? "removed");
     };
 
-    await page
-      .getByRole("article")
-      .filter({ hasText: PLUGIN_ID })
-      .getByRole("button", { name: "Update", exact: true })
-      .click();
     const consent = page.getByRole("dialog", { name: "Update Database?" });
-    await consent.getByText("I understand this plugin runs with my privileges").click();
-    await readStatus();
-    await consent.getByRole("button", { name: "Update plugin" }).click();
+    const update = async () => {
+      await page
+        .getByRole("article")
+        .filter({ hasText: PLUGIN_ID })
+        .getByRole("button", { name: "Update", exact: true })
+        .click({ timeout: 10_000 });
+      await consent
+        .getByText("I understand this plugin runs with my privileges")
+        .click({ timeout: 10_000 });
+      await readStatus();
+      await consent.getByRole("button", { name: "Update plugin" }).click({ timeout: 10_000 });
+    };
+    // A click that finds no control is a divergence of the step, so the first
+    // observation reports it, with what the page shows.
+    const missed = await update().then(
+      () => "",
+      async (err: Error) =>
+        `${err.message}; the page shows ${await page.locator("body").innerText()}`,
+    );
 
     const notice = page.getByRole("status").filter({ hasText: NOTICE_TEXT });
     await waitUntil(async () => {
       await readStatus();
-      return notice.isVisible();
+      return missed !== "" || notice.isVisible();
     }, 15_000);
     const noticeShown = await notice.isVisible();
     observe(
@@ -293,7 +308,7 @@ test("HR-TC-012: an update of a plugin that a bench uses keeps the container of 
       "S002-O01",
       noticeShown,
       `a notice reads '${NOTICE_TEXT}'`,
-      await noticeTexts(page),
+      missed || (await noticeTexts(page)),
     );
 
     // Watch for a container or a status that changes after the update.
