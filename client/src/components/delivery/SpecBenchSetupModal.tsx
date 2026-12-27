@@ -432,7 +432,8 @@ export default function SpecBenchSetupModal({
                   className="text-12 text-text-secondary"
                 >
                   No session will be launched. The bench reads the delivery from its record, and
-                  Resume launches a session when you want one.
+                  Resume launches a session when you want one, except for a record of the old
+                  contract.
                 </p>
               </TabPanel>
             </Tabs>
