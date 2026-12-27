@@ -117,10 +117,12 @@ vi.mock("./plugin-provenance-state.js", () => ({
 import * as pluginManager from "./plugin-manager.js";
 import {
   appInstallOutcome,
+  handlePluginDirChange,
   installedNotice,
   manifestFirstError,
   notUpdatedLiveNotice,
   onPluginSetChanged,
+  pluginDirCompleteness,
   runAppPluginWrite,
   staleUpdateNotice,
   startPluginDirWatch,
@@ -129,6 +131,7 @@ import {
   type PluginSetChange,
 } from "./plugin-dir-watch.js";
 import { prepareAgentLaunch } from "./agent-launch-pipeline.js";
+import { addOwnedWatchRoot } from "./input-watcher.js";
 import { makeWaitFor, quiet } from "../test/waits.js";
 import { isAlive } from "../test/process.js";
 import { allowConsole } from "../../shared/test/console.js";
@@ -692,6 +695,70 @@ describe("a plugin directory added by hand", () => {
     expect(hoisted.events.filter((e) => e.outcome !== "applied")).toEqual([]);
     expect(record("slow-copy")).toBeDefined();
   }, 20_000);
+});
+
+describe("the completeness gate of a plugin directory", () => {
+  it.each([
+    { wait: "its poll", look: 1 },
+    { wait: "its last look", look: 2 },
+  ])(
+    "HR-NFR-001 reads nothing of a directory that becomes a symlink outside every root during $wait",
+    async ({ look }) => {
+      const dropRoot = addOwnedWatchRoot(root);
+      const outside = buildPlugin("outside");
+      const target = dropPlugin("swapped");
+      const files = fs.readdirSync(target).length;
+      // One look lists the directory and then stats each file of it. The
+      // symlink takes the place of the directory at the last stat of the look.
+      const lstat = fs.promises.lstat.bind(fs.promises);
+      let stats = 0;
+      vi.spyOn(fs.promises, "lstat").mockImplementation((async (file: string) => {
+        const stat = await lstat(file);
+        stats += 1;
+        if (stats === look * files) {
+          fs.rmSync(target, { recursive: true });
+          fs.symlinkSync(outside, target);
+        }
+        return stat;
+      }) as unknown as typeof fs.promises.lstat);
+      const readdir = vi.spyOn(fs.promises, "readdir");
+      const readFile = vi.spyOn(fs, "readFileSync");
+
+      await expect(pluginDirCompleteness(5)(target)).resolves.toBe(false);
+
+      expect(fs.lstatSync(target).isSymbolicLink()).toBe(true);
+      expect(readdir).toHaveBeenCalledTimes(look);
+      expect(readFile).not.toHaveBeenCalled();
+      dropRoot();
+    },
+  );
+});
+
+describe("the handler of a plugin directory", () => {
+  it("HR-NFR-001 does not register a directory that becomes a symlink outside every root while its handler runs", async () => {
+    const dropRoot = addOwnedWatchRoot(root);
+    const outside = buildPlugin("outside");
+    const target = dropPlugin("swapped");
+    // The handler lists the directory just before it inspects the manifest.
+    const list = fs.readdirSync.bind(fs) as (dir: string) => string[];
+    vi.spyOn(fs, "readdirSync").mockImplementationOnce(((dir: string) => {
+      const names = list(dir);
+      fs.rmSync(target, { recursive: true });
+      fs.symlinkSync(outside, target);
+      return names;
+    }) as unknown as typeof fs.readdirSync);
+
+    await expect(handlePluginDirChange({ path: target, hash: "changed" })).resolves.toMatchObject({
+      outcome: "refused",
+      event: {
+        summary: "Plugin swapped not registered: the input resolves outside every allowed root.",
+      },
+    });
+
+    expect(fs.lstatSync(target).isSymbolicLink()).toBe(true);
+    expect(pluginManager.listInstalled()).toEqual([]);
+    dropRoot();
+  });
 });
 
 describe("a plugin directory changed in place", () => {
