@@ -16,13 +16,7 @@ import * as marketplace from "./marketplace.js";
 import { makePersistedBench } from "../test/fixtures.js";
 import { inputEventsOf } from "../test/input-events.js";
 import { manifestYaml, runProgram, writePlugin, type LiveManifest } from "../test/live-plugins.js";
-import {
-  configFile,
-  projectFolder,
-  saveJson,
-  useLiveServer,
-  writeProject,
-} from "../test/live-server.js";
+import { configFile, saveJson, useLiveServer, writeProject } from "../test/live-server.js";
 import { buildArtifact, releaseEntry } from "../test/marketplace-install.js";
 import { useStreamedFrames } from "../test/sse-frames.js";
 import { makeWaitFor } from "../test/waits.js";

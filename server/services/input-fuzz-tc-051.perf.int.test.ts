@@ -69,10 +69,16 @@ describe.runIf(RUN)("HR-TC-051: random bytes in each input", () => {
     saveJson(stateFile("state.json"), {
       benches: [makePersistedBench({ id: 3, projectId: "lantern", branch: "bench-3" })],
     });
-    const { ROUBO_PRODUCTION: _production, ROUBO_SEED_DIR: _seed, ...env } = process.env;
     child = spawn(process.execPath, ["--import", "tsx", "index.ts"], {
       cwd: SERVER_DIR,
-      env: { ...env, ROUBO_PORT: "0", ROUBO_USER_PLUGINS_DIR: plugins },
+      // A key with no value is not passed on.
+      env: {
+        ...process.env,
+        ROUBO_PRODUCTION: undefined,
+        ROUBO_SEED_DIR: undefined,
+        ROUBO_PORT: "0",
+        ROUBO_USER_PLUGINS_DIR: plugins,
+      },
       stdio: ["ignore", "pipe", "pipe"],
     });
     const take = (chunk: Buffer) => void (output += chunk.toString());

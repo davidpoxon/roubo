@@ -9,16 +9,19 @@
  * the stand-in and holds no token, so the plugin answers that it has none. No test
  * here signs in to GitHub.
  */
+import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ConnectionStatus, InstallPreview, PluginRecord } from "@roubo/shared";
 import semver from "semver";
-import sdk from "../../plugin-sdk/package.json" with { type: "json" };
 import { allowConsole } from "../../shared/test/console.js";
 import { useLiveServer } from "../test/live-server.js";
 
 const RUN = process.env.RUN_PERF_HARNESS === "1";
 /** Version 0.8.0 of the SDK was released before the first change of hot reload. */
 const SDK_MAJOR_BEFORE_HOT_RELOAD = 0;
+const sdk = JSON.parse(
+  fs.readFileSync(new URL("../../plugin-sdk/package.json", import.meta.url), "utf-8"),
+) as { version: string };
 
 describe.runIf(RUN)("HR-TC-054: the published github-com plugin", () => {
   const server = useLiveServer();
