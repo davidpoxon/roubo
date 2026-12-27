@@ -1,19 +1,23 @@
 #!/usr/bin/env node
-// RestartInstructionGuard (HR-FR-019). Fails when the docs or the client tell
-// the user to restart Roubo. Roubo applies a change of roubo.yaml, a plugin
-// directory, a setting, a state file or a project registration while it runs,
-// so an instruction to restart or relaunch it for one of those is false.
+// RestartInstructionGuard (HR-FR-019, HR-TC-044). Fails when the docs or the
+// client tell the user to restart Roubo. Roubo applies a change of roubo.yaml,
+// a plugin directory, a setting, a state file or a project registration while
+// it runs, so an instruction to restart or relaunch it for one of those is
+// false.
 //
-// A match is `restart` or `relaunch` (any case, any inflection, with or
-// without a hyphen after `re`) followed by `Roubo` or `the app`, also across a
-// line break. Every match fails unless a line it spans carries the inline
-// allow marker `restart-guard: allow`, followed by the reason the restart is
-// still needed: for example a Roubo release update, or a change that Roubo
-// refuses to apply live. In Markdown, put the marker in an HTML comment so it
+// A match is a verb (`restart`, `relaunch` or `quit and reopen`, in any case
+// and inflection, with or without a hyphen after `re`) followed by the app
+// (`Roubo`, `the app`, `the Roubo app`, `your Roubo` or `of Roubo`). Markdown
+// and JSX markup and line breaks between the words do not hide a match.
+//
+// Every match needs its own allow marker on a line that it spans:
+// `restart-guard: allow: <reason>`, with the reason that the restart is still
+// needed, such as a change that Roubo refuses to apply live. A marker with no
+// reason allows nothing. In Markdown, put the marker in an HTML comment so it
 // does not render.
 //
 // The scan covers the tracked files under docs/ and client/src, and README.md.
-// Binary files are skipped.
+// Test files are left out, since no user reads them, and so are binary files.
 //
 // Run with: npm run lint:restart-instructions
 
@@ -23,45 +27,44 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /** The paths the guard scans, as git pathspecs. */
-export const SCAN_PATHS = ["docs", "client/src", "README.md"];
+export const SCAN_PATHS = [
+  "docs",
+  "client/src",
+  "README.md",
+  ":(exclude,glob)client/src/**/*.test.ts",
+  ":(exclude,glob)client/src/**/*.test.tsx",
+  ":(exclude)client/src/test",
+];
 
-/** The inline marker that allows a match on the line that carries it. */
-export const ALLOW_MARKER = "restart-guard: allow";
+const ALLOWANCE = /restart-guard: allow:[ \t]*[A-Za-z]/g;
 
-const INSTRUCTION = /\bre-?(?:start|launch)(?:s|es|ed|ing)?\s+(?:roubo|the\s+app)\b/gi;
+// What can stand between two words: space, Markdown emphasis, code and link
+// marks, a non-breaking space, a JSX space expression and an HTML or JSX tag.
+const GAP = String.raw`(?:\s|&nbsp;|\{\s*["'\x60]\s*["'\x60]\s*\}|<\/?[A-Za-z][^<>]*>|[*_~\x60\[\]"'>])+`;
+const VERB = String.raw`(?:re-?(?:start|launch)(?:s|es|ed|ing)?|quit(?:s|ting)?${GAP}and${GAP}re-?open(?:s|ed|ing)?)`;
+const APP = String.raw`(?:of${GAP})?(?:(?:(?:the|your)${GAP})?roubo|the${GAP}app)`;
+const INSTRUCTION = new RegExp(String.raw`\b${VERB}${GAP}${APP}\b`, "gi");
 
 /**
- * Return one finding per match in `contents` that no line of the match allows,
- * as `{ key: "path:line", text }`, where the line is the one the match starts
- * on. Binary contents (a NUL byte) yield none.
+ * Return one finding per match in `contents` that no marker allows, as
+ * `{ key: "path:line", text }`, where the line is the one the match starts on.
  */
 export function findRestartInstructions(path, contents) {
   if (contents.includes("\0")) return [];
   const lines = contents.split("\n");
-  // The offset at which each line starts, to map a match back to its lines.
-  const starts = [];
-  let offset = 0;
-  for (const line of lines) {
-    starts.push(offset);
-    offset += line.length + 1;
-  }
-  const lineOf = (index) => {
-    let lo = 0;
-    let hi = starts.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (starts[mid] <= index) lo = mid;
-      else hi = mid - 1;
-    }
-    return lo;
-  };
+  const allowances = lines.map((line) => line.match(ALLOWANCE)?.length ?? 0);
+  const lineOf = (index) => contents.slice(0, index).split("\n").length - 1;
 
   const findings = [];
   for (const match of contents.matchAll(INSTRUCTION)) {
     const first = lineOf(match.index);
     const last = lineOf(match.index + match[0].length - 1);
-    const allowed = lines.slice(first, last + 1).some((l) => l.includes(ALLOW_MARKER));
-    if (allowed) continue;
+    let allowing = first;
+    while (allowing <= last && allowances[allowing] === 0) allowing += 1;
+    if (allowing <= last) {
+      allowances[allowing] -= 1;
+      continue;
+    }
     findings.push({ key: `${path}:${first + 1}`, text: lines[first].trim() });
   }
   return findings;
@@ -90,7 +93,7 @@ export function scanTrackedFiles(cwd) {
   return findings;
 }
 
-// Only run the CLI when invoked directly, not when imported by the test.
+// Only run the CLI when invoked directly, not when imported.
 if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const findings = scanTrackedFiles(process.cwd());
 
@@ -99,7 +102,8 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
       `Found ${findings.length} instruction(s) to restart Roubo.\n` +
         "Roubo applies a change of roubo.yaml, a plugin, a setting, a state file or a project registration " +
         "while it runs, so describe what happens live instead. When a restart is still needed, such as for a " +
-        `Roubo release update, put the marker "${ALLOW_MARKER}" and the reason on the line.\n`,
+        'change that Roubo refuses to apply live, put "restart-guard: allow: <reason>" on the line, once for ' +
+        "each instruction.\n",
     );
     for (const f of findings) console.error(`  ${f.key}: ${f.text}`);
     process.exit(1);

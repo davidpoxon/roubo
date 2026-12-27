@@ -425,7 +425,7 @@ Roubo watches the `roubo.yaml` of every registered project while it runs, so a s
 
 ### Stale benches
 
-A bench that is already set up keeps the component definitions it was set up with, so a live apply never stops or rewires a running component. When an applied change alters those definitions, the bench card shows the marker **stale · Set up with an older roubo.yaml** beside the status label, and its tooltip says the bench keeps its old definitions. The bench goes on working under them until you choose **Restart with new config** on its card. That action stops every component of the bench, applies the current `roubo.yaml`, runs `benches.setup` again if it changed, and starts the components under the new definitions. The workspace stays as it is.
+A bench that is already set up keeps the component definitions it was set up with, so a live apply never stops or rewires a running component. When an applied change alters those definitions, the bench card shows the marker **stale · Set up with an older roubo.yaml** beside the status label. The bench goes on working under them until you choose **Restart with new config** on its card. That action stops every component of the bench, applies the current `roubo.yaml`, runs `benches.setup` or a component's setup command again if it changed, allocates the ports again, and starts the components under the new definitions. The workspace stays as it is. A stale bench with an error offers **Cleanup & Retry** in place of that action.
 
 Two other causes mark a bench stale, each with its own label:
 
