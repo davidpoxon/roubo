@@ -50,9 +50,18 @@ function packagedApp(): { executable: string; entry: string } {
     );
   }
   const contents = path.join(PACKAGES, folder, "Roubo.app", "Contents");
+  const archive = path.join(contents, "Resources", "app.asar");
+  // The build check does not look at the package, which holds a copy of the build.
+  const packagedAt = fs.statSync(archive).mtimeMs;
+  for (const output of ["server/dist/index.js", "client/dist/index.html"]) {
+    const built = fs.statSync(path.join(REPO_ROOT, output), { throwIfNoEntry: false });
+    if (built !== undefined && built.mtimeMs > packagedAt) {
+      throw new Error(`The packaged app is older than ${output}. Package the app again.`);
+    }
+  }
   return {
     executable: path.join(contents, "MacOS", "roubo"),
-    entry: path.join(contents, "Resources", "app.asar", "resources", "server", "dist", "index.js"),
+    entry: path.join(archive, "resources", "server", "dist", "index.js"),
   };
 }
 
