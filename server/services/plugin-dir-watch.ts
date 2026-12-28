@@ -700,7 +700,7 @@ export interface PluginDirWatchOptions {
 
 /**
  * Arm the watch of the user plugins root. Resolves once each plugin directory
- * on disk has been fingerprinted, so only a change after it runs the handler.
+ * on disk has been fingerprinted. A change after the call runs the handler.
  * A second call while armed returns the armed watch.
  */
 export async function startPluginDirWatch(
@@ -724,6 +724,7 @@ export async function startPluginDirWatch(
           options.pollMs ?? PLUGIN_COMPLETE_POLL_MS,
           options.completeTimeoutMs ?? PLUGIN_COMPLETE_TIMEOUT_MS,
         ),
+        ungatedHash: pluginDirHash,
         hold: appWritesEnded,
         ...(options.rearmPollMs === undefined ? {} : { rearmPollMs: options.rearmPollMs }),
       },

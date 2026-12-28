@@ -35,6 +35,7 @@ import {
   DEFAULT_OUTCOME_REASONS,
   WatchRootError,
   formatApplyLogLine,
+  hashInputFiles,
   DEFAULT_REARM_POLL_MS,
   logApply,
   watchInput,
@@ -720,13 +721,15 @@ describe("watchInput with a chokidar close that never ends (#2149)", () => {
 });
 
 describe("watchInput when the system drops, repeats or delays events", () => {
+  // As a gate that names this one file, with no wait.
+  const ungatedHash = (unit: string) => hashInputFiles(unit, ["entry.js"]);
   const OPTS = { surface: "project-config", settleMs: 20, rearmPollMs: 50 };
   const QUIET = { settleMs: OPTS.settleMs, pollMs: OPTS.rearmPollMs };
 
   it.each([
     { input: "a file", options: {} },
     { input: "a file with a loaded hash", options: { loadedHash: () => hashContent("one") } },
-    { input: "a directory", options: { settled: async () => ["entry.js"] } },
+    { input: "a directory", options: { settled: async () => ["entry.js"], ungatedHash } },
   ])(
     "takes the event of a write from before the arm as no change of $input, and applies a save during the arm once (#2128)",
     async ({ options }) => {
@@ -772,7 +775,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     let armed = () => {};
     const send = silentChokidar(inputs, { ready: new Promise((resolve) => (armed = resolve)) });
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
-    const w = track(watchInput(inputs, { ...OPTS, settled: gate }, handler));
+    const w = track(watchInput(inputs, { ...OPTS, settled: gate, ungatedHash }, handler));
     send("change", entry);
     await waitFor(() => gate.mock.calls.length === 1);
 
@@ -786,24 +789,63 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     await w.ready;
   });
 
-  it.each([
-    { saved: "a file that the hash covers", name: "entry.js", calls: 1 },
-    { saved: "a file that the hash does not cover", name: "cache.json", calls: 0 },
+  it.each<{
+    what: string;
+    calls: number;
+    linkedEntry?: true;
+    change: (unit: string, target: string) => void;
+  }>([
+    {
+      what: "a save of a file that the hash covers",
+      calls: 1,
+      change: (unit) => fs.writeFileSync(path.join(unit, "entry.js"), "two"),
+    },
+    {
+      what: "a save of a file that the hash does not cover",
+      calls: 0,
+      change: (unit) => fs.writeFileSync(path.join(unit, "cache.json"), "two"),
+    },
+    {
+      what: "a save of the file that the covered one links to",
+      calls: 1,
+      linkedEntry: true,
+      change: (unit) => fs.writeFileSync(path.join(unit, "built.js"), "two"),
+    },
+    {
+      what: "a link of the input to another directory",
+      calls: 1,
+      change: (unit, target) => {
+        fs.renameSync(unit, `${target}-old`);
+        fs.symlinkSync(target, unit);
+      },
+    },
+    {
+      what: "a removal of the input",
+      calls: 1,
+      change: (unit) => fs.rmSync(unit, { recursive: true }),
+    },
   ])(
-    "calls the handler $calls times for a save of $saved while the initial scan waits for the input to settle",
-    async ({ name, calls }) => {
+    "calls the handler $calls times for $what while the initial scan waits for the input to settle",
+    async ({ change, calls, linkedEntry }) => {
       const inputs = path.join(stateDir, "inputs");
       const unit = path.join(inputs, "p1");
-      fs.mkdirSync(unit, { recursive: true });
-      fs.writeFileSync(path.join(unit, "entry.js"), "one");
+      const target = path.join(stateDir, "other");
+      for (const at of [unit, target]) fs.mkdirSync(at, { recursive: true });
+      fs.writeFileSync(path.join(target, "entry.js"), "two");
+      if (linkedEntry) {
+        fs.writeFileSync(path.join(unit, "built.js"), "one");
+        fs.symlinkSync("built.js", path.join(unit, "entry.js"));
+      } else {
+        fs.writeFileSync(path.join(unit, "entry.js"), "one");
+      }
       silentChokidar(inputs);
       const gate = vi.fn(async () => ["entry.js"]);
       gate.mockImplementationOnce(async () => {
-        fs.writeFileSync(path.join(unit, name), "two");
+        change(unit, target);
         return ["entry.js"];
       });
       const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
-      const w = track(watchInput(inputs, { ...OPTS, settled: gate }, handler));
+      const w = track(watchInput(inputs, { ...OPTS, settled: gate, ungatedHash }, handler));
 
       await w.ready;
       await quiet(QUIET);
@@ -812,17 +854,21 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     },
   );
 
-  it("applies an input that is made while the watch arms", async () => {
+  it("applies an input that is made and one that is removed while the watch arms", async () => {
     const inputs = path.join(stateDir, "inputs");
+    const removed = path.join(inputs, "removed");
     fs.mkdirSync(inputs);
+    fs.writeFileSync(removed, "one");
     silentChokidar(inputs);
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
     const w = track(watchInput(inputs, OPTS, handler));
 
     fs.writeFileSync(path.join(inputs, "added"), "one");
+    fs.rmSync(removed);
     await w.ready;
 
-    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledTimes(2);
+    expect(handler).toHaveBeenCalledWith({ path: removed, hash: null });
   });
 
   it("applies a save, a delete and a new file whose events never arrive, once each", async () => {

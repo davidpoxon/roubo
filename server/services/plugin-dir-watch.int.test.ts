@@ -922,6 +922,22 @@ describe("a plugin directory changed in place", () => {
     expect(fs.existsSync(startedOutside)).toBe(false);
   }, 30_000);
 
+  it("applies a rebuild that is saved while the watch starts at launch", async () => {
+    hoisted.consented.add("my-plugin");
+    dropPlugin("my-plugin");
+    await pluginManager.shutdown();
+    await pluginManager.initialize();
+    const pid = record("my-plugin")?.pid;
+
+    const started = startWatch();
+    fs.writeFileSync(path.join(root, "my-plugin", "index.cjs"), entrySource(undefined, "two"));
+    await started;
+
+    await waitFor(() => hoisted.events.length === 1);
+    expect(summaries()).toEqual(["Plugin my-plugin updated."]);
+    expect(record("my-plugin")?.pid).not.toBe(pid);
+  }, 30_000);
+
   it("swaps a plugin that keeps component state when no bench uses it (#2156)", async () => {
     benchesFromLedger();
     await startWatch();

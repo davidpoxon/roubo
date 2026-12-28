@@ -153,9 +153,17 @@ export interface WatchInputOptions {
   /**
    * The hash of each input as the surface loaded it. After `ready`, each input
    * is hashed once and compared with it, and a difference runs the handler.
-   * Without it, the hash after `ready` is taken as the loaded value.
+   * Without it, what each input holds at the call of `watchInput` is taken as the
+   * loaded value, so one that is made, saved or removed after the call runs the
+   * handler. A directory with a gate needs `ungatedHash` for that.
    */
   loadedHash?: (absPath: string) => string | null | undefined;
+  /**
+   * The hash of a directory input as it is now, with no wait for the gate: the one that
+   * the list of `settled` gives. For a watch with a gate and no `loadedHash`. Without
+   * it, the first hash of such an input is taken as the loaded value.
+   */
+  ungatedHash?: (absPath: string) => string | null;
   /**
    * How often to check that the watched directory still exists and is still
    * watched, and whether an input changed with no event. Default 1000 ms.
@@ -568,9 +576,6 @@ interface SeenInput {
 
 type RunMode = "event" | "quiet" | "seed";
 
-/** The signature of each watched file of an input, by absolute path. */
-type FileSignatures = ReadonlyMap<string, string>;
-
 /** How long a close of one chokidar watcher may take before it is left to end by itself. */
 const WATCHER_CLOSE_TIMEOUT_MS = 1_000;
 
@@ -635,9 +640,9 @@ export function watchInput(
   // How many runs of each input are queued or under way.
   const running = new Map<string, number>();
   const seen = new Map<string, SeenInput>();
-  // The signature of each file of each input just before the first arm, until the
-  // initial scan is done.
-  const beforeArm = new Map<string, FileSignatures>();
+  // The hash of each input just before the first arm, until the initial scan is done.
+  // Undefined when the hash needs the gate. Empty for a watch with a `loadedHash`.
+  const beforeArm = new Map<string, string | null | undefined>();
   let watcher: FSWatcher | null = null;
   let armedIno: number | null = null;
   let watchLost = false;
@@ -751,34 +756,13 @@ export function watchInput(
     }
   }
 
-  /** The signature of each watched file. An input out of every root is not listed. */
-  function fileSignatures(unit: string): FileSignatures {
-    const own = statSignature(unit);
-    if (!own.startsWith("dir:")) return new Map([[unit, own]]);
-    const files = realpathAllowed(unit, getWatchRoots()) ? watchedFiles(unit) : [];
-    return new Map(
-      files.map((file) => {
-        const abs = path.resolve(unit, file);
-        return [abs, statSignature(abs)];
-      }),
-    );
-  }
-
-  /**
-   * Whether an input was saved since `before` was taken, or is new since then. For a
-   * directory whose gate named the files that its hash covers, only those count.
-   */
-  function savedSince(
-    before: FileSignatures | undefined,
-    unit: string,
-    hashed: readonly string[] | null,
-  ): boolean {
-    if (before === undefined) return true;
-    const now = fileSignatures(unit);
-    const covered = hashed && new Set(hashed.map((file) => path.resolve(unit, file)));
-    return [...new Set([...before.keys(), ...now.keys()])].some(
-      (abs) => (covered === null || covered.has(abs)) && before.get(abs) !== now.get(abs),
-    );
+  /** The hash of an input as it is now, or undefined when it needs the gate. */
+  function hashNow(unit: string): string | null | undefined {
+    const roots = getWatchRoots();
+    // An input out of every root is not read.
+    if (!realpathAllowed(unit, roots)) return null;
+    if (options.ungatedHash) return options.ungatedHash(unit);
+    return options.settled ? undefined : hashUnit(unit, null, roots);
   }
 
   /**
@@ -790,8 +774,11 @@ export function watchInput(
   function takeBeforeArm(): void {
     if (!realpathAllowed(dir, getWatchRoots())) return;
     for (const unit of listUnits()) {
-      beforeArm.set(unit, fileSignatures(unit));
-      const loaded = options.loadedHash?.(unit);
+      if (!options.loadedHash) {
+        beforeArm.set(unit, hashNow(unit));
+        continue;
+      }
+      const loaded = options.loadedHash(unit);
       if (loaded !== undefined) lastApplied.set(unit, loaded);
     }
   }
@@ -799,15 +786,20 @@ export function watchInput(
   async function run(unit: string, asked: RunMode): Promise<void> {
     if (disposed) return;
     let mode = asked;
-    const before = beforeArm.get(unit);
     // The first run of an input that the watch has not loaded yet. An event that comes
-    // before the initial scan can be that of a write from before the arm, so the run
-    // looks at the input: with no save since then it only loads it.
+    // before the initial scan can be that of a write from before the arm, so the input
+    // is compared with what it held then, and one that is the same only loads.
     const loads =
-      !lastApplied.has(unit) && (asked === "seed" || (asked === "event" && before !== undefined));
-    // An event run already took a save that landed during the arm.
-    if (asked === "seed" && !loads) mode = "quiet";
-    if (loads) mode = savedSince(before, unit, null) ? "event" : "seed";
+      !lastApplied.has(unit) && (asked === "seed" || (asked === "event" && beforeArm.has(unit)));
+    const isNew = !beforeArm.has(unit);
+    const before = beforeArm.get(unit);
+    if (loads) {
+      const same = !isNew && (before === undefined || before === hashNow(unit));
+      mode = same ? "seed" : "event";
+    } else if (asked === "seed") {
+      // An event run already took a save that landed during the arm.
+      mode = "quiet";
+    }
     const surface = options.surfaceOf?.(unit) ?? options.surface;
     if (options.hold) {
       try {
@@ -909,9 +901,6 @@ export function watchInput(
       if (Array.isArray(complete)) files = complete;
     }
 
-    // Asked again, since a save can land during the gate, and the gate names the files.
-    if (loads) mode = savedSince(before, unit, files) ? "event" : "seed";
-
     const hashed = files;
     const stale = take(() => hashed ?? walkFiles(unit));
     const hash = hashUnit(unit, files, roots);
@@ -919,9 +908,14 @@ export function watchInput(
     // an app write the handler makes, such as a write-back, is not taken for
     // one that lands on a hand edit.
     if (options.trackHandEdits) noteInputContent(unit, hash);
-    if (mode === "seed") {
-      lastApplied.set(unit, hash);
-      return;
+    // Asked again, since a save can land during the gate.
+    if (loads && !isNew) {
+      if (before === undefined || before === hash) {
+        lastApplied.set(unit, hash);
+        return;
+      }
+      lastApplied.set(unit, before);
+      mode = "event";
     }
     const last = lastApplied.get(unit);
     const lastRejected = typeof last === "object" && last !== null ? last : null;
@@ -994,7 +988,8 @@ export function watchInput(
     // is a root itself always passes: a root is taken where its symlink leads.
     if (!realpathAllowed(dir, getWatchRoots())) return;
     const targets = new Set(listUnits());
-    if (!initial) for (const known of lastApplied.keys()) targets.add(known);
+    // One that was removed since it was loaded, or while the watch armed, is run too.
+    for (const known of [...lastApplied.keys(), ...beforeArm.keys()]) targets.add(known);
     const runs: Promise<void>[] = [];
     for (const unit of targets) {
       if (initial && options.loadedHash) {
