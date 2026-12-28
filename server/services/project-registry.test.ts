@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import fs from "node:fs";
 import path from "node:path";
 import type { PluginManifest } from "@roubo/shared";
 import type { ProjectLifecycleEvent } from "./project-registry.js";
@@ -157,6 +158,83 @@ describe("initialize", () => {
   });
 });
 
+describe("initialize with entries that a live edit rejects (#2141)", () => {
+  beforeEach(() => {
+    mockedParseConfig.mockImplementation((repoPath) => {
+      const config = makeConfig();
+      const name = path.basename(repoPath);
+      return { valid: true, config: { ...config, project: { ...config.project, name } } };
+    });
+  });
+
+  it.each([
+    [
+      "the path of an earlier one",
+      "/repos/lantern/",
+      "projects lantern and lantern-2 have the same repoPath",
+    ],
+    [
+      "the name of an earlier one",
+      "/clones/lantern",
+      "the project.name of project lantern-2, lantern, is taken by project lantern",
+    ],
+  ])("loads a project with %s config-invalid", (_, repoPath, configError) => {
+    mockedLoadProjects.mockReturnValue({
+      projects: [
+        { id: "lantern", repoPath: "/repos/lantern" },
+        { id: "lantern-2", repoPath },
+      ],
+    });
+
+    registryModule.initialize();
+
+    expect(registryModule.getProject("lantern")?.configValid).toBe(true);
+    expect(registryModule.getProject("lantern-2")).toMatchObject({
+      config: undefined,
+      configValid: false,
+      configError,
+    });
+  });
+
+  it("loads a project whose ports overlap those of an earlier one config-invalid", () => {
+    const conflict = "Port conflict: lantern-2.web overlaps with lantern.web";
+    mockedCheckPortConflicts.mockImplementation((project, others) =>
+      project.id === "lantern-2" && others.some((p) => p.id === "lantern") ? [conflict] : [],
+    );
+    mockedLoadProjects.mockReturnValue({
+      projects: [
+        { id: "lantern", repoPath: "/repos/lantern" },
+        { id: "lantern-2", repoPath: "/repos/lantern-2" },
+      ],
+    });
+
+    registryModule.initialize();
+
+    expect(registryModule.getProject("lantern")?.configValid).toBe(true);
+    expect(registryModule.getProject("lantern-2")).toMatchObject({
+      configValid: false,
+      configError: conflict,
+    });
+    mockedCheckPortConflicts.mockReset().mockReturnValue([]);
+  });
+
+  it("leaves out an entry that cannot be read, and loads the others", () => {
+    expectConsole("warn", "project broken has no repoPath");
+    expectConsole("warn", "project lantern is listed twice");
+    mockedLoadProjects.mockReturnValue({
+      projects: [
+        { id: "broken" } as never,
+        { id: "lantern", repoPath: "/repos/lantern" },
+        { id: "lantern", repoPath: "/repos/other" },
+      ],
+    });
+
+    registryModule.initialize();
+
+    expect(registryModule.getProjects().map((p) => p.repoPath)).toEqual(["/repos/lantern"]);
+  });
+});
+
 describe("applyProjectsFileEdit (HR-FR-012)", () => {
   it("applies the changed settings of a registered project", async () => {
     mockedLoadProjects.mockReturnValue({
@@ -262,6 +340,67 @@ describe("applyProjectsFileEdit project set (HR-FR-014)", () => {
     expect(mockedParseConfig).toHaveBeenLastCalledWith("/repos/lantern-2");
   });
 
+  it("registers a project whose id is not the name in its roubo.yaml, as a relaunch does (#2172)", async () => {
+    const projects = [
+      { id: "lantern", repoPath: "/repos/lantern" },
+      { id: "lantern-2", repoPath: "/repos/harbour" },
+    ];
+
+    const edit = await registryModule.applyProjectsFileEdit({ projects });
+
+    expect(edit).toMatchObject({
+      outcome: "applied",
+      registered: [{ projectId: "lantern-2", repoPath: "/repos/harbour" }],
+    });
+    const live = registryModule.getProjects();
+    expect(live.map((p) => [p.id, p.config?.project.name])).toEqual([
+      ["lantern", "lantern"],
+      ["lantern-2", "harbour"],
+    ]);
+    registryModule.__test.reset();
+    mockedLoadProjects.mockReturnValue({ projects });
+    registryModule.initialize();
+    expect(registryModule.getProjects()).toEqual(live);
+  });
+
+  it.each([
+    [
+      "is missing",
+      { valid: false, errors: ["roubo.yaml not found at /repos/x"] },
+      ".roubo/roubo.yaml was not found",
+      false,
+    ],
+    [
+      "is not valid",
+      { valid: false, errors: ["Failed to parse YAML: bad indentation\n quoted input"] },
+      "Failed to parse YAML: bad indentation",
+      true,
+    ],
+  ])(
+    "says why the config is not valid when the roubo.yaml of an added or a moved project %s (#2142)",
+    async (_, parsed, configError, exists) => {
+      const read = vi.spyOn(fs, "readFileSync").mockImplementation(() => {
+        if (!exists) throw new Error("ENOENT");
+        return "project: [";
+      });
+      mockedParseConfig.mockReturnValue(parsed);
+
+      const edit = await registryModule.applyProjectsFileEdit({
+        projects: [
+          { id: "lantern", repoPath: "/repos/lantern-moved" },
+          { id: "lantern-2", repoPath: "/repos/lantern-2" },
+        ],
+      });
+      read.mockRestore();
+
+      expect(edit).toMatchObject({
+        outcome: "applied",
+        repathed: [{ projectId: "lantern", configError }],
+        registered: [{ projectId: "lantern-2", configError }],
+      });
+    },
+  );
+
   it("registers a project added with an invalid roubo.yaml config-invalid, as a relaunch loads it", async () => {
     mockedParseConfig.mockReturnValueOnce({ valid: false, errors: ["roubo.yaml not found"] });
     const edit = await registryModule.applyProjectsFileEdit({
@@ -362,9 +501,17 @@ describe("applyProjectsFileEdit project set (HR-FR-014)", () => {
       "projects lantern and lantern-2 have the same repoPath",
     ],
     [
-      "a roubo.yaml of another name",
-      [{ id: "lantern-2", repoPath: "/repos/harbour" }],
-      "the roubo.yaml of project lantern-2 names the project harbour",
+      "a roubo.yaml with the name of another project",
+      [{ id: "lantern-2", repoPath: "/clones/lantern" }],
+      "the project.name of project lantern-2, lantern, is taken by project lantern",
+    ],
+    [
+      "a roubo.yaml with the id of another project",
+      [
+        { id: "harbour", repoPath: "/repos/pier" },
+        { id: "lantern-2", repoPath: "/repos/harbour" },
+      ],
+      "the project.name of project lantern-2, harbour, is taken by project harbour",
     ],
     [
       "a duplicate id",
@@ -623,6 +770,18 @@ describe("registerProject", () => {
     );
     expect(() => registryModule.registerProject("/repos/test-project")).toThrow(
       expect.objectContaining({ code: "DUPLICATE" }),
+    );
+  });
+
+  it("throws DUPLICATE when a project that was renamed has the name", () => {
+    const config = makeConfig();
+    mockedLoadProjects.mockReturnValue({ projects: [{ id: "lantern", repoPath: "/repos/a" }] });
+    mockedParseConfig.mockReturnValue({ valid: true, config });
+    registryModule.initialize();
+    const name = config.project.name;
+
+    expect(() => registryModule.registerProject("/repos/b")).toThrow(
+      `Project 'lantern' already has the name '${name}'`,
     );
   });
 

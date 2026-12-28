@@ -398,20 +398,31 @@ export function addOwnedWatchRoot(dir: string): () => void {
   };
 }
 
+// The roots of the projects that are registered now. The project registry gives
+// them, since it imports this module and cannot be imported back.
+let registeredProjectRoots: () => string[] = () => [];
+
+/** Set what lists the root of each registered project. */
+export function setProjectRootSource(source: () => string[]): void {
+  registeredProjectRoots = source;
+}
+
 /**
  * The roots a watch may live under: the Roubo state dir, each directory added
- * through `addOwnedWatchRoot`, and each registered project root. They come
- * from the state-dir resolver, so a dev run and a packaged run differ only by
- * directory.
+ * through `addOwnedWatchRoot`, the root of each registered project, and each
+ * project root of projects.json. A project stays registered while projects.json
+ * does not parse or holds an edit that was rejected, and its saves are applied
+ * then too (#2163). They come from the state-dir resolver, so a dev run and a
+ * packaged run differ only by directory.
  */
 export function getWatchRoots(): string[] {
-  const roots = [getRouboDir(), ...ownedRoots];
+  const roots = [getRouboDir(), ...ownedRoots, ...registeredProjectRoots()];
   try {
     for (const project of loadProjects().projects) {
       if (project.repoPath) roots.push(project.repoPath);
     }
   } catch {
-    // An unreadable projects file leaves only the state dir allowed.
+    // An unreadable projects file adds no root to those of the registered projects.
   }
   return roots.map(realpathLoose);
 }

@@ -12,6 +12,7 @@ import path from "node:path";
 const hoisted = vi.hoisted(() => ({
   rouboDir: "",
   projects: [] as { id: string; repoPath: string }[],
+  projectsFileBroken: false,
 }));
 
 vi.mock("./state.js", async (importOriginal) => {
@@ -19,7 +20,10 @@ vi.mock("./state.js", async (importOriginal) => {
   return {
     ...actual,
     getRouboDir: () => hoisted.rouboDir,
-    loadProjects: () => ({ projects: hoisted.projects }),
+    loadProjects: () => {
+      if (hoisted.projectsFileBroken) throw new SyntaxError("Unexpected token");
+      return { projects: hoisted.projects };
+    },
     addProject: (entry: { id: string; repoPath: string }) => {
       hoisted.projects = [...hoisted.projects.filter((p) => p.id !== entry.id), entry];
     },
@@ -98,6 +102,7 @@ beforeEach(async () => {
   lanternDir = makeProjectDir("lantern", roubo("lantern"));
   configFile = path.join(lanternDir, ".roubo", "roubo.yaml");
   hoisted.projects = [{ id: "lantern", repoPath: lanternDir }];
+  hoisted.projectsFileBroken = false;
   resetSelfWriteTokens();
   // The log line of each apply.
   lines = allowConsole("info", "[input-watcher] surface=");
@@ -136,6 +141,21 @@ describe("roubo.yaml watch", () => {
       },
     ]);
   });
+
+  it.each([
+    ["does not parse", () => (hoisted.projectsFileBroken = true)],
+    ["holds a rejected edit with no record of the project", () => (hoisted.projects = [])],
+  ])(
+    "applies a save of a registered project while projects.json %s (#2163)",
+    async (_, breakProjectsFile) => {
+      breakProjectsFile();
+
+      fs.writeFileSync(configFile, roubo("lantern", { worker: true }));
+      await waitFor(() => inputEvents().length === 1);
+
+      expect(inputEvents()[0]).toMatchObject({ outcome: "applied", projectId: "lantern" });
+    },
+  );
 
   it("HR-TC-002: an apply under a running bench names the stale bench in the notice", async () => {
     registry.registerLiveBenchSource({

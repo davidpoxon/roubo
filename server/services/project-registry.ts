@@ -17,12 +17,22 @@ import * as state from "./state.js";
 import * as pluginManager from "./plugin-manager.js";
 import { normalizeAbsolutePath, UnsafePathError } from "../lib/safe-path.js";
 import { cutListQueryService } from "./cut-list-query-service.js";
-import { logApply, watchInput, type HandlerResult, type InputWatch } from "./input-watcher.js";
+import {
+  logApply,
+  setProjectRootSource,
+  watchInput,
+  type HandlerResult,
+  type InputWatch,
+} from "./input-watcher.js";
 import { hashContent } from "./self-write-tokens.js";
 import { broadcastInputChanged } from "./sse.js";
 import { clearProjectRepathed, markBenchesRepathed } from "./project-repath-state.js";
 
 const projects = new Map<string, RegisteredProject>();
+
+// A registered project keeps its watches while projects.json does not parse, or
+// holds an edit that was rejected (#2163).
+setProjectRootSource(() => getProjects().map((p) => p.repoPath));
 
 /**
  * The hash of the roubo.yaml content each project record was parsed from, or
@@ -284,14 +294,80 @@ function loadProjectRecord(
   return { project, loadedHash };
 }
 
+/**
+ * Why `project` cannot be registered beside `others`, or null when it can: it has
+ * the path of one of them, a name that one of them has, or ports that overlap those
+ * of one. The launch and a live edit of projects.json both ask it, so the same file
+ * gives the same answer (#2141, #2172). The id of a project can differ from its
+ * name, since a rename in roubo.yaml keeps the id.
+ */
+function projectCollision(
+  project: RegisteredProject,
+  others: readonly RegisteredProject[],
+): string | null {
+  const rest = others.filter((p) => p.id !== project.id);
+  const repoPath = path.resolve(project.repoPath);
+  const samePath = rest.find((p) => path.resolve(p.repoPath) === repoPath);
+  if (samePath) return `projects ${samePath.id} and ${project.id} have the same repoPath`;
+  if (!project.config) return null;
+  const sameName = nameCollision({ id: project.id, config: project.config }, rest);
+  if (sameName !== null) return sameName.message;
+  const configured = rest.filter((p) => p.config !== undefined);
+  return checkPortConflicts({ id: project.id, config: project.config }, configured)[0] ?? null;
+}
+
+/**
+ * The project of `others` that shares a name with `project`, or null when none
+ * does. The workspaces of a project are in a folder of its name, so two projects of
+ * one name would put their benches in one folder. The id of a project counts as its
+ * name too: it is the name that the project was registered with.
+ */
+function nameCollision(
+  project: { id: string; config: RouboConfig },
+  others: readonly RegisteredProject[],
+): { other: RegisteredProject; message: string } | null {
+  const taken = (holder: string, name: string, by: string) =>
+    `the project.name of project ${holder}, ${name}, is taken by project ${by}`;
+  const name = project.config.project.name;
+  for (const other of others) {
+    const otherName = other.config?.project.name;
+    if (other.id === name || otherName === name) {
+      return { other, message: taken(project.id, name, other.id) };
+    }
+    if (otherName === project.id) {
+      return { other, message: taken(other.id, otherName, project.id) };
+    }
+  }
+  return null;
+}
+
+/**
+ * Load each project of projects.json. An entry that a live edit of the file would
+ * reject does not stop the others here. One that cannot be read (no id, no path) or
+ * that has the id of an earlier entry is left out. One that collides with an earlier
+ * entry (see `projectCollision`) is config-invalid with that reason, so it is shown
+ * and no bench can be set up on it.
+ */
 export function initialize() {
   const persisted = state.loadProjects();
   for (const entry of persisted.projects) {
+    const invalid = entryError(entry, projects);
+    if (invalid !== null) {
+      console.warn("[project-registry] an entry of projects.json was not loaded: %s", invalid);
+      continue;
+    }
     const { project, loadedHash } = loadProjectRecord(
       entry.id,
       entry.repoPath,
       resolveSettings(entry),
     );
+    const collision = projectCollision(project, getProjects());
+    if (collision !== null) {
+      project.config = undefined;
+      project.configValid = false;
+      project.configError = collision;
+      project.fieldErrors = undefined;
+    }
     // NOTE: the component-binding second pass is deliberately NOT run here. At
     // boot the registry loads before the plugin manager, so no component
     // manifests are available yet; server/index.ts calls
@@ -306,6 +382,8 @@ export function initialize() {
 export interface ProjectPathRef {
   projectId: string;
   repoPath: string;
+  /** Why the project has no valid config at that path, as a clause. Absent when it has one. */
+  configError?: string;
 }
 
 /** What one hand edit of projects.json did (HR-FR-012, HR-FR-014). */
@@ -351,14 +429,32 @@ function projectBenchIds(projectId: string): number[] {
 }
 
 /**
+ * Why an entry of projects.json cannot be read, or null when it can: it has no id or
+ * no repoPath, its repoPath is not an absolute path, or its id is in `seen`.
+ */
+function entryError(
+  entry: PersistedProjectEntry,
+  seen: { has(id: string): boolean },
+): string | null {
+  const raw = entry as { id: unknown; repoPath?: unknown };
+  if (typeof raw.id !== "string" || raw.id.length === 0) return "a project has no id";
+  if (seen.has(raw.id)) return `project ${raw.id} is listed twice`;
+  if (typeof raw.repoPath !== "string" || raw.repoPath.length === 0) {
+    return `project ${raw.id} has no repoPath`;
+  }
+  if (!path.isAbsolute(raw.repoPath) || raw.repoPath.includes("\0")) {
+    return `repoPath of project ${raw.id} is not an absolute path`;
+  }
+  return null;
+}
+
+/**
  * The first reason a projects.json hand edit cannot be applied, or null when
- * every entry is valid (HR-FR-014). An entry is invalid when it has no
- * repoPath, when its repoPath is not an absolute path, or when its id is
- * listed twice. A project the edit adds or moves is also invalid when another
- * project has its path, when the name in its roubo.yaml is not its id, since
- * the workspaces are in a folder of that name, or when its ports overlap those
- * of another project that the edit leaves registered. A project whose name
- * already differed keeps it through a move.
+ * every entry is valid (HR-FR-014). An entry is invalid when `entryError` says
+ * so. A project the edit adds or moves is also invalid when it collides with
+ * another project that the edit leaves registered (see `projectCollision`): the
+ * same path, a name that the other one has, or ports that overlap. An id that
+ * differs from the name in roubo.yaml is valid.
  * `loaded` holds the record of each project the edit adds or moves.
  */
 function projectsFileError(
@@ -367,16 +463,9 @@ function projectsFileError(
 ): string | null {
   const seen = new Set<string>();
   for (const entry of entries) {
-    const raw = entry as { id: unknown; repoPath?: unknown };
-    if (typeof raw.id !== "string" || raw.id.length === 0) return "a project has no id";
-    if (seen.has(entry.id)) return `project ${entry.id} is listed twice`;
+    const invalid = entryError(entry, seen);
+    if (invalid !== null) return invalid;
     seen.add(entry.id);
-    if (typeof raw.repoPath !== "string" || raw.repoPath.length === 0) {
-      return `project ${entry.id} has no repoPath`;
-    }
-    if (!path.isAbsolute(raw.repoPath) || raw.repoPath.includes("\0")) {
-      return `repoPath of project ${entry.id} is not an absolute path`;
-    }
   }
   // The projects that stay registered after the edit: each one listed, at its
   // new record when the edit adds or moves it, and each one removed whose
@@ -390,27 +479,33 @@ function projectsFileError(
     if (!seen.has(project.id) && projectBenchIds(project.id).length > 0) after.push(project);
   }
   for (const project of loaded.values()) {
-    const samePath = after.find((p) => p.id !== project.id && p.repoPath === project.repoPath);
-    if (samePath) return `projects ${samePath.id} and ${project.id} have the same repoPath`;
-    if (!project.config) continue;
-    const name = project.config.project.name;
-    if (name !== project.id && name !== projects.get(project.id)?.config?.project.name) {
-      return `the roubo.yaml of project ${project.id} names the project ${name}`;
-    }
-    const others = after.filter((p) => p.id !== project.id && p.config !== undefined);
-    const conflicts = checkPortConflicts({ id: project.id, config: project.config }, others);
-    if (conflicts.length > 0) return conflicts[0];
+    const collision = projectCollision(project, after);
+    if (collision !== null) return collision;
   }
   return null;
+}
+
+/** Why a record of a hand edit is config-invalid, as a clause of its notice. */
+function configErrorOf(
+  project: RegisteredProject,
+  loadedHash: string | null,
+): { configError?: string } {
+  if (project.configValid) return {};
+  if (loadedHash === null) return { configError: `${PROJECT_CONFIG_PATH} was not found` };
+  const field = project.fieldErrors?.[0];
+  const message = field ? `${field.path}: ${field.message}` : (project.configError ?? "");
+  return { configError: firstErrorLine(message) };
 }
 
 /**
  * Apply a projects.json edited outside the app (HR-FR-012, HR-FR-014), as a
  * relaunch would load it. Nothing of an edit with an invalid entry is applied:
- * the registry keeps what it has, and the reason is returned. Otherwise:
+ * the registry keeps what it has, and the reason is returned. A launch has no
+ * registry to keep, so it loads the other entries (see `initialize`). Otherwise:
  *
- * - a record with an id that is not registered registers that project, with
- *   its roubo.yaml watch armed. A missing or invalid roubo.yaml registers it
+ * - a record with an id that is not registered registers that project under
+ *   that id, whatever name its roubo.yaml has, with its roubo.yaml watch
+ *   armed. A missing or invalid roubo.yaml registers it
  *   config-invalid, as boot does, so the watch applies the fix when it lands.
  * - a record of a registered project with another path re-paths it: its
  *   roubo.yaml is read at the new path, its watch moves there, and each of its
@@ -480,15 +575,20 @@ export async function applyProjectsFileEdit(
     loadedConfigHashes.set(entry.id, loadedHashes.get(entry.id) ?? null);
     armConfigWatch(next);
     emitConfigLoaded(next);
+    const ref: ProjectPathRef = {
+      projectId: entry.id,
+      repoPath: next.repoPath,
+      ...configErrorOf(next, loadedHashes.get(entry.id) ?? null),
+    };
     if (current) {
       const staleBenchIds = markBenchesRepathed(entry.id, projectBenchIds(entry.id), {
         from: current.repoPath,
         to: next.repoPath,
       });
-      repathed.push({ projectId: entry.id, repoPath: next.repoPath, staleBenchIds });
+      repathed.push({ ...ref, staleBenchIds });
       emitLifecycle({ kind: "repathed", project: next, previousRepoPath: current.repoPath });
     } else {
-      registered.push({ projectId: entry.id, repoPath: next.repoPath });
+      registered.push(ref);
       emitLifecycle({ kind: "registered", project: next });
     }
   }
@@ -533,6 +633,15 @@ export function registerProject(repoPath: string): RegisteredProject {
 
   if (projects.has(id)) {
     throw new ProjectRegistryError(`Project '${id}' is already registered`, "DUPLICATE");
+  }
+  // A project that was renamed after its registration keeps its id, so another
+  // project can have this name with a different id.
+  const sameName = nameCollision({ id, config }, getProjects());
+  if (sameName !== null) {
+    throw new ProjectRegistryError(
+      `Project '${sameName.other.id}' already has the name '${id}'`,
+      "DUPLICATE",
+    );
   }
 
   const conflicts = checkPortConflicts({ id, config }, Array.from(projects.values()));
@@ -746,15 +855,13 @@ export function applyConfig(projectId: string): ConfigApplyResult {
   } else {
     const others = Array.from(projects.values()).filter((p) => p.id !== projectId);
     const conflicts = checkPortConflicts({ id: projectId, config: result.config }, others);
-    // The workspaces are in a folder of the project name, so a name that another
-    // project has would put the benches of both in one folder.
     const name = result.config.project.name;
     const sameName =
       name === current.config?.project.name
-        ? undefined
-        : others.find((p) => p.id === name || p.config?.project.name === name);
-    if (sameName) {
-      const message = `project.name: project ${sameName.id} has the name ${name}`;
+        ? null
+        : nameCollision({ id: projectId, config: result.config }, others);
+    if (sameName !== null) {
+      const message = `project.name: project ${sameName.other.id} has the name ${name}`;
       rejected = {
         first: message,
         record: { ...base, config: undefined, configValid: false, configError: message },

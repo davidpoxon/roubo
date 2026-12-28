@@ -60,8 +60,13 @@ vi.mock("./plugin-manager.js", () => ({
 
 const NO_PROJECTS_EDIT = vi.hoisted(() => ({
   outcome: "applied" as const,
-  registered: [] as { projectId: string; repoPath: string }[],
-  repathed: [] as { projectId: string; repoPath: string; staleBenchIds: number[] }[],
+  registered: [] as { projectId: string; repoPath: string; configError?: string }[],
+  repathed: [] as {
+    projectId: string;
+    repoPath: string;
+    configError?: string;
+    staleBenchIds: number[];
+  }[],
   unregistered: [] as string[],
   refused: [] as { projectId: string; benchIds: number[] }[],
   settingsChanged: [] as string[],
@@ -103,6 +108,7 @@ import {
   envFileAppliedNotice,
   envFileNotice,
   jsonParseError,
+  noteStateFilesAtLaunch,
   projectRegisteredNotice,
   projectRemovalRefusedNotice,
   projectRepathedNotice,
@@ -1010,6 +1016,56 @@ describe("state dir watch", () => {
       outcome: "applied",
       projectId: "lantern",
       summary: "Project lantern now at ~/Developer/lantern-moved.",
+    });
+  });
+
+  it("names the config error of an added and of a moved project (#2142)", async () => {
+    const configError = ".roubo/roubo.yaml was not found";
+    vi.mocked(projectRegistry.applyProjectsFileEdit).mockResolvedValueOnce({
+      ...NO_PROJECTS_EDIT,
+      registered: [{ projectId: "lantern-2", repoPath: "/srv/lantren-2", configError }],
+      repathed: [
+        { projectId: "lantern", repoPath: "/srv/lantren", configError, staleBenchIds: [2] },
+      ],
+    });
+    fs.writeFileSync(path.join(dir, "projects.json"), JSON.stringify({ projects: [] }));
+
+    await waitFor(() => hoisted.events.length === 1);
+
+    expect(noticeOf(hoisted.events[0])).toBe(
+      "Project lantern-2 registered from /srv/lantren-2. " +
+        "Its config is not valid: .roubo/roubo.yaml was not found. " +
+        "Project lantern now at /srv/lantren. " +
+        "Its config is not valid: .roubo/roubo.yaml was not found. 1 bench is stale.",
+    );
+  });
+
+  describe("a hand edit between the launch and the arm of the watch (#2143)", () => {
+    const added = JSON.stringify({ projects: [{ id: "lantern-2", repoPath: "/srv/lantern-2" }] });
+
+    beforeEach(async () => {
+      await stopStateDirWatch();
+      noteStateFilesAtLaunch(dir);
+    });
+
+    it("runs its handler when the watch arms", async () => {
+      fs.writeFileSync(path.join(dir, "projects.json"), added);
+      fs.writeFileSync(path.join(dir, "state.json"), benchFile("other"));
+
+      await startStateDirWatch({ dir, ...WATCH });
+
+      expect(projectRegistry.applyProjectsFileEdit).toHaveBeenCalledWith(JSON.parse(added));
+      expect(benchManager.applyStateFileEdit).toHaveBeenCalledWith(JSON.parse(benchFile("other")));
+    });
+
+    it("runs nothing for a write of the app or for a file that did not change", async () => {
+      atomicWrite(path.join(dir, "projects.json"), added);
+
+      await startStateDirWatch({ dir, ...WATCH });
+
+      expect(projectRegistry.applyProjectsFileEdit).not.toHaveBeenCalled();
+      expect(benchManager.applyStateFileEdit).not.toHaveBeenCalled();
+      expect(hoisted.events).toEqual([]);
     });
   });
 

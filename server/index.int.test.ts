@@ -98,6 +98,7 @@ vi.mock("./services/plugin-dir-watch.js", () => ({
 }));
 // HR-FR-012: startServer arms the state dir watch and disposes it at shutdown.
 vi.mock("./services/state-dir-watch.js", () => ({
+  noteStateFilesAtLaunch: vi.fn(),
   startStateDirWatch: vi.fn(() => Promise.resolve()),
   stopStateDirWatch: vi.fn(() => Promise.resolve()),
 }));
@@ -119,6 +120,19 @@ describe("startServer", { concurrent: false }, () => {
     allowConsole(
       "log",
       /^(Initializing|Running migration check|Sweeping|Reconciling|Loading persisted|Starting|Roubo running on)/,
+    );
+  });
+
+  it("records the state files before it reads the first of them (#2143)", async () => {
+    const stateDirWatch = await import("./services/state-dir-watch.js");
+    const projectRegistry = await import("./services/project-registry.js");
+    vi.mocked(projectRegistry.initialize).mockClear();
+
+    const handle = await startServer({ port: 0 });
+    await handle.shutdown();
+
+    expect(stateDirWatch.noteStateFilesAtLaunch).toHaveBeenCalledBefore(
+      vi.mocked(projectRegistry.initialize),
     );
   });
 
@@ -392,6 +406,7 @@ describe("startServer", { concurrent: false }, () => {
         stopPluginDirWatch: vi.fn(() => Promise.resolve()),
       }));
       vi.doMock("./services/state-dir-watch.js", () => ({
+        noteStateFilesAtLaunch: vi.fn(),
         startStateDirWatch: vi.fn(() => Promise.resolve()),
         stopStateDirWatch: vi.fn(() => Promise.resolve()),
       }));
