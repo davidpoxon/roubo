@@ -19,6 +19,12 @@ name: e2e
 #
 # A test with the tag `@budget` takes minutes, so no job here runs it: perf.yml does.
 #
+# A test with the tag `@container` starts a container. On Linux that changes the
+# network interfaces of the runner, and Chromium then ends every open request of
+# every page with ERR_NETWORK_CHANGED. A page that loads at that moment stays blank
+# (#2170). So these tests run after the others, with one worker: the first shard and
+# the `reload-dev` job each call Playwright a second time for them.
+#
 # The duration is the sum of the `npx playwright test` steps of the shards, not
 # the wait for the result, which is about the time of the slowest shard.
 #
@@ -96,7 +102,7 @@ jobs:
         run: |
           set -e
           start=$(date +%s)
-          dbus-run-session -- sh -c 'printf "\n" | gnome-keyring-daemon --unlock --components=secrets && exec npx playwright test --grep-invert @budget --shard="$SHARD/2"'
+          dbus-run-session -- sh -c 'printf "\n" | gnome-keyring-daemon --unlock --components=secrets && npx playwright test --grep-invert "@budget|@container" --shard="$SHARD/2" && if [ "$SHARD" = 1 ]; then E2E_WORKERS=1 E2E_TIMES_ADD=1 npx playwright test --grep @container; fi'
           end=$(date +%s)
           duration=$((end - start))
           echo "Playwright shard ${SHARD} of 2 ran in ${duration}s"
@@ -161,7 +167,9 @@ jobs:
       - name: Run the hot-reload journeys
         env:
           E2E_RUN_MODE: dev
-        run: npx playwright test --project=hot-reload --grep-invert @budget
+        run: |
+          npx playwright test --project=hot-reload --grep-invert "@budget|@container"
+          E2E_WORKERS=1 npx playwright test --project=hot-reload --grep @container
       - name: Upload the traces of a failed run
         if: ${{ failure() }}
         uses: actions/upload-artifact@v7

@@ -156,7 +156,7 @@ E2E_RUN_MODE=packaged npx playwright test --project=hot-reload
 npm ci   # packaging removes the dev dependencies of electron/, which the next build needs
 ```
 
-The journeys HR-TC-011 and HR-TC-012 start a container, so they need Docker with the compose command. Without it they skip on your machine and fail in CI. HR-TC-048 has the tag `@budget` and takes minutes: `--grep-invert @budget` leaves it out.
+The journeys HR-TC-011 and HR-TC-012 start a container, so they need Docker with the compose command. Without it they skip on your machine and fail in CI. They have the tag `@container`: on Linux, the start of a container ends the open requests of each Chromium page on the machine, so CI runs them after the other journeys, with one worker (`E2E_WORKERS=1 npx playwright test --grep @container`). HR-TC-048 has the tag `@budget` and takes minutes: `--grep-invert @budget` leaves it out.
 
 Each Playwright worker has a Roubo server of its own, with its own port, home directory and temp directory (`e2e/worker-servers.ts`), so spec files that run at the same time do not share state. Set the number of workers with `E2E_WORKERS` and not with `--workers`, because the run starts a server for each of them. The ports start at 3336, or at `E2E_SERVER_PORT`. A spec writes a file only below the temp directory (`os.tmpdir()`) or in a project that the server made for it: a file in the repository or at a fixed path is shared with the other workers. The ports of the benches are shared too: a component of a fixture project must not listen on its port.
 
