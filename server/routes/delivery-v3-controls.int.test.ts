@@ -1,7 +1,7 @@
 // POST .../delivery/v3/controls and the control read of the kernel over a
 // bench workspace on disk (DCB-WU-009; DCB-TC-091, DCB-TC-094), and the
 // controls of the operator over a whole delivery (DCB-WU-012; DCB-TC-086 to
-// DCB-TC-093, DCB-TC-105).
+// DCB-TC-093, DCB-TC-105). Also the held control read (SB-TC-100, SB-TC-101).
 //
 // The server runs for real, with its state file. The process of a terminal
 // session, the operator that git names and the launch port are stand-ins.
@@ -19,7 +19,11 @@ import {
 } from "@roubo/shared/delivery-v3/contract";
 import { V3_CONTROL_PHASES } from "@roubo/shared/delivery-v3/selectors/controls";
 
-import { hasDeliveryControlWaiter } from "../services/delivery-control-wait.js";
+import {
+  hasDeliveryControlWaiter,
+  releaseDeliveryControlWaiters,
+} from "../services/delivery-control-wait.js";
+import { mintDeliveryToken, revokeDeliveryToken } from "../services/delivery-token-registry.js";
 import {
   READ_ERROR_GRACE_MS,
   peekBenchV3Record,
@@ -360,6 +364,170 @@ describe("DCB-TC-094: each control one time and in order over a restart", () => 
     const last = await kernelRead(3);
     expect(last.body).toMatchObject({ latestSeq: 4 });
     expect(last.body.controls.map((c: { control_seq: number }) => c.control_seq)).toEqual([4]);
+  });
+});
+
+// ── The held control read (SB-FR-041) ──
+
+type Reply = { status: number; body: Record<string, unknown> };
+
+// Send a control read with a wait, and answer once the bench holds it. supertest sends a request at its first `then`.
+async function holdRead(after: number, wait = 5_000): Promise<{ reply: Promise<Reply> }> {
+  expect(hasDeliveryControlWaiter(v3.bench)).toBe(false);
+  const reply = kernelRead(after, wait).then((res): Reply => res);
+  await vi.waitFor(() => expect(hasDeliveryControlWaiter(v3.bench)).toBe(true));
+  return { reply };
+}
+
+async function sendMessage(text: string): Promise<void> {
+  const res = await postControl({ kind: "thread.message", target: null, data: { text } });
+  expect(res.status).toBe(201);
+}
+
+function seqsOf(reply: Reply): number[] {
+  return (reply.body.controls as Array<{ control_seq: number }>).map((c) => c.control_seq);
+}
+
+describe("SB-TC-100: a control read can wait", () => {
+  it("SB-TC-100 a held read with no new control ends after its wait with an empty list and the last seq", async () => {
+    writeRecord(v3Record());
+    await sendMessage("one");
+    // The wait passes on a fake clock. Only the timers of the wait are fake, so the request itself goes on.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const reply = kernelRead(1, 5_000).then((res): Reply => res);
+      const deadline = performance.now() + 5_000;
+      while (!hasDeliveryControlWaiter(v3.bench) && performance.now() < deadline) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      vi.advanceTimersByTime(4_999);
+      expect(hasDeliveryControlWaiter(v3.bench)).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(hasDeliveryControlWaiter(v3.bench)).toBe(false);
+      expect(await reply).toMatchObject({ status: 200, body: { controls: [], latestSeq: 1 } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("SB-TC-100 a second held read ends the first with an empty list and waits in its place", async () => {
+    writeRecord(v3Record());
+    await sendMessage("one");
+    const first = await holdRead(1, 25_000);
+    const heldAt = performance.now();
+    const second = kernelRead(1, 25_000).then((res): Reply => res);
+    const ended = await first.reply;
+    // Far below its wait, so the second read ended it and not the wait.
+    expect(performance.now() - heldAt).toBeLessThan(10_000);
+    expect(ended.status).toBe(200);
+    expect(ended.body).toEqual({ controls: [], latestSeq: 1 });
+    expect(hasDeliveryControlWaiter(v3.bench)).toBe(true);
+    await sendMessage("two");
+    expect(seqsOf(await second)).toEqual([2]);
+  });
+
+  it.each(["-1", "x", "1.5", "25001", "30000", ""])(
+    "SB-TC-100 answers 400 INVALID_WAIT for the wait %j, and holds nothing",
+    async (wait) => {
+      const read = await request(v3.app)
+        .get(`/api/hooks/delivery-controls?projectId=demo&benchId=1&wait=${wait}`)
+        .set("Authorization", `Bearer ${v3.token}`);
+      expect(read.status).toBe(400);
+      expect(read.body).toMatchObject({ code: "INVALID_WAIT", field: "wait" });
+      expect(hasDeliveryControlWaiter(v3.bench)).toBe(false);
+    },
+  );
+
+  it("SB-TC-100 holds a read with the longest wait, and a shutdown ends it with an empty list", async () => {
+    writeRecord(v3Record());
+    await sendMessage("one");
+    const held = await holdRead(1, 25_000);
+    releaseDeliveryControlWaiters();
+    const ended = await held.reply;
+    expect(ended.status).toBe(200);
+    expect(ended.body).toEqual({ controls: [], latestSeq: 1 });
+  });
+
+  it("SB-TC-100 a revoked token and a new token each end a held read with 401", async () => {
+    writeRecord(v3Record());
+    for (const end of [mintDeliveryToken, revokeDeliveryToken]) {
+      const held = await holdRead(0);
+      const token = end(v3.bench);
+      const refused = await held.reply;
+      expect(refused.status).toBe(401);
+      expect(refused.body).toMatchObject({ code: "UNAUTHORIZED" });
+      expect(hasDeliveryControlWaiter(v3.bench)).toBe(false);
+      if (token !== undefined) v3.token = token;
+    }
+  });
+
+  it("SB-TC-100 a reader that goes away drops its hold", async () => {
+    const read = kernelRead(0, 5_000);
+    // supertest sends the request here. The abort leaves it with no answer.
+    read.end(() => undefined);
+    await vi.waitFor(() => expect(hasDeliveryControlWaiter(v3.bench)).toBe(true));
+    read.abort();
+    await vi.waitFor(() => expect(hasDeliveryControlWaiter(v3.bench)).toBe(false));
+  });
+
+  it("SB-TC-100 a read with no wait, or with a control above its cursor, answers at once with each control in order", async () => {
+    writeRecord(v3Record());
+    await sendMessage("one");
+    await postControl({ kind: "pause", target: null, data: {} });
+    for (const wait of [0, 5_000]) {
+      const read = await kernelRead(0, wait);
+      expect(read.body.latestSeq).toBe(2);
+      expect(read.body.controls.map((c: { kind: string }) => c.kind)).toEqual([
+        "thread.message",
+        "pause",
+      ]);
+      expect(hasDeliveryControlWaiter(v3.bench)).toBe(false);
+    }
+  });
+});
+
+describe("the refusals of the control read", () => {
+  it("answers 401 for no token, a wrong token and a bench that is not there, and holds nothing", async () => {
+    writeRecord(v3Record());
+    const url = "/api/hooks/delivery-controls?projectId=demo&wait=5000";
+    const reads = [
+      request(v3.app).get(`${url}&benchId=1`),
+      request(v3.app).get(`${url}&benchId=1`).set("Authorization", "Bearer not-the-token"),
+      request(v3.app).get(`${url}&benchId=99`).set("Authorization", `Bearer ${v3.token}`),
+    ];
+    for (const read of reads) {
+      const res = await read;
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: "A valid delivery token is required",
+        code: "UNAUTHORIZED",
+      });
+      expect(hasDeliveryControlWaiter(v3.bench)).toBe(false);
+    }
+  });
+
+  it.each(["-1", "x", "1.5"])("answers 400 INVALID_QUERY for the cursor %j", async (after) => {
+    const read = await request(v3.app)
+      .get(`/api/hooks/delivery-controls?projectId=demo&benchId=1&after=${after}`)
+      .set("Authorization", `Bearer ${v3.token}`);
+    expect(read.status).toBe(400);
+    expect(read.body).toMatchObject({ code: "INVALID_QUERY", field: "after" });
+  });
+});
+
+describe("SB-TC-101: a control reaches a held read", () => {
+  it("SB-TC-101 each of 20 controls reaches a held read within 2 seconds", async () => {
+    writeRecord(v3Record());
+    for (let seq = 1; seq <= 20; seq++) {
+      const held = await holdRead(seq - 1);
+      const sentAt = performance.now();
+      const arrival = held.reply.then((reply) => ({ reply, ms: performance.now() - sentAt }));
+      await sendMessage(`Message ${seq}`);
+      const { reply, ms } = await arrival;
+      expect(seqsOf(reply)).toEqual([seq]);
+      expect(reply.body.latestSeq).toBe(seq);
+      expect(ms).toBeLessThan(2_000);
+    }
   });
 });
 
