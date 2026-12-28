@@ -38,7 +38,7 @@ export default defineConfig({
                 res.writeHead(502, { "Content-Type": "application/json" });
                 res.end(JSON.stringify({ error: "The Roubo server did not answer" }));
               } else {
-                res.end();
+                res.destroy();
               }
             });
           });

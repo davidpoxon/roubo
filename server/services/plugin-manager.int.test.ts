@@ -328,7 +328,7 @@ async function waitForProcessGone(pid: number): Promise<void> {
     } catch {
       return true;
     }
-  }, 5_000);
+  });
 }
 
 function findRecord(records: PluginRecord[], id: string, source?: string): PluginRecord {
@@ -1768,7 +1768,7 @@ describe("lifecycle", () => {
       } catch {
         return true;
       }
-    }, 5_000);
+    });
     mgr = null;
   });
 
@@ -1916,7 +1916,7 @@ describe("restart budget (IP-TC-015)", () => {
           line = logs.find((l) => l.source === "host" && l.text.includes("restarting in"))?.text;
         });
       return line !== undefined;
-    }, 8_000);
+    });
     return need(line, "restart log line");
   }
 
@@ -1966,7 +1966,7 @@ describe("restart budget (IP-TC-015)", () => {
         .listInstalled()
         .find((p) => p.id === "echo");
       return !!r && r.pid !== null;
-    }, 8_000);
+    });
     const pid = need(findRecord(mgr.listInstalled(), "echo").pid, "pid");
     process.kill(pid, "SIGKILL");
     await waitForProcessGone(pid);
@@ -1978,7 +1978,7 @@ describe("restart budget (IP-TC-015)", () => {
         .listInstalled()
         .find((p) => p.id === "echo");
       return !!r && r.status === "enabled" && r.pid !== null && r.pid !== pid;
-    }, 8_000);
+    });
     const rec = findRecord(mgr.listInstalled(), "echo");
     expect(rec.restartHistory.map((e) => e.reason)).toEqual(["unexpected-exit"]);
   }, 30_000);
@@ -2028,7 +2028,7 @@ describe("restart budget (IP-TC-015)", () => {
         .listInstalled()
         .find((p) => p.id === "echo");
       return !!r && r.pid !== null;
-    }, 8_000);
+    });
     const pid = need(findRecord(mgr.listInstalled(), "echo").pid, "pid");
     const stdout = need(mgr.__test.getEntry("echo")?.process?.stdout, "echo stdout");
     // Close the connection before the crash, so the close is processed while
@@ -2049,7 +2049,7 @@ describe("restart budget (IP-TC-015)", () => {
         .listInstalled()
         .find((p) => p.id === "echo");
       return !!r && r.status === "enabled" && r.pid !== null && r.pid !== pid;
-    }, 8_000);
+    });
     const rec = findRecord(mgr.listInstalled(), "echo");
     expect(rec.restartHistory.map((e) => e.reason)).toEqual(["unexpected-exit"]);
     expect(rec.lastError).toBeNull();
@@ -2068,7 +2068,7 @@ describe("restart budget (IP-TC-015)", () => {
         .listInstalled()
         .find((p) => p.id === "echo");
       return !!r && r.pid !== null;
-    }, 8_000);
+    });
     const pid = need(findRecord(mgr.listInstalled(), "echo").pid, "pid");
     const child = need(mgr.__test.getEntry("echo")?.process, "echo child");
     // Hold back the `close` of the streams the connection reads and writes, so
@@ -2104,7 +2104,7 @@ describe("restart budget (IP-TC-015)", () => {
         .listInstalled()
         .find((p) => p.id === "echo");
       return !!r && r.status === "enabled" && r.pid !== null && r.pid !== pid;
-    }, 8_000);
+    });
     const rec = findRecord(mgr.listInstalled(), "echo");
     expect(rec.restartHistory.map((e) => e.reason)).toEqual(["unexpected-exit"]);
     expect(rec.lastError).toBeNull();
