@@ -4722,6 +4722,10 @@ export function applyStateFileEdit(persisted: PersistedState): BenchStateEdit {
         const assignedBefore = bench.assignedContainers;
         const target = bench as unknown as Record<HandEditableField, unknown>;
         for (const field of changed) target[field] = record[field];
+        // A descriptor is for the assigned container that its component had.
+        if (changed.includes("assignedContainers")) {
+          dropBenchDescriptors(bench.projectId, bench.id);
+        }
         for (const [name, component] of Object.entries(bench.components)) {
           const assignedId = bench.assignedContainers?.[name]?.containerId;
           if (assignedId !== assignedBefore?.[name]?.containerId) {

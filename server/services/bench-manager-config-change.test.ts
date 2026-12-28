@@ -5,6 +5,7 @@ import {
   projectRegistry,
   stateService,
   processManager,
+  pluginManager,
   portAllocator,
   configParser,
   execModule,
@@ -475,6 +476,32 @@ describe("applyStateFileEdit (HR-FR-013)", () => {
     expect(again).toEqual({ ...none, applied: [{ projectId: "test-project", benchId: 3 }] });
     expect(three?.ports).toEqual({ backend: 7003 });
     expect(three?.branch).toBe("feature/legacy");
+  });
+
+  it("asks the plugin again at the next start after a hand edit assigned a container", async () => {
+    loadBenches();
+    setupProcessMocks();
+    vi.mocked(configParser.buildTemplateContext).mockReturnValue({
+      ports: { backend: 5003 },
+      portHttps: {},
+      workspace: "/home/.roubo/workspaces/test-project/bench-3",
+      components: {},
+    });
+    await benchManager.startComponent("test-project", 3, "backend");
+    await benchManager.stopComponent("test-project", 3, "backend");
+    const assignedContainers = {
+      backend: { containerId: "container-xyz", containerName: "ext", port: 5999 },
+    };
+
+    handEdit([record(2, {}), record(3, { assignedContainers })]);
+    await benchManager.startComponent("test-project", 3, "backend");
+
+    const translated = vi
+      .mocked(pluginManager.invoke)
+      .mock.calls.filter(([, method]) => method === "translate");
+    expect(translated.at(-1)?.[2]).toMatchObject({
+      config: { assignedContainerId: "container-xyz" },
+    });
   });
 
   it("HR-TC-029 refuses an edit of an active bench, which keeps its ports and stays active", () => {
