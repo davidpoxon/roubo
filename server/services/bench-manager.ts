@@ -3867,9 +3867,9 @@ async function provisionComponent(
   // rather than re-invoking the plugin's translate every start (CP-TC-002 S002):
   // translate is a pure config->descriptor mapping, so the cached descriptor is
   // authoritative until teardown drops the cache or the config's inputs change
-  // (assignContainer / unassignContainer invalidate it explicitly, and a changed
-  // definition is compared here). Imperative components returned above, so this is
-  // the declarative (translate) path only.
+  // (assignContainer, unassignContainer and applyStateFileEdit invalidate it
+  // explicitly, and a changed definition is compared here). Imperative components
+  // returned above, so this is the declarative (translate) path only.
   const cached = componentDescriptors.get(descriptorKindKey(projectId, benchId, componentName));
   let rawDescriptor: unknown =
     cached && describedDefinitions.get(cached) === componentConfig ? cached : undefined;
