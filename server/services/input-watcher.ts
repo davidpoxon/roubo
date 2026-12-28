@@ -908,8 +908,9 @@ export function watchInput(
     // an app write the handler makes, such as a write-back, is not taken for
     // one that lands on a hand edit.
     if (options.trackHandEdits) noteInputContent(unit, hash);
-    // Asked again, since a save can land during the gate.
-    if (loads && !isNew) {
+    // Asked again, since a save can land during the gate. An app write that was marked
+    // during the waits is the loaded value then, and the run is deduped by it below.
+    if (loads && !isNew && !lastApplied.has(unit)) {
       if (before === undefined || before === hash) {
         lastApplied.set(unit, hash);
         return;

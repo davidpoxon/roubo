@@ -854,6 +854,49 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     },
   );
 
+  it.each(["hold", "settled"] as const)(
+    "takes an app write that ends during the %s of the first run as applied",
+    async (wait) => {
+      const inputs = path.join(stateDir, "inputs");
+      const unit = path.join(inputs, "p1");
+      const entry = path.join(unit, "entry.js");
+      fs.mkdirSync(unit, { recursive: true });
+      fs.writeFileSync(entry, "one");
+      silentChokidar(inputs);
+      const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+      const appWrite = () => {
+        fs.writeFileSync(entry, "two");
+        w.markApplied(unit, ungatedHash(unit));
+      };
+      const w = track(
+        watchInput(
+          inputs,
+          {
+            ...OPTS,
+            ungatedHash,
+            hold: vi
+              .fn(async () => {})
+              .mockImplementationOnce(async () => {
+                if (wait === "hold") appWrite();
+              }),
+            settled: vi
+              .fn(async () => ["entry.js"])
+              .mockImplementationOnce(async () => {
+                if (wait === "settled") appWrite();
+                return ["entry.js"];
+              }),
+          },
+          handler,
+        ),
+      );
+
+      await w.ready;
+      await quiet(QUIET);
+
+      expect(handler).not.toHaveBeenCalled();
+    },
+  );
+
   it("applies an input that is made and one that is removed while the watch arms", async () => {
     const inputs = path.join(stateDir, "inputs");
     const removed = path.join(inputs, "removed");
