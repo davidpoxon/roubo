@@ -203,6 +203,56 @@ describe("reconcile (spike-407 AC3 classification)", () => {
     expect(results.caseResults["TC-001"].orphaned).toBeUndefined();
   });
 
+  it("keeps the verification of every case, and the verdict of one recorded with no marks", () => {
+    const verification = {
+      tier: "b" as const,
+      confidence: "high" as const,
+      evidence: ["suite report"],
+      author,
+      timestamp: "T1",
+    };
+    const same = buildCase("TC-001", "obs one");
+    const removed = buildCase("TC-003", "obs three");
+    const results: BenchResults = {
+      caseResults: {
+        "TC-001": {
+          observationMarks: { O1: mark("pass") },
+          derivedStatus: "passed",
+          verification,
+          notes: [],
+          caseCanon: canonicalizeCase(same),
+        },
+        // A machine verdict: a derivedStatus and a verification, with no marks.
+        "TC-002": {
+          observationMarks: {},
+          derivedStatus: "passed",
+          verification,
+          notes: [],
+          caseCanon: canonicalizeCase(buildCase("TC-002", "original wording")),
+        },
+        "TC-003": {
+          observationMarks: { O1: mark("pass") },
+          derivedStatus: "passed",
+          verification,
+          notes: [],
+          caseCanon: canonicalizeCase(removed),
+        },
+      },
+      updatedAt: "T0",
+    };
+    const plan = makePlan([same, buildCase("TC-002", "reworded wording")]);
+
+    const { classification, nextResults } = reconcile(plan, results, { fresh: false });
+
+    expect(classification.changed).toEqual(["TC-002"]);
+    expect(nextResults.caseResults).toEqual({
+      ...results.caseResults,
+      "TC-003": { ...results.caseResults["TC-003"], orphaned: true },
+    });
+    // The purge copies the surviving results too.
+    expect(purgeOrphans(nextResults).caseResults["TC-001"].verification).toEqual(verification);
+  });
+
   it("TC-042: AC4 worked example, no authored mark/note/override is lost across add + remove + change", () => {
     // Starting plan: TC-001, TC-002, TC-003. New plan: TC-001 untouched,
     // TC-002 reworded (change), TC-003 removed, TC-004 added.

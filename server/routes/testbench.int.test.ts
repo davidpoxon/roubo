@@ -361,6 +361,23 @@ describe("GET plan with ?gateIds= subset filter (FR-008, AC2)", () => {
     expect(res.body.currentCaseIds).not.toContain("TC-004");
   });
 
+  it("narrows staleCaseIds to the filtered cases", async () => {
+    await request(app).put(`${casesUrl}/TC-001/observations/O1`).send({ result: "pass" });
+    await request(app).put(`${casesUrl}/TC-004/observations/O1`).send({ result: "pass" });
+    const edited = cases("TC-001", "TC-002", "TC-003", "TC-004").map((c) => ({
+      ...c,
+      title: `${c.title} (revised)`,
+    }));
+    writePlan(worktree, SLUG, edited);
+    const all = await request(app).get(planUrl);
+    expect(all.body.staleCaseIds).toEqual(["TC-001", "TC-004"]);
+
+    const res = await request(app).get(`${planUrl}?gateIds=WU-100`);
+
+    expect(res.body.staleCaseIds).toEqual(["TC-001"]);
+    expect(res.body.reconcilable).toBe(false);
+  });
+
   it("treats an unknown gate id as contributing nothing", async () => {
     expect(await casesOf("WU-999")).toEqual([]);
   });

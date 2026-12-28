@@ -587,6 +587,66 @@ describe("planHash stamping under stale results (#1407)", () => {
     expect(after.currentCaseIds).toEqual(["TC-001", "TC-002"]);
   });
 
+  it("reports that a reconcile has nothing to do while only changed cases are stale", async () => {
+    await markBothUnderV1();
+    const view = readPlanAndResults(repo, SLUG);
+    expect(view.staleCaseIds).toEqual(["TC-001", "TC-002"]);
+    expect(view.reconcilable).toBe(false);
+  });
+
+  it("names a case whose override stands over an older verdict as holding the results stale", async () => {
+    await markBothUnderV1();
+    await setStatusOverride(repo, SLUG, "TC-001", "passed");
+    await setStatusOverride(repo, SLUG, "TC-002", "passed");
+
+    const view = readPlanAndResults(repo, SLUG);
+    expect(view.currentCaseIds).toEqual(["TC-001", "TC-002"]);
+    expect(view.stale).toBe(true);
+    expect(view.staleCaseIds).toEqual(["TC-001", "TC-002"]);
+    expect(view.reconcilable).toBe(false);
+  });
+
+  it("reports a reconcile that would flag, and then purge, an orphan", async () => {
+    await markBothUnderV1();
+    const plan = editedTwoCasePlan();
+    plan.cases = [plan.cases[0]];
+    writePlan(plan);
+    expect(readPlanAndResults(repo, SLUG).reconcilable).toBe(true);
+
+    await reconcile(repo, SLUG, { confirm: true });
+    expect(readPlanAndResults(repo, SLUG).reconcilable).toBe(true);
+
+    await reconcile(repo, SLUG, { confirm: true, purgeOrphans: true });
+    const view = readPlanAndResults(repo, SLUG);
+    expect(view.staleCaseIds).toEqual(["TC-001"]);
+    expect(view.reconcilable).toBe(false);
+  });
+
+  it("reports a reconcile that would only recompute a changed case's status", async () => {
+    await markBothUnderV1();
+    const plan = editedTwoCasePlan();
+    plan.cases[0].steps[0].observations.push({ id: "O9", expected: "A new observation" });
+    writePlan(plan);
+    expect(readPlanAndResults(repo, SLUG).reconcilable).toBe(true);
+
+    await reconcile(repo, SLUG, { confirm: true });
+    expect(readFile().caseResults["TC-001"].derivedStatus).toBe("in_progress");
+    expect(readPlanAndResults(repo, SLUG).reconcilable).toBe(false);
+  });
+
+  it("reports a reconcile that would only move the planHash", async () => {
+    await markBothUnderV1();
+    const plan = twoCasePlan();
+    plan.cases.push({ ...plan.cases[1], id: "TC-003" });
+    writePlan(plan);
+    const view = readPlanAndResults(repo, SLUG);
+    expect(view.staleCaseIds).toEqual([]);
+    expect(view.reconcilable).toBe(true);
+
+    await reconcile(repo, SLUG, { confirm: true });
+    expect(readPlanAndResults(repo, SLUG).stale).toBe(false);
+  });
+
   it("does not let a retired case's old result hold the old stamp", async () => {
     await markBothUnderV1();
     const plan = editedTwoCasePlan();

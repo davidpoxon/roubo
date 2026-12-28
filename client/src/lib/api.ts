@@ -1025,6 +1025,12 @@ export interface TestbenchPlanResponse {
   // file's hash). Filtered with the plan by `gateIds`. Optional so an older
   // server still parses.
   currentCaseIds?: string[];
+  // The live case ids that keep the results stale until they are marked again,
+  // and whether a confirmed reconcile has something to do. Both are present only
+  // when `stale` is true, and absent from an older server. `staleCaseIds` is
+  // filtered with the plan by `gateIds`.
+  staleCaseIds?: string[];
+  reconcilable?: boolean;
   planHash: string;
   // sha256 over the raw test-cases.json bytes the server read (#1167). Echoed
   // back as the `If-Match` precondition on a lifecycle write, which is how an
