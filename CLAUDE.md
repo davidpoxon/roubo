@@ -57,6 +57,7 @@ Roubo is tool-agnostic across AI coding agents (Claude Code, Codex, Gemini CLI, 
 ## Gotchas
 
 - Terminals opened by a released Roubo app may carry the host's `ROUBO_PRODUCTION` and `ROUBO_PORT` (fixed by #877, but the app you are running may predate the fix). With `ROUBO_PRODUCTION` inherited, a dev or e2e server resolves state to the real `~/.roubo` instead of `~/.roubo-dev/<checkout>`, so it writes to live state. Prefix server and e2e commands with `env -u ROUBO_PRODUCTION -u ROUBO_PORT` when in doubt.
+- To look at a screen, start the app with `env -u ROUBO_PRODUCTION HOME="$(mktemp -d)" DEV_PORT=3344 ROUBO_PORT=3345 DEV_API_PORT=3345 ROUBO_E2E=1 npm run dev`, and open `http://127.0.0.1:3344`. It has a scratch home folder, so it reads and writes no real state, and ports of its own. `ROUBO_E2E=1` registers the project `demo` with the bench `fixture`, whose screens are at `/projects/demo/benches/fixture?delivery-state=<screen>`.
 - Vitest hides captured console output on passing runs. Confirm a suite is genuinely silent with `npx vitest run --disableConsoleIntercept`.
 - `npm ls --package-lock-only @electron-forge/maker-base --all` exits `ELSPROBLEMS` by design: `@reforged/maker-appimage` declares `^6.0.0 || ^7.0.0` against a tree overridden to Forge 8. The rationale, and the rule that the override moves with every Forge bump, are in [docs/development.md](docs/development.md#electron-forgemaker-base-is-overridden-for-the-appimage-maker).
 
@@ -112,10 +113,19 @@ gh api "repos/davidpoxon/roubo/stacks?pull_request=<number that the notice names
 
 - **Mark**: a test shows a spec case when its title, or the title of a `describe` block around it, names the case id. [docs/testing.md](docs/testing.md#one-owning-test-for-each-spec-case) says which test owns a case.
 - **Evidence**: a case passes when each test that shows it, and each lint guard that the case names, passes in the gate. A test that is skipped in one run must pass in another one. When a case has no such test or guard, or when one of them did not run, the case is undecided, also when another one passed. [docs/testing.md](docs/testing.md#where-a-helper-or-a-guard-goes) says when a check is a guard and not a test.
-- **Gate**: a gate runs `npm test`, and then `npm run test:perf` with nothing beside it, because it measures time. `npm test` skips the budget tests of the `.perf.` files. The two runs hold no lint guard and no browser journey, so also run these for the cases of the gate:
+- **Gate**: this run is for the verifier. A coder follows [Test runs](#test-runs): the targeted run while it works and after a review fix, and the broad run one time after the last review fix and before the push. A gate runs `npm test`, and then `npm run test:perf` with nothing beside it, because it measures time. `npm test` skips the budget tests of the `.perf.` files. The two runs hold no lint guard and no browser journey, so also run these for the cases of the gate:
   - Each guard that a case names: `npm run lint:<subject>`.
   - Each Playwright file (`e2e/**/*.spec.ts`) with a test that shows a case. Look for one also when a Vitest test shows the case. Run `npm run build` once after the checkout of the gate, also when a build is already there, and then `npx playwright test <file>`: these tests drive the built app.
 - **Commits**: a coder follows the commit rules of this file, in [Working agreements](#working-agreements) and in [CI gates you cannot infer from the code](#ci-gates-you-cannot-infer-from-the-code).
+
+## Test runs
+
+- **Required run**: before a push, run the [pre-push checklist](docs/development.md#pre-push-checklist). Its test run is `npm test`, which runs all Vitest files and takes about one minute, so it fits the 600 seconds of one tool call. Run the full `npm run test:e2e` only in CI, and locally only the spec files that cover the change.
+- **A change under `scripts/mutation/`**: run the sample on one module, `MUTATION_SAMPLE=server/services/github-error.ts npm run test:mutation`. Do not run the sample of a quarter: it breaks eight modules and does not fit a tool call. The `mutation-sample` workflow runs it on the pull request.
+- **After a review fix**: do the targeted run again for the files of the fix. **After a rebase** with no conflict, run no test when the pull request has checks. After a rebase with a conflict, run the tests of the files that you resolved.
+- **Targeted run**: while you work, run `npx vitest run --changed origin/main`, which selects the tests that import a changed file. Each targeted run includes the cross-cutting set: `npx vitest run shared/`, which holds the contract tests, `npm run lint` and `npm run typecheck`. For a change of a page, also run the Playwright file that opens it, after `npm run build`.
+- **Broad run**: the required run above, one time after the last review fix and before the push. CI runs all suites on the pull request.
+- **Targeted run of `scripts/mutation/`**: the folder has no test of its own, so each change of it maps to the run on one module above. Its cross-cutting set is `npm run lint`, `npm run format:check` and `npm run lint:dep-pins`. Do it while you work and one time after the last review fix. The broad run is the sample of the quarter, in CI only.
 
 ## Vocabulary
 
@@ -139,7 +149,7 @@ When a decision is the user's to make, ask it with `AskUserQuestion`, at any poi
 
 - Configuration is `roubo.yaml`. Do not propose `settings.json` or other JSON alternatives.
 - Deferred work is cited by issue number. File the GitHub issue first, then write the reference inline (`#119`). Never "a follow-up issue", never the issue title alone, and never an inline description instead of the filed issue.
-- A PR is done when CI is green, main merges cleanly, and every review comment is resolved.
+- Outside a delivery, a PR is done when CI is green, main merges cleanly, and every review comment is resolved. In a delivery, a coder ends when its layer is published. It does not watch the checks and does not wait for review comments: the kernel reads both, and sends a failed check that holds up the merge, and an open thread, back to a coder.
 - When a design decision needs input, ask it as "Decisions" says, with three or four concrete options in plain language. No ASCII diagrams.
 - Delegate narrowly. Subagents are for read-only exploration you would otherwise do serially across unrelated areas; cap at three concurrent for one task. Implementation, refactors, and anything that writes to the tree stay in this thread. An independent pre-push review (below) is the one other use: a session cannot review code it just wrote.
 - The issue is the spec. Before finishing, list each acceptance criterion and how the change meets it. If a criterion looks wrong, ask the user, as "Decisions" says. Do not quietly skip or reshape it.
@@ -148,6 +158,9 @@ When a decision is the user's to make, ask it with `AskUserQuestion`, at any poi
 - When a fix applies at one site, search for sibling sites and callers with the same defect and fix them in the same change.
 - Before committing, grep for prose that describes what you changed (comments, docstrings, docs, specs) and correct what is now false. Claim no more than the evidence shows.
 - Stage by explicit path, never `git add -A` or `git add .`. Commit with `-s` for the DCO sign-off, unless the commit is authored by `poxon-agent[bot]`: a bot cannot certify the DCO, so its commits carry no `Signed-off-by` line.
-- Review before pushing: run the pre-push checklist first, then have the branch's diff reviewed against the issue by someone fresh who did not write it, and fix each finding that holds up. After a new commit, have only the new changes reviewed. A rebase that leaves the diff unchanged needs no new review. When a finding is about a layer below yours, do not fix it in your layer: report it, and push your layer.
+- Review before pushing: do the targeted run of [Test runs](#test-runs) first, then have the branch's diff reviewed against the issue by someone fresh who did not write it, and fix each finding that holds up. Then do the broad run. After a new commit, have only the new changes reviewed. A rebase that leaves the diff unchanged needs no new review. When a finding is about a layer below yours, do not fix it in your layer: report it, and push your layer.
+- Create an issue for a defect or a follow-up that the current task does not fix, after the user accepts it. An agent that cannot ask the user creates none and returns the proposal in its report. First search the open issues for the same subject. For a security defect, open no issue: follow [CONTRIBUTING.md](CONTRIBUTING.md).
+  - Give it a conventional title, one label for its kind (`bug`, `feature`, `task` or `spike`) and one for its priority (`P0`, `P1` or `P2`).
+  - Give the body these sections: `## Objective`, `## Context`, `## Acceptance Criteria`, `## Out of Scope`, `## Technical Notes` and `## Source`. This repository is public, so name no private repository in it.
 - Never merge. Merging is the user's action.
 - Size written deliverables to their content, not to a default. Match the length and section depth of the nearest existing example of the same artifact in this repo.
