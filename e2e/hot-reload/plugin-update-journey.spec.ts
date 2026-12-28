@@ -190,7 +190,7 @@ test.afterEach(async ({ request }) => {
   }
 });
 
-test("HR-TC-012: an update of a plugin that a bench uses keeps the container of the bench, its status and its database (S001-S003)", async ({
+test("HR-TC-012: an update of a plugin that a bench uses keeps the container of the bench, its status and its database (S001-S003) @container", async ({
   page,
   request,
 }) => {

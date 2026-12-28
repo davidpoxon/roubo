@@ -141,7 +141,7 @@ test.afterEach(async ({ request }) => {
   }
 });
 
-test("HR-TC-011: a plugin installed from the marketplace runs at once, and a new bench provisions its component (S001-S004)", async ({
+test("HR-TC-011: a plugin installed from the marketplace runs at once, and a new bench provisions its component (S001-S004) @container", async ({
   page,
   request,
 }) => {

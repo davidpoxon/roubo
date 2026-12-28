@@ -67,7 +67,7 @@ let outsideDir: string;
 let lines: string[];
 let watches: Disposable[];
 
-const waitFor = makeWaitFor(() => `log so far:\n${lines.join("\n")}`, 4_000);
+const waitFor = makeWaitFor(() => `log so far:\n${lines.join("\n")}`);
 
 // The timings that the tests below give their watch. A quiet follows them
 // (see ../test/waits.ts). Each watch has a poll of 100 ms or less: the
@@ -385,7 +385,7 @@ describe("watchInput dedupe and self-write", () => {
     fs.renameSync(dir, away);
     await quiet(SETTLE_AND_POLL);
     fs.renameSync(away, dir);
-    await waitFor(() => lines.some((l) => l.startsWith("[input-watcher] re-armed ")), 3_000);
+    await waitFor(() => lines.some((l) => l.startsWith("[input-watcher] re-armed ")));
     await quiet(SETTLE_AND_POLL);
 
     expect(handler).toHaveBeenCalledTimes(1);
@@ -516,7 +516,7 @@ describe("watchInput lifecycle", () => {
     const startedAt = Date.now();
     fs.mkdirSync(added);
     fs.writeFileSync(path.join(added, "roubo-plugin.yaml"), "id: fresh\n");
-    await waitFor(() => seen.some((c) => c.path === added), 2_000);
+    await waitFor(() => seen.some((c) => c.path === added));
     expect(Date.now() - startedAt).toBeLessThan(2_000);
 
     const rearmed = lines.filter((l) => l.includes("re-armed"));
@@ -557,10 +557,7 @@ describe("watchInput lifecycle", () => {
       const added = path.join(plugins, "fresh");
       fs.mkdirSync(added);
       fs.writeFileSync(path.join(added, "roubo-plugin.yaml"), "id: fresh\n");
-      await waitFor(
-        withPolls(() => seen.some((c) => c.path === added), passPoll),
-        2_000,
-      );
+      await waitFor(withPolls(() => seen.some((c) => c.path === added), passPoll));
       // Two more polls: a re-arm must not repeat once the watch is healthy.
       passPoll();
       await quiet(SETTLE);
@@ -598,10 +595,7 @@ describe("watchInput lifecycle", () => {
       await renameAwayAndBackUntilRearmed(dir, away, passPoll);
 
       fs.writeFileSync(file, "name: two\n");
-      await waitFor(
-        withPolls(() => outcomeCount("applied") === 1, passPoll),
-        2_000,
-      );
+      await waitFor(withPolls(() => outcomeCount("applied") === 1, passPoll));
       expect(handler).toHaveBeenCalledWith({ path: file, hash: hashContent("name: two\n") });
       expect(lines.filter((l) => l.includes("re-armed"))).toEqual([
         `[input-watcher] re-armed path=${dir}`,
@@ -646,7 +640,7 @@ describe("watchInput lifecycle", () => {
     void w.ready.then(() => {
       settled = true;
     });
-    expect(await waitUntil(() => settled, 1_000)).toBe(true);
+    await waitFor(() => settled);
     expect(handler).not.toHaveBeenCalled();
   });
 });

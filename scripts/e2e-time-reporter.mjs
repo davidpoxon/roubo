@@ -5,8 +5,11 @@
 // scripts/e2e-time-summary.mjs reads the files of all shards for the summary of the
 // `e2e` job. The time of a test holds its hooks and its fixtures, so it also counts
 // the reset of the server.
+//
+// A shard can call Playwright two times. With E2E_TIMES_ADD=1, the second call adds
+// its tests to the file of the first.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, relative } from "node:path";
 
 export const E2E_TIMES = process.env.E2E_TIMES_FILE ?? ".playwright/times/times.json";
@@ -29,8 +32,11 @@ export default class E2eTimeReporter {
 
   onEnd() {
     mkdirSync(dirname(E2E_TIMES), { recursive: true });
-    const tests = [...this.tests.values()];
-    writeFileSync(E2E_TIMES, JSON.stringify({ shard: this.shard, tests }));
+    const before = process.env.E2E_TIMES_ADD
+      ? JSON.parse(readFileSync(E2E_TIMES, "utf8"))
+      : { shard: this.shard, tests: [] };
+    const tests = [...before.tests, ...this.tests.values()];
+    writeFileSync(E2E_TIMES, JSON.stringify({ shard: before.shard, tests }));
   }
 
   // Another reporter shows the result.

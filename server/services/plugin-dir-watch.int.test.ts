@@ -175,7 +175,6 @@ function handEditEnableValue(pluginId: string, value: PluginEnableStateValue): v
 
 const waitFor = makeWaitFor(
   () => `log so far:\n${lines.join("\n")}\nevents: ${JSON.stringify(hoisted.events)}`,
-  8_000,
 );
 
 function applyLines(dirName: string): string[] {
@@ -777,7 +776,7 @@ describe("a plugin directory changed in place", () => {
     expect(summaries()).toEqual(["Plugin my-agent updated."]);
     expect(record("my-agent")?.status).toBe("enabled");
     expect(outcomeLines("my-agent", "applied").at(-1)).toMatch(/ action=swap$/);
-    await waitFor(() => !isAlive(oldPid), 6_000);
+    await waitFor(() => !isAlive(oldPid));
   }, 30_000);
 
   it("HR-TC-013 launches an agent with the rebuilt code after the swap", async () => {
@@ -901,7 +900,7 @@ describe("a plugin directory removed", () => {
     await waitFor(() => record("new-plugin") === undefined);
     await waitFor(() => hoisted.events.length === 1);
     expect(summaries()).toEqual(["Plugin new-plugin removed."]);
-    await waitFor(() => !isAlive(pid), 6_000);
+    await waitFor(() => !isAlive(pid));
     expect(setChanges).toEqual([{ added: [], swapped: [], removed: ["new-plugin"] }]);
   }, 20_000);
 

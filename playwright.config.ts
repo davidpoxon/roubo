@@ -115,7 +115,8 @@ const E2E_FIXTURE_BIN_DIR = path.resolve(__dirname, "e2e", "fixtures", "bin");
 //       - HR-TC-011: install a plugin from the marketplace and use it at once.
 //       - HR-TC-012: update a plugin while a bench uses it. The benches of this
 //         journey and of HR-TC-011 run a container, so both need Docker with the
-//         compose command.
+//         compose command. Their tag `@container` lets CI run them apart from
+//         the others (.github/workflows/e2e.yml).
 //       - HR-TC-013: rebuild the entry file of a plugin, and launch the new code.
 //       - HR-TC-023: change the default agent in Settings and launch with it.
 //       - HR-TC-026: add a project to projects.json by hand.

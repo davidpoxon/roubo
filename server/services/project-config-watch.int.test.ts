@@ -60,7 +60,7 @@ const inputEvents = () => inputEventsOf(streamed);
 const WATCH = { settleMs: 50, rearmPollMs: 100 };
 const QUIET = { settleMs: WATCH.settleMs };
 
-const waitFor = makeWaitFor(() => `log so far:\n${lines.join("\n")}`, 4_000);
+const waitFor = makeWaitFor(() => `log so far:\n${lines.join("\n")}`);
 
 function configLines(outcome: string): string[] {
   return lines.filter(
@@ -507,7 +507,7 @@ describe("roubo.yaml watch", () => {
   it("HR-TC-045: a save reaches one log line and one event well within the 2 s budget", async () => {
     const start = Date.now();
     fs.writeFileSync(configFile, roubo("lantern", { webBase: 4600 }));
-    await waitFor(() => inputEvents().length === 1, 2_000);
+    await waitFor(() => inputEvents().length === 1);
 
     expect(Date.now() - start).toBeLessThan(2_000);
     expect(configLines("applied")).toHaveLength(1);

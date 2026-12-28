@@ -328,7 +328,7 @@ async function waitForProcessGone(pid: number): Promise<void> {
     } catch {
       return true;
     }
-  }, 5_000);
+  });
 }
 
 function findRecord(records: PluginRecord[], id: string, source?: string): PluginRecord {
@@ -1138,7 +1138,7 @@ describe("component-plugin crash hooks (#657)", () => {
     const pid = need(rec.pid, "pid");
     process.kill(pid, "SIGKILL");
 
-    await waitFor(() => preRestart.mock.calls.length > 0, 8_000);
+    await waitFor(() => preRestart.mock.calls.length > 0);
     expect(preRestart).toHaveBeenCalledWith("component-echo");
   }, 30_000);
 
@@ -1158,7 +1158,7 @@ describe("component-plugin crash hooks (#657)", () => {
     const rec = findRecord(mgr.listInstalled(), "component-echo");
     process.kill(need(rec.pid, "pid"), "SIGKILL");
 
-    await waitFor(() => restarted.mock.calls.length > 0, 10_000);
+    await waitFor(() => restarted.mock.calls.length > 0);
     expect(restarted).toHaveBeenCalledWith("component-echo");
     // The plugin is back up: auto-recovery within the restart budget.
     const recovered = findRecord(getManager().listInstalled(), "component-echo");
@@ -1222,7 +1222,7 @@ describe("component-plugin crash hooks (#657)", () => {
     // Re-provision begins only when the pre-restart teardown has fully settled:
     // the slow cleanup completes before any new container comes up.
     releasePreRestart();
-    await waitFor(() => restarted.mock.calls.length > 0, 10_000);
+    await waitFor(() => restarted.mock.calls.length > 0);
     expect(order).toEqual(["pre-restart:start", "pre-restart:end", "restarted"]);
   }, 30_000);
 
@@ -1293,7 +1293,7 @@ describe("component-plugin crash hooks (#657)", () => {
     // a new pid appears while teardown 0 is still unsettled.
     const firstPid = need(findRecord(mgr.listInstalled(), "component-echo").pid, "pid");
     process.kill(firstPid, "SIGKILL");
-    await waitFor(() => teardowns.length === 1, 10_000);
+    await waitFor(() => teardowns.length === 1);
     await waitFor(() => {
       const r = getManager()
         .listInstalled()
@@ -1305,7 +1305,7 @@ describe("component-plugin crash hooks (#657)", () => {
     // teardown 1 is now in flight alongside the still-unsettled teardown 0.
     const secondPid = need(findRecord(getManager().listInstalled(), "component-echo").pid, "pid");
     process.kill(secondPid, "SIGKILL");
-    await waitFor(() => teardowns.length === 2, 10_000);
+    await waitFor(() => teardowns.length === 2);
 
     // Both teardowns unsettled: re-provision must not have fired.
     expect(restarted).not.toHaveBeenCalled();
@@ -1323,7 +1323,7 @@ describe("component-plugin crash hooks (#657)", () => {
     // settled, the final crash cycle re-provisions, exactly once, and only after
     // all teardowns are done.
     teardowns[0].settle();
-    await waitFor(() => restarted.mock.calls.length > 0, 10_000);
+    await waitFor(() => restarted.mock.calls.length > 0);
     await drainEventLoop();
     expect(restarted).toHaveBeenCalledTimes(1);
     expect(restarted).toHaveBeenCalledWith("component-echo");
@@ -1455,7 +1455,7 @@ describe("component-plugin crash hooks (#657)", () => {
     }, 15_000);
     const rec = findRecord(mgr.listInstalled(), "component-crashy");
     expect(rec.lastError?.code).toBe("restart-budget-exhausted");
-    await waitFor(() => budgetExhausted.mock.calls.length > 0, 5_000);
+    await waitFor(() => budgetExhausted.mock.calls.length > 0);
     expect(budgetExhausted).toHaveBeenCalledWith("component-crashy");
   }, 30_000);
 
@@ -1768,7 +1768,7 @@ describe("lifecycle", () => {
       } catch {
         return true;
       }
-    }, 5_000);
+    });
     mgr = null;
   });
 
@@ -1916,7 +1916,7 @@ describe("restart budget (IP-TC-015)", () => {
           line = logs.find((l) => l.source === "host" && l.text.includes("restarting in"))?.text;
         });
       return line !== undefined;
-    }, 8_000);
+    });
     return need(line, "restart log line");
   }
 
@@ -1966,7 +1966,7 @@ describe("restart budget (IP-TC-015)", () => {
         .listInstalled()
         .find((p) => p.id === "echo");
       return !!r && r.pid !== null;
-    }, 8_000);
+    });
     const pid = need(findRecord(mgr.listInstalled(), "echo").pid, "pid");
     process.kill(pid, "SIGKILL");
     await waitForProcessGone(pid);
@@ -1978,7 +1978,7 @@ describe("restart budget (IP-TC-015)", () => {
         .listInstalled()
         .find((p) => p.id === "echo");
       return !!r && r.status === "enabled" && r.pid !== null && r.pid !== pid;
-    }, 8_000);
+    });
     const rec = findRecord(mgr.listInstalled(), "echo");
     expect(rec.restartHistory.map((e) => e.reason)).toEqual(["unexpected-exit"]);
   }, 30_000);
@@ -1997,7 +1997,7 @@ describe("restart budget (IP-TC-015)", () => {
       release = resolve;
     });
     const enabling = mgr.enable("echo");
-    await waitFor(() => findRecord(getManager().listInstalled(), "echo").pid !== null, 8_000);
+    await waitFor(() => findRecord(getManager().listInstalled(), "echo").pid !== null);
     const pid = need(findRecord(mgr.listInstalled(), "echo").pid, "pid");
     process.kill(pid, "SIGKILL");
     await waitForProcessGone(pid);
@@ -2028,7 +2028,7 @@ describe("restart budget (IP-TC-015)", () => {
         .listInstalled()
         .find((p) => p.id === "echo");
       return !!r && r.pid !== null;
-    }, 8_000);
+    });
     const pid = need(findRecord(mgr.listInstalled(), "echo").pid, "pid");
     const stdout = need(mgr.__test.getEntry("echo")?.process?.stdout, "echo stdout");
     // Close the connection before the crash, so the close is processed while
@@ -2049,7 +2049,7 @@ describe("restart budget (IP-TC-015)", () => {
         .listInstalled()
         .find((p) => p.id === "echo");
       return !!r && r.status === "enabled" && r.pid !== null && r.pid !== pid;
-    }, 8_000);
+    });
     const rec = findRecord(mgr.listInstalled(), "echo");
     expect(rec.restartHistory.map((e) => e.reason)).toEqual(["unexpected-exit"]);
     expect(rec.lastError).toBeNull();
@@ -2068,7 +2068,7 @@ describe("restart budget (IP-TC-015)", () => {
         .listInstalled()
         .find((p) => p.id === "echo");
       return !!r && r.pid !== null;
-    }, 8_000);
+    });
     const pid = need(findRecord(mgr.listInstalled(), "echo").pid, "pid");
     const child = need(mgr.__test.getEntry("echo")?.process, "echo child");
     // Hold back the `close` of the streams the connection reads and writes, so
@@ -2104,7 +2104,7 @@ describe("restart budget (IP-TC-015)", () => {
         .listInstalled()
         .find((p) => p.id === "echo");
       return !!r && r.status === "enabled" && r.pid !== null && r.pid !== pid;
-    }, 8_000);
+    });
     const rec = findRecord(mgr.listInstalled(), "echo");
     expect(rec.restartHistory.map((e) => e.reason)).toEqual(["unexpected-exit"]);
     expect(rec.lastError).toBeNull();
@@ -2120,7 +2120,7 @@ describe("restart budget (IP-TC-015)", () => {
     mgr = await loadManager();
     await mgr.initialize(FAST_TIMINGS);
 
-    await waitFor(() => findRecord(getManager().listInstalled(), "echo").pid === null, 8_000);
+    await waitFor(() => findRecord(getManager().listInstalled(), "echo").pid === null);
     // Outlast the first restart backoff so a wrongly scheduled respawn shows.
     await quiet({ settleMs: FAST_TIMINGS.restartBackoffMs[0] });
     const rec = findRecord(mgr.listInstalled(), "echo");
@@ -4168,7 +4168,7 @@ describe("PluginIsolationSandbox wiring (#676)", () => {
         expect(dockerChildren).toHaveLength(1);
         const [first] = dockerChildren;
 
-        await waitFor(() => removals.length === 1, 8_000);
+        await waitFor(() => removals.length === 1);
         expect(findRecord(mgr.listInstalled(), "echo").lastError?.code).toBe("rpc-init-failed");
         expect(removals[0]).toEqual({ name: first.name, opts: { force: true }, childExited: true });
       }, 15_000);
