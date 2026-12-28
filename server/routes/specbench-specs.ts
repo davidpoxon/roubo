@@ -13,9 +13,9 @@
 //                            created now would start its worktree from, the
 //                            record an attached bench joins; no `delivery` when
 //                            none is committed there, or one that does not
-//                            conform. A committed record of contract 3 gives
-//                            `delivery` too: its phase is the lifecycle state.
-//                            The working tree's record is never read.
+//                            conform. The phase of the record is the
+//                            lifecycle state. The working tree's record is
+//                            never read.
 //                            400 INVALID_SLUG: the slug fails the spec-slug allowlist
 //                            400 WORK_UNITS_INVALID + errors: the file is present but
 //                                does not validate
@@ -25,16 +25,11 @@
 // the bench with POST /:projectId/benches { variant: "specbench" } (benches.ts).
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
-import {
-  summarizeSpecDelivery,
-  type SpecBenchSpecDelivery,
-  type SpecBenchSpecSummary,
-} from "@roubo/shared/delivery-bench";
+import type { SpecBenchSpecDelivery, SpecBenchSpecSummary } from "@roubo/shared/delivery-bench";
 import type { RegisteredProject } from "@roubo/shared";
 import * as projectRegistry from "../services/project-registry.js";
 import * as workUnitLoader from "../services/work-unit-loader.js";
 import { resolveWorktreeStartCommit } from "../services/git-helpers.js";
-import { loadCommittedDeliveryRecord } from "../lib/delivery-record-loader.js";
 import { committedV3SpecDelivery } from "../services/delivery-v3/record-service.js";
 import { UnsafePathError } from "../lib/safe-path.js";
 
@@ -51,14 +46,7 @@ async function committedDelivery(
 ): Promise<SpecBenchSpecDelivery | undefined> {
   const start = await resolveWorktreeStartCommit(project.repoPath, project.settings.worktreeSource);
   if (start === null) return undefined;
-  const loaded = await loadCommittedDeliveryRecord(project.repoPath, start, slug);
-  if (loaded.ok) return summarizeSpecDelivery(loaded.record);
-  // The old reader refuses a record of another major: a record of contract 3
-  // is read by its own reader (DCB-FR-001).
-  if (loaded.error.code === "DELIVERY_VERSION_MISMATCH") {
-    return committedV3SpecDelivery(project.repoPath, start, slug);
-  }
-  return undefined;
+  return committedV3SpecDelivery(project.repoPath, start, slug);
 }
 
 // The handler reads the spec's work-units.json from disk (CodeQL

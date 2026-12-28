@@ -129,11 +129,6 @@
       "count": 37
     }
   },
-  "client/src/components/delivery-v3/DeliveryTabSwitch.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 7
-    }
-  },
   "client/src/components/delivery-v3/DependencyMap.test.tsx": {
     "test-query/role-before-test-id": {
       "count": 25
@@ -147,11 +142,6 @@
   "client/src/components/delivery-v3/LifecycleBar.test.tsx": {
     "test-query/role-before-test-id": {
       "count": 8
-    }
-  },
-  "client/src/components/delivery-v3/MergeOnForge.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 4
     }
   },
   "client/src/components/delivery-v3/NeedsYouStrip.test.tsx": {
@@ -194,11 +184,6 @@
       "count": 5
     }
   },
-  "client/src/components/delivery-v3/SpecBenchSurfaces-v3.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 1
-    }
-  },
   "client/src/components/delivery-v3/StackBoard.test.tsx": {
     "test-query/role-before-test-id": {
       "count": 6
@@ -229,139 +214,9 @@
       "count": 5
     }
   },
-  "client/src/components/delivery/BoundaryPanel.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 2
-    }
-  },
-  "client/src/components/delivery/DecisionPile.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 14
-    }
-  },
-  "client/src/components/delivery/DeliveryCrossCheck.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 7
-    }
-  },
-  "client/src/components/delivery/DeliveryDigest.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 20
-    }
-  },
-  "client/src/components/delivery/DeliveryGraph.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 12
-    }
-  },
-  "client/src/components/delivery/DeliveryHealth.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 3
-    }
-  },
-  "client/src/components/delivery/DeliveryMap.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 45
-    }
-  },
-  "client/src/components/delivery/DeliverySummaryRail.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 2
-    }
-  },
-  "client/src/components/delivery/DeliveryTabPanel.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 44
-    }
-  },
-  "client/src/components/delivery/ProvisionalGate.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 20
-    }
-  },
-  "client/src/components/delivery/ReviewPile.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 7
-    }
-  },
-  "client/src/components/delivery/SpecBenchSurfaces.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 1
-    }
-  },
   "client/src/components/delivery/SpecBenchTestBench.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 14
-    }
-  },
-  "client/src/components/delivery/UnitDrillIn.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 6
-    }
-  },
-  "client/src/components/delivery/delivery-control-queue-live.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 5
-    }
-  },
-  "client/src/components/delivery/delivery-crosscheck-live.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 1
-    }
-  },
-  "client/src/components/delivery/delivery-lifecycle-live.test.tsx": {
-    "test-query/role-before-test-id": {
       "count": 4
-    }
-  },
-  "client/src/components/delivery/delivery-review-live.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 1
-    }
-  },
-  "client/src/components/delivery/delivery-steering-live.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 7
-    }
-  },
-  "client/src/components/delivery/delivery-thread-live.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 13
-    }
-  },
-  "client/src/components/delivery/spec-bench-attach.journey.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 3
-    }
-  },
-  "client/src/components/delivery/spec-bench-digest.journey.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 10
-    }
-  },
-  "client/src/components/delivery/spec-bench-health-cost.journey.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 3
-    }
-  },
-  "client/src/components/delivery/spec-bench-investigate.journey.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 4
-    }
-  },
-  "client/src/components/delivery/spec-bench-progress.journey.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 10
-    }
-  },
-  "client/src/components/delivery/spec-bench-published-contract.journey.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 4
-    }
-  },
-  "client/src/components/delivery/spec-bench-setup.journey.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 3
     }
   },
   "client/src/components/marketplace/Marketplace.test.tsx": {
@@ -557,11 +412,6 @@
   "client/src/components/testbench/TestBenchPanel-reconcile.test.tsx": {
     "test-query/role-before-test-id": {
       "count": 7
-    }
-  },
-  "client/src/test/delivery-views.ts": {
-    "test-query/role-before-test-id": {
-      "count": 1
     }
   }
 }

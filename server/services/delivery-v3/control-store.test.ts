@@ -23,7 +23,7 @@ vi.mock("../state.js", async (importOriginal) => ({
   toPersistedBench: (await importOriginal<typeof import("../state.js")>()).toPersistedBench,
 }));
 
-vi.mock("../delivery-control-outbox.js", () => ({
+vi.mock("../delivery-control-wait.js", () => ({
   releaseDeliveryControlWaiter: vi.fn(() => {
     order.push("wake");
   }),

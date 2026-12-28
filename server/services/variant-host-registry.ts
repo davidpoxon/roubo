@@ -5,24 +5,10 @@
 // here at startup, and a bench whose variant has no host (a normal bench, a
 // TestBench) takes the defaults below, which are exactly the behaviour from
 // before this seam existed.
-import type { Bench, BenchVariant, RegisteredProject } from "@roubo/shared";
+import type { Bench, BenchVariant } from "@roubo/shared";
 
 /** The outcome of a variant's reconcile check. */
 export type VariantStateResult = { ok: true } | { ok: false; error: string };
-
-/**
- * What the bench manager hands a variant host for its pre-teardown work. The
- * host never runs git or touches the terminal service itself: it asks for each
- * removal through these ports, so the bench manager stays the one remover of
- * worktrees and sessions.
- */
-export interface VariantTeardownContext {
-  project: RegisteredProject | undefined;
-  /** Removes a git worktree of the project (not the bench workspace) and its directory. */
-  removeWorktree(worktreePath: string): Promise<void>;
-  /** Stops one terminal session. A session that is already gone is a no-op. */
-  stopSession(sessionId: string): void;
-}
 
 /** The three ports a bench variant's domain provides, and the label of its teardown step. */
 export interface VariantHost {
@@ -36,7 +22,7 @@ export interface VariantHost {
    */
   verifyVariantState(bench: Bench): VariantStateResult | Promise<VariantStateResult>;
   /** Runs before the bench's terminals, components and workspace are torn down. */
-  beforeTeardown(bench: Bench, ctx: VariantTeardownContext): Promise<void>;
+  beforeTeardown(bench: Bench): Promise<void>;
 }
 
 const hosts = new Map<BenchVariant, VariantHost>();
@@ -67,8 +53,8 @@ export async function verifyVariantState(bench: Bench): Promise<VariantStateResu
 }
 
 /** The pre-teardown work of a bench: its host's, or nothing. */
-export async function beforeTeardown(bench: Bench, ctx: VariantTeardownContext): Promise<void> {
-  await getVariantHost(bench.variant)?.beforeTeardown(bench, ctx);
+export async function beforeTeardown(bench: Bench): Promise<void> {
+  await getVariantHost(bench.variant)?.beforeTeardown(bench);
 }
 
 /** The label of a bench's pre-teardown step, or undefined when it has none to show. */

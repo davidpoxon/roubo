@@ -15,8 +15,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkDeliveryRecord } from "@roubo/shared/delivery-bench";
-import { foldDelivery, type DeliverySnapshot } from "@roubo/shared/delivery-reducer";
 import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
 import { deriveV3Digest, type V3Digest } from "@roubo/shared/delivery-v3/digest";
 import {
@@ -233,21 +231,6 @@ function fixtureOf(dir: string, screen: string): ScreenFixture | null {
     if (err instanceof ScreenFixtureError) return null;
     throw err;
   }
-}
-
-/** The screen whose file holds the record of the old contract. */
-const OLD_RECORD_SCREEN = "old-record";
-
-/**
- * The snapshot of the fixture bench, as the delivery route of a real bench
- * answers it: the record of the `old-record` file, with no event after it. The
- * fixture bench serves one snapshot, as it has no screen in the path of the
- * route. With no such file, or a record that is not of the old contract, there
- * is none.
- */
-export function screenFixtureSnapshot(dir: string): DeliverySnapshot | null {
-  const checked = checkDeliveryRecord(fixtureOf(dir, OLD_RECORD_SCREEN)?.record);
-  return checked.ok ? foldDelivery({ record: checked.record, events: [] }) : null;
 }
 
 /** The screen whose file holds the specification of the fixture project. */

@@ -9,10 +9,6 @@
 // repeat the pass in the light theme: the built app checks both in a real browser
 // (e2e/e2e-flow/delivery-v3-controls.spec.ts and delivery-v3-map.spec.ts).
 import fs from "node:fs";
-import path from "node:path";
-import type { DeliveryRecord } from "@roubo/shared/delivery-observation-contract";
-import { foldDelivery } from "@roubo/shared/delivery-reducer";
-import { parseScreenFixture } from "@roubo/shared/delivery-v3/screen-fixture";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,11 +20,6 @@ import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { SCREENS } from "../../../../shared/test/delivery-v3";
 import { refusal, server } from "../../test/fake-server";
 import { makeSettings } from "../../test/settings";
-import {
-  noDeliveryCrossCheck,
-  noDeliveryDigest,
-  noDeliveryTime,
-} from "../../test/delivery-fixtures";
 
 vi.mock("../delivery/DeliveryStartup", () => ({
   default: () => <section data-testid="delivery-startup">start-up</section>,
@@ -62,22 +53,6 @@ beforeEach(() => {
     "GET /projects/:projectId/benches/:benchId/testbench/plan",
     refusal(404, { error: "Not found" }),
   );
-  // The reads of the old tab, which the `old-record` screen draws.
-  const oldRecord = parseScreenFixture(
-    JSON.parse(fs.readFileSync(path.join(SCREENS, "old-record.json"), "utf8")),
-  );
-  if (!oldRecord.ok) throw new Error(oldRecord.error);
-  server.answer(
-    "GET /projects/:projectId/benches/:benchId/delivery",
-    foldDelivery({ record: oldRecord.fixture.record as DeliveryRecord, events: [] }),
-  );
-  server.answer("GET /projects/:projectId/benches/:benchId/delivery/time", noDeliveryTime());
-  server.answer("GET /projects/:projectId/benches/:benchId/delivery/digest", noDeliveryDigest());
-  server.answer("POST /projects/:projectId/benches/:benchId/delivery/digest/seen");
-  server.answer(
-    "GET /projects/:projectId/benches/:benchId/delivery/crosscheck",
-    noDeliveryCrossCheck(),
-  );
   server.answer("GET /projects/demo/benches/fixture/delivery/screens/:screen", ({ params }) =>
     screenResponse(params.screen),
   );
@@ -97,13 +72,8 @@ describe("DCB-TC-020: pass axe in each view and dialog", () => {
         expect(screen.queryByText(`Reading the fixture of ${name}...`)).toBeNull();
       });
       // Each query of the screen settles before axe reads it. A read that
-      // lands while axe runs mounts its controls outside act(). The record of
-      // the old kernel draws its data a tick after its fetch ends, so the text
-      // of its wait must be gone too.
-      await waitFor(() => {
-        expect(queryClient.isFetching()).toBe(0);
-        expect(screen.queryByText("Reading the delivery record...")).toBeNull();
-      });
+      // lands while axe runs mounts its controls outside act().
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
       await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
       expectNoAxeFindings(await axe(document.body, WCAG_21_AA));
     });

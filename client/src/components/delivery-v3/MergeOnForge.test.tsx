@@ -22,6 +22,8 @@ const URL_412 = "https://github.com/demo/roubo/pull/412";
 const BUTTON = "Merge on GitHub: WU-002, opens in the browser";
 // The button of the strip names its unit in its text.
 const STRIP_BUTTON = "Merge WU-002 on GitHub, opens in the browser";
+/** Each link that opens the merge of a layer on the forge. */
+const MERGE_LINK = /^Merge /;
 
 const minutesBefore = (minutes: number) => secondsAfter(NOW, -60 * minutes);
 
@@ -127,7 +129,7 @@ describe("DCB-TC-122 the button shows only on a layer that is ready with no base
     expect(within(layerOf("WU-003")).queryByRole("link")).toBeNull();
     expect(layerOf("WU-003")).toHaveTextContent("WU-002 must merge first");
     expect(within(layerOf("WU-005")).queryByRole("link")).toBeNull();
-    expect(screen.getAllByTestId("merge-button")).toHaveLength(2);
+    expect(screen.getAllByRole("link", { name: MERGE_LINK })).toHaveLength(2);
 
     // The last beat of the host is 121 seconds old: the host stopped.
     const stopped = recordOf();
@@ -146,7 +148,7 @@ describe("DCB-TC-122 the button shows only on a layer that is ready with no base
 
     write(viewOf(recordOf(wu002({ base: "WU-001" }))));
     expect(within(layerOf("WU-002")).queryByRole("link")).toBeNull();
-    expect(screen.queryByTestId("merge-button")).toBeNull();
+    expect(screen.queryByRole("link", { name: MERGE_LINK })).toBeNull();
   });
 });
 
@@ -280,7 +282,7 @@ describe("DCB-TC-125 the forge facts and the note beside the button", () => {
       .getAllByTestId("forge-context")
       .find((context) => context.getAttribute("data-context") === "lint");
     expect(lint).toHaveTextContent("lint failed");
-    expect(screen.queryByTestId("merge-button")).toBeNull();
+    expect(screen.queryByRole("link", { name: MERGE_LINK })).toBeNull();
     expect(merge).toHaveTextContent("This layer cannot merge now: it is published.");
   });
 
@@ -289,7 +291,7 @@ describe("DCB-TC-125 the forge facts and the note beside the button", () => {
     render(viewOf(recordOf()));
     await user.click(within(layerOf("WU-002")).getAllByRole("button")[0] as HTMLElement);
     await user.click(screen.getByRole("button", { name: "Timeline of the unit" }));
-    const facts = screen.getByTestId("unit-layer-panel");
+    const facts = screen.getByRole("region", { name: "Layer" });
     expect(within(facts).getByTestId("forge-merge-state")).toHaveTextContent("clean");
     expect(within(facts).getByTestId("forge-draft")).toHaveTextContent("no");
     expect(within(facts).getAllByTestId("forge-context")).toHaveLength(3);
@@ -345,7 +347,7 @@ describe("DCB-TC-126 the wait for the merge with its age and the merge queue tex
       }),
     );
     expect(screen.queryByText(/Waits for the merge/)).toBeNull();
-    expect(screen.queryByTestId("merge-button")).toBeNull();
+    expect(screen.queryByRole("link", { name: MERGE_LINK })).toBeNull();
     // A merged unit has no merge left: the layer shows no "can merge".
     expect(layerOf("WU-002")).toHaveAttribute("data-can-merge", "false");
     expect(within(layerOf("WU-002")).queryByTestId("layer-can-merge")).toBeNull();

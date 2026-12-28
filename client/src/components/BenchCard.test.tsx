@@ -13,10 +13,8 @@ import type {
 } from "../hooks/useBenches";
 import type { useTeardownTracker } from "../hooks/useClearingTracker";
 import { ApiError } from "../lib/api";
-import type { DeliveryRecord } from "@roubo/shared/delivery-observation-contract";
-import { foldDelivery } from "@roubo/shared/delivery-reducer";
-import { deliveryReadError, fourUnitRecord, NO_DELIVERY_RECORD } from "../test/delivery-fixtures";
 import { passTime } from "../test/fake-clock";
+import { serveDeliveryView, v3View } from "../test/delivery-v3";
 import { refusal, server } from "../test/fake-server";
 import { idleMutation } from "../test/mutations";
 
@@ -27,10 +25,7 @@ vi.mock("react-router", async (importOriginal) => {
 });
 
 beforeEach(() => {
-  server.hold(FETCH_DELIVERY);
-  server.answer("GET /projects/:projectId/benches/:benchId/delivery/view", {
-    contract: "old" as const,
-  });
+  server.hold(DELIVERY_VIEW);
 });
 vi.mock("../hooks/useBenches");
 vi.mock("../hooks/useClearingTracker");
@@ -49,7 +44,7 @@ import { useToast as _useToast } from "../hooks/useToast";
 import BenchCard from "./BenchCard";
 import { makeBench } from "../test/projects";
 
-const FETCH_DELIVERY = "GET /projects/:projectId/benches/:benchId/delivery";
+const DELIVERY_VIEW = "GET /projects/:projectId/benches/:benchId/delivery/view";
 
 const mockedUseStartBench = vi.mocked(_useStartBench);
 const mockedUseStopBench = vi.mocked(_useStopBench);
@@ -1116,58 +1111,21 @@ describe("BenchCard", () => {
         ...overrides,
       });
 
-    function withDecisions(): DeliveryRecord {
-      const record = fourUnitRecord();
-      record.decisions = [
-        {
-          id: "D-004",
-          question: "One file per unit or one per stack?",
-          options: ["one file per unit", "one file per stack"],
-          default: "one file per unit",
-          status: "open",
-          raised_at: "2026-10-16T09:05:00Z",
-        },
-        {
-          id: "D-005",
-          question: "Split the fixture?",
-          options: ["split", "keep"],
-          default: "keep",
-          status: "open",
-          raised_at: "2026-10-16T09:20:00Z",
-        },
-      ];
-      return record;
-    }
-
-    function answer(record: DeliveryRecord) {
-      const snapshot = foldDelivery({ record, events: [] });
-      // Three of ten cases met, so the count and the meter have figures to show.
-      snapshot.progress = { ...snapshot.progress, cases: { met: 3, total: 10 } };
-      server.answer(FETCH_DELIVERY, snapshot);
-    }
-
     afterEach(() => {
-      vi.useRealTimers();
       localStorage.clear();
     });
 
-    it("shows the slug, cases met, spend, meter, waiting decisions, live unit and health", async () => {
-      vi.useFakeTimers({ now: Date.parse("2026-10-16T09:31:00Z"), toFake: ["Date"] });
+    it("shows the slug, the phase and the open layers of the delivery", async () => {
       makeDefaultMutations();
-      answer(withDecisions());
+      serveDeliveryView(v3View());
       renderCard(specBench());
-      const summary = await screen.findByText("2 decisions waiting");
-      const card = summary.closest('[data-testid="specbench-card-summary"]') as HTMLElement;
-      expect(card).toHaveTextContent("fixture-spec");
-      expect(card).toHaveTextContent("fixture-spec 3 of 10 cases met USD 0.42");
-      expect(card).toHaveTextContent("2 decisions waiting A running fresh");
-      expect(card).toHaveTextContent("USD 0.42");
-      expect(screen.getByTestId("specbench-card-meter")).toHaveStyle({ width: "30%" });
-      expect(screen.getByTestId("specbench-card-live")).toHaveTextContent("A running");
-      expect(screen.getByTestId("specbench-card-health")).toHaveTextContent("fresh");
+      expect(await screen.findByTestId("specbench-card-open")).toHaveTextContent(
+        "4 of 5 open · 2 ready",
+      );
+      expect(screen.getByTestId("specbench-card-summary")).toHaveTextContent(
+        "fixture-spec running 4 of 5 open · 2 ready",
+      );
       expect(screen.getByRole("button", { name: "Open delivery" })).toBeInTheDocument();
-      // No kernel continues a delivery of the old contract (DCP-TC-091).
-      expect(screen.queryByRole("button", { name: /^Answer/ })).toBeNull();
       // The branch sits in the head, beside the title.
       expect(screen.getByText("Bench 3").parentElement).toContainElement(
         screen.getByTestId("bench-card-branch"),
@@ -1177,7 +1135,7 @@ describe("BenchCard", () => {
     it("opens the Delivery tab from Open delivery", async () => {
       makeDefaultMutations();
       mockNavigate.mockClear();
-      answer(withDecisions());
+      serveDeliveryView(v3View());
       renderCard(specBench());
       const user = userEvent.setup();
       await user.click(await screen.findByRole("button", { name: "Open delivery" }));
@@ -1189,7 +1147,7 @@ describe("BenchCard", () => {
     it("opens the Delivery tab once on Enter on Open delivery, not also through the card's own Enter", async () => {
       makeDefaultMutations();
       mockNavigate.mockClear();
-      answer(withDecisions());
+      serveDeliveryView(v3View());
       renderCard(specBench());
       const user = userEvent.setup();
       const open = await screen.findByRole("button", { name: "Open delivery" });
@@ -1199,66 +1157,44 @@ describe("BenchCard", () => {
       expect(mockNavigate).toHaveBeenCalledWith("/projects/demo/benches/3");
     });
 
-    it("reads attached in its health for an attach-mode Spec Bench with no session", async () => {
-      makeDefaultMutations();
-      answer(fourUnitRecord());
-      renderCard(specBench({ deliveryBindMode: "attach" }));
-      const health = await screen.findByTestId("specbench-card-health");
-      expect(health).toHaveAttribute("data-health", "attached");
-      expect(health).toHaveTextContent("attached");
-    });
-
-    it("offers no Answer button while no decision waits", async () => {
-      makeDefaultMutations();
-      answer(fourUnitRecord());
-      renderCard(specBench());
-      expect(await screen.findByText("no decision waiting")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /^Answer/ })).toBeNull();
-    });
-
-    it("shows a nonconformant record's error and offers Open bench only", async () => {
+    it.each([
+      {
+        name: "a record of a major Roubo does not read",
+        view: { contract: "unknown" as const, found: "4.0.0", supported: [3] },
+        line: "Contract version 4.0.0 is not read here",
+      },
+      {
+        name: "a record that cannot be read",
+        view: { contract: "invalid" as const, error: { error: "not valid JSON" } },
+        line: "The delivery record cannot be read",
+      },
+      {
+        name: "a view that no read returned",
+        view: refusal(404, { error: "Bench not found", code: "NOT_FOUND" }),
+        line: "The delivery could not be read",
+      },
+    ])("names $name in danger-text and offers Open bench only", async ({ view, line }) => {
       makeDefaultMutations();
       mockNavigate.mockClear();
-      server.answer(
-        FETCH_DELIVERY,
-        refusal(409, deliveryReadError({ ...fourUnitRecord(), decisions: undefined })),
-      );
+      server.answer(DELIVERY_VIEW, view);
       renderCard(specBench());
       const error = await screen.findByTestId("specbench-card-error");
-      expect(error).toHaveTextContent("The delivery record is missing its decisions section");
-      expect(screen.getByTestId("specbench-card-summary")).toHaveTextContent(
-        "fixture-spec The delivery record is missing its decisions section",
-      );
+      expect(error).toHaveTextContent(line);
       expect(error.className).toContain("text-danger-text");
-      expect(screen.getByText("No controls until the record conforms")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Open delivery" })).toBeNull();
-      expect(screen.queryByRole("button", { name: /^Answer/ })).toBeNull();
       await userEvent.click(screen.getByRole("button", { name: "Open bench" }));
       expect(mockNavigate).toHaveBeenCalledTimes(1);
       expect(mockNavigate).toHaveBeenCalledWith("/projects/demo/benches/3");
     });
 
-    it("says a missing record is not there yet, without danger-text, and offers Open bench", async () => {
+    it("says that a bench has no delivery yet, without danger-text, and offers Open bench", async () => {
       makeDefaultMutations();
-      server.answer(FETCH_DELIVERY, refusal(409, NO_DELIVERY_RECORD));
+      serveDeliveryView({ contract: "none" });
       renderCard(specBench());
-      const error = await screen.findByTestId("specbench-card-error");
-      expect(error).toHaveTextContent(/^No delivery record yet$/);
-      expect(error.className).not.toContain("text-danger-text");
-      expect(screen.queryByText("No controls until the record conforms")).toBeNull();
+      expect(await screen.findByTestId("specbench-card-none")).toHaveTextContent("No delivery yet");
+      expect(screen.queryByTestId("specbench-card-error")).toBeNull();
       expect(screen.getByRole("button", { name: "Open bench" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Open delivery" })).toBeNull();
-    });
-
-    it("does not blame the record when the read fails for another reason", async () => {
-      makeDefaultMutations();
-      server.answer(FETCH_DELIVERY, refusal(404, { error: "Bench not found", code: "NOT_FOUND" }));
-      renderCard(specBench());
-      expect(await screen.findByTestId("specbench-card-error")).toHaveTextContent(
-        "The delivery could not be read",
-      );
-      expect(screen.queryByText("No controls until the record conforms")).toBeNull();
-      expect(screen.getByRole("button", { name: "Open bench" })).toBeInTheDocument();
     });
 
     it("keeps the component list on a plain bench and a TestBench", () => {

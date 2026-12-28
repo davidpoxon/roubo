@@ -70,7 +70,7 @@ describe("addClient", () => {
 });
 
 describe("broadcastDeliveryFrame", () => {
-  it("writes the delivery frame with the accepted seq and no event", () => {
+  it("writes the delivery frame of an accepted batch, with its seq and no event", () => {
     const res = makeResponse() as Response & { _trigger: (event: string) => void };
     addClient(res);
     broadcastDeliveryFrame("proj-1", 3, 41);
@@ -78,22 +78,22 @@ describe("broadcastDeliveryFrame", () => {
       type: "delivery",
       projectId: "proj-1",
       benchId: 3,
-      change: "snapshot",
+      change: "events",
       seq: 41,
     };
     expect(res.write).toHaveBeenCalledWith(`data: ${JSON.stringify(frame)}\n\n`);
     res._trigger("close");
   });
 
-  it("writes a controls frame when the outbox changed with no new event", () => {
+  it("writes a record frame when the record changed", () => {
     const res = makeResponse() as Response & { _trigger: (event: string) => void };
     addClient(res);
-    broadcastDeliveryFrame("proj-1", 3, 41, "controls");
+    broadcastDeliveryFrame("proj-1", 3, 41, "record");
     const frame = {
       type: "delivery",
       projectId: "proj-1",
       benchId: 3,
-      change: "controls",
+      change: "record",
       seq: 41,
     };
     expect(res.write).toHaveBeenCalledWith(`data: ${JSON.stringify(frame)}\n\n`);

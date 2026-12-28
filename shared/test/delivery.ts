@@ -2,26 +2,18 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  DELIVERY_EVENT_SCHEMA_ID,
-  DELIVERY_EVENT_SCHEMA_VERSION,
-  type DeliveryDecision,
-  type DeliveryEvent,
-  type DeliveryRecord,
-} from "../delivery-observation-contract.js";
-import { parseDeliveryV3Record, type DeliveryV3Record } from "../delivery-v3/contract.js";
+  parseDeliveryV3Record,
+  type DeliveryV3Event,
+  type DeliveryV3Record,
+} from "../delivery-v3/contract.js";
+import { at } from "./items.js";
 
-// The URL global of jsdom is not the one that fileURLToPath takes, so each path
+// The URL global of jsdom is not the one that fileURLToPath takes, so the path
 // is joined.
-const RECORD = path.join(import.meta.dirname, "../__fixtures__/delivery-record.json");
 const V3_RECORD = path.join(
   import.meta.dirname,
   "../delivery-v3/fixtures/delivery-record.running.valid.json",
 );
-
-/** A new copy of the fixture record of contract 2: `demo-delivery-1`, with `last_event_seq` 7. */
-export function deliveryRecord(): DeliveryRecord {
-  return JSON.parse(fs.readFileSync(RECORD, "utf8")) as DeliveryRecord;
-}
 
 /** A new copy of the running fixture record of contract 3: 4 of 5 open, 2 ready, one decision raised. */
 export function deliveryV3Record(patch: Partial<DeliveryV3Record> = {}): DeliveryV3Record {
@@ -30,78 +22,32 @@ export function deliveryV3Record(patch: Partial<DeliveryV3Record> = {}): Deliver
   return { ...read.data, ...patch };
 }
 
-/**
- * One event of `demo-delivery-1`, the delivery of `deliveryRecord()`. `over`
- * replaces fields of the envelope, such as `delivery_id` or `ts`.
- */
-export function deliveryEvent(
+/** An event of the delivery `deliveryId` that gives the state of the lowest layer of `deliveryV3Record()`. */
+export function deliveryV3LayerEvent(
   seq: number,
-  type: string,
-  payload: Record<string, unknown> = {},
-  unitId?: string,
-  over: Partial<DeliveryEvent> = {},
-): DeliveryEvent {
+  state: "published" | "ready" = "ready",
+  deliveryId = "demo-delivery-3",
+): DeliveryV3Event {
+  const layer = { ...at(at(deliveryV3Record().stacks, 0).layers, 0), state };
   return {
-    $schema: DELIVERY_EVENT_SCHEMA_ID,
-    schemaVersion: DELIVERY_EVENT_SCHEMA_VERSION,
-    delivery_id: "demo-delivery-1",
-    type,
+    contract: "3.0.0",
+    delivery_id: deliveryId,
     seq,
-    ts: "2026-10-16T10:00:00Z",
-    ...(unitId !== undefined && { unit_id: unitId }),
-    payload,
-    ...over,
+    at: "2026-12-15T09:41:00Z",
+    kind: "layer.state",
+    subject: layer.unit,
+    data: { stack: "s1", layer },
   };
 }
 
-/** `deliveryEvent` at the current time, for a test that posts to a running server. */
-export function deliveryEventNow(
-  seq: number,
-  type: string,
-  payload: Record<string, unknown>,
-  unitId?: string,
-): DeliveryEvent {
-  return deliveryEvent(seq, type, payload, unitId, { ts: new Date().toISOString() });
-}
-
-/** The event that raises the decision `decisionId`, with the options `one` and `two`. */
-export function decisionRaised(
-  seq: number,
-  decisionId: string,
-  unitId?: string,
-  over: Partial<DeliveryEvent> = {},
-): DeliveryEvent {
-  const payload = {
-    decision_id: decisionId,
-    question: `Question of ${decisionId}?`,
-    options: ["one", "two"],
-    default: "one",
-  };
-  return deliveryEvent(seq, "decision.raised", payload, unitId, over);
-}
-
-/**
- * A decision of the unit B that its agent took: the second of two options, where
- * the first one is the default.
- */
-export function agentDecision(
-  id: string,
-  overrides: Partial<DeliveryDecision> = {},
-): DeliveryDecision {
+/** A record of major 1, as the kernel before contract 3 left it in a spec folder. */
+export function retiredDeliveryRecord(): Record<string, unknown> {
   return {
-    id,
-    question: `Which layout for ${id}?`,
-    options: ["one file per unit", "one file per stack"],
-    default: "one file per unit",
-    status: "decided",
-    unit_id: "B",
-    raised_at: "2026-10-16T10:00:00Z",
-    author: "agent",
-    chosen: "one file per stack",
-    rationale: `Rationale of ${id}.`,
-    affected_units: ["B", "C"],
-    review: { status: "unreviewed" },
-    decided_at: "2026-10-16T10:00:01Z",
-    ...overrides,
+    $schema: "https://roubo.dev/schema/delivery-record/v1.4.0.json",
+    schemaVersion: "1.4.0",
+    delivery_id: "demo-delivery-1",
+    last_event_seq: 7,
+    lifecycle: { state: "running" },
+    units: [{ id: "A", title: "Unit A", status: "done" }],
   };
 }

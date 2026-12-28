@@ -16,7 +16,6 @@ import express from "express";
 import request from "supertest";
 import type { Bench, PersistedBench, RegisteredProject } from "@roubo/shared";
 import { DEFAULT_PROJECT_SETTINGS } from "@roubo/shared";
-import { DELIVERY_RECORD_SCHEMA_VERSION } from "@roubo/shared/delivery-observation-contract";
 import { makeConfig } from "../test/fixtures.js";
 
 const hoisted = vi.hoisted(() => ({
@@ -99,14 +98,12 @@ vi.mock("./terminal.js", () => ({
 
 vi.mock("./notification.js", () => ({
   createNotification: vi.fn(),
-  dismissByKey: vi.fn(() => false),
   getNotifications: vi.fn(() => []),
 }));
 
 vi.mock("./sse.js", () => ({
   broadcast: vi.fn(),
   broadcastDeliveryFrame: vi.fn(),
-  broadcastBenchDecisionMode: vi.fn(),
   broadcastBenchStatus: vi.fn(),
   broadcastComponentStatusChange: vi.fn(),
   clearComponentStatusForBench: vi.fn(),
@@ -120,6 +117,7 @@ import * as notification from "./notification.js";
 import * as benchManager from "./bench-manager.js";
 import benchesRouter from "../routes/benches.js";
 import deliveryRouter from "../routes/delivery.js";
+import deliveryV3Router from "../routes/delivery-v3.js";
 import deliveryHooksRouter, { deliveryEventBodyParser } from "../routes/delivery-hooks.js";
 import * as sse from "./sse.js";
 import { registerSpecbenchVariantHost } from "../lib/specbench-variant-host.js";
@@ -131,34 +129,18 @@ import {
   type DeliveryLaunchRequest,
 } from "./delivery-session-launcher.js";
 import { hashDeliveryToken } from "./delivery-token-registry.js";
-import {
-  DELIVERY_EVENT_HOOK_PATH,
-  DELIVERY_EVENT_LOG_MAX,
-  DELIVERY_EVENT_SPILL_CHUNK,
-  DELIVERY_EVENT_SPILL_FILE,
-} from "@roubo/shared/delivery-bench";
-import { deliveryAcceptedSeq, forgetDeliveryEventLog } from "./delivery-event-log.js";
+import { DELIVERY_EVENT_HOOK_PATH, DELIVERY_EVENT_LOG_MAX } from "@roubo/shared/delivery-bench";
+import type { DeliveryView } from "@roubo/shared/delivery-v3/view";
+import { _resetV3EventLogsForTest, v3AcceptedSeq } from "./delivery-v3/event-log.js";
+import { _resetRecordServiceForTest } from "./delivery-v3/record-service.js";
 import { git } from "../../shared/test/git.js";
-import { deliveryRecord, deliveryEvent } from "../../shared/test/delivery.js";
+import { deliveryV3LayerEvent, deliveryV3Record } from "../../shared/test/delivery.js";
 import { writeDeliveryRecord } from "../test/delivery-workspace.js";
 import { cleared, lastPersisted } from "../test/benches.js";
 import { expectConsole } from "../../shared/test/console.js";
 
-const fixtureRecord = () => deliveryRecord() as Record<string, unknown>;
-
-// A running delivery of contract 3, with the delivery id of the fixture above.
-const v3Record = (): Record<string, unknown> => ({
-  ...JSON.parse(
-    fs.readFileSync(
-      new URL(
-        "../../shared/delivery-v3/fixtures/delivery-record.running.valid.json",
-        import.meta.url,
-      ),
-      "utf8",
-    ),
-  ),
-  delivery_id: "demo-delivery-1",
-});
+// A running delivery of contract 3.
+const v3Record = () => deliveryV3Record({ delivery_id: "demo-delivery-1" });
 
 let tmp: string;
 let repo: string;
@@ -187,9 +169,14 @@ function commitRecordToProject(record: unknown): void {
   git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "record");
 }
 
-const event = (seq: number, type = "unit.changed"): Record<string, unknown> => ({
-  ...deliveryEvent(seq, type, { status: "running" }, "C"),
-});
+const event = (seq: number) => deliveryV3LayerEvent(seq, "ready", "demo-delivery-1");
+
+// What the Delivery tab of the bench reads.
+async function viewOf(bench: Bench): Promise<DeliveryView> {
+  const read = await request(app).get(`/demo/benches/${bench.id}/delivery/view`);
+  expect(read.status).toBe(200);
+  return read.body as DeliveryView;
+}
 
 // The event endpoint of a bench, as its launch descriptor names it.
 function eventPath(bench: Bench): string {
@@ -247,6 +234,7 @@ beforeEach(() => {
   app.use(express.json());
   app.use("/", benchesRouter);
   app.use("/", deliveryRouter);
+  app.use("/", deliveryV3Router);
   app.use("/api/hooks", deliveryHooksRouter);
   vi.mocked(sse.broadcastDeliveryFrame).mockClear();
 });
@@ -255,7 +243,8 @@ afterEach(() => {
   benchManager.dropProjectBenches("demo");
   unregisterVariantHost("specbench");
   resetDeliveryLaunchExecutor();
-  forgetDeliveryEventLog();
+  _resetV3EventLogsForTest();
+  _resetRecordServiceForTest();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -309,8 +298,8 @@ describe("Launch mode", () => {
     expect(JSON.stringify(bench)).not.toContain(descriptor.token);
 
     // Step 3: one event posted to the descriptor's URL with its token is
-    // accepted, once the session has written the record (last_event_seq 7).
-    writeRecord(bench, fixtureRecord());
+    // accepted, once the session has written the record.
+    writeRecord(bench, v3Record());
     const url = new URL(descriptor.eventUrl);
     const posted = await request(app)
       .post(`${url.pathname}${url.search}`)
@@ -355,7 +344,7 @@ describe("Attach mode", () => {
   it("SB-TC-004: Attach adopts an existing delivery record without launching a session", async () => {
     // Step 1: the record is committed to the project's spec folder, so the
     // bench workspace checks it out; attach answers 201 and launches nothing.
-    commitRecordToProject(fixtureRecord());
+    commitRecordToProject(v3Record());
     const { status, bench } = await createSpecBench("attach");
     expect(fs.existsSync(workspaceRecordPath(bench))).toBe(true);
     expect(status).toBe(201);
@@ -363,23 +352,14 @@ describe("Attach mode", () => {
     expect(launches).toHaveLength(0);
     expect(terminal.createAgentSession).not.toHaveBeenCalled();
 
-    // Step 2: the snapshot reflects the record.
-    const read = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(read.status).toBe(200);
-    expect(Object.keys(read.body.unitsById).sort()).toEqual(["A", "B", "C", "D"]);
-    expect(read.body.stacks).toEqual({ A: ["A", "B", "C"], D: ["D"] });
-    expect(Object.keys(read.body.gatesById).sort()).toEqual(["gate-after-b", "gate-after-c"]);
-    expect(Object.keys(read.body.decisionsById).sort()).toEqual(["decision-1", "decision-2"]);
-    expect(read.body.budget).toEqual({ estimate_usd: 3.2, soft_budget_usd: 5, spent_usd: 0.42 });
-    expect(read.body.lifecycle).toMatchObject({ state: "running", armed: true });
+    // Step 2: the view holds the record.
+    expect(await viewOf(bench)).toMatchObject({ contract: "v3", record: v3Record() });
 
-    // Step 3: resume launches with the resume argument of a record of contract
-    // 3 (one of the old contract starts no session, DCP-TC-093), on a token
+    // Step 3: resume launches with the resume argument of the record, on a token
     // that replaces the one the attach handout gave out.
     const handout = await request(app).post(`/demo/benches/${bench.id}/delivery/attach`).send({});
     expect(handout.status).toBe(201);
     const hashBefore = bench.deliveryTokenHash;
-    writeRecord(bench, v3Record());
     expect(hashBefore).toMatch(/^[0-9a-f]{64}$/);
     const resumed = await request(app).post(`/demo/benches/${bench.id}/delivery/resume`).send({});
     expect(resumed.status).toBe(202);
@@ -393,7 +373,7 @@ describe("Attach mode", () => {
 
   it("the attach handout gives the attached session a token it can post events with, and launches nothing", async () => {
     const { bench } = await createSpecBench("attach");
-    writeRecord(bench, fixtureRecord());
+    writeRecord(bench, v3Record());
     // Nothing is minted until the handout: no one would hold the token.
     expect(bench.deliveryTokenHash).toBeUndefined();
 
@@ -420,11 +400,10 @@ describe("Attach mode", () => {
 
   it("reads the committed record in the workspace and leaves a newer uncommitted checkout record untouched on Clear bench", async () => {
     // A is committed; the checkout then holds B, uncommitted.
-    const committed = fixtureRecord();
+    const committed = v3Record();
     commitRecordToProject(committed);
     const committedText = `${JSON.stringify(committed, null, 2)}\n`;
-    const edited = fixtureRecord();
-    (edited.budget as Record<string, unknown>).estimate_usd = 9.9;
+    const edited = { ...committed, phase: "paused" as const };
     const editedText = `${JSON.stringify(edited, null, 2)}\n`;
     const checkoutRecord = path.join(specFolder, "delivery-observation.json");
     fs.writeFileSync(checkoutRecord, editedText);
@@ -432,9 +411,7 @@ describe("Attach mode", () => {
     const { status, bench } = await createSpecBench("attach");
     expect(status).toBe(201);
     expect(fs.readFileSync(workspaceRecordPath(bench), "utf8")).toBe(committedText);
-    const read = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(read.status).toBe(200);
-    expect(read.body.budget.estimate_usd).toBe(3.2);
+    expect(await viewOf(bench)).toMatchObject({ contract: "v3", record: { phase: "running" } });
 
     benchManager.teardownBench("demo", bench.id, true);
     await cleared("demo", bench.id);
@@ -444,14 +421,13 @@ describe("Attach mode", () => {
   });
 
   it("refuses resume while the record does not conform, and launches nothing", async () => {
-    const record = fixtureRecord();
-    delete record.budget;
     const { bench } = await createSpecBench("attach");
-    writeRecord(bench, record);
+    writeRecord(bench, { ...v3Record(), units: { A: {} } });
 
     const resumed = await request(app).post(`/demo/benches/${bench.id}/delivery/resume`).send({});
     expect(resumed.status).toBe(409);
-    expect(resumed.body).toMatchObject({ code: "DELIVERY_NONCONFORMANT", section: "budget" });
+    expect(resumed.body.code).toBe("DELIVERY_INVALID");
+    expect(resumed.body.error).toMatch(/units/);
     expect(launches).toHaveLength(0);
   });
 });
@@ -459,7 +435,7 @@ describe("Attach mode", () => {
 describe("One delivery session per bench", () => {
   it("answers 409 DELIVERY_SESSION_LIVE to a resume while the launched session still runs", async () => {
     const { bench } = await createSpecBench("launch");
-    writeRecord(bench, fixtureRecord());
+    writeRecord(bench, v3Record());
     expect(launches).toHaveLength(1);
     const token = launches[0].descriptor.token;
     const hashBefore = bench.deliveryTokenHash;
@@ -503,7 +479,7 @@ describe("One delivery session per bench", () => {
     "answers 409 BENCH_UNAVAILABLE to a resume while the bench is %s, and mints nothing",
     async (status) => {
       const { bench } = await createSpecBench("attach");
-      writeRecord(bench, fixtureRecord());
+      writeRecord(bench, v3Record());
       bench.status = status;
 
       const resumed = await request(app).post(`/demo/benches/${bench.id}/delivery/resume`).send({});
@@ -535,57 +511,9 @@ describe("One delivery session per bench", () => {
 });
 
 describe("Record loading", () => {
-  it("SB-TC-015: A record missing a required section gives 409 DELIVERY_NONCONFORMANT naming the section, and conforms again once restored", async () => {
-    // Step 1: remove the budget section and load the bench.
-    const record = fixtureRecord();
-    delete record.budget;
-    const { bench } = await createSpecBench("attach");
-    writeRecord(bench, record);
-
-    // Step 2: the read is a 409 naming the section.
-    const read = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(read.status).toBe(409);
-    expect(read.body.code).toBe("DELIVERY_NONCONFORMANT");
-    expect(read.body.section).toBe("budget");
-    expect(read.body.error).toMatch(/budget/);
-
-    // Step 4: restore the section and read again.
-    writeRecord(bench, fixtureRecord());
-    const restored = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(restored.status).toBe(200);
-    expect(restored.body.budget.estimate_usd).toBe(3.2);
-  });
-
-  it("SB-FR-009: An invalid record is rejected on load with a named error", async () => {
-    // Step 1: units as an object.
-    const record = fixtureRecord();
-    record.units = { A: (record.units as unknown[])[0] };
-    const { bench } = await createSpecBench("attach");
-    writeRecord(bench, record);
-
-    const invalid = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(invalid.status).toBe(409);
-    expect(invalid.body.code).toBe("DELIVERY_INVALID");
-    expect(invalid.body.field).toBe("units");
-    expect(invalid.body.error).toMatch(/units/);
-
-    // Step 2: an unknown contract major version.
-    writeRecord(bench, {
-      ...fixtureRecord(),
-      $schema: "https://roubo.dev/schema/delivery-record/v2.0.0.json",
-      schemaVersion: "2.0.0",
-    });
-    const mismatch = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(mismatch.status).toBe(409);
-    expect(mismatch.body.code).toBe("DELIVERY_VERSION_MISMATCH");
-    expect(mismatch.body.found).toBe("2.0.0");
-    expect(mismatch.body.supported).toBe(DELIVERY_RECORD_SCHEMA_VERSION);
-    expect(mismatch.body.error).toMatch(/2\.0\.0/);
-  });
-
-  it("validates the record again after a restart, and the persisted token still works", async () => {
+  it("keeps the token over a restart", async () => {
     const { bench } = await createSpecBench("launch");
-    writeRecord(bench, fixtureRecord());
+    writeRecord(bench, v3Record());
     const token = launches[0].descriptor.token;
 
     // The restart: the bench comes back from its persisted record only.
@@ -595,21 +523,6 @@ describe("Record loading", () => {
     expect(benchManager.getBench("demo", bench.id)?.deliveryTokenHash).toBe(
       hashDeliveryToken(token),
     );
-
-    const record = fixtureRecord();
-    delete record.lifecycle;
-    writeRecord(bench, record);
-    const read = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(read.status).toBe(409);
-    expect(read.body).toMatchObject({ code: "DELIVERY_NONCONFORMANT", section: "lifecycle" });
-
-    // The token still opens the endpoint, but no seq can be checked against a
-    // record that does not conform, so the event waits for the record.
-    const waiting = await postEvents(bench, token, event(8));
-    expect(waiting.status).toBe(409);
-    expect(waiting.body).toMatchObject({ code: "DELIVERY_NONCONFORMANT", section: "lifecycle" });
-
-    writeRecord(bench, fixtureRecord());
     const posted = await postEvents(bench, token, event(8));
     expect(posted.status).toBe(202);
     expect(posted.body).toEqual({ acceptedSeq: 8 });
@@ -618,37 +531,11 @@ describe("Record loading", () => {
   it("reads the record from the bench workspace, not from the spec folder of the project checkout", async () => {
     const { bench } = await createSpecBench("attach");
     // A record written to the checkout after the workspace exists never reaches it.
-    fs.writeFileSync(
-      path.join(specFolder, "delivery-observation.json"),
-      `${JSON.stringify(fixtureRecord(), null, 2)}\n`,
-    );
-    const missing = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(missing.status).toBe(409);
-    expect(missing.body.code).toBe("DELIVERY_RECORD_MISSING");
+    writeDeliveryRecord(specFolder, v3Record());
+    expect(await viewOf(bench)).toEqual({ contract: "none" });
 
-    writeRecord(bench, fixtureRecord());
-    const read = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(read.status).toBe(200);
-    expect(read.body.budget.estimate_usd).toBe(3.2);
-  });
-
-  it("answers 409 DELIVERY_RECORD_MISSING before the session writes a record", async () => {
-    const { bench } = await createSpecBench("launch");
-    const read = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(read.status).toBe(409);
-    expect(read.body.code).toBe("DELIVERY_RECORD_MISSING");
-  });
-
-  it("answers 404 for a bench that is not a Spec Bench", async () => {
-    const plain = await request(app).post("/demo/benches").send({});
-    expect(plain.status).toBe(201);
-    await benchManager.whenWorkspaceProvisioned("demo", plain.body.id);
-
-    const read = await request(app).get(`/demo/benches/${plain.body.id}/delivery`);
-    expect(read.status).toBe(404);
-    expect(read.body.code).toBe("NOT_SPEC_BENCH");
-    expect((await request(app).get("/demo/benches/99/delivery")).status).toBe(404);
-    expect(launches).toHaveLength(0);
+    writeRecord(bench, v3Record());
+    expect(await viewOf(bench)).toMatchObject({ contract: "v3" });
   });
 });
 
@@ -679,8 +566,7 @@ describe("Launching again without a record", () => {
       undefined,
       expect.objectContaining({ message: expect.stringMatching(/no agent plugin/) }),
     );
-    const read = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(read.body.code).toBe("DELIVERY_RECORD_MISSING");
+    expect(await viewOf(bench)).toEqual({ contract: "none" });
 
     const launched = await request(app).post(`/demo/benches/${bench.id}/delivery/launch`).send({});
     expect(launched.status).toBe(202);
@@ -702,17 +588,15 @@ describe("Launching again without a record", () => {
     expect(live.body).toMatchObject({ code: "DELIVERY_SESSION_LIVE", sessionId: "session-1" });
 
     hoisted.liveSessions.clear();
-    writeRecord(bench, fixtureRecord());
+    writeRecord(bench, v3Record());
     const present = await request(app).post(url).send({});
     expect(present.status).toBe(409);
     expect(present.body.code).toBe("DELIVERY_RECORD_PRESENT");
 
-    const record = fixtureRecord();
-    delete record.budget;
-    writeRecord(bench, record);
-    const nonconformant = await request(app).post(url).send({});
-    expect(nonconformant.status).toBe(409);
-    expect(nonconformant.body).toMatchObject({ code: "DELIVERY_NONCONFORMANT", section: "budget" });
+    writeRecord(bench, { ...v3Record(), units: { A: {} } });
+    const invalid = await request(app).post(url).send({});
+    expect(invalid.status).toBe(409);
+    expect(invalid.body.code).toBe("DELIVERY_INVALID");
 
     const { bench: attached } = await createSpecBench("attach");
     const refused = await request(app)
@@ -748,7 +632,7 @@ describe("Launching again without a record", () => {
     const { bench } = await createSpecBench("launch");
     expect(launches).toHaveLength(1);
     // The session wrote its record in the workspace, then the bench ended in error.
-    writeRecord(bench, fixtureRecord());
+    writeRecord(bench, v3Record());
     hoisted.liveSessions.clear();
     bench.status = "error";
     bench.error = "provisioning failed";
@@ -764,9 +648,7 @@ describe("Launching again without a record", () => {
     expect(fs.existsSync(workspaceRecordPath(live))).toBe(false);
     expect(launches).toHaveLength(2);
     expect(launches[1].descriptor).not.toHaveProperty("resume");
-    const read = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(read.status).toBe(409);
-    expect(read.body.code).toBe("DELIVERY_RECORD_MISSING");
+    expect(await viewOf(bench)).toEqual({ contract: "none" });
   });
 
   it("launches nothing after Cleanup & Retry of an attached bench", async () => {
@@ -783,11 +665,10 @@ describe("Launching again without a record", () => {
 
   it("checks the committed record out again on Cleanup & Retry of an attached bench and leaves a newer uncommitted checkout record untouched", async () => {
     // A is committed; the checkout then holds B, uncommitted.
-    const committed = fixtureRecord();
+    const committed = v3Record();
     commitRecordToProject(committed);
     const committedText = `${JSON.stringify(committed, null, 2)}\n`;
-    const edited = fixtureRecord();
-    (edited.budget as Record<string, unknown>).estimate_usd = 9.9;
+    const edited = { ...committed, phase: "paused" as const };
     const editedText = `${JSON.stringify(edited, null, 2)}\n`;
     const checkoutRecord = path.join(specFolder, "delivery-observation.json");
     fs.writeFileSync(checkoutRecord, editedText);
@@ -805,49 +686,36 @@ describe("Launching again without a record", () => {
     if (!live) throw new Error("bench vanished");
     expect(fs.readFileSync(workspaceRecordPath(live), "utf8")).toBe(committedText);
     expect(fs.readFileSync(checkoutRecord, "utf8")).toBe(editedText);
-    const read = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(read.status).toBe(200);
-    expect(read.body.budget.estimate_usd).toBe(3.2);
+    expect(await viewOf(bench)).toMatchObject({ contract: "v3", record: { phase: "running" } });
     expect(launches).toHaveLength(0);
   });
 });
 
 describe("Event ingest", () => {
   // A launch-mode bench whose session has written the record, and its token.
-  async function benchWithRecord(lastEventSeq = 7): Promise<{ bench: Bench; token: string }> {
+  async function benchWithRecord(): Promise<{ bench: Bench; token: string }> {
     const { bench } = await createSpecBench("launch");
-    writeRecord(bench, { ...fixtureRecord(), last_event_seq: lastEventSeq });
+    writeRecord(bench, v3Record());
     const token = launches.at(-1)?.descriptor.token;
     if (token === undefined) throw new Error("no launch");
     return { bench, token };
   }
 
-  async function snapshotSeq(bench: Bench): Promise<number> {
-    const read = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(read.status).toBe(200);
-    return read.body.seq as number;
-  }
+  const acceptedSeq = (bench: Bench) => v3AcceptedSeq("demo", bench.id);
 
-  function restartServer(bench: Bench): void {
-    hoisted.persisted = [state.toPersistedBench(bench)];
-    benchManager.dropProjectBenches("demo");
-    forgetDeliveryEventLog();
-    benchManager.initialize();
-  }
-
-  it("SB-TC-012: Events are accepted only with the bench's token and in sequence", async () => {
+  it("SB-TC-012: Events are accepted only with the bench's token, and a repeat changes nothing", async () => {
     const { bench, token } = await benchWithRecord();
     const { token: otherToken } = await benchWithRecord();
 
     // Step 1: no bearer token, and nothing is applied.
     const bare = await postEvents(bench, undefined, [event(8)]);
     expect(bare.status).toBe(401);
-    expect(await snapshotSeq(bench)).toBe(7);
+    expect(acceptedSeq(bench)).toBe(0);
 
     // Step 2: the token of another bench.
     const other = await postEvents(bench, otherToken, [event(8)]);
     expect(other.status).toBe(401);
-    expect(await snapshotSeq(bench)).toBe(7);
+    expect(acceptedSeq(bench)).toBe(0);
     expect(sse.broadcastDeliveryFrame).not.toHaveBeenCalled();
 
     // Step 3: a valid batch with the right token.
@@ -855,167 +723,35 @@ describe("Event ingest", () => {
     const accepted = await postEvents(bench, token, batch);
     expect(accepted.status).toBe(202);
     expect(accepted.body).toEqual({ acceptedSeq: 9 });
-    expect(await snapshotSeq(bench)).toBe(9);
 
     // Step 4: the same batch again.
     const replay = await postEvents(bench, token, batch);
-    expect(replay.status).toBe(400);
-    expect(replay.body).toMatchObject({ code: "STALE_SEQ", field: "seq", acceptedSeq: 9 });
-    expect(replay.body.error).toMatch(/seq/);
-    expect(await snapshotSeq(bench)).toBe(9);
-  });
-
-  it("SB-TC-099: A malformed decision-mode event is rejected with a 400 that names the field", async () => {
-    const { bench, token } = await benchWithRecord();
-    // A second bench, for a token that is valid but is not this bench's: the
-    // events route must refuse a real token of another bench, not only a
-    // made-up one.
-    const { token: otherToken } = await benchWithRecord();
-
-    // Step 1: a review.outcome with no decision id.
-    const noDecision = await postEvents(bench, token, {
-      ...event(8, "review.outcome"),
-      payload: { status: "accepted", reviewer: "Ada", summary: "Strict is right." },
-    });
-    expect(noDecision.status).toBe(400);
-    expect(noDecision.body).toMatchObject({ code: "INVALID_EVENT", field: "payload.decision_id" });
-    expect(noDecision.body.error).toMatch(/decision_id/);
-    expect(await snapshotSeq(bench)).toBe(7);
-
-    // Step 2: a gate.provisional with a mark outside met and not_met.
-    const badMark = await postEvents(bench, token, {
-      ...event(8, "gate.provisional"),
-      payload: {
-        gate_id: "gate-after-b",
-        cases: [{ case: "DEMO-TC-001", mark: "passed", evidence: "" }],
-      },
-    });
-    expect(badMark.status).toBe(400);
-    expect(badMark.body).toMatchObject({ code: "INVALID_EVENT", field: "payload.cases.0.mark" });
-    expect(badMark.body.error).toMatch(/mark/);
-    expect(await snapshotSeq(bench)).toBe(7);
-
-    // Step 3: a well-formed decision.decided with another bench's token.
-    const decided = {
-      ...event(8, "decision.decided"),
-      payload: {
-        decision_id: "decision-9",
-        chosen: "one file per unit",
-        author: "agent",
-        rationale: "The default keeps the cache small.",
-        affected_units: ["B"],
-      },
-    };
-    const wrongToken = await postEvents(bench, otherToken, decided);
-    expect(wrongToken.status).toBe(401);
-    expect(await snapshotSeq(bench)).toBe(7);
-    expect(sse.broadcastDeliveryFrame).not.toHaveBeenCalled();
-
-    // The same event with the bench's own token is accepted, so the 401 is the
-    // token's and not the event's.
-    const ownToken = await postEvents(bench, token, decided);
-    expect(ownToken.status).toBe(202);
-    expect(await snapshotSeq(bench)).toBe(8);
+    expect(replay.status).toBe(202);
+    expect(replay.body).toEqual({ acceptedSeq: 9 });
   });
 
   it("SB-TC-013: A malformed event is rejected with a 400 that names the field", async () => {
     const { bench, token } = await benchWithRecord();
 
-    // Step 1: no type.
-    const untyped = event(8);
-    delete untyped.type;
-    const noType = await postEvents(bench, token, untyped);
-    expect(noType.status).toBe(400);
-    expect(noType.body).toMatchObject({ code: "INVALID_EVENT", field: "type", index: 0 });
-    expect(noType.body.error).toMatch(/type/);
+    // Step 1: no kind.
+    const noKind = await postEvents(bench, token, { ...event(8), kind: undefined });
+    expect(noKind.status).toBe(400);
+    expect(noKind.body).toMatchObject({ code: "INVALID_EVENT", index: 0 });
+    expect(noKind.body.error).toMatch(/kind/);
 
     // Step 2: seq as a string.
     const stringSeq = await postEvents(bench, token, { ...event(8), seq: "8" });
     expect(stringSeq.status).toBe(400);
     expect(stringSeq.body).toMatchObject({ code: "INVALID_EVENT", field: "seq" });
-    expect(stringSeq.body.error).toMatch(/seq/);
 
     // Step 3: the third event of a batch is malformed; the whole batch goes.
-    const third = await postEvents(bench, token, [event(8), event(9), { ...event(10), ts: 5 }]);
+    const third = await postEvents(bench, token, [event(8), event(9), { ...event(10), at: 5 }]);
     expect(third.status).toBe(400);
-    expect(third.body).toMatchObject({ code: "INVALID_EVENT", field: "ts", index: 2 });
-    expect(await snapshotSeq(bench)).toBe(7);
+    expect(third.body).toMatchObject({ code: "INVALID_EVENT", field: "at", index: 2 });
+    expect(acceptedSeq(bench)).toBe(0);
     expect(sse.broadcastDeliveryFrame).not.toHaveBeenCalled();
     const next = await postEvents(bench, token, event(8));
     expect(next.body).toEqual({ acceptedSeq: 8 });
-  });
-
-  it("SB-TC-014: Bench load validates the record, seeds the accepted sequence and drops old events", async () => {
-    // Step 1: the record says 40.
-    const { bench, token } = await benchWithRecord(40);
-    expect(await snapshotSeq(bench)).toBe(40);
-
-    // Step 2: 38 and 39 are dropped, 41 is accepted.
-    const posted = await postEvents(bench, token, [event(38), event(39), event(41)]);
-    expect(posted.status).toBe(202);
-    expect(posted.body).toEqual({ acceptedSeq: 41 });
-    expect(await snapshotSeq(bench)).toBe(41);
-
-    // Step 3: after a restart the snapshot is rebuilt from the record, and the
-    // accepted seq is seeded from it again.
-    restartServer(bench);
-    const live = benchManager.getBench("demo", bench.id);
-    if (!live) throw new Error("bench vanished");
-    expect(await snapshotSeq(live)).toBeGreaterThanOrEqual(40);
-    const stale = await postEvents(live, token, [event(39), event(40)]);
-    expect(stale.status).toBe(400);
-    expect(stale.body.code).toBe("STALE_SEQ");
-    const again = await postEvents(live, token, event(41));
-    expect(again.body).toEqual({ acceptedSeq: 41 });
-  });
-
-  it("folds the accepted events over the record in GET /delivery", async () => {
-    const { bench, token } = await benchWithRecord();
-    await postEvents(bench, token, event(8));
-
-    const res = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(res.status).toBe(200);
-    expect(res.body.seq).toBe(8);
-    expect(res.body.unitsById.C.status).toBe("running");
-  });
-
-  it("SB-TC-047: a unit.changed that jams B raises the delivery-jam notification keyed by B, and one that resumes B dismisses it", async () => {
-    const { bench, token } = await benchWithRecord();
-    vi.mocked(notification.dismissByKey).mockClear();
-
-    // Step 1: B is jammed. The notification comes from the event type alone.
-    const jammed = await postEvents(bench, token, {
-      ...event(8),
-      unit_id: "B",
-      payload: { status: "jammed" },
-    });
-    expect(jammed.status).toBe(202);
-    const jamCalls = vi
-      .mocked(notification.createNotification)
-      .mock.calls.filter(([, type]) => type === "delivery-jam");
-    expect(jamCalls).toHaveLength(1);
-    const [target, , source, metadata, , , dedupeKey] = jamCalls[0];
-    expect(target.id).toBe(bench.id);
-    expect(source).toBeUndefined();
-    expect(metadata).toEqual({ unitId: "B", status: "jammed" });
-    expect(dedupeKey).toBe("B");
-    const read = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(read.body.jams).toEqual(["B"]);
-
-    // Step 2: B moves on, and its notification is dismissed.
-    const resumed = await postEvents(bench, token, {
-      ...event(9),
-      unit_id: "B",
-      payload: { status: "running" },
-    });
-    expect(resumed.status).toBe(202);
-    expect(notification.dismissByKey).toHaveBeenCalledWith(
-      expect.objectContaining({ id: bench.id }),
-      "delivery-jam",
-      "B",
-    );
-    const after = await request(app).get(`/demo/benches/${bench.id}/delivery`);
-    expect(after.body.jams).toEqual([]);
   });
 
   it("broadcasts a delivery frame with the accepted seq for each accepted batch", async () => {
@@ -1028,20 +764,25 @@ describe("Event ingest", () => {
     ]);
   });
 
-  it("refuses an event that skips a seq, or names another delivery, and applies nothing", async () => {
+  it("refuses a batch with no event, and an event of the retired contract", async () => {
     const { bench, token } = await benchWithRecord();
-    const gap = await postEvents(bench, token, [event(8), event(10)]);
-    expect(gap.status).toBe(400);
-    expect(gap.body).toMatchObject({ code: "SEQ_GAP", field: "seq", expected: 9, got: 10 });
-
-    const foreign = await postEvents(bench, token, { ...event(8), delivery_id: "another" });
-    expect(foreign.status).toBe(400);
-    expect(foreign.body).toMatchObject({ code: "INVALID_EVENT", field: "delivery_id" });
-
     const empty = await postEvents(bench, token, []);
     expect(empty.status).toBe(400);
     expect(empty.body.code).toBe("INVALID_EVENT");
-    expect(await snapshotSeq(bench)).toBe(7);
+
+    const retired = await postEvents(bench, token, {
+      $schema: "https://roubo.dev/schema/delivery-event/v2.2.0.json",
+      schemaVersion: "2.2.0",
+      delivery_id: "demo-delivery-1",
+      type: "unit.changed",
+      seq: 8,
+      ts: "2026-10-16T10:00:00Z",
+      unit_id: "A",
+      payload: { status: "running" },
+    });
+    expect(retired.status).toBe(400);
+    expect(retired.body.code).toBe("INVALID_EVENT");
+    expect(acceptedSeq(bench)).toBe(0);
   });
 
   it("takes a batch only in an events wrapper, and refuses a bare array or a non-array events", async () => {
@@ -1056,7 +797,7 @@ describe("Event ingest", () => {
     const notArray = await postEvents(bench, token, { events: event(8) });
     expect(notArray.status).toBe(400);
     expect(notArray.body).toMatchObject({ code: "INVALID_EVENT", field: "events" });
-    expect(await snapshotSeq(bench)).toBe(7);
+    expect(acceptedSeq(bench)).toBe(0);
 
     const wrapped = await postEvents(bench, token, { events: [event(8), event(9)] });
     expect(wrapped.status).toBe(202);
@@ -1077,112 +818,6 @@ describe("Event ingest", () => {
     expect(bare.status).toBe(401);
   });
 
-  it("starts the sequence at 1 while the bench has no record yet", async () => {
-    const { bench } = await createSpecBench("launch");
-    const token = launches[0].descriptor.token;
-    const early = await postEvents(bench, token, event(8));
-    expect(early.body).toMatchObject({ code: "SEQ_GAP", expected: 1 });
-    const first = await postEvents(bench, token, [event(1), event(2)]);
-    expect(first.body).toEqual({ acceptedSeq: 2 });
-  });
-
-  // The spill file: beside the record in the bench workspace.
-  function spillPath(bench: Bench): string {
-    return path.join(path.dirname(workspaceRecordPath(bench)), DELIVERY_EVENT_SPILL_FILE);
-  }
-
-  function spilledSeqs(bench: Bench): number[] {
-    return fs
-      .readFileSync(spillPath(bench), "utf8")
-      .split("\n")
-      .filter((line) => line.length > 0)
-      .map((line) => (JSON.parse(line) as { seq: number }).seq);
-  }
-
-  // Posts the events from..to in batches of 100.
-  async function postRange(bench: Bench, token: string, from: number, to: number): Promise<void> {
-    for (let start = from; start <= to; start += 100) {
-      const batch = Array.from({ length: Math.min(100, to - start + 1) }, (_, i) =>
-        event(start + i),
-      );
-      const res = await postEvents(bench, token, batch);
-      expect(res.status).toBe(202);
-    }
-  }
-
-  it(`moves the oldest ${DELIVERY_EVENT_SPILL_CHUNK} events to the spill file when the log holds ${DELIVERY_EVENT_LOG_MAX}, and accepts the batch`, async () => {
-    const { bench, token } = await benchWithRecord(0);
-    await postRange(bench, token, 1, DELIVERY_EVENT_LOG_MAX);
-    expect(fs.existsSync(spillPath(bench))).toBe(false);
-
-    const next = await postEvents(bench, token, event(DELIVERY_EVENT_LOG_MAX + 1));
-    expect(next.status).toBe(202);
-    expect(next.headers["retry-after"]).toBeUndefined();
-    expect(next.body).toEqual({ acceptedSeq: DELIVERY_EVENT_LOG_MAX + 1 });
-    expect(spilledSeqs(bench)).toEqual(
-      Array.from({ length: DELIVERY_EVENT_SPILL_CHUNK }, (_, i) => i + 1),
-    );
-    // The file is in the workspace only, never in the project checkout.
-    expect(fs.existsSync(path.join(specFolder, DELIVERY_EVENT_SPILL_FILE))).toBe(false);
-
-    // The snapshot folds the spilled events and the ones in memory in seq
-    // order: a hole at any seq would stop the fold short of the last one.
-    expect(await snapshotSeq(bench)).toBe(DELIVERY_EVENT_LOG_MAX + 1);
-
-    // A full batch on top of a full log moves every event in memory out.
-    const fullBatch = Array.from({ length: DELIVERY_EVENT_LOG_MAX }, (_, i) =>
-      event(DELIVERY_EVENT_LOG_MAX + 2 + i),
-    );
-    // Under the production body parsers, so a full batch fits.
-    const big = await request(productionBodyLimitApp())
-      .post(eventPath(bench))
-      .set("Authorization", `Bearer ${token}`)
-      .send({ events: fullBatch });
-    expect(big.status).toBe(202);
-    expect(spilledSeqs(bench)).toEqual(
-      Array.from({ length: DELIVERY_EVENT_LOG_MAX + 1 }, (_, i) => i + 1),
-    );
-    expect(await snapshotSeq(bench)).toBe(2 * DELIVERY_EVENT_LOG_MAX + 1);
-
-    // Once the record carries the spilled events, the read skips them.
-    writeRecord(bench, { ...fixtureRecord(), last_event_seq: 500 });
-    expect(await snapshotSeq(bench)).toBe(2 * DELIVERY_EVENT_LOG_MAX + 1);
-  });
-
-  it("reads the spilled events again after a server restart", async () => {
-    const { bench, token } = await benchWithRecord(0);
-    await postRange(bench, token, 1, DELIVERY_EVENT_LOG_MAX + 1);
-    restartServer(bench);
-    const live = benchManager.getBench("demo", bench.id);
-    if (!live) throw new Error("bench vanished");
-    // Memory is gone; the spill file still carries 1..500 above the record.
-    expect(await snapshotSeq(live)).toBe(DELIVERY_EVENT_SPILL_CHUNK);
-  });
-
-  it("answers a 5xx and applies nothing when the spill file cannot be written", async () => {
-    const { bench, token } = await benchWithRecord(0);
-    await postRange(bench, token, 1, DELIVERY_EVENT_LOG_MAX);
-    vi.mocked(sse.broadcastDeliveryFrame).mockClear();
-    // A folder in the spill file's place makes the append fail.
-    fs.mkdirSync(spillPath(bench));
-
-    const refused = await postEvents(bench, token, event(DELIVERY_EVENT_LOG_MAX + 1));
-    expect(refused.status).toBeGreaterThanOrEqual(500);
-    expect(refused.body).toMatchObject({
-      code: "EVENT_LOG_SPILL_FAILED",
-      acceptedSeq: DELIVERY_EVENT_LOG_MAX,
-    });
-    expect(deliveryAcceptedSeq("demo", bench.id)).toBe(DELIVERY_EVENT_LOG_MAX);
-    expect(sse.broadcastDeliveryFrame).not.toHaveBeenCalled();
-
-    fs.rmdirSync(spillPath(bench));
-    expect(await snapshotSeq(bench)).toBe(DELIVERY_EVENT_LOG_MAX);
-    const retried = await postEvents(bench, token, event(DELIVERY_EVENT_LOG_MAX + 1));
-    expect(retried.status).toBe(202);
-    expect(spilledSeqs(bench)).toHaveLength(DELIVERY_EVENT_SPILL_CHUNK);
-    expect(await snapshotSeq(bench)).toBe(DELIVERY_EVENT_LOG_MAX + 1);
-  });
-
   // The body parsers as server/index.ts mounts them: the event route's own
   // parser first, then the global 210 KB one every other route reads with.
   function productionBodyLimitApp(withEventParser = true): express.Express {
@@ -1193,16 +828,11 @@ describe("Event ingest", () => {
     return prod;
   }
 
-  // A realistic envelope: a unit's status change with its title.
-  function fullBatch(): Record<string, unknown>[] {
-    return Array.from({ length: DELIVERY_EVENT_LOG_MAX }, (_, i) => ({
-      ...event(i + 1),
-      payload: { status: "running", title: "Token-gated event ingest" },
-    }));
-  }
+  // The largest batch that one post may carry.
+  const fullBatch = () => Array.from({ length: DELIVERY_EVENT_LOG_MAX }, (_, i) => event(i + 1));
 
-  it(`accepts a batch of ${DELIVERY_EVENT_LOG_MAX} events in sequence under the production body limit`, async () => {
-    const { bench, token } = await benchWithRecord(0);
+  it(`accepts a batch of ${DELIVERY_EVENT_LOG_MAX} events under the production body limit`, async () => {
+    const { bench, token } = await benchWithRecord();
     const batch = fullBatch();
     // The batch is over the global limit, so the route's own parser is what
     // lets it through.
@@ -1213,7 +843,7 @@ describe("Event ingest", () => {
       .set("Authorization", `Bearer ${token}`)
       .send({ events: batch });
     expect(globalOnly.status).toBe(413);
-    expect(await snapshotSeq(bench)).toBe(0);
+    expect(acceptedSeq(bench)).toBe(0);
 
     const accepted = await request(productionBodyLimitApp())
       .post(eventPath(bench))
@@ -1221,29 +851,27 @@ describe("Event ingest", () => {
       .send({ events: batch });
     expect(accepted.status).toBe(202);
     expect(accepted.body).toEqual({ acceptedSeq: DELIVERY_EVENT_LOG_MAX });
-    expect(await snapshotSeq(bench)).toBe(DELIVERY_EVENT_LOG_MAX);
   });
 
   it("answers a JSON 413 for an event body over the route's limit, and applies nothing", async () => {
     const { bench, token } = await benchWithRecord();
-    const huge = { ...event(8), payload: { status: "running", blob: "x".repeat(3 * 1024 * 1024) } };
+    const huge = { ...event(8), blob: "x".repeat(3 * 1024 * 1024) };
     const res = await request(productionBodyLimitApp())
       .post(eventPath(bench))
       .set("Authorization", `Bearer ${token}`)
       .send(huge);
     expect(res.status).toBe(413);
     expect(res.body).toMatchObject({ code: "PAYLOAD_TOO_LARGE" });
-    expect(await snapshotSeq(bench)).toBe(7);
+    expect(acceptedSeq(bench)).toBe(0);
   });
 
-  it("drops the bench's events, the spill file included, when the bench is cleared", async () => {
-    const { bench, token } = await benchWithRecord(0);
-    await postRange(bench, token, 1, DELIVERY_EVENT_LOG_MAX + 1);
-    expect(fs.existsSync(spillPath(bench))).toBe(true);
+  it("drops the bench's events when the bench is cleared", async () => {
+    const { bench, token } = await benchWithRecord();
+    await postEvents(bench, token, event(8));
+    expect(acceptedSeq(bench)).toBe(8);
     benchManager.teardownBench("demo", bench.id, true);
     await cleared("demo", bench.id);
-    expect(deliveryAcceptedSeq("demo", bench.id)).toBeUndefined();
-    expect(fs.existsSync(spillPath(bench))).toBe(false);
+    expect(acceptedSeq(bench)).toBe(0);
   });
 });
 

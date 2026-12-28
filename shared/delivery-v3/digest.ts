@@ -3,7 +3,7 @@
 // event log of the bench (GET .../delivery/v3/digest). The body of the route
 // and the model of the digest of the `digest` screen.
 //
-// As the digest of the old contract, the bench keeps the seq that the operator
+// The bench keeps the seq that the operator
 // last viewed (`deliveryLastViewedSeq`) and the delivery of that view
 // (`deliveryLastViewedDeliveryId`). The digest lists each thing that an event
 // above that seq names, once, with the kinds of those events in seq order:

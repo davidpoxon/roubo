@@ -30,8 +30,7 @@
 // never. A read removes nothing: a control leaves the store only when the
 // `controls.handled_seq` of the record of its delivery has reached it.
 //
-// The held read is the one of the old outbox (see delivery-control-outbox.ts):
-// one per bench, ended by a write here, by a new token, or at shutdown.
+// The held read (see delivery-control-wait.ts): one per bench, ended by a write here, by a new token, or at shutdown.
 import type { Bench, DeliveryV3ControlStore } from "@roubo/shared";
 import {
   controlContractOf,
@@ -42,7 +41,7 @@ import {
   type V3Validation,
 } from "@roubo/shared/delivery-v3/contract";
 import { DELIVERY_V3_HISTORY_MAX } from "@roubo/shared/delivery-v3/view";
-import { releaseDeliveryControlWaiter } from "../delivery-control-outbox.js";
+import { releaseDeliveryControlWaiter } from "../delivery-control-wait.js";
 import * as stateService from "../state.js";
 
 /** What the store reads of a record: its contract, its delivery and the controls it handled. */

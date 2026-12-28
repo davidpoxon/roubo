@@ -28,7 +28,7 @@
 //        400 INVALID_BODY + field `seq`: given and not a non-negative integer
 //        409 and 404 as GET /v3/digest
 //
-// The bench keeps one last view for both contracts. The delivery id that goes
+// The bench keeps one last view. The delivery id that goes
 // with it keeps a view of one delivery from counting for another.
 import { Router, type Response } from "express";
 import rateLimit from "express-rate-limit";

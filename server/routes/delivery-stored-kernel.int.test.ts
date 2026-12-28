@@ -1,10 +1,11 @@
 // The kernel that a set-up of an earlier version chose has no meaning now: a
-// state file that holds one loads, and a client that still sends one gets its
-// bench. The state file, the benches, git and the launcher are the real ones.
+// state file that holds one loads without it, and a client that still sends one
+// gets its bench. The state file, the benches, git and the launcher are the real ones.
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import type { PersistedBench } from "@roubo/shared";
 import { git } from "../../shared/test/git.js";
 import { registerSpecbenchVariantHost } from "../lib/specbench-variant-host.js";
 import * as benchManager from "../services/bench-manager.js";
@@ -71,11 +72,18 @@ it("DCP-TC-090 ignores a stored kernel choice, and the kernel of a set-up reques
       deliveryBindMode: "launch",
       focusedSpecPath: path.join(live.dir, "repo", SPEC),
       workspacePath,
-      deliveryKernel,
+      ...({ deliveryKernel } as Partial<PersistedBench>),
     });
   }
   const listed = await request(app).get("/demo/benches").expect(200);
   expect(listed.body.map((bench: { id: number }) => bench.id)).toEqual([1, 2]);
+
+  // No bench has the field after the load, in memory or in the state file.
+  for (const id of [1, 2]) {
+    const loaded = live.reload("demo", id);
+    expect(loaded).not.toHaveProperty("deliveryKernel");
+    expect(state.toPersistedBench(loaded)).not.toHaveProperty("deliveryKernel");
+  }
 
   // Step 2: launch the delivery of each bench.
   for (const id of [1, 2]) {
@@ -100,4 +108,27 @@ it("DCP-TC-090 ignores a stored kernel choice, and the kernel of a set-up reques
   expect(launches.requests).toHaveLength(3);
   expect(lastPrompt()).toMatch(PROMPT);
   expect(live.persisted("demo", created.body.id)).not.toHaveProperty("deliveryKernel");
+});
+
+it("drops each field that an earlier version stored for the retired delivery contract", () => {
+  const retired = {
+    gatePin: { path: "/tmp/bench-1-pin", commit: "abc" },
+    deliveryControlQueue: [],
+    deliveryControlSeq: 3,
+    deliverySitting: { gateId: "WU-1" },
+    deliveryFirstSeenBlocking: {},
+    deliveryFirstSeenBlockingClass: {},
+    deliveryCrossCheckMemory: {},
+  };
+  live.addBench({
+    id: 1,
+    projectId: "demo",
+    variant: "specbench",
+    workspacePath: path.join(live.dir, "bench-1"),
+    ...(retired as Partial<PersistedBench>),
+  });
+
+  const stored = state.loadState().benches.find((bench) => bench.id === 1);
+  expect(stored).toMatchObject({ projectId: "demo", variant: "specbench" });
+  expect(Object.keys(stored ?? {}).filter((key) => key in retired)).toEqual([]);
 });

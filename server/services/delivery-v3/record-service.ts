@@ -11,11 +11,10 @@
 // can find it half written. A record that cannot be read (it is not JSON,
 // names no version, fails the v3 type, or its stat or read fails for another
 // cause than a missing file) then keeps the last good view of the
-// bench, a v3 view or the old one, and the next poll reads the file again.
-// Once the record has stayed unreadable for READ_ERROR_GRACE_MS, the view is
-// the read error. A record of another contract (the old one, or a major Roubo
-// does not read) changes the reader at once: the view shows nothing of the
-// earlier delivery. A record path that is unsafe, such as a symlink out of the
+// bench, and the next poll reads the file again. Once the record has stayed
+// unreadable for READ_ERROR_GRACE_MS, the view is the read error. A record of
+// another major changes the view at once: it shows nothing of the earlier
+// delivery. A record path that is unsafe, such as a symlink out of the
 // spec folder, gives the read error at once, with no grace.
 //
 // The watch. A record can change with no event (a beat of the host moves
@@ -64,7 +63,6 @@ export const WATCH_IDLE_MS = 15_000;
 // record applies.
 type RecordRead =
   | { kind: "none" }
-  | { kind: "old" }
   | { kind: "unknown"; found: string }
   // `unsafe`: the path is unsafe, and no last good view stays.
   | { kind: "unreadable"; error: DeliveryViewError; unsafe?: true }
@@ -78,10 +76,8 @@ interface BenchRecordState {
   // The stat of the file at the last read, or "none" when it was missing.
   signature: string | undefined;
   read: RecordRead | undefined;
-  // The last v3 record that could be read, whether the last record that
-  // could be read was of the old contract, and when the reads began to fail.
+  // The last v3 record that could be read, and when the reads began to fail.
   lastGood: DeliveryV3Record | undefined;
-  lastOld: boolean;
   failingSince: number | undefined;
   // The view kind the clients were last told of: a change sends a frame.
   told: string | undefined;
@@ -116,7 +112,6 @@ function stateOf(bench: Pick<Bench, "projectId" | "id">): BenchRecordState {
       signature: undefined,
       read: undefined,
       lastGood: undefined,
-      lastOld: false,
       failingSince: undefined,
       told: undefined,
       readAt: 0,
@@ -157,8 +152,8 @@ export function readDeliveryRecordText(text: string): RecordRead {
   }
   const selection = selectDeliveryReader(raw);
   switch (selection.reader) {
-    case "old":
-      return { kind: "old" };
+    case "none":
+      return { kind: "none" };
     case "unknown":
       return { kind: "unknown", found: selection.found };
     case "invalid":
@@ -242,11 +237,6 @@ function settle(state: BenchRecordState, read: RecordRead, now: number): void {
   state.read = read;
   if (read.kind === "v3") {
     state.lastGood = read.record;
-    state.lastOld = false;
-    state.failingSince = undefined;
-  } else if (read.kind === "old") {
-    state.lastGood = undefined;
-    state.lastOld = true;
     state.failingSince = undefined;
   } else if (read.kind === "unreadable" && read.unsafe !== true) {
     state.failingSince ??= now;
@@ -254,7 +244,6 @@ function settle(state: BenchRecordState, read: RecordRead, now: number): void {
     // No record, a major Roubo does not read, or an unsafe path: nothing of
     // the earlier delivery stays.
     state.lastGood = undefined;
-    state.lastOld = false;
     state.failingSince = undefined;
   }
 }
@@ -279,17 +268,18 @@ function viewOf(
   switch (read.kind) {
     case "none":
       return { contract: "none" };
-    case "old":
-      return { contract: "old" };
     case "unknown":
       return { contract: "unknown", found: read.found, supported: [...DELIVERY_READ_MAJORS] };
     case "v3":
       return v3View(read.record, bench, now);
     case "unreadable": {
       const failingFor = now - (state.failingSince ?? now);
-      if (read.unsafe !== true && failingFor < READ_ERROR_GRACE_MS) {
-        if (state.lastGood !== undefined) return v3View(state.lastGood, bench, now);
-        if (state.lastOld) return { contract: "old" };
+      if (
+        read.unsafe !== true &&
+        failingFor < READ_ERROR_GRACE_MS &&
+        state.lastGood !== undefined
+      ) {
+        return v3View(state.lastGood, bench, now);
       }
       return { contract: "invalid", error: read.error };
     }

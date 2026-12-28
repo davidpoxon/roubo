@@ -24,8 +24,8 @@ interface NotesRailProps {
   benchId: number;
   caseId: string;
   notes: Note[];
-  // Shows the notes without the add-note form. A read-only TestBench, or a
-  // gate sitting that is not open yet, cannot append a note.
+  // Shows the notes without the add-note form. A read-only TestBench cannot
+  // append a note.
   readOnly?: boolean;
 }
 

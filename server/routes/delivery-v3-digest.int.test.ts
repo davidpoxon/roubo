@@ -5,7 +5,6 @@
 // The server runs for real, with its state file.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import express from "express";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -17,12 +16,10 @@ import { _resetRecordServiceForTest } from "../services/delivery-v3/record-servi
 import { _resetV3EventLogsForTest, ingestV3Events } from "../services/delivery-v3/event-log.js";
 import deliveryV3DigestRouter from "./delivery-v3-digest.js";
 import { at } from "../../shared/test/items.js";
-import { deliveryV3Record as v3Record } from "../../shared/test/delivery.js";
+import { deliveryV3Record as v3Record, retiredDeliveryRecord } from "../../shared/test/delivery.js";
 import { writeDeliveryRecord } from "../test/delivery-workspace.js";
 import { useLiveProjects } from "../test/live-projects.js";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const OLD_RECORD = path.resolve(here, "../../shared/__fixtures__/delivery-record.json");
 const BASE = "/api/projects/demo/benches/1/delivery/v3";
 
 const live = useLiveProjects();
@@ -262,10 +259,10 @@ describe("DCB-TC-017: GET /v3/digest lists what changed since the last visit", (
   });
 
   it("answers 409 for a bench whose view is not v3, and 404 for a bench that is not a Spec Bench", async () => {
-    writeDeliveryRecord(specFolder, JSON.parse(fs.readFileSync(OLD_RECORD, "utf8")));
+    writeDeliveryRecord(specFolder, retiredDeliveryRecord());
     const read = await request(app).get(`${BASE}/digest`);
     expect(read.status).toBe(409);
-    expect(read.body).toMatchObject({ code: "NOT_V3_DELIVERY", contract: "old" });
+    expect(read.body).toMatchObject({ code: "NOT_V3_DELIVERY", contract: "none" });
     const seen = await request(app).post(`${BASE}/digest/seen`).send({});
     expect(seen.status).toBe(409);
     bench.variant = undefined;

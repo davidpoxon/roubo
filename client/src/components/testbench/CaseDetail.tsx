@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button, Input, Label, TextField, ToggleButton } from "react-aria-components";
 import { X, ArrowRight, StickyNote, ChevronDown, Bot, Archive } from "lucide-react";
 import type { Case, CaseResult } from "@roubo/shared/testbench-contracts";
@@ -75,14 +75,9 @@ interface CaseDetailProps {
   onArchived?: (caseId: string) => void;
   // Disables every write on the case: the status control and the observation
   // marks are disabled, and the add-note form and the lifecycle actions are not
-  // shown. A gate sitting shows its cases before it opens, and nothing is
-  // written until then. A read-only TestBench (a Spec Bench outside a sitting)
-  // sets it too, because the server refuses those writes.
+  // shown. A read-only TestBench (that of a Spec Bench) sets it, because the
+  // server refuses those writes.
   marksDisabled?: boolean;
-  // Rendered under the case's heading, before its preconditions and steps: a
-  // gate sitting puts the case's Stage control here, since staging comes
-  // before the steps.
-  beforeSteps?: ReactNode;
   // True when the case's recorded result was judged against an earlier version
   // of the case (#1696): the header then carries a Stale label.
   stale?: boolean;
@@ -110,7 +105,6 @@ export default function CaseDetail({
   onMarked,
   onArchived,
   marksDisabled = false,
-  beforeSteps,
   stale = false,
 }: CaseDetailProps) {
   const markObservation = useMarkObservation();
@@ -251,8 +245,6 @@ export default function CaseDetail({
             </span>
             <span>observations marked</span>
           </div>
-
-          {beforeSteps !== undefined && <div className="mt-4">{beforeSteps}</div>}
 
           {testCase.preconditions && testCase.preconditions.length > 0 && (
             <>

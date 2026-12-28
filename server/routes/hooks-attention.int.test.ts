@@ -7,12 +7,11 @@
 import { openAgentSession, useLiveTerminal } from "../test/live-terminal.js";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Bench } from "@roubo/shared";
 import type { NotificationWiring } from "@roubo/shared/agent-launch-descriptor-schema";
-import { deliveryV3Record as v3Record } from "../../shared/test/delivery.js";
+import { deliveryV3Record as v3Record, retiredDeliveryRecord } from "../../shared/test/delivery.js";
 import router from "./hooks.js";
 import {
   _resetRecordServiceForTest,
@@ -30,9 +29,6 @@ import {
 } from "../test/live-agents.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { createMockWs } from "../test/terminal.js";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const OLD_RECORD = path.resolve(here, "../../shared/__fixtures__/delivery-record.json");
 
 const live = useLiveProjects();
 const agent = useScriptedAgent({ id: "acme-agent", name: "Acme" });
@@ -153,8 +149,8 @@ describe("DCB-TC-102 keep the alerts of today", () => {
     expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
   });
 
-  it("dcb_tc_102 an idle notification for the session of an old delivery raises the alert of today", async () => {
-    fs.copyFileSync(OLD_RECORD, path.join(specFolder, "delivery-observation.json"));
+  it("dcb_tc_102 an idle notification of a bench with a record of the retired major raises the alert of today", async () => {
+    writeDeliveryRecord(specFolder, retiredDeliveryRecord());
     const sessionId = await launchHost();
 
     await notify(sessionId, "idle_prompt");

@@ -1,53 +1,13 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
-import { QueryClientProvider } from "@tanstack/react-query";
-import type { DeliveryEvent, ProvisionalCase } from "@roubo/shared/delivery-observation-contract";
-import { foldDelivery } from "@roubo/shared/delivery-reducer";
 import { expectNoAxeFindings } from "../../test/axe";
-import { autoModeRecord, decided, secondUnitEvent } from "../../test/delivery-fixtures";
-import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
+import { renderWithProviders } from "../../test/renderWithProviders";
 import ModeSwitch from "./ModeSwitch";
-import ProvisionalMarkCard from "./ProvisionalMark";
-import { readProvisionalMark } from "./provisional-mark-model";
-import ReviewPile from "./ReviewPile";
 
-// The keyboard and screen-reader paths of the four Spec Bench surfaces
-// (SB-NFR-004, SB-US-013, SB-US-014): the mode switch, the review card on the
-// decision pile, the discussion thread on the review card, and the provisional
-// badge on a sitting case. Each runs under the shared axe check.
-
-const OPTIONS = ["one file per unit", "one file per stack", "one file per repo"];
-
-// An open review with D-1 and D-2 unreviewed, D-1 the older.
-const OPEN_REVIEW: DeliveryEvent[] = [
-  decided(8, "D-2", 2, { options: OPTIONS }),
-  decided(9, "D-1", 1, { options: OPTIONS }),
-  secondUnitEvent(10, "review.opened", { trigger: "boundary", unreviewed: ["D-1", "D-2"] }),
-];
-
-const reviewPile = (events: DeliveryEvent[]) => {
-  const snapshot = foldDelivery({ record: autoModeRecord(), events });
-  return <ReviewPile projectId="demo" benchId={1} sessionLive snapshot={snapshot} />;
-};
-
-const PROVISIONAL: ProvisionalCase = {
-  case: "TC-1",
-  mark: "met",
-  evidence: "The banner showed in the drive.",
-  confirmed: false,
-};
-
-function provisionalInSitting() {
-  return (
-    <ProvisionalMarkCard
-      entry={PROVISIONAL}
-      reading={readProvisionalMark(PROVISIONAL, undefined)}
-      onConfirm={vi.fn()}
-    />
-  );
-}
+// The keyboard and screen-reader path of the mode switch in the Spec Bench
+// set-up (SB-NFR-004, SB-US-013), under the shared axe check.
 
 function expectVisibleRing(element: Element) {
   expect(element).toHaveFocus();
@@ -55,11 +15,7 @@ function expectVisibleRing(element: Element) {
   expect(element.className).toContain("focus-visible:ring-focus-ring");
 }
 
-afterEach(() => {
-  cleanup();
-});
-
-describe("Spec Bench surfaces: keyboard and screen reader", () => {
+describe("the mode switch: keyboard and screen reader", () => {
   it("SB-TC-102 the mode switch is a radio group whose arrow keys move between the segments with a visible ring", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -82,114 +38,5 @@ describe("Spec Bench surfaces: keyboard and screen reader", () => {
     expect(second).toHaveAttribute("data-focus-visible", "true");
 
     expectNoAxeFindings(await axe(container));
-  });
-
-  it("SB-TC-102 Tab reaches Accept, each Overturn action and Discuss in order with a visible ring, and the badge names the decision", async () => {
-    const user = userEvent.setup();
-    const { container } = renderWithProviders(reviewPile(OPEN_REVIEW));
-    const top = screen.getByRole("article", { name: "Agent decision D-1" });
-    expect(within(top).getByTestId("review-badge")).toHaveTextContent("D-1 · to review");
-
-    await user.tab();
-    expect(within(top).getByRole("button", { name: "Accept" })).toHaveFocus();
-    expectVisibleRing(document.activeElement as Element);
-    // One Overturn for each other option, named by it, and Tab reaches each
-    // before Discuss (#1622).
-    const choices = within(top).getByRole("group", { name: "Overturn D-1 with" });
-    for (const option of [OPTIONS[0], OPTIONS[2]]) {
-      await user.tab();
-      const overturn = within(choices).getByRole("button", { name: `Overturn: ${option}` });
-      expect(overturn).toHaveFocus();
-      expectVisibleRing(overturn);
-    }
-    await user.tab();
-    expectVisibleRing(within(top).getByRole("button", { name: "Discuss" }));
-
-    expectNoAxeFindings(await axe(container));
-  });
-
-  it("SB-TC-102 Enter raises a lower card and the raised card takes focus", async () => {
-    const user = userEvent.setup();
-    const { container } = renderWithProviders(reviewPile(OPEN_REVIEW));
-    const lower = screen.getByTestId("review-card-D-2");
-    expect(lower).toHaveAttribute("data-position", "lower");
-    expect(lower).toHaveAccessibleName(/D-2 · to review/);
-
-    act(() => lower.focus());
-    await user.keyboard("{Enter}");
-    const raised = screen.getByRole("article", { name: "Agent decision D-2" });
-    expect(raised).toHaveAttribute("data-position", "top");
-    expect(raised).toHaveFocus();
-    expect(raised.className).toContain("focus-visible:ring-2");
-
-    expectNoAxeFindings(await axe(container));
-  });
-
-  it("SB-TC-102 a review.reply is announced without moving focus, and the message field has an accessible name", async () => {
-    const user = userEvent.setup();
-    const { container, rerender } = renderWithProviders(reviewPile(OPEN_REVIEW));
-    const discuss = screen.getByRole("button", { name: "Discuss" });
-    act(() => discuss.focus());
-    await user.keyboard("{Enter}");
-    expect(discuss).toHaveAttribute("aria-expanded", "true");
-    expect(discuss).toHaveFocus();
-
-    expect(screen.getByRole("textbox", { name: "Ask about this decision" })).toBeInTheDocument();
-    const log = screen.getByRole("log", { name: "Messages on D-1" });
-    expect(log).toHaveAttribute("aria-live", "polite");
-
-    rerender(
-      reviewPile([
-        ...OPEN_REVIEW,
-        secondUnitEvent(11, "review.reply", {
-          decision_id: "D-1",
-          text: "The fixtures carry no repo key.",
-          in_reply_to: "1",
-        }),
-      ]),
-    );
-    const live = screen.getByRole("log", { name: "Messages on D-1" });
-    expect(live).toBe(log);
-    expect(live).toHaveTextContent("The fixtures carry no repo key.");
-    expect(discuss).toHaveFocus();
-
-    expectNoAxeFindings(await axe(container));
-  });
-
-  it("SB-TC-102 a provisional badge in a sitting is announced with the mark and the word provisional", async () => {
-    const { container } = renderWithProviders(provisionalInSitting());
-    const badge = screen.getByTestId("provisional-mark-badge-TC-1");
-    expect(badge).toHaveTextContent("Met · provisional");
-    expect(badge).not.toHaveAttribute("aria-hidden");
-    expect(screen.getByRole("button", { name: "Confirm TC-1" })).toBeEnabled();
-
-    expectNoAxeFindings(await axe(container));
-  });
-
-  it("SB-TC-102 the four surfaces have no WCAG 2.1 AA finding", async () => {
-    const user = userEvent.setup();
-    const { container } = render(
-      <QueryClientProvider client={makeQueryClient()}>
-        <main>
-          <ModeSwitch value="auto" onChange={vi.fn()} pending="attended" />
-          {reviewPile([
-            ...OPEN_REVIEW,
-            secondUnitEvent(11, "review.reply", {
-              decision_id: "D-1",
-              text: "The fixtures carry no repo key.",
-              in_reply_to: "1",
-            }),
-          ])}
-          {provisionalInSitting()}
-        </main>
-      </QueryClientProvider>,
-    );
-    await user.click(screen.getByRole("button", { name: "Discuss" }));
-    expect(screen.getByRole("log", { name: "Messages on D-1" })).toBeInTheDocument();
-    expectNoAxeFindings(
-      await axe(container, {
-        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
-      }),
-    );
   });
 });

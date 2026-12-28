@@ -19,10 +19,7 @@ import {
 } from "@roubo/shared/delivery-v3/contract";
 import { V3_CONTROL_PHASES } from "@roubo/shared/delivery-v3/selectors/controls";
 
-import {
-  hasDeliveryControlWaiter,
-  issueDeliveryControl,
-} from "../services/delivery-control-outbox.js";
+import { hasDeliveryControlWaiter } from "../services/delivery-control-wait.js";
 import {
   READ_ERROR_GRACE_MS,
   peekBenchV3Record,
@@ -31,7 +28,7 @@ import {
 } from "../services/delivery-v3/record-service.js";
 import { useDeliveryLaunches } from "../test/delivery-launches.js";
 import { at } from "../../shared/test/items.js";
-import { deliveryRecord, deliveryV3Record } from "../../shared/test/delivery.js";
+import { deliveryV3Record, retiredDeliveryRecord } from "../../shared/test/delivery.js";
 
 const v3 = useV3Bench();
 const { writeRecord, postControl, kernelRead, storedCount } = v3;
@@ -140,10 +137,10 @@ describe("POST /v3/controls", () => {
   });
 
   it("dcb_wu_009_answers_409_for_a_bench_whose_record_is_not_of_contract_3", async () => {
-    writeRecord(deliveryRecord());
+    writeRecord(retiredDeliveryRecord());
     const res = await postControl({ kind: "pause", target: null, data: {} });
     expect(res.status).toBe(409);
-    expect(res.body).toMatchObject({ code: "NOT_V3_DELIVERY", contract: "old" });
+    expect(res.body).toMatchObject({ code: "NOT_V3_DELIVERY", contract: "none" });
   });
 
   it("dcb_wu_009_answers_404_for_a_bench_that_is_not_there", async () => {
@@ -291,21 +288,13 @@ describe("the control read of the delivery hooks", () => {
     expect(peekBenchV3Record(v3.bench, failed + READ_ERROR_GRACE_MS + 1_000)).toBeUndefined();
   });
 
-  it("dcb_wu_009_an_old_delivery_reads_the_old_outbox_as_today", async () => {
-    const old = deliveryRecord();
-    writeRecord(old);
-    const issued = issueDeliveryControl(v3.bench, {
-      deliveryId: old.delivery_id,
-      kind: "pause",
-      body: {},
-      author: { name: "Ada Operator", email: "ada@example.test" },
-    });
-    expect(issued.ok).toBe(true);
-    const read = await kernelRead(0);
-    expect(read.status).toBe(200);
-    expect(read.body.controls).toHaveLength(1);
-    expect(read.body.controls[0]).toMatchObject({ kind: "pause", status: "delivered" });
-    expect(v3.bench.deliveryV3Controls).toBeUndefined();
+  it("dcb_wu_009_a_bench_with_no_delivery_has_no_control", async () => {
+    for (const record of [undefined, retiredDeliveryRecord()]) {
+      if (record !== undefined) writeRecord(record);
+      const read = await kernelRead(0);
+      expect(read.status).toBe(200);
+      expect(read.body).toEqual({ controls: [], latestSeq: 0 });
+    }
   });
 
   it("dcb_wu_009_serves_the_controls_of_the_delivery_of_the_record_only", async () => {

@@ -105,7 +105,13 @@ describe("initialize", () => {
     expect(bench.notifications).toEqual([notification]);
   });
 
-  it("drops persisted notifications of the removed inspection-complete type", () => {
+  it.each([
+    "inspection-complete",
+    "delivery-jam",
+    "delivery-decision",
+    "delivery-crosscheck",
+    "delivery-sitting",
+  ])("drops persisted notifications of the removed type %s", (type) => {
     const kept: BenchNotification = {
       id: "n1",
       type: "bench-ready",
@@ -114,7 +120,7 @@ describe("initialize", () => {
     };
     const legacy = {
       id: "n2",
-      type: "inspection-complete",
+      type,
       priority: "info",
       metadata: { passed: true },
       createdAt: "2026-01-01T00:00:00.000Z",

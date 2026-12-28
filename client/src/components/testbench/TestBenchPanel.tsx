@@ -49,7 +49,7 @@ function focusedSpecSlug(path: string): string {
 // `readOnly` (#1653) shows the same surfaces with no write: no Change focused
 // spec, no Reconcile, no marks, notes or lifecycle actions, no Restore, and no
 // gate Combine, Split, Sign off or fix issue. A Spec Bench shows its spec this
-// way outside a gate sitting, where the server refuses every write.
+// way, because the server refuses every write there.
 export default function TestBenchPanel({
   projectId,
   benchId,

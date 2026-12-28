@@ -94,7 +94,7 @@ The palette only reaches programs that print through those sixteen roles. An age
 
 ## Components
 
-Forty components. Each spec is the contract; none is anchored to a source line, because the code follows the spec.
+Thirty-five components. Each spec is the contract; none is anchored to a source line, because the code follows the spec.
 
 - **Primary button.** Amber ground, stone-950 label at 9.20:1. At most one per view.
 - **Secondary button.** Surface ground with a `border-strong` outline. The default action style.
@@ -114,26 +114,21 @@ Forty components. Each spec is the contract; none is anchored to a source line, 
 - **Split separator.** The line between two terminal panes, focusable with `role="separator"`. It steps from `border` to `border-strong` on hover and to `border-control` while dragging.
 - **Facet placeholder.** Surface ground with a hairline border where a torn-off terminal used to be, with one secondary button: Return.
 - **Count badge.** `accent-text` on `accent-muted`, the sidebar's count of waiting benches while the pile is hidden.
-- **Unit node.** One work unit in the delivery graph, the map's default view. A force layout places the nodes to fit the shape of the graph's viewport, which pans and zooms, with zoom out, zoom in, Fit and Reset layout as icon buttons over its bottom right corner; a node dragged to a new place stays there for the bench until Reset layout. Each stack is a dashed `border-strong` outline around its units with a mono eyebrow label, and each node's meta line carries its layer as an `L<n>` chip. Edges drawn between nodes are `depends_on`, straight, with an arrowhead at the unit that depends: `border-strong` by default, `success-text` from a merged unit, `status-error` dashed from a gate to the batch it gates, and the 2px accent for the path of the node under the pointer or focus. The node holds the mono id and pull request, the title, and a meta line with the status dot and its label and the figures. The live unit carries the 2px accent rule at its left edge. A gate node swaps the ground to `danger-surface` and the border to `status-error`. Edges are decorative; the node's detail line names its dependencies for the screen reader. A gate with unconfirmed agent marks is provisional: it keeps the base ground and the default border, takes the `status-preparing` dot with the label `provisional` and the count still to confirm, and each unit above it reads `draft · held` on its pull request.
-- **Unit row.** One work unit in the map's list view, a dense hairline row: stack, layer, mono id, title, status dot with label, pull request, gate badge, cases and cost in tabular figures. The live unit carries the 2px accent rule at its left edge; every other row omits the rule. Enter opens the unit drill-in. A provisional gate's badge reads the count still to confirm, in `accent-text` on `accent-muted`.
-- **Delivery stat.** One figure in the burn and health strip: a mono eyebrow, set in uppercase at the 0.12em section-label tracking, a value at `type.scale.4`, a note, and an optional meter whose fill is the only accent on the strip. A stat that opens a view, such as the Cases figure, takes the `bg-hover` wash on hover and an inset focus ring.
-- **Time split.** Where a delivery's elapsed time went, or one unit's: a decorative 8px bar on `bg-hover` with one segment per state, then a hairline row per state with a dot, its label, the mono duration and its share in words, and a Total row. The four states keep the status roles: agent working `status-active`, waiting on the operator `status-preparing`, at a gate `status-error` as the gate node does, no live session `status-idle` as a paused delivery does. The label always carries the state, so the colour is never the only cue. The panel holds no control and adds no Tab stop.
+- **Time split.** Where a delivery's elapsed time went, or one unit's: a decorative 8px bar on `bg-hover` with one segment per state, then a hairline row per state with a dot, its label, the mono duration and its share in words, and a Total row. The four states keep the status roles: agent working `status-active`, waiting on the operator `status-preparing`, at a gate `status-error`, no live session `status-idle` as a paused delivery does. The label always carries the state, so the colour is never the only cue. The panel holds no control and adds no Tab stop.
 - **Case row.** One gating case in the Delivery tab's cases view, a hairline row: the mono id, the status dot with met or not met, and the title under them. The selected row takes `accent-muted` and its detail shows beside the list: the title, the level, area and type, the steps with what each expects, the linked requirement and story ids, then the verify record and the pull request link.
-- **Health chip.** The shell header's one-word health: fresh, stale, disconnected or blocked, or the lifecycle's word while a delivery is paused, wound down or complete, or attached while an attached bench holds no session and no event has arrived. The dot names the state and the label always carries the word; stale takes `status-preparing`, disconnected and blocked take `status-error`, paused, wound down and attached take `status-idle`, and complete takes `status-active`. Pressing it opens the reason.
 - **Delivery start-up.** What a Spec Bench's Delivery tab shows until the delivery session writes its record. It is a wait, not a fault: a neutral panel on `bg-surface` with a `border` hairline, never a `danger-*` set. The head is a status indicator naming the phase (starting, planning, waiting for you) with the `status-preparing` dot, and the mono time since the session started, hidden from assistive technology since it changes every second. A failed launch or an ended session takes `status-error`, and a launch that has not started after a grace period or an unavailable bench takes `status-idle`. Under it are a note on what happens next, the spec's unit and gate counts in secondary text, and the start-up steps with the provisioning step icons. Only a step that failed takes `danger-text`, for its cause. While the session waits for the operator, Open the terminal is one press away. Launch the delivery session appears only after the launch failed, did not start within the grace period, or the session ended or was closed without the record; it is never shown disabled during a healthy wait. The Test bench tab names the same phase in one neutral line, with Open the delivery; a stopped start-up is never shown there as a wait.
 - **Stack layer.** One layer of a stack on a delivery's stack board. Each stack is a column that stands on the trunk: a `main` bar pinned at the bottom under a 2px `border-control` rule, with the lowest open layer on it. The card itself is not a control. It holds the mono unit id, the status dot with its label, the title as the button that opens the unit drill-in, and the pull request with its checks. Its last line is either the Merge button, on a layer that can merge, or the reason it waits: `text-primary` on a ready layer, which names the layers to merge first, else `text-secondary`. The live layer carries the 2px accent rule, a layer that can merge takes `border-control`, a conflict takes `status-error`, and a planned layer a dashed `border-strong` with no ground. The board fills the height left in the tab, scrolls inside its own panel, opens at the trunk and keeps its scroll position on an update. A stack shows its first planned layer and folds the rest into a `+N planned` button.
 - **Attention item.** One thing that needs the operator, numbered in order of urgency in the strip above the board. The first item carries the 2px accent rule, the larger title and the one primary button of the view; every later item uses a secondary button and omits the rule. A Decision item in the rail beside the board uses secondary buttons only, its recorded default included, so the view keeps one primary. With no item, the strip is one line that says so and what the delivery waits for.
 - **Session line.** What the main session does now, in one line under the delivery header. The dot names the state and the text always carries it: works or complete (`status-active`), asks for a permission (`status-preparing`, pulsing), waits for you or is on the same work for more than 60 minutes (`status-preparing`), idle, paused or ended (`status-idle`), stopped (`status-error`, with the relaunch in place of the terminal button). A session outside Roubo keeps the dot of its state, and text says where it runs in place of the terminal button.
 - **Argument list.** One merge command as its separate arguments in mono, never as a command line, because no shell reads it. A filled placeholder sits on `accent-muted`; every other argument is on `bg-hover`. A warning about a workspace file or an interpreter is a neutral note under the list.
-- **Map node.** One unit, or one run of planned units, in the dependency map of a delivery that has the stack board. It takes the place of Unit node there. The node holds the status dot, the mono id, the state and the title, and a planned node has a dashed border. The map has a lane for each stack and the work goes from left to right. Edges are `border-control` by default, `success-text` from a merged unit, and the 2px accent for the path of the selected node, and an edge between stacks runs through the gaps and never behind a node. The bar below the map names in text what the selected node needs and what needs it, and holds Merge when its layer can merge. Nodes off the path keep their full contrast, because each one is a control.
+- **Map node.** One unit, or one run of planned units, in the dependency map of a delivery that has the stack board. The node holds the status dot, the mono id, the state and the title, and a planned node has a dashed border. The map has a lane for each stack and the work goes from left to right. Edges are `border-control` by default, `success-text` from a merged unit, and the 2px accent for the path of the selected node, and an edge between stacks runs through the gaps and never behind a node. The bar below the map names in text what the selected node needs and what needs it, and holds Merge when its layer can merge. Nodes off the path keep their full contrast, because each one is a control.
 - **Timeline event.** One event in a unit's drill-in timeline, newest first: mono time (local; today's events show the time only, an event from the six days before puts the weekday in front, `Tue 13:33:57`, and an older one the date, `10 Nov 13:33:57`; the exact instant is its tooltip), a kind badge, the text, and a mono detail line naming the role, attempt and turn. An event that names an artifact is pressable and opens it. The newest event carries the 2px accent rule; every other row omits it.
 - **Generation seam.** A hairline rule with a mono label across the timeline where a fresh session or a compaction took over; its time reads like a Timeline event's. Events above and below it did not share a context.
 - **Decision item.** One question from the delivery session, piled like the needs-response pile: the oldest pending decision is the live top card under the 2px accent rule, with its state badge, a mono origin line naming where it was raised and what it holds, the question, and the options as buttons with the recorded default as the primary. A lower card shows only its title bar (badge and origin) and raises on click or Enter. A new decision arrives with `motion.slide-under`; an answered one leaves with `motion.drop-away` and the next card rises. A default in force is a card too, marked in its badge, and stays until overturned or applied.
-- **Review card.** One decision the agent made in auto mode, on the same pile as the decision items. The oldest unreviewed card is the live top card under the 2px accent rule, with its state badge, a mono origin line naming where it was decided and what it affects, the question, the choice, the rationale, and its actions: Accept as the primary, one Overturn for each other option, and Discuss. A lower card shows only its title bar. An action taken during a run, or with no live session, shows as a queued badge until the session applies it, and the actions keep their full colour, because another action can still replace it. A reviewed card leaves with `motion.drop-away` and the next card rises. The card of a provisional gate lists its provisional marks in place of the choice and the rationale, and its one action is Open sitting.
+- **Review card.** One decision the agent made in auto mode, on the same pile as the decision items. The oldest unreviewed card is the live top card under the 2px accent rule, with its state badge, a mono origin line naming where it was decided and what it affects, the question, the choice, the rationale, and its actions: Accept as the primary, one Overturn for each other option, and Discuss. A lower card shows only its title bar. An action taken during a run, or with no live session, shows as a queued badge until the session applies it, and the actions keep their full colour, because another action can still replace it. A reviewed card leaves with `motion.drop-away` and the next card rises.
 - **Discussion thread.** The conversation about one review card, shown on that card once Discuss is pressed. The operator's messages sit on the card ground; the session's replies sit on the inset `bg-base` ground, as plain text only. Each message carries a mono author and a time to the minute, with the day in front of it as on a Timeline event. While the session answers, a waiting line shows the `status-preparing` dot with its label. The composer is a multi-line field and a Send button. Outside a review, or with no live session, the composer dims and a notice names the reason. After the outcome the messages go and the summary stays.
 - **Steering note.** One queued operator note: a state badge (queued, read back, applied), a mono line naming the boundary it lands at, the note, and the session's read-back once it exists. A queued note opens for edit on Enter; the text of an applied note steps down to `text-secondary`, and the note keeps its read-back.
-- **Provisional mark.** The agent's unconfirmed mark on one gate case: the mono case id, a neutral badge that reads the mark and the word provisional, the mono author, and the evidence as plain text. The badge is neutral on purpose, because green and red belong to a mark the operator made. In a sitting it carries one secondary control, Confirm; the case's own mark controls change it. Once the operator acts, the badge takes the set of the mark it now holds, `success-*` for Met and `danger-*` for Not met, and reads confirmed or changed. On a gate's review card the control is omitted.
-- **Mode switch.** Chooses who decides in a delivery: two segments, Attended and Auto, in one group. The selected segment sits on `accent-muted` in `accent-text`, as a selected nav item does. A note below states what the selected mode does. It appears in the set-up dialog, where Attended is selected by default, and beside the role matrix, where a switch writes a control and shows the pending badge until the session's read-back. The shell header names the current mode in a mono label, and a bench card in auto mode adds it to its variant badge.
+- **Mode switch.** Chooses who decides in a delivery: two segments, Attended and Auto, in one group. The selected segment sits on `accent-muted` in `accent-text`, as a selected nav item does. A note below states what the selected mode does. It appears in the set-up dialog, where Attended is selected by default, and on the steer screen, where a switch writes a control and shows the pending badge until the session's read-back. The shell header names the current mode in a mono label, and a bench card in auto mode adds it to its variant badge.
 - **Role matrix row.** One role in the delivery: the mono role name, its model and effort as two menus on the field ground, its spend so far, and an `accent-text` on `accent-muted` badge while a change waits for the next unit boundary. Changing a value writes a control; the badge clears on the session's read-back.
 - **Case image.** One image of a visual case on a decision item or a review card: the built screen or the prototype, in a hairline frame on `bg-base`, with its side and its file in mono below it. A visual case shows the two side by side, and an answered one keeps them at a smaller size. The frame is a control: it opens a dialog whose tabs, Built and Prototype, change the image in one place, so a difference shows. A side with no image is no control and reads No image. With no image at all, a neutral note gives the reason in place of the pair.
 
@@ -141,7 +136,7 @@ Forty components. Each spec is the contract; none is anchored to a source line, 
 
 ## Motion
 
-Three durations (`fast` 150ms, `standard` 200ms, `slow` 300ms) and two easings: `standard`, a crisp ease-out with no overshoot, and `accelerate` for exits. Three transitions (`colors`, `opacity`, `exit`) and five keyframes (`spin`, `status-pulse`, `rise-in`, `slide-under`, `drop-away`). `rise-in` runs once, at `standard`, on anything that enters: tab content, menus, dialogs, a raised pile card. `slide-under` runs once, at `standard`, on a card entering beneath the pile. `drop-away` runs once, at `fast` on `accelerate`, on the top card leaving it. One orchestration, `stagger.gate-cases`, runs `rise-in` across the escalated cases when a gate sitting opens, 40ms apart in forward order, and is suppressed under reduced motion.
+Three durations (`fast` 150ms, `standard` 200ms, `slow` 300ms) and two easings: `standard`, a crisp ease-out with no overshoot, and `accelerate` for exits. Three transitions (`colors`, `opacity`, `exit`) and five keyframes (`spin`, `status-pulse`, `rise-in`, `slide-under`, `drop-away`). `rise-in` runs once, at `standard`, on anything that enters: tab content, menus, dialogs, a raised pile card. `slide-under` runs once, at `standard`, on a card entering beneath the pile. `drop-away` runs once, at `fast` on `accelerate`, on the top card leaving it.
 
 Reduced motion is a rule, not an observation: under `prefers-reduced-motion: reduce`, transitions resolve instantly and every keyframe is suppressed, including the looping ones. A suppressed `status-pulse` leaves a static dot beside its label, which already carries the meaning.
 
@@ -288,14 +283,7 @@ One token layer, one platform. Roubo ships as an Electron desktop app, so `platf
       "slide-under": {"properties": ["opacity", "transform"], "keyframes": "opacity 0 -> 1 with translateY(-8px) -> translateY(0), once, at duration.standard on easing.standard; a card entering beneath the pile", "reduced": "none"},
       "drop-away": {"properties": ["opacity", "transform"], "keyframes": "opacity 1 -> 0 with translateY(0) -> translateY(12px), once, at duration.fast on easing.accelerate; the top card leaving the pile", "reduced": "none"}
     },
-    "orchestration": {
-      "stagger.gate-cases": {
-        "child": "motion.rise-in",
-        "stagger": "40ms",
-        "order": "forward",
-        "reduced": "none"
-      }
-    }
+    "orchestration": {}
   },
   "components": [
     {
@@ -820,29 +808,6 @@ One token layer, one platform. Roubo ships as an Electron desktop app, so `platf
       ]
     },
     {
-      "name": "Unit row",
-      "role": "one work unit in the delivery map; the live row carries the accent rule and opens the unit on Enter",
-      "states": {"focus": "two-pixel focus ring tight to the row; Enter opens the unit drill-in", "hover": "ground moves to bg-hover; the status and the rule are unchanged", "active": "the pressed row takes the bg-pressed wash while the drill-in opens", "disabled": "a held or blocked row drops to the disabled opacity and keeps its reason chip readable"},
-      "motion_refs": ["motion.colors", "motion.status-pulse", "motion.rise-in"],
-      "parts": [
-        {"name": "frame", "archetype": "control", "label": "Open SB-WU-007", "bindings": {"background": "color.bg-surface", "color": "color.text-body", "border": "color.border", "border_width": "border_width.hairline", "radius": "radius.0", "padding": "space.3"}, "arrangement": {"kind": "row", "gap": "space.5", "align": "center"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "active": {"background": "color.bg-pressed"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1"}, "disabled": {"opacity": "opacity.disabled"}}, "children": [
-          {"name": "rule", "archetype": "divider", "bindings": {"color": "color.accent", "thickness": "border_width.thick"}},
-          {"name": "stack", "archetype": "text", "sample": "#1", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.1", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}},
-          {"name": "layer", "archetype": "text", "sample": "4", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.1", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}},
-          {"name": "unit-id", "archetype": "text", "sample": "SB-WU-007", "bindings": {"color": "color.text-body", "font_size": "type.scale.1", "font_weight": "type.weights.1", "font_family": "type.fonts.mono"}},
-          {"name": "title", "archetype": "text", "sample": "TestBench host resolver", "bindings": {"color": "color.text-primary", "font_size": "type.scale.1", "font_weight": "type.weights.1"}},
-          {"name": "status", "archetype": "container", "arrangement": {"kind": "row", "gap": "space.3", "align": "center"}, "children": [
-            {"name": "dot", "archetype": "custom", "label": "review", "bindings": {"background": "color.status-preparing", "radius": "radius.3"}},
-            {"name": "label", "archetype": "text", "sample": "review", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.1"}}
-          ]},
-          {"name": "pull-request", "archetype": "text", "sample": "#47 draft", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.1", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}},
-          {"name": "gate", "archetype": "badge", "label": "19/22 · 3 escalated", "bindings": {"background": "color.bg-hover", "color": "color.text-secondary", "radius": "radius.0", "padding": "space.2"}},
-          {"name": "cases", "archetype": "text", "sample": "3", "bindings": {"color": "color.text-body", "font_size": "type.scale.1", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}},
-          {"name": "cost", "archetype": "text", "sample": "2.65", "bindings": {"color": "color.text-body", "font_size": "type.scale.1", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}}
-        ]}
-      ]
-    },
-    {
       "name": "Case row",
       "role": "one gating case in the Delivery tab's cases view; the selected row shows its detail beside the list",
       "states": {"focus": "two-pixel focus ring tight to the row; the arrow keys, Home and End move the selection, which follows the focus", "hover": "ground moves to bg-hover; the selected row keeps the accent-muted ground", "active": "the pressed row takes the bg-pressed wash", "disabled": "no disabled state; a case that is not met reads not met"},
@@ -855,55 +820,6 @@ One token layer, one platform. Roubo ships as an Electron desktop app, so `platf
             {"name": "label", "archetype": "text", "sample": "met", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.1"}}
           ]},
           {"name": "title", "archetype": "text", "sample": "The header shows the cases met", "bindings": {"color": "color.text-primary", "font_size": "type.scale.1", "font_weight": "type.weights.0"}}
-        ]}
-      ]
-    },
-    {
-      "name": "Delivery stat",
-      "role": "one figure in the burn and health strip: an eyebrow, a value, a note, and an optional meter",
-      "states": {"focus": "not focusable while it only describes the delivery; a stat that opens a view, such as the Cases figure, takes an inset two-pixel focus ring", "hover": "no change, except that a stat that opens a view takes the bg-hover wash", "active": "a stat that opens a view takes the bg-pressed wash", "disabled": "drops to the disabled opacity while the record is nonconformant"},
-      "motion_refs": ["motion.colors"],
-      "parts": [
-        {"name": "cell", "archetype": "container", "bindings": {"background": "color.bg-surface", "padding": "space.5"}, "arrangement": {"kind": "column", "gap": "space.2", "align": "start"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "active": {"background": "color.bg-pressed"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1"}, "disabled": {"opacity": "opacity.disabled"}}, "children": [
-          {"name": "eyebrow", "archetype": "text", "sample": "Spent", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.1", "font_family": "type.fonts.mono"}},
-          {"name": "value", "archetype": "text", "sample": "41.20", "bindings": {"color": "color.text-primary", "font_size": "type.scale.4", "font_weight": "type.weights.2", "font_family": "type.fonts.mono"}},
-          {"name": "note", "archetype": "text", "sample": "of 118.00 soft budget", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.0"}},
-          {"name": "meter", "archetype": "custom", "label": "38 percent", "bindings": {"background": "color.bg-hover", "radius": "radius.3"}, "children": [
-            {"name": "fill", "archetype": "custom", "label": "spent", "bindings": {"background": "color.accent", "radius": "radius.3"}}
-          ]}
-        ]}
-      ]
-    },
-    {
-      "name": "Health chip",
-      "role": "one-word delivery health in the shell header: fresh, stale, disconnected or blocked; pressing it opens the reason",
-      "states": {"focus": "two-pixel focus ring tight to the chip", "hover": "the hairline steps up to border-control", "active": "the chip takes the bg-hover wash", "disabled": "drops to the disabled opacity when there is no record to describe"},
-      "motion_refs": ["motion.colors", "motion.status-pulse"],
-      "parts": [
-        {"name": "frame", "archetype": "control", "label": "Show health detail", "bindings": {"background": "color.bg-surface", "color": "color.text-secondary", "border": "color.border-strong", "border_width": "border_width.hairline", "radius": "radius.0", "padding": "space.2"}, "arrangement": {"kind": "row", "gap": "space.3", "align": "center"}, "state_deltas": {"hover": {"border": "color.border-control"}, "active": {"background": "color.bg-hover"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1"}, "disabled": {"opacity": "opacity.disabled"}}, "children": [
-          {"name": "dot", "archetype": "custom", "label": "fresh", "bindings": {"background": "color.status-active", "radius": "radius.3"}},
-          {"name": "label", "archetype": "text", "sample": "fresh · plan 9fe2ae9f", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.1", "font_family": "type.fonts.mono"}}
-        ]}
-      ]
-    },
-    {
-      "name": "Unit node",
-      "role": "one work unit in the delivery graph; a compact node placed by the force layout inside its stack's outline, with edges drawn between nodes for depends_on",
-      "states": {"focus": "two-pixel focus ring at a two-pixel offset; the node's edges highlight in accent and the detail line names its dependencies", "hover": "ground moves to bg-hover and the node's edges highlight in accent", "active": "the pressed node takes the bg-pressed wash while the drill-in opens", "disabled": "a held node drops to the disabled opacity and keeps its held reason in the meta line"},
-      "motion_refs": ["motion.colors", "motion.status-pulse", "motion.rise-in"],
-      "parts": [
-        {"name": "frame", "archetype": "control", "label": "Open SB-WU-006", "bindings": {"background": "color.bg-base", "color": "color.text-body", "border": "color.border-strong", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.4"}, "arrangement": {"kind": "column", "gap": "space.2", "align": "stretch"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "active": {"background": "color.bg-pressed"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1", "ring_offset": "space.1"}, "disabled": {"opacity": "opacity.disabled"}}, "children": [
-          {"name": "rule", "archetype": "divider", "bindings": {"color": "color.accent", "thickness": "border_width.thick"}},
-          {"name": "head", "archetype": "container", "arrangement": {"kind": "row", "gap": "space.5", "align": "center"}, "children": [
-            {"name": "unit-id", "archetype": "text", "sample": "SB-WU-006", "bindings": {"color": "color.text-body", "font_size": "type.scale.0", "font_weight": "type.weights.1", "font_family": "type.fonts.mono"}},
-            {"name": "pull-request", "archetype": "text", "sample": "#45 draft", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}}
-          ]},
-          {"name": "title", "archetype": "text", "sample": "Record loader and event ingest", "bindings": {"color": "color.text-primary", "font_size": "type.scale.1", "font_weight": "type.weights.1"}},
-          {"name": "meta", "archetype": "container", "arrangement": {"kind": "row", "gap": "space.5", "align": "center"}, "children": [
-            {"name": "dot", "archetype": "custom", "label": "active", "bindings": {"background": "color.status-preparing", "radius": "radius.3"}},
-            {"name": "state", "archetype": "text", "sample": "active", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}},
-            {"name": "figures", "archetype": "text", "sample": "4 cases · 6.40", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}}
-          ]}
         ]}
       ]
     },
@@ -1149,23 +1065,6 @@ One token layer, one platform. Roubo ships as an Electron desktop app, so `platf
             {"name": "segment", "archetype": "control", "label": "Auto", "bindings": {"color": "color.text-body", "radius": "radius.0", "padding": "space.3"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "active": {"background": "color.bg-pressed"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1"}}}
           ]},
           {"name": "note", "archetype": "text", "sample": "You decide. The session asks, continues on a recorded default, and waits where it must.", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.0"}}
-        ]}
-      ]
-    },
-    {
-      "name": "Provisional mark",
-      "role": "the agent's unconfirmed mark on one gate case, with its evidence: shown on the gate's review card and on the case in a sitting, where the operator confirms or changes it",
-      "states": {"focus": "the Confirm control takes the focus ring at a two-pixel offset", "hover": "the Confirm control moves to the bg-hover ground", "active": "the Confirm control takes the bg-pressed ground while the mark is written", "disabled": "the frame drops to the disabled opacity while a blocking disagreement stops the sitting"},
-      "motion_refs": ["motion.colors", "motion.rise-in"],
-      "parts": [
-        {"name": "frame", "archetype": "container", "bindings": {"background": "color.bg-base", "border": "color.border-strong", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.4"}, "arrangement": {"kind": "column", "gap": "space.3", "align": "start"}, "state_deltas": {"disabled": {"opacity": "opacity.disabled"}}, "children": [
-          {"name": "head", "archetype": "container", "arrangement": {"kind": "row", "gap": "space.4", "align": "center"}, "children": [
-            {"name": "case", "archetype": "text", "sample": "SB-TC-018", "bindings": {"color": "color.text-body", "font_size": "type.scale.0", "font_weight": "type.weights.1", "font_family": "type.fonts.mono"}},
-            {"name": "mark", "archetype": "badge", "label": "Met · provisional", "bindings": {"background": "color.bg-hover", "color": "color.text-secondary", "radius": "radius.0", "padding": "space.2"}},
-            {"name": "author", "archetype": "text", "sample": "agent mark", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}}
-          ]},
-          {"name": "evidence", "archetype": "text", "sample": "The suite drives the set-up dialog and the bench appears with the variant badge. No run covers the badge at the narrow width.", "bindings": {"color": "color.text-body", "font_size": "type.scale.2", "font_weight": "type.weights.0"}},
-          {"name": "confirm", "archetype": "control", "label": "Confirm Met", "bindings": {"background": "color.bg-surface", "color": "color.text-body", "border": "color.border-strong", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.3"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "active": {"background": "color.bg-pressed"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1", "ring_offset": "space.1"}}}
         ]}
       ]
     },

@@ -58,7 +58,7 @@
 //   (DCB-TC-089).
 //
 // The author of a control is the name of the git identity of the bench
-// workspace, as for a control of the old contract.
+// workspace.
 import { Router, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import type { Bench } from "@roubo/shared";

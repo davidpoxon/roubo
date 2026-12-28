@@ -42,7 +42,7 @@ export default function BatchView({
   gateId: string;
   onBack: () => void;
   // Shows the batch with no write: no Sign off or Reopen, no marks and no fix
-  // issue filing. A Spec Bench outside a gate sitting shows its batches this way.
+  // issue filing. A Spec Bench shows its batches this way.
   readOnly?: boolean;
 }) {
   const [selectedCaseId, setSelectedCaseId] = useState<string | undefined>(undefined);

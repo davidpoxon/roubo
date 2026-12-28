@@ -15,14 +15,13 @@
 //   PUT    /:projectId/benches/:id/testbench/cases/:caseId/status
 //   PUT    /:projectId/benches/:id/testbench/cases/:caseId/lifecycle
 //   POST   /:projectId/benches/:id/testbench/cases/:caseId/notes
-//   POST   /:projectId/benches/:id/testbench/cases/:caseId/stage
 //   POST   /:projectId/benches/:id/testbench/reconcile
 //   PUT    /:projectId/benches/:id/testbench/focus
 //
 // The TestBench create endpoint (POST /:projectId/benches { variant }) lives in
 // benches.ts: it is the normal bench-manager create path.
 
-import express, { Router, type Request, type RequestHandler, type Response } from "express";
+import { Router, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import * as benchManager from "../services/bench-manager.js";
@@ -42,19 +41,9 @@ import {
   validateManualPath,
 } from "../lib/testbench-spec-discovery.js";
 import {
-  getTestbenchHostProvider,
   resolveTestbenchHost,
-  resolveTestbenchMarkHost,
   type TestbenchHostRefusal,
 } from "../services/testbench-host-resolver.js";
-import {
-  CASE_STATUS_BODY_LIMIT,
-  InvalidEvidenceError,
-  caseEvidenceNoteText,
-  decodeCaseScreenshot,
-  writeCaseScreenshot,
-  type CaseScreenshot,
-} from "../lib/case-evidence.js";
 import {
   ManifestUnreadableError,
   SpecFolderNotFoundError,
@@ -73,13 +62,6 @@ import * as workUnitLoader from "../services/work-unit-loader.js";
 import * as gateOverrideStore from "../services/gate-override-store.js";
 import { GateOverrideStoreError } from "../services/gate-override-store.js";
 import { applyGateOverrides } from "../lib/gate-overrides.js";
-import {
-  StateRecipeCommitMismatchError,
-  StateRecipeInvalidError,
-  StateRecipeNotFoundError,
-  UnknownStateRecipeStepError,
-  stageCaseFromRecipe,
-} from "../services/state-recipe-replay.js";
 
 const router = Router();
 
@@ -104,16 +86,7 @@ const ValidatePathBodySchema = z.object({ path: z.string() }).strict();
 const MarkObservationBodySchema = z
   .object({ result: z.enum(["pass", "fail"]).nullable() })
   .strict();
-// The optional evidence of a mark (SB-FR-027): a note, a screenshot as a base64
-// image data URL, or both. The screenshot is written under the spec folder's
-// `evidence/<caseId>/`, and the note, with the screenshot's path, is appended to
-// the case's notes.
-const MarkEvidenceSchema = z
-  .object({ note: z.string().optional(), screenshot: z.string().optional() })
-  .strict();
-const SetStatusBodySchema = z
-  .object({ override: CaseStatusSchema.nullable(), evidence: MarkEvidenceSchema.optional() })
-  .strict();
+const SetStatusBodySchema = z.object({ override: CaseStatusSchema.nullable() }).strict();
 // The lifecycle record to write, or null to restore (#1167). The record is
 // wrapped in a `{ lifecycle }` envelope rather than sent bare: express.json runs
 // in body-parser's default strict mode, which accepts only objects and arrays, so
@@ -150,32 +123,6 @@ function resolveRepoPath(projectId: string): string {
   return project.repoPath;
 }
 
-// The path of the case status route, under the server's /api/projects mount.
-export const TESTBENCH_CASE_STATUS_PATH =
-  "/api/projects/:projectId/benches/:id/testbench/cases/:caseId/status";
-
-const caseStatusJson = express.json({ limit: CASE_STATUS_BODY_LIMIT });
-
-// The JSON parser of the case status route, whose body can carry a screenshot
-// over the global limit. The server mounts it on that path before its global
-// parser, which then finds the body read and skips it.
-export const testbenchCaseStatusBodyParser: RequestHandler = (req, res, next) => {
-  void caseStatusJson(req, res, (error?: unknown) => {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      (error as { type?: unknown }).type === "entity.too.large"
-    ) {
-      res.status(413).json({
-        error: `A case status body holds at most ${CASE_STATUS_BODY_LIMIT}`,
-        code: "PAYLOAD_TOO_LARGE",
-      });
-      return;
-    }
-    next(error);
-  });
-};
-
 // A refusal of the TestbenchHostResolver, sent with its status, code and
 // blocking classes.
 class HostRefusalError extends Error {
@@ -198,7 +145,7 @@ class HostRefusalError extends Error {
 function resolveTestbench(
   projectId: string,
   benchId: number,
-  purpose: "read",
+  purpose: "read" | "mark",
 ): { rootPath: string; slug: string } {
   const repoPath = resolveRepoPath(projectId);
   const bench = benchManager.getBench(projectId, benchId);
@@ -212,25 +159,6 @@ function resolveTestbench(
   return { rootPath: resolved.host.rootPath, slug: resolved.host.slug };
 }
 
-// Resolve a TestBench for a write: as resolveTestbench, then the mark check of
-// the bench variant's provider, which can refuse with a 400 or a 409 (a Spec
-// Bench with no sitting open, or under a blocking cross-check class).
-async function resolveTestbenchForMark(
-  projectId: string,
-  benchId: number,
-): Promise<{ bench: import("@roubo/shared").Bench; rootPath: string; slug: string }> {
-  const repoPath = resolveRepoPath(projectId);
-  const bench = benchManager.getBench(projectId, benchId);
-  if (!bench) {
-    throw new RouteError(404, "Bench not found");
-  }
-  const resolved = await resolveTestbenchMarkHost(bench, repoPath);
-  if (!resolved.ok) {
-    throw new HostRefusalError(resolved);
-  }
-  return { bench, rootPath: resolved.host.rootPath, slug: resolved.host.slug };
-}
-
 // Map any thrown error to an HTTP response: RouteError /
 // BenchError carry a statusCode, MissingPlanError -> 404, UnsafePathError -> 400,
 // everything else -> 500.
@@ -240,16 +168,8 @@ function handleError(res: import("express").Response, err: unknown): void {
     return;
   }
   if (err instanceof HostRefusalError) {
-    const { status, error, code, classes } = err.refusal;
-    res.status(status).json({
-      error,
-      ...(code !== undefined && { code }),
-      ...(classes !== undefined && { classes }),
-    });
-    return;
-  }
-  if (err instanceof InvalidEvidenceError) {
-    res.status(400).json({ error: err.message, code: "INVALID_EVIDENCE" });
+    const { status, error, code } = err.refusal;
+    res.status(status).json({ error, ...(code !== undefined && { code }) });
     return;
   }
   if (err instanceof BenchError) {
@@ -283,31 +203,6 @@ function handleError(res: import("express").Response, err: unknown): void {
   }
   if (err instanceof UnsafePathError) {
     res.status(400).json({ error: err.message });
-    return;
-  }
-  // Staging a case from its state recipe (SB-FR-025): no recipe is a 404 the
-  // client reads as "the case opened cold", a recipe at another commit than the
-  // pin (or no pin at all) a 409 naming the pin commit, and a recipe that does
-  // not validate, or names a step kind the replayer does not run, a 400.
-  if (err instanceof StateRecipeNotFoundError) {
-    res.status(404).json({ error: err.message, code: err.code });
-    return;
-  }
-  if (err instanceof StateRecipeCommitMismatchError) {
-    res.status(409).json({
-      error: err.message,
-      code: err.code,
-      ...(err.pinCommit !== undefined && { pinCommit: err.pinCommit }),
-      ...(err.recipeCommit !== undefined && { recipeCommit: err.recipeCommit }),
-    });
-    return;
-  }
-  if (err instanceof StateRecipeInvalidError) {
-    res.status(400).json({ error: err.message, code: err.code, errors: err.errors });
-    return;
-  }
-  if (err instanceof UnknownStateRecipeStepError) {
-    res.status(400).json({ error: err.message, code: err.code });
     return;
   }
   // Lifecycle-write failures (#1166). A spec folder that is not there is a 404,
@@ -675,7 +570,7 @@ router.put(
   async (req, res) => {
     try {
       const benchId = parseIntParam(req.params.id, "bench id");
-      const { rootPath, slug } = await resolveTestbenchForMark(req.params.projectId, benchId);
+      const { rootPath, slug } = resolveTestbench(req.params.projectId, benchId, "mark");
       const parsed = MarkObservationBodySchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ error: "result must be 'pass', 'fail', or null" });
@@ -696,56 +591,22 @@ router.put(
 );
 
 // 6. Set/clear a status override (PUT) -> 200 CaseResult (null clears).
-//
-// Body: { override, evidence?: { note?, screenshot? } } (SB-FR-027). The
-// screenshot is a base64 PNG, JPEG or WebP data URL; it is written under
-// `.specifications/<slug>/evidence/<caseId>/`, and the note, with the
-// screenshot's path relative to the spec folder, is appended to the case's
-// notes after the override is written. Malformed evidence is a 400 before any
-// write. The bench variant's provider can add keys to the answer beside the
-// CaseResult: a Spec Bench answers a Not met mark with the fix unit it filed
-// (`fixUnit`), or why it filed none (`fixUnitError`).
 router.put("/:projectId/benches/:id/testbench/cases/:caseId/status", async (req, res) => {
   try {
     const benchId = parseIntParam(req.params.id, "bench id");
-    const { bench, rootPath, slug } = await resolveTestbenchForMark(req.params.projectId, benchId);
+    const { rootPath, slug } = resolveTestbench(req.params.projectId, benchId, "mark");
     const parsed = SetStatusBodySchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: "override must be a valid CaseStatus or null" });
       return;
     }
-    const { override, evidence } = parsed.data;
-    const caseId = req.params.caseId;
-    let screenshot: CaseScreenshot | undefined;
-    if (evidence?.screenshot !== undefined) {
-      screenshot = decodeCaseScreenshot(evidence.screenshot);
-    }
-    let caseResult = await testbenchStore.setStatusOverride(rootPath, slug, caseId, override);
-    const screenshotPath =
-      screenshot === undefined
-        ? undefined
-        : writeCaseScreenshot(rootPath, slug, caseId, screenshot);
-    const noteText = caseEvidenceNoteText(evidence?.note, screenshotPath);
-    if (noteText.length > 0) {
-      const note = await testbenchStore.appendNote(rootPath, slug, caseId, noteText);
-      caseResult = { ...caseResult, notes: [...caseResult.notes, note] };
-    }
-    const provider = getTestbenchHostProvider(bench.variant);
-    const extra =
-      provider?.afterStatusMark === undefined
-        ? {}
-        : await provider.afterStatusMark(bench, {
-            rootPath,
-            slug,
-            caseId,
-            override,
-            ...(evidence?.note !== undefined && { note: evidence.note }),
-          });
-    res.json({
-      ...caseResult,
-      ...extra,
-      ...(screenshotPath !== undefined && { evidence: { screenshot: screenshotPath } }),
-    });
+    const caseResult = await testbenchStore.setStatusOverride(
+      rootPath,
+      slug,
+      req.params.caseId,
+      parsed.data.override,
+    );
+    res.json(caseResult);
   } catch (err) {
     handleError(res, err);
   }
@@ -768,7 +629,7 @@ router.put("/:projectId/benches/:id/testbench/cases/:caseId/status", async (req,
 router.put("/:projectId/benches/:id/testbench/cases/:caseId/lifecycle", async (req, res) => {
   try {
     const benchId = parseIntParam(req.params.id, "bench id");
-    const { rootPath, slug } = await resolveTestbenchForMark(req.params.projectId, benchId);
+    const { rootPath, slug } = resolveTestbench(req.params.projectId, benchId, "mark");
     const ifMatch = req.get("if-match");
     if (typeof ifMatch !== "string" || ifMatch.length === 0) {
       res.status(400).json({
@@ -801,7 +662,7 @@ router.put("/:projectId/benches/:id/testbench/cases/:caseId/lifecycle", async (r
 router.post("/:projectId/benches/:id/testbench/cases/:caseId/notes", async (req, res) => {
   try {
     const benchId = parseIntParam(req.params.id, "bench id");
-    const { rootPath, slug } = await resolveTestbenchForMark(req.params.projectId, benchId);
+    const { rootPath, slug } = resolveTestbench(req.params.projectId, benchId, "mark");
     const parsed = AppendNoteBodySchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: "text must be a string" });
@@ -823,45 +684,12 @@ router.post("/:projectId/benches/:id/testbench/cases/:caseId/notes", async (req,
   }
 });
 
-// 7b. Stage a case from its state recipe (POST) -> 200 with the step report
-// (SB-FR-025, SB-US-009). The recipe is
-// `<pin checkout>/.specifications/<slug>/state-recipes/<caseId>.json`, beside
-// the delivery record, in the gate pin of the bench's sitting. It is validated
-// against the state recipe contract, guarded against the pin commit, and
-// replayed there step by step. 404 RECIPE_NOT_FOUND when the case has none (it
-// opens cold), 409 RECIPE_COMMIT_MISMATCH naming the pin commit when the recipe
-// was recorded at another commit, 409 NO_GATE_PIN when the bench has no pin,
-// 400 RECIPE_INVALID when the recipe does not validate, and 422 with the same
-// report when a step fails. Staging is part of the sitting, so the bench
-// resolves as for a mark.
-router.post("/:projectId/benches/:id/testbench/cases/:caseId/stage", async (req, res) => {
-  try {
-    const benchId = parseIntParam(req.params.id, "bench id");
-    const { bench, slug } = await resolveTestbenchForMark(req.params.projectId, benchId);
-    const { ok, report } = await stageCaseFromRecipe(bench, slug, req.params.caseId);
-    if (ok) {
-      res.json(report);
-      return;
-    }
-    const failed = report.steps.find((step) => step.status === "failed");
-    res.status(422).json({
-      ...report,
-      error: `Step ${failed?.index ?? "?"} (${failed?.kind ?? "unknown"}) of the state recipe failed${
-        failed?.detail === undefined ? "" : `: ${failed.detail}`
-      }`,
-      code: "RECIPE_STEP_FAILED",
-    });
-  } catch (err) {
-    handleError(res, err);
-  }
-});
-
 // 8. Reconcile (POST) -> 200 { classification, applied }. Without confirm,
 // returns the preview only; orphan purge requires an explicit flag (NFR-003).
 router.post("/:projectId/benches/:id/testbench/reconcile", async (req, res) => {
   try {
     const benchId = parseIntParam(req.params.id, "bench id");
-    const { rootPath, slug } = await resolveTestbenchForMark(req.params.projectId, benchId);
+    const { rootPath, slug } = resolveTestbench(req.params.projectId, benchId, "mark");
     const parsed = ReconcileBodySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ error: "confirm and purgeOrphans must be booleans" });

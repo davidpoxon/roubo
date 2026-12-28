@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { screenFixtureCases, screenFixtureRecord } from "./_support/scripted-kernel.js";
-import { boxOf, openScreen } from "./_support/delivery-page.js";
+import { openScreen } from "./_support/delivery-page.js";
 
 // Screens of the v3 Delivery tab from their fixture files, in the BUILT app
 // (DCB-WU-028). The server of the harness runs with ROUBO_E2E=1, so it has
@@ -103,23 +103,3 @@ for (const { name, screen } of [
     expect(clipped, `${ENTRY}: the label of 67 characters is not cut`).toBe(false);
   });
 }
-
-test("DCP-TC-091 the old-record screen shows the record read-only, with the way forward (the demonstration)", async ({
-  page,
-}) => {
-  await openScreen(page, "old-record");
-  const header = page.locator('[data-region="header"]');
-  await expect(header.getByText("old kernel", { exact: true })).toBeVisible();
-  await expect(header.getByText("read-only", { exact: true })).toBeVisible();
-  await expect(page.getByTestId("delivery-snapshot")).toBeVisible();
-  // The regions of the screen, from the top down.
-  const tops: number[] = [];
-  for (const region of ["header", "notice", "record"]) {
-    tops.push((await boxOf(page.locator(`[data-region="${region}"]`))).y);
-  }
-  expect(tops).toEqual([...tops].sort((a, b) => a - b));
-  await page.getByRole("button", { name: "Set up a new delivery" }).click();
-  const dialog = page.getByRole("dialog", { name: "Set up Spec Bench" });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByText(/Delivery kernel/i)).toHaveCount(0);
-});

@@ -36,9 +36,6 @@ const PHASE_NOTE: Record<DeliveryStartupPhase, string> = {
     "This bench joins a delivery that runs elsewhere. The map shows here once its record is in the spec folder.",
 };
 
-const NO_RELAUNCH_NOTE =
-  "No session runs the delivery. Clear this bench and set it up again when the cause is fixed.";
-
 function plural(count: number, one: string, many: string): string {
   return `${String(count)} ${count === 1 ? one : many}`;
 }
@@ -46,12 +43,9 @@ function plural(count: number, one: string, many: string): string {
 export default function DeliveryStartup({
   bench,
   onOpenTerminal,
-  canLaunch = true,
 }: {
   bench: Bench;
   onOpenTerminal?: (() => void) | undefined;
-  /** False where the server takes no new launch of the bench's session. */
-  canLaunch?: boolean;
 }) {
   const startup = useDeliveryStartup(bench);
   const phase = startup?.phase ?? "starting";
@@ -67,7 +61,6 @@ export default function DeliveryStartup({
       ? `${plural(summary.data.units, "unit", "units")} and ${plural(summary.data.gates, "gate", "gates")} in this spec`
       : undefined;
   const offerLaunch =
-    canLaunch &&
     bench.deliveryBindMode === "launch" &&
     (phase === "launch-failed" || phase === "launch-stalled" || phase === "session-ended");
 
@@ -98,9 +91,7 @@ export default function DeliveryStartup({
           </span>
         )}
       </div>
-      <p className="text-text-body">
-        {!canLaunch && phase === "launch-failed" ? NO_RELAUNCH_NOTE : PHASE_NOTE[phase]}
-      </p>
+      <p className="text-text-body">{PHASE_NOTE[phase]}</p>
       {counts !== undefined && (
         <p className="text-text-secondary" data-testid="delivery-startup-counts">
           {counts}

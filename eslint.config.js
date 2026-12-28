@@ -297,8 +297,7 @@ export default tseslint.config(
 
   // What a Vitest file may reach (#1935): each test writes to a temp folder, and a
   // unit or a DOM test starts no process, runs no git, watches no file and opens
-  // no socket. The eight `*-live.test.tsx` files start a server. They are older
-  // than the names of the levels, and no new file gets that name.
+  // no socket.
   {
     files: ["**/*.test.{ts,tsx}", "**/test/**/*.{ts,tsx}"],
     ignores: ["e2e/**"],
@@ -307,7 +306,7 @@ export default tseslint.config(
   },
   {
     files: ["**/*.test.{ts,tsx}"],
-    ignores: ["e2e/**", "**/*.{int,journey}.test.{ts,tsx}", "**/*-live.test.tsx"],
+    ignores: ["e2e/**", "**/*.{int,journey}.test.{ts,tsx}"],
     rules: { "test-reach/level": "error" },
   },
 

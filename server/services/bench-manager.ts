@@ -95,6 +95,15 @@ import {
 export const RESOLVE_DEFAULT_BRANCH_PHASE = "Resolving default branch";
 const benches = new Map<string, Bench>();
 
+/** The notification types of removed features, which an earlier state.json can still hold. */
+const RETIRED_NOTIFICATION_TYPES: ReadonlySet<string> = new Set([
+  "inspection-complete",
+  "delivery-jam",
+  "delivery-decision",
+  "delivery-crosscheck",
+  "delivery-sitting",
+]);
+
 // Worktree-provisioning promise per in-flight bench, so a caller that needs the
 // workspace directory to exist (e.g. issue-assignment launching an agent, or
 // checking out a branch) can await readiness instead of racing it. Populated in
@@ -392,10 +401,10 @@ export function initialize() {
       createdAt: ps.createdAt,
       provisioningSteps: [],
       teardownSteps: [],
-      // `inspection-complete` belonged to the removed Inspection feature; drop any
-      // a pre-removal state.json still carries so no orphan type is rehydrated.
+      // A type of a removed feature: drop any that an earlier state.json still
+      // carries, so no orphan type is rehydrated.
       notifications: (ps.notifications ?? []).filter(
-        (n) => (n.type as string) !== "inspection-complete",
+        (n) => !RETIRED_NOTIFICATION_TYPES.has(n.type),
       ),
       assignedContainers: ps.assignedContainers,
       assignedIssue: ps.assignedIssue,
@@ -406,8 +415,7 @@ export function initialize() {
       variant: ps.variant,
       focusedSpecPath: ps.focusedSpecPath,
       // The Spec Bench fields come back only when the record carries them, so a
-      // bench of any other variant gains no delivery key (SB-TC-008). A pin path
-      // is vetted by the safe-path allowlist wherever it is used, not here.
+      // bench of any other variant gains no delivery key (SB-TC-008).
       ...(ps.deliveryBindMode !== undefined && { deliveryBindMode: ps.deliveryBindMode }),
       ...(ps.deliveryDecisionMode !== undefined && {
         deliveryDecisionMode: ps.deliveryDecisionMode,
@@ -418,32 +426,15 @@ export function initialize() {
       ...(ps.deliveryAgentParams !== undefined && {
         deliveryAgentParams: { ...ps.deliveryAgentParams },
       }),
-      ...(ps.gatePin !== undefined && { gatePin: ps.gatePin }),
       ...(ps.deliveryTokenHash !== undefined && { deliveryTokenHash: ps.deliveryTokenHash }),
-      ...(ps.deliveryControlQueue !== undefined && {
-        deliveryControlQueue: ps.deliveryControlQueue,
-      }),
-      ...(ps.deliveryControlSeq !== undefined && {
-        deliveryControlSeq: ps.deliveryControlSeq,
-      }),
       ...(ps.deliveryV3Controls !== undefined && {
         deliveryV3Controls: ps.deliveryV3Controls,
       }),
-      ...(ps.deliverySitting !== undefined && { deliverySitting: ps.deliverySitting }),
       ...(ps.deliveryLastViewedSeq !== undefined && {
         deliveryLastViewedSeq: ps.deliveryLastViewedSeq,
       }),
       ...(ps.deliveryLastViewedDeliveryId !== undefined && {
         deliveryLastViewedDeliveryId: ps.deliveryLastViewedDeliveryId,
-      }),
-      ...(ps.deliveryFirstSeenBlocking !== undefined && {
-        deliveryFirstSeenBlocking: ps.deliveryFirstSeenBlocking,
-      }),
-      ...(ps.deliveryFirstSeenBlockingClass !== undefined && {
-        deliveryFirstSeenBlockingClass: ps.deliveryFirstSeenBlockingClass,
-      }),
-      ...(ps.deliveryCrossCheckMemory !== undefined && {
-        deliveryCrossCheckMemory: ps.deliveryCrossCheckMemory,
       }),
       // Benches persisted before this field existed (pre-#997) were provisioned
       // under the old flow, which always ran `benches.setup`, so treat a missing
@@ -535,7 +526,7 @@ export async function reconcile() {
     const project = projectRegistry.getProject(bench.projectId);
     if (!project?.config) continue;
 
-    // The variant's own state (a Spec Bench's spec folder and gate pin) is its
+    // The variant's own state (a Spec Bench's spec folder) is its
     // domain's to judge, through the VariantHostRegistry. A bench with no
     // variant host is always sound here.
     const variantState = await variantHosts.verifyVariantState(bench);
@@ -1604,7 +1595,7 @@ export function createBench(
     }
   } else if (options.variant === "specbench") {
     // A Spec Bench needs its domain's host: without it the bench manager could
-    // not root its components or tear its pin down, so refuse it up front.
+    // not root its components or release its delivery session, so refuse it up front.
     if (variantHosts.getVariantHost("specbench") === undefined) {
       throw new BenchError("variant specbench has no registered host", "INVALID_VARIANT");
     }
@@ -1756,17 +1747,11 @@ function markBackgroundError(bench: Bench, err: Error): void {
 }
 
 /**
- * Runs the project's `benches.setup` command line with `cwd` as its working
- * directory, and keeps its output as the bench's `bench-setup` command logs.
- * Bench-level Start runs it in the bench workspace; a Spec Bench's gate pin runs
- * it in the pin worktree, which is a checkout of its own with nothing installed.
- * Resolves with exit code 0 when the project declares no setup command.
+ * Runs the project's `benches.setup` command line in the bench workspace, and
+ * keeps its output as the bench's `bench-setup` command logs. Resolves with exit
+ * code 0 when the project declares no setup command.
  */
-export async function runBenchSetupCommand(
-  bench: Bench,
-  config: RouboConfig,
-  cwd: string,
-): Promise<RunCommandResult> {
+async function runBenchSetupCommand(bench: Bench, config: RouboConfig): Promise<RunCommandResult> {
   const setup = config.benches.setup;
   if (!setup) return { code: 0, stdout: "", stderr: "" };
   // Run through the user's login shell instead of spawning parsed argv
@@ -1795,7 +1780,7 @@ export async function runBenchSetupCommand(
     setupShell === undefined
       ? { file: getLoginShell(), args: loginShellScriptArgs(setup) as string[] }
       : resolveSpawn(setup, setupShell);
-  const result = await runCommand(setupFile, setupArgs, cwd, undefined, 600_000);
+  const result = await runCommand(setupFile, setupArgs, bench.workspacePath, undefined, 600_000);
   processManager.storeCommandLogs(
     `${bench.projectId}:${bench.id}:bench-setup`,
     result.stdout,
@@ -1825,7 +1810,7 @@ async function runComponentsInOrder(
   // completion for this bench. Per-component Start never seeds it.
   if (config?.benches.setup && hasStep(bench.provisioningSteps, "bench-setup")) {
     updateStep(bench.provisioningSteps, "bench-setup", "running");
-    const result = await runBenchSetupCommand(bench, config, bench.workspacePath);
+    const result = await runBenchSetupCommand(bench, config);
     // The setup command can run for up to ten minutes, which is ample time for
     // the operator to press Clear. A persist below for a bench that is gone could
     // overwrite a new bench that has taken its id since, with the branch, ports
@@ -2447,30 +2432,13 @@ async function runTeardownBackground(
 
   try {
     // Step 0: the variant's own teardown, through the VariantHostRegistry. For a
-    // Spec Bench that removes the gate pin and then stops the sitting's session,
-    // before the terminals, the components and, last, the workspace below
-    // (SB-TC-005). It goes first because the pin is where the components ran.
+    // Spec Bench that revokes the delivery token, before the terminals, the
+    // components and, last, the workspace below (SB-TC-005).
     if (bench.teardownSteps.some((s) => s.id === "variant")) {
       updateStep(bench.teardownSteps, "variant", "running");
-      await variantHosts.beforeTeardown(bench, {
-        project,
-        removeWorktree: async (worktreePath) => {
-          if (!project) return;
-          const { leftoverReason } = await removeBenchWorktree(project.repoPath, worktreePath, {
-            benchId,
-            strict: true,
-            label: "Teardown",
-          });
-          if (leftoverReason !== undefined) {
-            throw new Error(`could not remove worktree ${worktreePath}: ${leftoverReason}`);
-          }
-        },
-        stopSession: (sessionId) => {
-          terminalService.destroySession(sessionId);
-        },
-      });
-      // The pin and the sitting are gone: write that down now, so a later step
-      // that fails keeps a record that no longer names them.
+      await variantHosts.beforeTeardown(bench);
+      // Write down what the step released now, so a later step that fails keeps
+      // a record that no longer names it.
       stateService.updateBench(stateService.toPersistedBench(bench));
       updateStep(bench.teardownSteps, "variant", "done");
     }
@@ -3845,8 +3813,8 @@ async function provisionComponent(
 
   // Resolve the per-bench env (templates filled, e.g. {{ports.x}}) the engine
   // needs in the BenchContext, preserving FR-005/FR-007 env injection parity.
-  // Where the component runs is the variant's to say (SB-FR-004): a Spec Bench
-  // with a gate pin runs it there. Every other bench runs it in its workspace.
+  // Where the component runs is the variant's to say (SB-FR-004). A bench with
+  // no variant host runs it in its workspace.
   const root = variantHosts.componentRoot(bench);
   const tplCtx = buildTemplateContext(config, benchId, root);
   const resolvedEnv = resolveServiceEnv(
@@ -4452,45 +4420,6 @@ export function startAllComponents(projectId: string, benchId: number): Bench {
 
   void runStartAllBackground(bench, ordered, config);
 
-  return bench;
-}
-
-/**
- * Starts the named components of a bench in dependency order, from the bench's
- * current component root, and resolves once each launch has settled, so the
- * caller can then read whether each one runs. A name the project does not
- * configure is skipped. `benches.setup` is not run: a caller that changes the
- * component root runs it first (see runBenchSetupCommand). Resilient as
- * bench-level Start is: a component whose plugin cannot be dispatched is
- * recorded in error and the rest still launch. The gate pin of a Spec Bench
- * uses it to restart the components that ran before it moved the root.
- */
-export async function startComponentsAndWait(
-  projectId: string,
-  benchId: number,
-  names: string[],
-): Promise<Bench> {
-  const bench = getBench(projectId, benchId);
-  if (!bench) throw new BenchError(`Bench not found`, "NOT_FOUND");
-
-  const project = projectRegistry.getProject(projectId);
-  if (!project?.config) throw new BenchError(`Project config not found`, "PROJECT_NOT_FOUND");
-
-  assertStartableWorkspace(bench);
-
-  const config = benchConfig(bench, project.config);
-  const wanted = new Set(names);
-  const ordered = getComponentOrder(config.components).filter((name) => wanted.has(name));
-  if (ordered.length === 0) return bench;
-
-  bench.provisioningSteps = makeComponentOnlyProvisioningSteps(ordered);
-  bench.status = "preparing";
-  bench.error = undefined;
-  try {
-    await runComponentsInOrder(bench, ordered, config, true);
-  } catch (err) {
-    markBackgroundError(bench, err as Error);
-  }
   return bench;
 }
 

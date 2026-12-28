@@ -76,32 +76,10 @@ const ROUTES = {
   "GET /projects/:projectId/benches/:benchId/components/:component/logs": "fetchComponentLogs",
   "POST /projects/:projectId/benches/:benchId/components/:component/start": "startComponent",
   "POST /projects/:projectId/benches/:benchId/components/:component/stop": "stopComponent",
-  "GET /projects/:projectId/benches/:benchId/delivery": "fetchDelivery",
   "PUT /projects/:projectId/benches/:benchId/delivery/agent-params": "setDeliveryAgentParams",
-  "POST /projects/:projectId/benches/:benchId/delivery/approve": "approveDelivery",
-  "GET /projects/:projectId/benches/:benchId/delivery/crosscheck": "fetchDeliveryCrossCheck",
-  "POST /projects/:projectId/benches/:benchId/delivery/decisions/:decisionId/accept":
-    "acceptDeliveryDecision",
-  "POST /projects/:projectId/benches/:benchId/delivery/decisions/:decisionId/answer":
-    "answerDeliveryDecision",
-  "POST /projects/:projectId/benches/:benchId/delivery/decisions/:decisionId/overturn":
-    "overturnDeliveryDecision",
-  "POST /projects/:projectId/benches/:benchId/delivery/decisions/:decisionId/thread":
-    "sendDeliveryThreadMessage",
-  "GET /projects/:projectId/benches/:benchId/delivery/digest": "fetchDeliveryDigest",
-  "POST /projects/:projectId/benches/:benchId/delivery/digest/seen": "markDeliveryDigestSeen",
-  "GET /projects/:projectId/benches/:benchId/delivery/events": "fetchDeliveryEvents",
   "POST /projects/:projectId/benches/:benchId/delivery/launch": "launchDelivery",
-  "PUT /projects/:projectId/benches/:benchId/delivery/mode": "switchDeliveryMode",
-  "POST /projects/:projectId/benches/:benchId/delivery/pause": "pauseDelivery",
   "POST /projects/:projectId/benches/:benchId/delivery/resume": "resumeDelivery",
-  "PUT /projects/:projectId/benches/:benchId/delivery/roles": "changeDeliveryRole",
-  "POST /projects/:projectId/benches/:benchId/delivery/sittings": "openDeliverySitting",
-  "DELETE /projects/:projectId/benches/:benchId/delivery/sittings/current": "closeDeliverySitting",
   "GET /projects/:projectId/benches/:benchId/delivery/spec-summary": "fetchDeliverySpecSummary",
-  "POST /projects/:projectId/benches/:benchId/delivery/steering": "sendDeliverySteeringNote",
-  "GET /projects/:projectId/benches/:benchId/delivery/time": "fetchDeliveryTime",
-  "GET /projects/:projectId/benches/:benchId/delivery/units/:unitId/diff": "fetchDeliveryUnitDiff",
   "POST /projects/:projectId/benches/:benchId/delivery/v3/controls": "sendDeliveryV3Control",
   "GET /projects/:projectId/benches/:benchId/delivery/v3/digest": "fetchDeliveryV3Digest",
   "POST /projects/:projectId/benches/:benchId/delivery/v3/digest/seen": "markDeliveryV3DigestSeen",
@@ -109,7 +87,6 @@ const ROUTES = {
   "POST /projects/:projectId/benches/:benchId/delivery/v3/plan-confirm": "confirmDeliveryV3Plan",
   "GET /projects/:projectId/benches/:benchId/delivery/v3/timeline": "fetchDeliveryV3Timeline",
   "GET /projects/:projectId/benches/:benchId/delivery/view": "fetchDeliveryView",
-  "POST /projects/:projectId/benches/:benchId/delivery/wind-down": "windDownDelivery",
   "POST /projects/:projectId/benches/:benchId/inject-jig": "injectJig",
   "DELETE /projects/:projectId/benches/:benchId/notifications": "dismissBenchNotifications",
   "DELETE /projects/:projectId/benches/:benchId/notifications/:notificationId":
@@ -124,7 +101,6 @@ const ROUTES = {
   "POST /projects/:projectId/benches/:benchId/testbench/cases/:caseId/notes": "appendNote",
   "PUT /projects/:projectId/benches/:benchId/testbench/cases/:caseId/observations/:observationId":
     "markObservation",
-  "POST /projects/:projectId/benches/:benchId/testbench/cases/:caseId/stage": "stageTestbenchCase",
   "PUT /projects/:projectId/benches/:benchId/testbench/cases/:caseId/status": "setStatusOverride",
   "PUT /projects/:projectId/benches/:benchId/testbench/focus": "setTestbenchFocus",
   "GET /projects/:projectId/benches/:benchId/testbench/plan": "fetchTestbenchPlan",

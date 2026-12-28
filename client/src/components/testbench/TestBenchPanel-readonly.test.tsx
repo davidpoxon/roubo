@@ -1,5 +1,5 @@
 // #1653: a read-only TestBench. A Spec Bench shows its spec's full TestBench
-// outside a gate sitting, where the server refuses every write, so the panel
+// this way, because the server refuses every write there, so the panel
 // shows the same surfaces with no write control: no Change focused spec, no
 // Reconcile, no marks, notes or lifecycle actions, no Restore, and on the
 // Batches view no Combine, Split, Sign off or fix issue. Without the prop the

@@ -1,7 +1,7 @@
 // The Spec Bench variant end to end against a real git repository (SB-FR-001,
 // SB-FR-004). The create route, the bench manager, the VariantHostRegistry and
 // the delivery domain's Spec Bench host are all real, so these tests see what
-// stays on disk: the bench workspace, the gate pin worktree, and the checkout's
+// stays on disk: the bench workspace, and the checkout's
 // spec folder with test-results.json. The delivery record lives in the bench
 // workspace and goes with it; the checkout's spec folder is never written.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -104,16 +104,10 @@ import { expectConsole } from "../../shared/test/console.js";
 const DELIVERY_FIELDS = [
   "deliveryBindMode",
   "deliveryDecisionMode",
-  "gatePin",
   "deliveryTokenHash",
-  "deliveryControlQueue",
-  "deliveryControlSeq",
-  "deliverySitting",
+  "deliveryV3Controls",
   "deliveryLastViewedSeq",
   "deliveryLastViewedDeliveryId",
-  "deliveryFirstSeenBlocking",
-  "deliveryFirstSeenBlockingClass",
-  "deliveryCrossCheckMemory",
 ];
 
 let tmp: string;
@@ -323,7 +317,7 @@ describe("Spec Bench create validation", () => {
 });
 
 describe("Clear bench on a Spec Bench", () => {
-  it("SB-TC-005: removes the pin, then stops the session, then removes the workspace with its record, and leaves the checkout's spec folder untouched", async () => {
+  it("SB-TC-005: removes the workspace with its record, and leaves the checkout's spec folder untouched", async () => {
     const bench = await createSpecBench();
     // The session's record, where it writes it: the spec folder of the workspace.
     const workspaceSpecFolder = path.join(bench.workspacePath, ".specifications", "fixture-spec");
@@ -339,25 +333,10 @@ describe("Clear bench on a Spec Bench", () => {
     const resultsPath = path.join(specFolder, "test-results.json");
     const resultsBefore = fs.readFileSync(resultsPath, "utf8");
 
-    // An open gate sitting: a pin worktree at the gate's head and its session.
-    hoisted.pinPath = path.join(hoisted.workspaces, "bench-1-pin-G1");
-    git(repo, "worktree", "add", "-q", "--detach", hoisted.pinPath, "HEAD");
-    bench.gatePin = {
-      gateId: "G1",
-      workspacePath: hoisted.pinPath,
-      createdAt: new Date().toISOString(),
-    };
-    bench.deliverySitting = { gateId: "G1", sessionId: "sitting-1", openedAt: "now" };
-
     benchManager.teardownBench("demo", bench.id, true);
     expect(bench.teardownSteps[0]).toMatchObject({ id: "variant" });
     await cleared("demo", bench.id);
 
-    // Pin first: it was gone when the session stopped. Session second: the
-    // workspace was still there when it stopped. Workspace last: it is gone now.
-    expect(hoisted.stoppedSessions).toEqual([
-      { sessionId: "sitting-1", pinExists: false, workspaceExists: true },
-    ]);
     expect(fs.existsSync(bench.workspacePath)).toBe(false);
 
     // The workspace record went with the workspace. The checkout's spec folder
@@ -366,17 +345,14 @@ describe("Clear bench on a Spec Bench", () => {
     expect(fs.readFileSync(recordPath, "utf8")).toBe(recordBefore);
     expect(fs.readFileSync(resultsPath, "utf8")).toBe(resultsBefore);
 
-    const worktrees = git(repo, "worktree", "list", "--porcelain");
-    expect(worktrees).not.toContain(hoisted.pinPath);
-    expect(worktrees).not.toContain(bench.workspacePath);
+    expect(git(repo, "worktree", "list", "--porcelain")).not.toContain(bench.workspacePath);
   });
 
-  it("clears a Spec Bench with no open sitting and no record, and still keeps the spec folder", async () => {
+  it("clears a Spec Bench with no record, and still keeps the spec folder", async () => {
     const bench = await createSpecBench();
     benchManager.teardownBench("demo", bench.id, true);
     await cleared("demo", bench.id);
 
-    expect(hoisted.stoppedSessions).toEqual([]);
     expect(fs.existsSync(bench.workspacePath)).toBe(false);
     expect(fs.existsSync(path.join(specFolder, "delivery-observation.json"))).toBe(false);
     expect(fs.existsSync(path.join(specFolder, "test-results.json"))).toBe(true);

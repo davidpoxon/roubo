@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useParams, useNavigate, useLocation } from "react-router";
+import { useParams, useNavigate } from "react-router";
 import {
   Button,
   ModalOverlay,
@@ -91,7 +91,6 @@ import {
   SCREEN_FIXTURE_BENCH,
   SCREEN_FIXTURE_PROJECT_ID,
 } from "@roubo/shared/delivery-v3/screen-fixture";
-import { DECISION_PILE_HASH, GATE_SITTING_HASH } from "../hooks/useDeepLink";
 import VariantBadge from "./VariantBadge";
 import { TAB_CLASS } from "./ui/Tabs";
 import StatusIndicator from "./ui/StatusIndicator";
@@ -463,7 +462,6 @@ function RegisteredBenchDetail() {
   }>();
   const benchId = parseInt(benchIdStr, 10);
   const navigate = useNavigate();
-  const location = useLocation();
 
   const { data: bench, isLoading, isError } = useBenchDetail(projectId, benchId);
   const { data: projects } = useProjects();
@@ -664,7 +662,7 @@ function RegisteredBenchDetail() {
   const availableTabIds: BenchTabId[] = [
     ...(isTestbench ? (["testbench"] as BenchTabId[]) : []),
     // A Spec Bench opens on its Delivery tab. No other bench offers it. Its
-    // Test bench tab holds the gate sitting's cases (SB-FR-026).
+    // Test bench tab shows the cases of its spec, read-only (SB-FR-026).
     ...(isSpecbench ? (["delivery", "testbench"] as BenchTabId[]) : []),
     "components",
     "terminal",
@@ -673,30 +671,6 @@ function RegisteredBenchDetail() {
   const defaultTab: BenchTabId = availableTabIds[0];
   const selectedTab: BenchTabId =
     activeTab && availableTabIds.includes(activeTab) ? activeTab : defaultTab;
-
-  // A delivery-decision notification links to the decision pile (SB-FR-014):
-  // the link opens a Spec Bench on its Delivery tab and brings the pile into
-  // focus, once per navigation, keyed by the navigation's location key. The key
-  // of the link that the pile last took focus for is kept here, above the
-  // old Delivery tab, which unmounts while another tab is selected: a return
-  // to the Delivery tab under the same link leaves the focus on the tab.
-  const decisionPileKey =
-    isSpecbench && location.hash === DECISION_PILE_HASH ? location.key : undefined;
-  const [focusedDecisionPileKey, setFocusedDecisionPileKey] = useState<string | undefined>();
-  const pendingDecisionPileKey =
-    decisionPileKey !== focusedDecisionPileKey ? decisionPileKey : undefined;
-  useEffect(() => {
-    if (decisionPileKey !== undefined) setActiveTab("delivery");
-  }, [decisionPileKey, setActiveTab]);
-
-  // A delivery-sitting notification links to the gate sitting (SB-FR-023,
-  // SB-US-009): the link opens a Spec Bench on its Test bench tab, once per
-  // navigation, so the operator can then move to another tab.
-  const gateSittingKey =
-    isSpecbench && location.hash === GATE_SITTING_HASH ? location.key : undefined;
-  useEffect(() => {
-    if (gateSittingKey !== undefined) setActiveTab("testbench");
-  }, [gateSittingKey, setActiveTab]);
 
   // The dirty-bench and start recovery prompts render on every path, the
   // loading and not-found pages included: a refusal can arrive after the user
@@ -1104,11 +1078,6 @@ function RegisteredBenchDetail() {
               <DeliveryTabSwitch
                 bench={bench}
                 isShown={selectedTab === "delivery"}
-                decisionPileFocusKey={pendingDecisionPileKey}
-                onDecisionPileFocused={setFocusedDecisionPileKey}
-                // A provisional gate's Open sitting shows the sitting's cases
-                // on the Test bench tab (SB-FR-038).
-                onSittingOpened={() => setActiveTab("testbench")}
                 // While the session waits for the operator before it writes
                 // its record, the start-up offers the Terminal.
                 onOpenTerminal={() => setActiveTab("terminal")}

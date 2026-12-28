@@ -11,9 +11,8 @@ export const E2E_BUDGET_MS = BUDGETS_MS.journey;
 /** A test over this many times its budget fails. */
 export const LIMIT_FACTOR = 3;
 
-/** The `*-live.test.tsx` files start a server, as a journey does. */
 function levelOf(project, file) {
-  return /\.journey\.test\.tsx?$|-live\.test\.tsx$/.test(file) ? "journey" : project;
+  return /\.journey\.test\.tsx?$/.test(file) ? "journey" : project;
 }
 
 export const timeText = (ms) =>

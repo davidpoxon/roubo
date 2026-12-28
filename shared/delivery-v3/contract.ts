@@ -3,9 +3,8 @@
 // Roubo reads its versions 3.0.0, 3.1.0 (DCB-WU-035) and 3.2.0 (DCP-WU-002),
 // and writes a control in 3.0.0 and 3.1.0: 3.2.0 adds no control.
 //
-// The delivery core writes this contract; Roubo reads it beside the old one
-// (delivery-observation-contract.ts, major 1). `selectDeliveryReader` in
-// ../delivery-bench.ts picks the reader by the major version of a document.
+// The delivery core writes this contract. `selectDeliveryReader` in
+// ../delivery-bench.ts reads the major version of a document.
 //
 // The JSON Schemas in ./schemas are byte-identical copies of contract 3.2.0 as
 // the delivery core publishes it, and those in ./schemas/3.1.0 and
@@ -956,7 +955,7 @@ export type DeliveryV3ControlReadResponse = z.infer<typeof DeliveryV3ControlRead
 
 export type V3Validation<T> = { ok: true; data: T } | { ok: false; errors: string[] };
 
-// One `path: message` line per zod issue, as the old contract gives them.
+// One `path: message` line per zod issue.
 function issuesOf(error: z.ZodError): string[] {
   return error.issues.map((issue) => {
     const where = issue.path.map(String).join(".");

@@ -180,6 +180,21 @@ export function loadState(): PersistedState {
 }
 
 /**
+ * The fields of a Spec Bench that an earlier version stored for the retired
+ * delivery contract. Nothing reads them, so a read of the file drops them.
+ */
+const RETIRED_BENCH_FIELDS = [
+  "deliveryKernel",
+  "gatePin",
+  "deliveryControlQueue",
+  "deliveryControlSeq",
+  "deliverySitting",
+  "deliveryFirstSeenBlocking",
+  "deliveryFirstSeenBlockingClass",
+  "deliveryCrossCheckMemory",
+] as const;
+
+/**
  * Migrate the legacy fields of each bench record of a parsed state.json in
  * place, as every read of the file does, and return it.
  */
@@ -187,6 +202,9 @@ export function migratePersistedState(data: PersistedState): PersistedState {
   for (const bench of data.benches) {
     bench.assignedIssue = migrateAssignedIssue(bench.assignedIssue);
     migrateInjectedJigFields(bench);
+    for (const field of RETIRED_BENCH_FIELDS) {
+      Reflect.deleteProperty(bench, field);
+    }
   }
   return data;
 }
@@ -467,32 +485,15 @@ export function toPersistedBench(bench: Bench): PersistedBench {
     ...(bench.deliveryAgentParams !== undefined && {
       deliveryAgentParams: { ...bench.deliveryAgentParams },
     }),
-    ...(bench.gatePin !== undefined && { gatePin: bench.gatePin }),
     ...(bench.deliveryTokenHash !== undefined && { deliveryTokenHash: bench.deliveryTokenHash }),
-    ...(bench.deliveryControlQueue !== undefined && {
-      deliveryControlQueue: bench.deliveryControlQueue,
-    }),
-    ...(bench.deliveryControlSeq !== undefined && {
-      deliveryControlSeq: bench.deliveryControlSeq,
-    }),
     ...(bench.deliveryV3Controls !== undefined && {
       deliveryV3Controls: bench.deliveryV3Controls,
     }),
-    ...(bench.deliverySitting !== undefined && { deliverySitting: bench.deliverySitting }),
     ...(bench.deliveryLastViewedSeq !== undefined && {
       deliveryLastViewedSeq: bench.deliveryLastViewedSeq,
     }),
     ...(bench.deliveryLastViewedDeliveryId !== undefined && {
       deliveryLastViewedDeliveryId: bench.deliveryLastViewedDeliveryId,
-    }),
-    ...(bench.deliveryFirstSeenBlocking !== undefined && {
-      deliveryFirstSeenBlocking: bench.deliveryFirstSeenBlocking,
-    }),
-    ...(bench.deliveryFirstSeenBlockingClass !== undefined && {
-      deliveryFirstSeenBlockingClass: bench.deliveryFirstSeenBlockingClass,
-    }),
-    ...(bench.deliveryCrossCheckMemory !== undefined && {
-      deliveryCrossCheckMemory: bench.deliveryCrossCheckMemory,
     }),
   };
 }

@@ -72,20 +72,9 @@ export function navItemClass(isSelected: boolean, className?: string): string {
 export const INPUT_CLASS =
   "w-full rounded-control border border-border-control bg-bg-field px-4 py-2 text-13 text-text-primary placeholder:text-text-secondary transition-colors outline-none focus:border-focus-ring focus:ring-2 focus:ring-focus-ring data-[focused]:border-focus-ring data-[focused]:ring-2 data-[focused]:ring-focus-ring aria-[invalid=true]:border-danger data-[invalid]:border-danger disabled:opacity-40 disabled:cursor-default";
 
-/** Paths and commands typed into a field are set in mono. */
-export const INPUT_MONO_CLASS = "font-mono";
-
 export const FIELD_LABEL_CLASS = "block text-11 font-medium text-text-secondary mb-1.5";
 
 export const FIELD_ERROR_CLASS = "mt-1.5 text-12 text-danger-text";
-
-/** The input class, optionally mono, with layout-only additions. */
-export function inputClass({
-  mono = false,
-  className,
-}: { mono?: boolean; className?: string } = {}) {
-  return [INPUT_CLASS, mono ? INPUT_MONO_CLASS : "", className].filter(Boolean).join(" ");
-}
 
 // DESIGN.md Status indicator dots.
 export type StatusTone = "active" | "preparing" | "error" | "idle";

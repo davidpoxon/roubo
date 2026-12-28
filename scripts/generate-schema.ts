@@ -9,8 +9,7 @@
 // Scope (#449): this drives the real authored TestBench contracts
 // (schema/test-cases.schema.json, schema/test-results.schema.json) plus the
 // retained #431 spike artifact, and every contract added to `artifacts` since
-// (work units, gate overrides, spec lifecycle, delivery record and event,
-// delivery control and its read response, state recipe, and the reader of
+// (work units, gate overrides, spec lifecycle, state recipe, and the reader of
 // observation contract 3: its record, event and control).
 // Retrofitting generation onto the roubo-config/roubo-plugin schemas is out of
 // scope.
@@ -27,14 +26,6 @@ import { TestCasesPlanSchema, TestResultsFileSchema } from "../shared/testbench-
 import { WorkUnitsFileSchema } from "../shared/work-units-contract.ts";
 import { GateOverridesFileSchema } from "../shared/gate-overrides-contract.ts";
 import { SpecLifecycleRecordSchema } from "../shared/spec-lifecycle-schema.ts";
-import {
-  DeliveryEventSchema,
-  DeliveryRecordSchema,
-} from "../shared/delivery-observation-contract.ts";
-import {
-  DeliveryControlReadResponseSchema,
-  DeliveryControlSchema,
-} from "../shared/delivery-control-contract.ts";
 import { StateRecipeSchema } from "../shared/state-recipe-contract.ts";
 import {
   DeliveryV3ControlSchema,
@@ -71,22 +62,6 @@ export const artifacts = [
   {
     schema: SpecLifecycleRecordSchema,
     outPath: resolve(repoRoot, "schema", "spec-lifecycle.schema.json"),
-  },
-  {
-    schema: DeliveryRecordSchema,
-    outPath: resolve(repoRoot, "schema", "delivery-record.schema.json"),
-  },
-  {
-    schema: DeliveryEventSchema,
-    outPath: resolve(repoRoot, "schema", "delivery-event.schema.json"),
-  },
-  {
-    schema: DeliveryControlSchema,
-    outPath: resolve(repoRoot, "schema", "delivery-control.schema.json"),
-  },
-  {
-    schema: DeliveryControlReadResponseSchema,
-    outPath: resolve(repoRoot, "schema", "delivery-control-read-response.schema.json"),
   },
   {
     schema: StateRecipeSchema,
