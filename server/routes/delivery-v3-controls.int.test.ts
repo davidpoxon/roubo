@@ -6,7 +6,9 @@
 // The server runs for real, with its state file. The process of a terminal
 // session, the operator that git names and the launch port are stand-ins.
 import { useV3Bench, V3_BENCH_ROUTE as BASE } from "../test/delivery-v3-bench.js";
+import { once } from "node:events";
 import fs from "node:fs";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
@@ -31,6 +33,7 @@ import {
   recordServiceCounters,
 } from "../services/delivery-v3/record-service.js";
 import { useDeliveryLaunches } from "../test/delivery-launches.js";
+import { waitFor, waitUntil } from "../test/waits.js";
 import { at } from "../../shared/test/items.js";
 import { deliveryV3Record, retiredDeliveryRecord } from "../../shared/test/delivery.js";
 
@@ -375,7 +378,7 @@ type Reply = { status: number; body: Record<string, unknown> };
 async function holdRead(after: number, wait = 5_000): Promise<{ reply: Promise<Reply> }> {
   expect(hasDeliveryControlWaiter(v3.bench)).toBe(false);
   const reply = kernelRead(after, wait).then((res): Reply => res);
-  await vi.waitFor(() => expect(hasDeliveryControlWaiter(v3.bench)).toBe(true));
+  await waitFor(() => hasDeliveryControlWaiter(v3.bench));
   return { reply };
 }
 
@@ -392,7 +395,7 @@ describe("SB-TC-100: a control read can wait", () => {
   it("SB-TC-100 a held read with no new control ends after its wait with an empty list and the last seq", async () => {
     writeRecord(v3Record());
     await sendMessage("one");
-    // The wait passes on a fake clock. Only the timers of the wait are fake, so the request itself goes on.
+    // The wait passes on a fake clock. Only `setTimeout` and `clearTimeout` are fake, so the sockets of the request go on.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const reply = kernelRead(1, 5_000).then((res): Reply => res);
@@ -443,6 +446,8 @@ describe("SB-TC-100: a control read can wait", () => {
     await sendMessage("one");
     const held = await holdRead(1, 25_000);
     releaseDeliveryControlWaiters();
+    // The reply of a wait that passed is the same, so this tells that the shutdown ended the hold.
+    expect(hasDeliveryControlWaiter(v3.bench)).toBe(false);
     const ended = await held.reply;
     expect(ended.status).toBe(200);
     expect(ended.body).toEqual({ controls: [], latestSeq: 1 });
@@ -453,29 +458,47 @@ describe("SB-TC-100: a control read can wait", () => {
     for (const end of [mintDeliveryToken, revokeDeliveryToken]) {
       const held = await holdRead(0);
       const token = end(v3.bench);
+      // A wait that passed also gives 401, so this tells that the change of the token ended the hold.
+      expect(hasDeliveryControlWaiter(v3.bench)).toBe(false);
       const refused = await held.reply;
       expect(refused.status).toBe(401);
       expect(refused.body).toMatchObject({ code: "UNAUTHORIZED" });
-      expect(hasDeliveryControlWaiter(v3.bench)).toBe(false);
       if (token !== undefined) v3.token = token;
     }
   });
 
   it("SB-TC-100 a reader that goes away drops its hold", async () => {
-    const read = kernelRead(0, 5_000);
-    // supertest sends the request here. The abort leaves it with no answer.
-    read.end(() => undefined);
-    await vi.waitFor(() => expect(hasDeliveryControlWaiter(v3.bench)).toBe(true));
-    read.abort();
-    await vi.waitFor(() => expect(hasDeliveryControlWaiter(v3.bench)).toBe(false));
+    // supertest closes its server only after a reply, so this read has a server of its own.
+    const server = v3.app.listen(0, "127.0.0.1");
+    try {
+      await once(server, "listening");
+      const { port } = server.address() as AddressInfo;
+      const reader = new AbortController();
+      const read = fetch(
+        `http://127.0.0.1:${port}/api/hooks/delivery-controls?projectId=demo&benchId=1&wait=25000`,
+        { headers: { Authorization: `Bearer ${v3.token}` }, signal: reader.signal },
+      );
+      const aborted = expect(read).rejects.toThrow("aborted");
+      await waitFor(() => hasDeliveryControlWaiter(v3.bench));
+      reader.abort();
+      await aborted;
+      // Far below the wait of 25 s, so the reader ended the hold and not the wait.
+      expect(await waitUntil(() => !hasDeliveryControlWaiter(v3.bench), 10_000)).toBe(true);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 
   it("SB-TC-100 a read with no wait, or with a control above its cursor, answers at once with each control in order", async () => {
     writeRecord(v3Record());
     await sendMessage("one");
     await postControl({ kind: "pause", target: null, data: {} });
-    for (const wait of [0, 5_000]) {
+    for (const wait of [0, 25_000]) {
+      const startedAt = performance.now();
       const read = await kernelRead(0, wait);
+      // Far below the longest wait, so the read was not held.
+      expect(performance.now() - startedAt).toBeLessThan(10_000);
       expect(read.body.latestSeq).toBe(2);
       expect(read.body.controls.map((c: { kind: string }) => c.kind)).toEqual([
         "thread.message",
