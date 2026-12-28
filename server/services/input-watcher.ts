@@ -568,6 +568,9 @@ interface SeenInput {
 
 type RunMode = "event" | "quiet" | "seed";
 
+/** The signature of each watched file of an input, by absolute path. */
+type FileSignatures = ReadonlyMap<string, string>;
+
 /** How long a close of one chokidar watcher may take before it is left to end by itself. */
 const WATCHER_CLOSE_TIMEOUT_MS = 1_000;
 
@@ -632,8 +635,9 @@ export function watchInput(
   // How many runs of each input are queued or under way.
   const running = new Map<string, number>();
   const seen = new Map<string, SeenInput>();
-  // The signature of each input just before the first arm, until the initial scan.
-  const beforeArm = new Map<string, string>();
+  // The signature of each file of each input just before the first arm, until the
+  // initial scan is done.
+  const beforeArm = new Map<string, FileSignatures>();
   let watcher: FSWatcher | null = null;
   let armedIno: number | null = null;
   let watchLost = false;
@@ -747,10 +751,34 @@ export function watchInput(
     }
   }
 
-  /** The signature over each watched file. An input out of every root is not listed. */
-  function wholeSignature(unit: string): string {
-    const list = realpathAllowed(unit, getWatchRoots()) ? () => watchedFiles(unit) : () => [];
-    return signatureOf(unit, list);
+  /** The signature of each watched file. An input out of every root is not listed. */
+  function fileSignatures(unit: string): FileSignatures {
+    const own = statSignature(unit);
+    if (!own.startsWith("dir:")) return new Map([[unit, own]]);
+    const files = realpathAllowed(unit, getWatchRoots()) ? watchedFiles(unit) : [];
+    return new Map(
+      files.map((file) => {
+        const abs = path.resolve(unit, file);
+        return [abs, statSignature(abs)];
+      }),
+    );
+  }
+
+  /**
+   * Whether an input was saved since `before` was taken, or is new since then. For a
+   * directory whose gate named the files that its hash covers, only those count.
+   */
+  function savedSince(
+    before: FileSignatures | undefined,
+    unit: string,
+    hashed: readonly string[] | null,
+  ): boolean {
+    if (before === undefined) return true;
+    const now = fileSignatures(unit);
+    const covered = hashed && new Set(hashed.map((file) => path.resolve(unit, file)));
+    return [...new Set([...before.keys(), ...now.keys()])].some(
+      (abs) => (covered === null || covered.has(abs)) && before.get(abs) !== now.get(abs),
+    );
   }
 
   /**
@@ -762,7 +790,7 @@ export function watchInput(
   function takeBeforeArm(): void {
     if (!realpathAllowed(dir, getWatchRoots())) return;
     for (const unit of listUnits()) {
-      beforeArm.set(unit, wholeSignature(unit));
+      beforeArm.set(unit, fileSignatures(unit));
       const loaded = options.loadedHash?.(unit);
       if (loaded !== undefined) lastApplied.set(unit, loaded);
     }
@@ -771,14 +799,15 @@ export function watchInput(
   async function run(unit: string, asked: RunMode): Promise<void> {
     if (disposed) return;
     let mode = asked;
-    if (asked === "seed" && lastApplied.has(unit)) {
-      // An event run already took a save that landed during the arm.
-      mode = "quiet";
-    } else if (asked === "event" && !lastApplied.has(unit) && beforeArm.has(unit)) {
-      // An event from before the arm brings no save: the input only loads.
-      if (beforeArm.get(unit) === wholeSignature(unit)) mode = "seed";
-    }
-    const armedAs = beforeArm.get(unit);
+    const before = beforeArm.get(unit);
+    // The first run of an input that the watch has not loaded yet. An event that comes
+    // before the initial scan can be that of a write from before the arm, so the run
+    // looks at the input: with no save since then it only loads it.
+    const loads =
+      !lastApplied.has(unit) && (asked === "seed" || (asked === "event" && before !== undefined));
+    // An event run already took a save that landed during the arm.
+    if (asked === "seed" && !loads) mode = "quiet";
+    if (loads) mode = savedSince(before, unit, null) ? "event" : "seed";
     const surface = options.surfaceOf?.(unit) ?? options.surface;
     if (options.hold) {
       try {
@@ -880,10 +909,8 @@ export function watchInput(
       if (Array.isArray(complete)) files = complete;
     }
 
-    // A save that landed during the arm or the gate is a change after all.
-    if (mode === "seed" && armedAs !== undefined && armedAs !== wholeSignature(unit)) {
-      mode = "event";
-    }
+    // Asked again, since a save can land during the gate, and the gate names the files.
+    if (loads) mode = savedSince(before, unit, files) ? "event" : "seed";
 
     const hashed = files;
     const stale = take(() => hashed ?? walkFiles(unit));

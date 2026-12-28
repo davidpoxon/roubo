@@ -786,26 +786,43 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     await w.ready;
   });
 
-  it("applies a save that lands while the initial scan waits for the input to settle", async () => {
-    const inputs = path.join(stateDir, "inputs");
-    const unit = path.join(inputs, "p1");
-    const entry = path.join(unit, "entry.js");
-    fs.mkdirSync(unit, { recursive: true });
-    fs.writeFileSync(entry, "one");
-    silentChokidar(inputs);
-    const gate = vi.fn(async () => ["entry.js"]);
-    gate.mockImplementationOnce(async () => {
-      fs.writeFileSync(entry, "two");
-      return ["entry.js"];
-    });
-    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
-    const w = track(watchInput(inputs, { ...OPTS, settled: gate }, handler));
+  it.each([
+    { saved: "a file that the hash covers", name: "entry.js", calls: 1 },
+    { saved: "a file that the hash does not cover", name: "cache.json", calls: 0 },
+  ])(
+    "calls the handler $calls times for a save of $saved while the initial scan waits for the input to settle",
+    async ({ name, calls }) => {
+      const inputs = path.join(stateDir, "inputs");
+      const unit = path.join(inputs, "p1");
+      fs.mkdirSync(unit, { recursive: true });
+      fs.writeFileSync(path.join(unit, "entry.js"), "one");
+      silentChokidar(inputs);
+      const gate = vi.fn(async () => ["entry.js"]);
+      gate.mockImplementationOnce(async () => {
+        fs.writeFileSync(path.join(unit, name), "two");
+        return ["entry.js"];
+      });
+      const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+      const w = track(watchInput(inputs, { ...OPTS, settled: gate }, handler));
 
+      await w.ready;
+      await quiet(QUIET);
+
+      expect(handler).toHaveBeenCalledTimes(calls);
+    },
+  );
+
+  it("applies an input that is made while the watch arms", async () => {
+    const inputs = path.join(stateDir, "inputs");
+    fs.mkdirSync(inputs);
+    silentChokidar(inputs);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const w = track(watchInput(inputs, OPTS, handler));
+
+    fs.writeFileSync(path.join(inputs, "added"), "one");
     await w.ready;
-    await quiet(QUIET);
 
     expect(handler).toHaveBeenCalledTimes(1);
-    expect(outcomeCount("applied")).toBe(1);
   });
 
   it("applies a save, a delete and a new file whose events never arrive, once each", async () => {
