@@ -909,7 +909,7 @@ export function watchInput(
     // one that lands on a hand edit.
     if (options.trackHandEdits) noteInputContent(unit, hash);
     // Asked again, since a save can land during the gate. An app write that was marked
-    // during the waits is the loaded value then, and the run is deduped by it below.
+    // as applied during the waits is the loaded value then, and the run is deduped by it.
     if (loads && !isNew && !lastApplied.has(unit)) {
       if (before === undefined || before === hash) {
         lastApplied.set(unit, hash);
@@ -989,7 +989,7 @@ export function watchInput(
     // is a root itself always passes: a root is taken where its symlink leads.
     if (!realpathAllowed(dir, getWatchRoots())) return;
     const targets = new Set(listUnits());
-    // One that was removed since it was loaded, or while the watch armed, is run too.
+    // One that was removed after an earlier run, or while the watch armed, is run too.
     for (const known of [...lastApplied.keys(), ...beforeArm.keys()]) targets.add(known);
     const runs: Promise<void>[] = [];
     for (const unit of targets) {
