@@ -79,7 +79,12 @@ import * as projectRegistry from "./project-registry.js";
 import * as state from "./state.js";
 import { broadcastInputChanged } from "./sse.js";
 import { changedSettingNames, settingsAppliedNotice } from "./settings-changes.js";
-import { forgetInputContent, noteInputContent } from "./self-write-tokens.js";
+import {
+  forgetInputContent,
+  hashContent,
+  knownInputHash,
+  noteInputContent,
+} from "./self-write-tokens.js";
 import {
   watchInput,
   type HandlerResult,
@@ -302,18 +307,38 @@ export function displayProjectPath(p: string): string {
   return p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p;
 }
 
-/** "Project lantern-2 registered from ~/Developer/lantern-2." */
-export function projectRegisteredNotice(projectId: string, repoPath: string): string {
-  return `Project ${projectId} registered from ${displayProjectPath(repoPath)}.`;
+/**
+ * " Its config is not valid: .roubo/roubo.yaml was not found.", so that a path
+ * with a typing mistake does not read as a success (#2142). Nothing for a project
+ * with a valid config.
+ */
+function configErrorSentence(configError: string | undefined): string {
+  return configError === undefined ? "" : ` Its config is not valid: ${configError}.`;
 }
 
-/** "Project lantern now at ~/Developer/lantern-moved." and the benches it left stale. */
+/** "Project lantern-2 registered from ~/Developer/lantern-2." and its config error. */
+export function projectRegisteredNotice(
+  projectId: string,
+  repoPath: string,
+  configError?: string,
+): string {
+  const base = `Project ${projectId} registered from ${displayProjectPath(repoPath)}.`;
+  return base + configErrorSentence(configError);
+}
+
+/**
+ * "Project lantern now at ~/Developer/lantern-moved.", its config error, and the
+ * benches it left stale.
+ */
 export function projectRepathedNotice(
   projectId: string,
   repoPath: string,
   staleCount: number,
+  configError?: string,
 ): string {
-  const base = `Project ${projectId} now at ${displayProjectPath(repoPath)}.`;
+  const base =
+    `Project ${projectId} now at ${displayProjectPath(repoPath)}.` +
+    configErrorSentence(configError);
   if (staleCount === 0) return base;
   const benches = staleCount === 1 ? "bench is" : "benches are";
   return `${base} ${staleCount} ${benches} stale.`;
@@ -385,9 +410,9 @@ async function handleProjects(absPath: string): Promise<HandlerResult> {
   // One sentence for each project the edit touched: registered, moved,
   // unregistered, refused, then the settings it changed.
   const sentences = [
-    ...edit.registered.map((p) => projectRegisteredNotice(p.projectId, p.repoPath)),
+    ...edit.registered.map((p) => projectRegisteredNotice(p.projectId, p.repoPath, p.configError)),
     ...edit.repathed.map((p) =>
-      projectRepathedNotice(p.projectId, p.repoPath, p.staleBenchIds.length),
+      projectRepathedNotice(p.projectId, p.repoPath, p.staleBenchIds.length, p.configError),
     ),
     ...edit.unregistered.map((id) => projectUnregisteredNotice(id)),
     ...edit.refused.map((r) => projectRemovalRefusedNotice(r.projectId, r.benchIds)),
@@ -815,6 +840,27 @@ export function dismissOpenRejection(file: StateFile, target: NoticeTarget = {})
   activeClearing?.dismiss(file, target);
 }
 
+/**
+ * Record what each state file holds before the launch reads any of them. The
+ * watch arms much later in the launch, and starts from this content: a hand edit
+ * saved between the two runs its handler when the watch arms, where it was taken
+ * as already applied before (#2143). An app write in between counts as known.
+ */
+export function noteStateFilesAtLaunch(dir: string = state.getRouboDir()): void {
+  state.ensureDirs();
+  for (const file of STATE_FILES) noteStateFile(path.join(dir, file));
+}
+
+function noteStateFile(absPath: string): void {
+  let hash: string | null = null;
+  try {
+    hash = hashContent(fs.readFileSync(absPath));
+  } catch {
+    // A file that is absent or cannot be read has no content.
+  }
+  noteInputContent(absPath, hash);
+}
+
 export interface StateDirWatchOptions {
   /** The state dir. Defaults to the Roubo state dir. */
   dir?: string;
@@ -824,7 +870,8 @@ export interface StateDirWatchOptions {
 
 /**
  * Arm the watch of the state dir. Resolves once each state file on disk has
- * been hashed, so only a change after it runs a handler. A second call while
+ * been hashed and compared with what `noteStateFilesAtLaunch` recorded, or with
+ * what the file held at this call when it recorded nothing. A second call while
  * armed returns the armed watch.
  */
 export async function startStateDirWatch(options: StateDirWatchOptions = {}): Promise<InputWatch> {
@@ -838,6 +885,13 @@ export async function startStateDirWatch(options: StateDirWatchOptions = {}): Pr
     // A settings file that cannot be read has no last good value to keep.
   }
   const dir = options.dir ?? state.getRouboDir();
+  // A state file that is absent is known absent, so a file created by hand
+  // and written by the app inside the settle window is told apart too. That holds
+  // also for one that the launch found and then moved aside, since it did not parse.
+  for (const file of STATE_FILES) {
+    const abs = path.join(dir, file);
+    if (knownInputHash(abs) === undefined || !fs.existsSync(abs)) noteStateFile(abs);
+  }
   const clearing = clearingRejections(handleStateFileChange);
   activeClearing = clearing;
   const watch = watchInput(
@@ -853,6 +907,7 @@ export async function startStateDirWatch(options: StateDirWatchOptions = {}): Pr
       // The app writes these files read-modify-write, so an app write inside
       // the settle window of a hand edit must not take the edit in as its own.
       trackHandEdits: true,
+      loadedHash: knownInputHash,
       onSelfWrite: clearing.onSelfWrite,
       ...(options.rearmPollMs === undefined ? {} : { rearmPollMs: options.rearmPollMs }),
     },
@@ -879,12 +934,6 @@ export async function startStateDirWatch(options: StateDirWatchOptions = {}): Pr
     console.warn(
       `[state-dir-watch] .env could not be loaded or its notice sent: ${(err as Error).message}`,
     );
-  }
-  // A state file that is absent is known absent, so a file created by hand
-  // and written by the app inside the settle window is told apart too.
-  for (const file of STATE_FILES) {
-    const abs = path.join(dir, file);
-    if (!fs.existsSync(abs)) noteInputContent(abs, null);
   }
   return watch;
 }

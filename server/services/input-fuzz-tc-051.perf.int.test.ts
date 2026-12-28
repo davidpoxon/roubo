@@ -149,8 +149,7 @@ describe.runIf(RUN)("HR-TC-051: random bytes in each input", () => {
 
       const next = generator(SEED);
       // Each input stays broken while the next ones get their bytes. The order is
-      // the one of the case: a save of `roubo.yaml` is refused, and not rejected,
-      // while `projects.json` does not name its project.
+      // the one of the case.
       for (const { file, line } of inputs) {
         for (let write = 1; write <= WRITES; write += 1) {
           fs.writeFileSync(file, randomBytes(next));

@@ -229,6 +229,9 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   // the window between `app.listen()` and `pluginManager.initialize()`
   // resolving, which returned `installed: false` for an installed plugin like
   // github-com and surfaced the WU-015 missing-plugin dialog spuriously.
+  // First record what the state files hold, so a hand edit saved after this launch
+  // read them and before their watch arms is applied when it arms (#2143).
+  stateDirWatch.noteStateFilesAtLaunch();
   console.log("Initializing project registry...");
   projectRegistry.initialize();
 

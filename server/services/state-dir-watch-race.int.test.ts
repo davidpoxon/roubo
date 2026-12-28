@@ -22,7 +22,7 @@ import type {
   PersistedState,
   PluginEnableState,
 } from "@roubo/shared";
-import { allowConsole } from "../../shared/test/console.js";
+import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
 const hoisted = vi.hoisted(() => ({
   events: [] as Omit<InputChangedEvent, "type">[],
@@ -452,6 +452,23 @@ describe("a hand edit followed by an app write inside the settle window", () => 
       database: "disabled",
       process: "disabled",
     });
+  });
+
+  it("takes an app write of a file that the launch moved aside as a self-write only", async () => {
+    await watch.stopStateDirWatch();
+    expectConsole("warn", "plugins-consent.json");
+    fs.writeFileSync(path.join(dir, "plugins-consent.json"), "{ not json");
+    watch.noteStateFilesAtLaunch();
+    consentState.loadConsentState();
+    expect(fs.existsSync(path.join(dir, "plugins-consent.json"))).toBe(false);
+    await watch.startStateDirWatch({ dir, ...SETTLE, rearmPollMs: 100 });
+
+    consentState.upsertConsent("process", []);
+    await waitFor(() => lines.some((l) => l.includes("outcome=self-write")));
+    await quiet(SETTLE);
+
+    expect(lines).toHaveLength(1);
+    expect(hoisted.events).toEqual([]);
   });
 
   it("HR-TC-027 a consent added by hand still starts its plugin when the app writes a consent", async () => {

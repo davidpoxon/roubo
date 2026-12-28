@@ -154,6 +154,14 @@ export function noteInputContent(absPath: string, hash: string | null): void {
   known.set(key, { hash, raw });
 }
 
+/**
+ * The hash of the content that the app last knows `absPath` to hold: null for an
+ * absent file, and undefined for a path that is not tracked.
+ */
+export function knownInputHash(absPath: string): string | null | undefined {
+  return known.get(canonicalInputPath(absPath))?.hash;
+}
+
 /** Stop tracking the hand edits of `absPath`, as when its watch is disposed. */
 export function forgetInputContent(absPath: string): void {
   known.delete(canonicalInputPath(absPath));
