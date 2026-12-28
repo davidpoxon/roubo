@@ -306,6 +306,7 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
     onComponentPluginSwapped: benchManager.handleComponentPluginSwapped,
     findBindingsBrokenBySwap: benchManager.findBindingsBrokenBySwap,
     findBenchesUsingPlugin: benchManager.findBenchesUsingPlugin,
+    findBenchesRunningImperativePlugin: benchManager.findBenchesRunningImperativePlugin,
   });
 
   // Run integration backfills after the plugin runtime is up: the github-com

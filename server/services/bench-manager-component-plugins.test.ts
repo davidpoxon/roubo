@@ -1433,6 +1433,42 @@ describe("imperative component dispatch (#887)", () => {
     expect(notificationService.createNotification).toHaveBeenCalled();
   });
 
+  it("counts a bench as using the plugin from the start of its component to the stop (#2156)", async () => {
+    setupExistingBench();
+    setupProcessMocks();
+    vi.mocked(pluginManager.getRecord).mockReturnValue(imperativeRecord());
+    vi.mocked(pluginManager.invoke).mockResolvedValue(undefined);
+    const using = () => benchManager.findBenchesRunningImperativePlugin("process");
+    expect(using()).toEqual([]);
+
+    await benchManager.startComponent("test-project", 1, "backend");
+    expect(using()).toEqual([1]);
+    expect(benchManager.findBenchesRunningImperativePlugin("other")).toEqual([]);
+
+    await benchManager.stopComponent("test-project", 1, "backend");
+    expect(using()).toEqual([]);
+  });
+
+  it("does not count a bench whose component failed to start, since nothing there can be stopped (#2156)", async () => {
+    setupExistingBench();
+    setupProcessMocks();
+    vi.mocked(pluginManager.getRecord).mockReturnValue(imperativeRecord());
+    vi.mocked(pluginManager.invoke).mockRejectedValue(new Error("spawn echo ENOENT"));
+
+    await benchManager.startComponent("test-project", 1, "backend");
+
+    expect(benchManager.getBench("test-project", 1)?.components.backend.status).toBe("error");
+    expect(benchManager.findBenchesRunningImperativePlugin("process")).toEqual([]);
+  });
+
+  it("counts no bench as using a plugin whose components the host runs (#2156)", async () => {
+    setupExistingBench();
+    setupProcessMocks();
+    await benchManager.startComponent("test-project", 1, "backend");
+
+    expect(benchManager.findBenchesRunningImperativePlugin("process")).toEqual([]);
+  });
+
   // Each pushed status replaces the component's entry, so the failure has to
   // land on the entry that is live when the hook throws.
   it("drives the component to error when the start hook throws after it reported a status (#1922)", async () => {

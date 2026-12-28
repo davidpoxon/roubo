@@ -409,6 +409,29 @@ function debounceReload(key: string, projectId?: string): void {
   );
 }
 
+/**
+ * How long after each arm of a jig watch the cached jig list is dropped. On macOS
+ * the file events of a new watch start some time after the arm, and a change made
+ * before then is never reported. The cache would keep the old list for
+ * CACHE_TTL_MS, so it is dropped with no event too (#2150).
+ */
+const JIG_WATCH_WARMUP_MS = [1_000, 2_000, 3_000];
+
+const warmupTimers = new Map<string, NodeJS.Timeout[]>();
+
+function startWarmup(key: string, projectId?: string): void {
+  stopWarmup(key);
+  warmupTimers.set(
+    key,
+    JIG_WATCH_WARMUP_MS.map((ms) => setTimeout(() => invalidateCache(projectId), ms)),
+  );
+}
+
+function stopWarmup(key: string): void {
+  for (const timer of warmupTimers.get(key) ?? []) clearTimeout(timer);
+  warmupTimers.delete(key);
+}
+
 export function startWatchers(projectId: string, repoPath: string): void {
   const repoDir = getRepoJigsDir(repoPath);
 
@@ -417,6 +440,7 @@ export function startWatchers(projectId: string, repoPath: string): void {
   // map too, so a new path with no jigs folder yet keeps no closed watcher.
   watcherMap.get(key)?.close();
   watcherMap.delete(key);
+  stopWarmup(key);
 
   try {
     watcherMap.set(
@@ -425,6 +449,7 @@ export function startWatchers(projectId: string, repoPath: string): void {
         debounceReload(key, projectId);
       }),
     );
+    startWarmup(key, projectId);
   } catch (err: unknown) {
     // ENOENT is expected when the repo has no .roubo/jigs/ directory yet.
     if (err instanceof Error && (err as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -449,6 +474,7 @@ export function stopWatchers(projectId: string): void {
   const timer = debounceTimers.get(key);
   if (timer) clearTimeout(timer);
   debounceTimers.delete(key);
+  stopWarmup(key);
   invalidateCache(projectId);
 }
 
@@ -492,6 +518,7 @@ export function startAppJigsWatcher(): void {
         debounceReload(key, undefined);
       }),
     );
+    startWarmup(key);
   } catch (err: unknown) {
     // mkdirSync runs just above, so ENOENT is not expected here.
     if (err instanceof Error) {
@@ -513,6 +540,7 @@ export function stopAllWatchers(): void {
     clearTimeout(timer);
   }
   debounceTimers.clear();
+  for (const key of [...warmupTimers.keys()]) stopWarmup(key);
 }
 
 // ── Jig CRUD: shared types and helpers ──

@@ -155,13 +155,27 @@ export function staleUpdateNotice(
 /**
  * The notice of a swap refused because the plugin keeps its component state
  * in its process: "Plugin my-plugin not updated live. It keeps component
- * state. Stop benches 2 and 5, then update it." With no bench, a relaunch
- * loads the new copy.
+ * state. Stop benches 2 and 5, then update it." A plugin that no bench uses is
+ * never refused for this.
  */
 export function notUpdatedLiveNotice(pluginId: string, benchIds: number[]): string {
-  const head = `Plugin ${pluginId} not updated live. It keeps component state.`;
-  if (benchIds.length === 0) return `${head} Relaunch Roubo to update it.`;
-  return `${head} Stop ${benchList(benchIds)}, then update it.`;
+  return (
+    `Plugin ${pluginId} not updated live. It keeps component state. ` +
+    `Stop ${benchList(benchIds)}, then update it.`
+  );
+}
+
+/**
+ * The notice of a swap that ended after the stop of the old process, since the
+ * directory was then out of every watch root (#2148): "Plugin database stopped and
+ * not updated: the input resolves outside every allowed root. The components of
+ * bench 2 still run."
+ */
+function stoppedOutsideNotice(pluginId: string, benchIds: number[]): string {
+  const head = `Plugin ${pluginId} stopped and not updated: ${DEFAULT_OUTCOME_REASONS.outside}.`;
+  return benchIds.length === 0
+    ? head
+    : `${head} The components of ${benchList(benchIds)} still run.`;
 }
 
 /** Whether a swap of `record` left it errored or stale, so the update did not hold. */
@@ -206,12 +220,14 @@ function manifestFileOf(dir: string): string | null {
 
 /**
  * The files that fingerprint a plugin directory: its manifest and, when the
- * manifest parses and names a relative entry, that entry file.
+ * manifest parses and names a relative entry, that entry file. A manifest that
+ * resolves out of every watch root is named and not read (#2155).
  */
 export function pluginFingerprintFiles(dir: string): string[] {
   const manifest = manifestFileOf(dir);
   if (manifest === null) return [MANIFEST_NAMES[0]];
   const files = [manifest];
+  if (!isInsideWatchRoots(path.join(dir, manifest))) return files;
   try {
     const parsed = parseManifest(fs.readFileSync(path.join(dir, manifest), "utf8"), manifest);
     if (parsed.ok) {
@@ -381,17 +397,21 @@ function rejectedManifest(
 }
 
 /**
- * The refusal of a directory that became a symlink out of every watch root
- * while the handler waited, or null. It is then neither registered nor
- * swapped, since both read it again and start its entry (HR-NFR-001). The next
- * look of the watch refuses the symlink itself once more.
+ * The refusal of a directory that is out of every watch root, or null: it became
+ * a symlink while the handler waited, or its manifest or its entry file is a
+ * symlink to a file out of them (#2155). It is then neither registered nor
+ * swapped, since both read it again and start its entry (HR-NFR-001). A process
+ * that a swap had already stopped stays stopped.
  */
 function refusedOutside(
   dir: string,
   dirName: string,
   record: PluginRecord | undefined,
 ): HandlerResult | null {
-  if (isInsideWatchRoots(dir)) return null;
+  const inside =
+    isInsideWatchRoots(dir) &&
+    pluginFingerprintFiles(dir).every((file) => isInsideWatchRoots(path.join(dir, file)));
+  if (inside) return null;
   const pluginId = record?.id ?? dirName;
   const update = Boolean(record?.manifest);
   return result("refused", update ? "swap" : "register", {
@@ -403,10 +423,13 @@ function refusedOutside(
 
 async function handlePresent(dir: string, dirName: string): Promise<HandlerResult> {
   let record = userRecordOf(dirName);
+  // Checked before the manifest is read, after each wait, and before a register
+  // or a swap.
+  const outsideAtFirst = refusedOutside(dir, dirName, record);
+  if (outsideAtFirst) return outsideAtFirst;
   const inspection = await pluginManager.inspectPluginDir(dir);
   const valid = inspection !== null && inspection.error === null && inspection.manifest !== null;
 
-  // Checked after each wait: here, and again before a register or a swap.
   const outside = refusedOutside(dir, dirName, record);
   if (outside) return outside;
 
@@ -438,7 +461,7 @@ async function handlePresent(dir: string, dirName: string): Promise<HandlerResul
         if (err.reason === "imperative") {
           return result("refused", "swap", {
             pluginId: record.id,
-            ...(err.benchIds.length > 0 ? { benchIds: [...err.benchIds] } : {}),
+            benchIds: [...err.benchIds],
             summary: notUpdatedLiveNotice(record.id, err.benchIds),
             error: { path: MANIFEST_NAMES[0], first: err.detail },
           });
@@ -461,7 +484,17 @@ async function handlePresent(dir: string, dirName: string): Promise<HandlerResul
     // make the swap throw: it leaves the plugin errored and stale, with the
     // bench resources still running. The swap applied, but the notice says so.
     if (swapDidNotHold(pluginManager.getRecord(record.id))) {
+      // When the directory left every root while the old process stopped, the swap
+      // started nothing (#2148).
       const benchIds = staleBenchIds(record.id);
+      if (refusedOutside(dir, dirName, record)) {
+        return result("refused", "swap", {
+          pluginId: record.id,
+          ...(benchIds.length > 0 ? { benchIds } : {}),
+          summary: stoppedOutsideNotice(record.id, benchIds),
+          error: { path: dirName, first: DEFAULT_OUTCOME_REASONS.outside },
+        });
+      }
       return result("applied", "swap", {
         pluginId: record.id,
         ...(benchIds.length > 0 ? { benchIds } : {}),
@@ -667,7 +700,7 @@ export interface PluginDirWatchOptions {
 
 /**
  * Arm the watch of the user plugins root. Resolves once each plugin directory
- * on disk has been fingerprinted, so only a change after it runs the handler.
+ * on disk has been fingerprinted. A change after the call runs the handler.
  * A second call while armed returns the armed watch.
  */
 export async function startPluginDirWatch(
@@ -691,6 +724,7 @@ export async function startPluginDirWatch(
           options.pollMs ?? PLUGIN_COMPLETE_POLL_MS,
           options.completeTimeoutMs ?? PLUGIN_COMPLETE_TIMEOUT_MS,
         ),
+        ungatedHash: pluginDirHash,
         hold: appWritesEnded,
         ...(options.rearmPollMs === undefined ? {} : { rearmPollMs: options.rearmPollMs }),
       },

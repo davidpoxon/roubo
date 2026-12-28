@@ -261,6 +261,8 @@ function buildPlugin(
     marker?: string;
     componentMode?: "imperative";
     launchArg?: string;
+    /** The process replaces its own directory with a symlink to this one as it stops. */
+    linkedAtStop?: string;
   } = {},
 ): string {
   const dir = path.join(scratch, name);
@@ -275,6 +277,18 @@ function buildPlugin(
       ? entrySource(opts.marker)
       : agentEntrySource(opts.launchArg, opts.marker),
   );
+  if (opts.linkedAtStop !== undefined) {
+    fs.appendFileSync(
+      path.join(dir, "index.cjs"),
+      `process.on("SIGTERM", () => {
+  const { rmSync, symlinkSync } = require("node:fs");
+  rmSync(__dirname, { recursive: true });
+  symlinkSync(${JSON.stringify(opts.linkedAtStop)}, __dirname);
+  process.exit(0);
+});
+`,
+    );
+  }
   return dir;
 }
 
@@ -384,9 +398,6 @@ describe("notice copy", () => {
     );
     expect(notUpdatedLiveNotice("my-plugin", [2])).toBe(
       "Plugin my-plugin not updated live. It keeps component state. Stop bench 2, then update it.",
-    );
-    expect(notUpdatedLiveNotice("my-plugin", [])).toBe(
-      "Plugin my-plugin not updated live. It keeps component state. Relaunch Roubo to update it.",
     );
   });
 });
@@ -760,6 +771,49 @@ describe("the handler of a plugin directory", () => {
   });
 });
 
+describe("a plugin directory with a file that is a symlink out of every root (#2155)", () => {
+  /** Put a symlink to a copy of `file` outside the watched root in its place. */
+  function linkOutside(target: string, file: string): void {
+    const outside = path.join(scratch, `outside-${file}`);
+    fs.renameSync(path.join(target, file), outside);
+    fs.symlinkSync(outside, path.join(target, file));
+  }
+
+  it.each(["roubo-plugin.yaml", "index.cjs"])(
+    "is not registered when that file is %s",
+    async (file) => {
+      await startWatch();
+      const built = buildPlugin("linked");
+      linkOutside(built, file);
+      fs.cpSync(built, path.join(root, "linked"), { recursive: true, verbatimSymlinks: true });
+
+      await waitFor(() => outcomeLines("linked", "refused").length === 1);
+
+      expect(pluginManager.listInstalled()).toEqual([]);
+      expect(summaries()).toEqual([
+        "Plugin linked not registered: the input resolves outside every allowed root.",
+      ]);
+    },
+  );
+
+  it("keeps its process when a change makes its manifest one", async () => {
+    await startWatch();
+    const pid = await dropRunningPlugin("my-agent");
+    hoisted.events = [];
+
+    linkOutside(path.join(root, "my-agent"), "roubo-plugin.yaml");
+    const read = vi.spyOn(fs, "readFileSync");
+    await waitFor(() => outcomeLines("my-agent", "refused").length === 1);
+
+    expect(summaries()).toEqual([
+      "Plugin my-agent not updated: the input resolves outside every allowed root.",
+    ]);
+    expect(record("my-agent")?.pid).toBe(pid);
+    const manifest = path.join(root, "my-agent", "roubo-plugin.yaml");
+    expect(read.mock.calls.map(([file]) => String(file))).not.toContain(manifest);
+  }, 30_000);
+});
+
 describe("a plugin directory changed in place", () => {
   it("HR-TC-013 swaps the plugin process when its entry file is rebuilt", async () => {
     await startWatch();
@@ -839,6 +893,86 @@ describe("a plugin directory changed in place", () => {
     expect(record("database")?.status).toBe("errored");
     expect(hoisted.ledger).toEqual(ledger);
     expect(outcomeLines("database", "applied").at(-1)).toMatch(/ action=swap$/);
+  }, 30_000);
+
+  it("says that an update was refused when the directory left the roots while the old process stopped (#2148)", async () => {
+    // The close of chokidar does not end after such a replacement (#2149).
+    allowConsole("warn", "watch close not ended");
+    benchesFromLedger();
+    await startWatch();
+    const startedOutside = path.join(scratch, "outside.started");
+    const kind = "component";
+    const outside = buildPlugin("outside", { id: "database", kind, marker: startedOutside });
+    hoisted.ledger = [
+      { pluginId: "database", benchId: 2, processIds: [], composeProjects: ["roubo-l-bench-2"] },
+    ];
+    await dropRunningPlugin("database", { kind, linkedAtStop: outside });
+    hoisted.events = [];
+
+    fs.writeFileSync(path.join(root, "database", "index.cjs"), entrySource(undefined, "two"));
+
+    await waitFor(() => hoisted.events.length === 1);
+    expect(hoisted.events[0]).toMatchObject({
+      outcome: "refused",
+      benchIds: [2],
+      summary:
+        "Plugin database stopped and not updated: the input resolves outside every allowed root. The components of bench 2 still run.",
+    });
+    expect(record("database")?.status).toBe("errored");
+    expect(fs.existsSync(startedOutside)).toBe(false);
+  }, 30_000);
+
+  it("applies a rebuild that is saved while the watch starts at launch", async () => {
+    hoisted.consented.add("my-plugin");
+    dropPlugin("my-plugin");
+    await pluginManager.shutdown();
+    await pluginManager.initialize();
+    const pid = record("my-plugin")?.pid;
+
+    const started = startWatch();
+    fs.writeFileSync(path.join(root, "my-plugin", "index.cjs"), entrySource(undefined, "two"));
+    await started;
+
+    await waitFor(() => hoisted.events.length === 1);
+    expect(summaries()).toEqual(["Plugin my-plugin updated."]);
+    expect(record("my-plugin")?.pid).not.toBe(pid);
+  }, 30_000);
+
+  it("swaps a plugin that keeps component state when no bench uses it (#2156)", async () => {
+    benchesFromLedger();
+    await startWatch();
+    const pid = await dropRunningPlugin("my-plugin", {
+      kind: "component",
+      componentMode: "imperative",
+    });
+    hoisted.events = [];
+
+    fs.writeFileSync(path.join(root, "my-plugin", "index.cjs"), entrySource(undefined, "two"));
+
+    await waitFor(() => hoisted.events.length === 1);
+    expect(summaries()).toEqual(["Plugin my-plugin updated."]);
+    expect(record("my-plugin")?.status).toBe("enabled");
+    expect(record("my-plugin")?.pid).not.toBe(pid);
+  }, 30_000);
+
+  it("refuses to swap a plugin that keeps component state for a bench that has no ledger entry (#2156)", async () => {
+    pluginManager.registerComponentPluginHooks({
+      findBenchesRunningImperativePlugin: (id) => (id === "my-plugin" ? [3] : []),
+    });
+    await startWatch();
+    const pid = await dropRunningPlugin("my-plugin", {
+      kind: "component",
+      componentMode: "imperative",
+    });
+    hoisted.events = [];
+
+    fs.writeFileSync(path.join(root, "my-plugin", "index.cjs"), entrySource(undefined, "two"));
+
+    await waitFor(() => hoisted.events.length === 1);
+    expect(summaries()).toEqual([
+      "Plugin my-plugin not updated live. It keeps component state. Stop bench 3, then update it.",
+    ]);
+    expect(record("my-plugin")?.pid).toBe(pid);
   }, 30_000);
 
   it("HR-TC-013 refuses to swap a plugin that keeps component state and names the benches to stop", async () => {

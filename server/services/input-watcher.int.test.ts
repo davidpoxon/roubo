@@ -35,6 +35,7 @@ import {
   DEFAULT_OUTCOME_REASONS,
   WatchRootError,
   formatApplyLogLine,
+  hashInputFiles,
   DEFAULT_REARM_POLL_MS,
   logApply,
   watchInput,
@@ -651,21 +652,267 @@ describe("watchInput lifecycle", () => {
  * deliver one for a write made before the watch was armed; this makes each of
  * those happen every time.
  */
-function silentChokidar(dir: string): (event: string, file: string) => void {
+function silentChokidar(
+  dir: string,
+  {
+    close = async () => {},
+    ready = Promise.resolve(),
+  }: { close?: () => Promise<void>; ready?: Promise<void> } = {},
+): (event: string, file: string) => void {
   const fake = Object.assign(new EventEmitter(), {
     getWatched: () => ({ [dir]: [] }),
-    close: async () => {},
+    close,
   });
   vi.mocked(watch).mockImplementationOnce(() => {
-    setImmediate(() => fake.emit("ready"));
+    setImmediate(() => void ready.then(() => fake.emit("ready")));
     return fake as unknown as FSWatcher;
   });
   return (event, file) => void fake.emit("all", event, file);
 }
 
+describe("watchInput with a chokidar close that never ends (#2149)", () => {
+  // As chokidar 6.0.0 does on macOS after a directory below a watch with a
+  // `depth` was replaced by a symlink.
+  const OPTS = { surface: "plugin", settleMs: 20, rearmPollMs: 50 };
+
+  it("ends its dispose, says so, and calls no handler after it", async () => {
+    const send = silentChokidar(stateDir, { close: () => new Promise(() => {}) });
+    const file = path.join(stateDir, "settings.json");
+    fs.writeFileSync(file, "{}");
+    const warnings = expectConsole("warn", "watch close not ended");
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const w = watchInput(file, OPTS, handler);
+    await w.ready;
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let ended = false;
+    const end = w.dispose().then(() => (ended = true));
+    await vi.advanceTimersByTimeAsync(999);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await end;
+    vi.useRealTimers();
+
+    expect(warnings).toHaveLength(1);
+    fs.writeFileSync(file, '{"theme":"dark"}');
+    send("change", file);
+    await quiet({ settleMs: OPTS.settleMs, pollMs: OPTS.rearmPollMs });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  // The limit of one second is real here: the second watcher is a real one, and
+  // its events do not come on a fake clock.
+  it("arms again after its directory was replaced", async () => {
+    const plugins = path.join(stateDir, "plugins");
+    fs.mkdirSync(plugins);
+    silentChokidar(plugins, { close: () => new Promise(() => {}) });
+    expectConsole("warn", "watch close not ended");
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const w = track(watchInput(plugins, OPTS, handler));
+    await w.ready;
+
+    fs.renameSync(plugins, path.join(stateDir, "away"));
+    fs.mkdirSync(plugins);
+    await waitFor(() => rearmedLines().length === 1);
+    fs.mkdirSync(path.join(plugins, "p1"));
+
+    await waitFor(() => handler.mock.calls.length === 1);
+  });
+});
+
 describe("watchInput when the system drops, repeats or delays events", () => {
+  // As a gate that names this one file, with no wait.
+  const ungatedHash = (unit: string) => hashInputFiles(unit, ["entry.js"]);
   const OPTS = { surface: "project-config", settleMs: 20, rearmPollMs: 50 };
   const QUIET = { settleMs: OPTS.settleMs, pollMs: OPTS.rearmPollMs };
+
+  it.each([
+    { input: "a file", options: {} },
+    { input: "a file with a loaded hash", options: { loadedHash: () => hashContent("one") } },
+    { input: "a directory", options: { settled: async () => ["entry.js"], ungatedHash } },
+  ])(
+    "takes the event of a write from before the arm as no change of $input, and applies a save during the arm once (#2128)",
+    async ({ options }) => {
+      const inputs = path.join(stateDir, "inputs");
+      const early = path.join(inputs, "early");
+      const saved = path.join(inputs, "saved");
+      fs.mkdirSync(inputs);
+      const fileOf = (unit: string) => ("settled" in options ? path.join(unit, "entry.js") : unit);
+      for (const unit of [early, saved]) {
+        if ("settled" in options) fs.mkdirSync(unit);
+        fs.writeFileSync(fileOf(unit), "one");
+      }
+      let armed = () => {};
+      const send = silentChokidar(inputs, { ready: new Promise((resolve) => (armed = resolve)) });
+      const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+      const w = track(watchInput(inputs, { ...OPTS, ...options }, handler));
+
+      fs.writeFileSync(fileOf(saved), "two");
+      send("change", fileOf(early));
+      send("change", fileOf(saved));
+      await waitFor(() => outcomeCount("applied") === 1);
+      armed();
+      await w.ready;
+      await quiet(QUIET);
+
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledWith(expect.objectContaining({ path: saved }));
+      expect(outcomeCount("applied")).toBe(1);
+    },
+  );
+
+  it("applies a save that lands while the run of an event from before the arm waits for the input to settle (#2128)", async () => {
+    const inputs = path.join(stateDir, "inputs");
+    const unit = path.join(inputs, "p1");
+    const entry = path.join(unit, "entry.js");
+    fs.mkdirSync(unit, { recursive: true });
+    fs.writeFileSync(entry, "one");
+    let settled = () => {};
+    const gate = vi.fn(async () => {
+      await new Promise<void>((resolve) => (settled = resolve));
+      return ["entry.js"];
+    });
+    let armed = () => {};
+    const send = silentChokidar(inputs, { ready: new Promise((resolve) => (armed = resolve)) });
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const w = track(watchInput(inputs, { ...OPTS, settled: gate, ungatedHash }, handler));
+    send("change", entry);
+    await waitFor(() => gate.mock.calls.length === 1);
+
+    fs.writeFileSync(entry, "two");
+    settled();
+
+    await waitFor(() => outcomeCount("applied") === 1);
+    expect(handler).toHaveBeenCalledTimes(1);
+    gate.mockResolvedValue(["entry.js"]);
+    armed();
+    await w.ready;
+  });
+
+  it.each<{
+    what: string;
+    calls: number;
+    linkedEntry?: true;
+    change: (unit: string, target: string) => void;
+  }>([
+    {
+      what: "a save of a file that the hash covers",
+      calls: 1,
+      change: (unit) => fs.writeFileSync(path.join(unit, "entry.js"), "two"),
+    },
+    {
+      what: "a save of a file that the hash does not cover",
+      calls: 0,
+      change: (unit) => fs.writeFileSync(path.join(unit, "cache.json"), "two"),
+    },
+    {
+      what: "a save of the file that the covered one links to",
+      calls: 1,
+      linkedEntry: true,
+      change: (unit) => fs.writeFileSync(path.join(unit, "built.js"), "two"),
+    },
+    {
+      what: "a link of the input to another directory",
+      calls: 1,
+      change: (unit, target) => {
+        fs.renameSync(unit, `${target}-old`);
+        fs.symlinkSync(target, unit);
+      },
+    },
+    {
+      what: "a removal of the input",
+      calls: 1,
+      change: (unit) => fs.rmSync(unit, { recursive: true }),
+    },
+  ])(
+    "calls the handler $calls times for $what while the initial scan waits for the input to settle",
+    async ({ change, calls, linkedEntry }) => {
+      const inputs = path.join(stateDir, "inputs");
+      const unit = path.join(inputs, "p1");
+      const target = path.join(stateDir, "other");
+      for (const at of [unit, target]) fs.mkdirSync(at, { recursive: true });
+      fs.writeFileSync(path.join(target, "entry.js"), "two");
+      if (linkedEntry) {
+        fs.writeFileSync(path.join(unit, "built.js"), "one");
+        fs.symlinkSync("built.js", path.join(unit, "entry.js"));
+      } else {
+        fs.writeFileSync(path.join(unit, "entry.js"), "one");
+      }
+      silentChokidar(inputs);
+      const gate = vi.fn(async () => ["entry.js"]);
+      gate.mockImplementationOnce(async () => {
+        change(unit, target);
+        return ["entry.js"];
+      });
+      const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+      const w = track(watchInput(inputs, { ...OPTS, settled: gate, ungatedHash }, handler));
+
+      await w.ready;
+      await quiet(QUIET);
+
+      expect(handler).toHaveBeenCalledTimes(calls);
+    },
+  );
+
+  it.each(["hold", "settled"] as const)(
+    "takes an app write that ends during the %s of the first run as applied",
+    async (wait) => {
+      const inputs = path.join(stateDir, "inputs");
+      const unit = path.join(inputs, "p1");
+      const entry = path.join(unit, "entry.js");
+      fs.mkdirSync(unit, { recursive: true });
+      fs.writeFileSync(entry, "one");
+      silentChokidar(inputs);
+      const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+      const appWrite = () => {
+        fs.writeFileSync(entry, "two");
+        w.markApplied(unit, ungatedHash(unit));
+      };
+      const w = track(
+        watchInput(
+          inputs,
+          {
+            ...OPTS,
+            ungatedHash,
+            hold: vi
+              .fn(async () => {})
+              .mockImplementationOnce(async () => {
+                if (wait === "hold") appWrite();
+              }),
+            settled: vi
+              .fn(async () => ["entry.js"])
+              .mockImplementationOnce(async () => {
+                if (wait === "settled") appWrite();
+                return ["entry.js"];
+              }),
+          },
+          handler,
+        ),
+      );
+
+      await w.ready;
+      await quiet(QUIET);
+
+      expect(handler).not.toHaveBeenCalled();
+    },
+  );
+
+  it("applies an input that is made and one that is removed while the watch arms", async () => {
+    const inputs = path.join(stateDir, "inputs");
+    const removed = path.join(inputs, "removed");
+    fs.mkdirSync(inputs);
+    fs.writeFileSync(removed, "one");
+    silentChokidar(inputs);
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const w = track(watchInput(inputs, OPTS, handler));
+
+    fs.writeFileSync(path.join(inputs, "added"), "one");
+    fs.rmSync(removed);
+    await w.ready;
+
+    expect(handler).toHaveBeenCalledTimes(2);
+    expect(handler).toHaveBeenCalledWith({ path: removed, hash: null });
+  });
 
   it("applies a save, a delete and a new file whose events never arrive, once each", async () => {
     const file = path.join(projectDir, "roubo.yaml");
