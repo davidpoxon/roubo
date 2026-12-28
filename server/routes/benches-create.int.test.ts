@@ -85,6 +85,27 @@ describe("a bench with no issue", () => {
     expect(live.persisted("p1", 1)).toMatchObject({ branch: "feature/one" });
   });
 
+  it("HR-TC-008 has only old port bases when roubo.yaml is saved during its set-up, and the next bench has only new ones", async () => {
+    addProject({ ports: { frontend: { base: 4100 }, backend: { base: 4200 } } });
+    const saved = { frontend: { base: 5100 }, backend: { base: 5200 } };
+
+    const first = await create({ branch: "first" }).expect(201);
+    expect(first.body.status).toBe("preparing");
+    live.saveConfig("p1", { ports: saved });
+    await workspaceBranch(1);
+    await create({ branch: "second" }).expect(201);
+    await workspaceBranch(2);
+
+    expect(live.persisted("p1", 1)).toMatchObject({
+      componentSnapshot: { ports: { frontend: { base: 4100 }, backend: { base: 4200 } } },
+      ports: { frontend: 4100, backend: 4200 },
+    });
+    expect(live.persisted("p1", 2)).toMatchObject({
+      componentSnapshot: { ports: saved },
+      ports: { frontend: 5101, backend: 5201 },
+    });
+  });
+
   it.each(["..invalid", "", 5])("is not made for the branch name %j", async (branch) => {
     addProject();
     const res = await create({ branch }).expect(400);

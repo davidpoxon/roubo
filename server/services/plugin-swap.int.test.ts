@@ -240,7 +240,7 @@ function rebindThatTranslates(calls: string[]) {
       .invoke(pluginId, "translate", { context: { benchId: 2 } })
       .then(() => calls.push("translate ok"))
       .catch((err: { code?: string }) => calls.push(`translate ${err.code}`));
-    await waitFor(() => record().pid === null, 5_000);
+    await waitFor(() => record().pid === null);
     const started = Date.now();
     await pluginManager
       .invoke(pluginId, "componentStatus", { benchId: 2 })
@@ -280,7 +280,7 @@ describe("swapProcess (HR-FR-009)", () => {
       { benchId: 3, status: "running", pid: newPid },
     ]);
     // The old process's exit was the swap's own stop, not a crash.
-    await waitFor(() => !isAlive(oldPid), 5_000);
+    await waitFor(() => !isAlive(oldPid));
     await pastFirstRestartBackoff();
     expect(preRestart).not.toHaveBeenCalled();
     expect(restarted).not.toHaveBeenCalled();
@@ -356,7 +356,7 @@ describe("swapProcess (HR-FR-009)", () => {
       await pluginManager
         .invoke(pluginId, "translate", { context: { benchId: 0 } })
         .catch((err: { code?: string }) => calls.push(`translate ${err.code}`));
-      await waitFor(() => record().pid === null, 5_000);
+      await waitFor(() => record().pid === null);
     });
     await startDatabase();
 

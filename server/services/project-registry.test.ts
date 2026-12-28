@@ -1145,7 +1145,8 @@ describe("applyConfig", () => {
     expect(result.summary.endsWith("Last good config is still live.")).toBe(true);
   });
 
-  it("HR-TC-008: an apply builds a new record and replaces the map entry once, leaving the old record whole", () => {
+  // The part of HR-TC-008 below the bench: benches-create.int.test.ts sets one up.
+  it("an apply builds a new record and replaces the map entry once, leaving the old record whole", () => {
     bootWith("lantern");
     const before = registryModule.getProject("lantern");
     const beforeConfig = before?.config;

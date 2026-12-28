@@ -23,13 +23,23 @@ export async function waitUntil(pred: () => boolean, timeoutMs: number): Promise
 }
 
 /**
+ * How long a wait for a condition may take, the same in every test file (#1726). A
+ * file event or a new process can take seconds on a machine that runs the whole
+ * suite. A wait ends when its condition holds, so a long budget costs a test that
+ * passes nothing. The timeout of an `int` test (`vitest.config.ts`) is longer, so
+ * that the message of the wait shows.
+ */
+const WAIT_MS = 10_000;
+
+/**
  * Make the `waitFor` of one test file. `waitFor(pred)` polls `pred` until it
  * holds, and throws after the deadline with `detail()` in the message, so a
- * timeout shows what the watch did do.
+ * timeout shows what the watch did do. Give a time only for a wait of another
+ * kind, such as the start of a whole server.
  */
 export function makeWaitFor(
   detail: () => string,
-  defaultTimeoutMs = 5_000,
+  defaultTimeoutMs = WAIT_MS,
 ): (pred: () => boolean, timeoutMs?: number) => Promise<void> {
   return async function waitFor(pred, timeoutMs = defaultTimeoutMs) {
     if (!(await waitUntil(pred, timeoutMs))) {
@@ -95,7 +105,7 @@ export function answerAfter(ms: number): Promise<void> {
 }
 
 /** Poll `pred` until it holds, and throw after the deadline. For a file whose timeout needs no detail. */
-export const waitFor = makeWaitFor(() => "the condition did not hold", 10_000);
+export const waitFor = makeWaitFor(() => "the condition did not hold");
 
 /** Put the intervals on a fake clock, and leave each other timer on the real one. */
 export function fakeIntervals(): void {

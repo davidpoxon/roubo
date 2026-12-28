@@ -73,6 +73,9 @@ export default defineConfig({
         test: {
           name: "int",
           environment: "node",
+          // Longer than one wait of `server/test/waits.ts`, whose message says what
+          // the code did do. `npm run test:limit` is what keeps these tests fast.
+          testTimeout: 30_000,
           include: [INTEGRATION],
         },
       },
