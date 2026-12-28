@@ -653,14 +653,17 @@ describe("watchInput lifecycle", () => {
  */
 function silentChokidar(
   dir: string,
-  close: () => Promise<void> = async () => {},
+  {
+    close = async () => {},
+    ready = Promise.resolve(),
+  }: { close?: () => Promise<void>; ready?: Promise<void> } = {},
 ): (event: string, file: string) => void {
   const fake = Object.assign(new EventEmitter(), {
     getWatched: () => ({ [dir]: [] }),
     close,
   });
   vi.mocked(watch).mockImplementationOnce(() => {
-    setImmediate(() => fake.emit("ready"));
+    setImmediate(() => void ready.then(() => fake.emit("ready")));
     return fake as unknown as FSWatcher;
   });
   return (event, file) => void fake.emit("all", event, file);
@@ -672,7 +675,7 @@ describe("watchInput with a chokidar close that never ends (#2149)", () => {
   const OPTS = { surface: "plugin", settleMs: 20, rearmPollMs: 50 };
 
   it("ends its dispose, says so, and calls no handler after it", async () => {
-    const send = silentChokidar(stateDir, () => new Promise(() => {}));
+    const send = silentChokidar(stateDir, { close: () => new Promise(() => {}) });
     const file = path.join(stateDir, "settings.json");
     fs.writeFileSync(file, "{}");
     const warnings = expectConsole("warn", "watch close not ended");
@@ -692,7 +695,7 @@ describe("watchInput with a chokidar close that never ends (#2149)", () => {
   it("arms again after its directory was replaced", async () => {
     const plugins = path.join(stateDir, "plugins");
     fs.mkdirSync(plugins);
-    silentChokidar(plugins, () => new Promise(() => {}));
+    silentChokidar(plugins, { close: () => new Promise(() => {}) });
     expectConsole("warn", "watch close not ended");
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
     const w = track(watchInput(plugins, OPTS, handler));
@@ -710,6 +713,41 @@ describe("watchInput with a chokidar close that never ends (#2149)", () => {
 describe("watchInput when the system drops, repeats or delays events", () => {
   const OPTS = { surface: "project-config", settleMs: 20, rearmPollMs: 50 };
   const QUIET = { settleMs: OPTS.settleMs, pollMs: OPTS.rearmPollMs };
+
+  it.each([
+    { input: "a file", options: {} },
+    { input: "a file with a loaded hash", options: { loadedHash: () => hashContent("one") } },
+    { input: "a directory", options: { settled: async () => ["entry.js"] } },
+  ])(
+    "takes the event of a write from before the arm as no change of $input, and applies a save during the arm once (#2128)",
+    async ({ options }) => {
+      const inputs = path.join(stateDir, "inputs");
+      const early = path.join(inputs, "early");
+      const saved = path.join(inputs, "saved");
+      fs.mkdirSync(inputs);
+      const fileOf = (unit: string) => ("settled" in options ? path.join(unit, "entry.js") : unit);
+      for (const unit of [early, saved]) {
+        if ("settled" in options) fs.mkdirSync(unit);
+        fs.writeFileSync(fileOf(unit), "one");
+      }
+      let armed = () => {};
+      const send = silentChokidar(inputs, { ready: new Promise((resolve) => (armed = resolve)) });
+      const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+      const w = track(watchInput(inputs, { ...OPTS, ...options }, handler));
+
+      fs.writeFileSync(fileOf(saved), "two");
+      send("change", fileOf(early));
+      send("change", fileOf(saved));
+      await waitFor(() => outcomeCount("applied") === 1);
+      armed();
+      await w.ready;
+      await quiet(QUIET);
+
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledWith(expect.objectContaining({ path: saved }));
+      expect(outcomeCount("applied")).toBe(1);
+    },
+  );
 
   it("applies a save, a delete and a new file whose events never arrive, once each", async () => {
     const file = path.join(projectDir, "roubo.yaml");

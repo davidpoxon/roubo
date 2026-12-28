@@ -632,6 +632,8 @@ export function watchInput(
   // How many runs of each input are queued or under way.
   const running = new Map<string, number>();
   const seen = new Map<string, SeenInput>();
+  // The signature of each input just before the first arm, until the initial scan.
+  const beforeArm = new Map<string, string>();
   let watcher: FSWatcher | null = null;
   let armedIno: number | null = null;
   let watchLost = false;
@@ -745,8 +747,37 @@ export function watchInput(
     }
   }
 
-  async function run(unit: string, mode: RunMode): Promise<void> {
+  /** The signature over each watched file. An input out of every root is not listed. */
+  function wholeSignature(unit: string): string {
+    const list = realpathAllowed(unit, getWatchRoots()) ? () => watchedFiles(unit) : () => [];
+    return signatureOf(unit, list);
+  }
+
+  /**
+   * Take in each input as it is before the first arm. chokidar can deliver the
+   * event of an earlier write before it is ready, and so before the initial scan.
+   * The run of such an event would find no loaded value, and hand an input that
+   * did not change to the handler (#2128).
+   */
+  function takeBeforeArm(): void {
+    if (!realpathAllowed(dir, getWatchRoots())) return;
+    for (const unit of listUnits()) {
+      beforeArm.set(unit, wholeSignature(unit));
+      const loaded = options.loadedHash?.(unit);
+      if (loaded !== undefined) lastApplied.set(unit, loaded);
+    }
+  }
+
+  async function run(unit: string, asked: RunMode): Promise<void> {
     if (disposed) return;
+    let mode = asked;
+    if (asked === "seed" && lastApplied.has(unit)) {
+      // An event run already took a save that landed during the arm.
+      mode = "quiet";
+    } else if (asked === "event" && !lastApplied.has(unit) && beforeArm.has(unit)) {
+      // An event from before the arm brings no save: the input only loads.
+      if (beforeArm.get(unit) === wholeSignature(unit)) mode = "seed";
+    }
     const surface = options.surfaceOf?.(unit) ?? options.surface;
     if (options.hold) {
       try {
@@ -935,7 +966,7 @@ export function watchInput(
     for (const unit of targets) {
       if (initial && options.loadedHash) {
         const loaded = options.loadedHash(unit);
-        if (loaded !== undefined) lastApplied.set(unit, loaded);
+        if (loaded !== undefined && !lastApplied.has(unit)) lastApplied.set(unit, loaded);
         runs.push(enqueue(unit, "quiet"));
       } else {
         runs.push(enqueue(unit, initial ? "seed" : "quiet"));
@@ -1061,6 +1092,7 @@ export function watchInput(
   }
 
   const ready = (async () => {
+    takeBeforeArm();
     const armed = arm();
     if (armed) {
       await armed;
@@ -1068,6 +1100,7 @@ export function watchInput(
       everArmed = true;
       await scan(true);
     }
+    beforeArm.clear();
     if (!disposed) {
       poll = setInterval(() => void check(), options.rearmPollMs ?? DEFAULT_REARM_POLL_MS);
       poll.unref();
