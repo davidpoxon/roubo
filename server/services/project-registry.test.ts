@@ -32,7 +32,7 @@ vi.mock("./cut-list-query-service.js", () => ({
 import { parseConfig } from "./config-parser.js";
 import * as state from "./state.js";
 import { checkPortConflicts, getPortConflicts } from "./port-allocator.js";
-import { expectConsole } from "../../shared/test/console.js";
+import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
 const mockedParseConfig = vi.mocked(parseConfig);
 const mockedCheckPortConflicts = vi.mocked(checkPortConflicts);
@@ -216,6 +216,109 @@ describe("initialize with entries that a live edit rejects (#2141)", () => {
       configError: conflict,
     });
     mockedCheckPortConflicts.mockReset().mockReturnValue([]);
+  });
+
+  describe("when a collision that the launch found ends", () => {
+    // The name in the roubo.yaml at each path.
+    let names: Record<string, string>;
+
+    beforeEach(() => {
+      // The log line of the apply that gives a project its config back.
+      allowConsole("info", "[input-watcher] surface=project-config");
+      names = { "/repos/a": "lantern", "/repos/b": "lantern", "/repos/c": "lantern" };
+      mockedParseConfig.mockImplementation((repoPath) => {
+        const config = makeConfig();
+        const name = names[repoPath];
+        return { valid: true, config: { ...config, project: { ...config.project, name } } };
+      });
+    });
+
+    function launch(...entries: [id: string, repoPath: string][]): void {
+      mockedLoadProjects.mockReturnValue({
+        projects: entries.map(([id, repoPath]) => ({ id, repoPath })),
+      });
+      registryModule.initialize();
+    }
+
+    const project = (id: string) => registryModule.getProject(id);
+
+    it.each([
+      {
+        how: "an edit of projects.json removes the other project",
+        end: () =>
+          registryModule.applyProjectsFileEdit({
+            projects: [{ id: "lantern-2", repoPath: "/repos/b" }],
+          }),
+      },
+      {
+        how: "an edit of projects.json moves the other project",
+        end: () => {
+          names["/repos/moved"] = "harbour";
+          return registryModule.applyProjectsFileEdit({
+            projects: [
+              { id: "one", repoPath: "/repos/moved" },
+              { id: "lantern-2", repoPath: "/repos/b" },
+            ],
+          });
+        },
+      },
+      {
+        how: "the other project is unregistered in the app",
+        end: () => registryModule.unregisterProject("one"),
+      },
+      {
+        how: "the other project takes another name",
+        end: () => {
+          names["/repos/a"] = "harbour";
+          registryModule.applyConfig("one");
+        },
+      },
+    ])("gives the project its config back when $how", async ({ end }) => {
+      mockedGetPersistedBenches.mockReturnValue([]);
+      launch(["one", "/repos/a"], ["lantern-2", "/repos/b"]);
+      expect(project("lantern-2")?.configValid).toBe(false);
+
+      await end();
+
+      expect(project("lantern-2")).toMatchObject({
+        configValid: true,
+        config: { project: { name: "lantern" } },
+      });
+      expect(project("lantern-2")?.configError).toBeUndefined();
+    });
+
+    it("names the project that a third one still collides with", async () => {
+      mockedGetPersistedBenches.mockReturnValue([]);
+      launch(["one", "/repos/a"], ["two", "/repos/b"], ["three", "/repos/c"]);
+
+      await registryModule.unregisterProject("one");
+
+      expect(project("two")?.configValid).toBe(true);
+      expect(project("three")).toMatchObject({
+        configValid: false,
+        configError: "the project.name of project three, lantern, is taken by project two",
+      });
+    });
+  });
+
+  it("says which project has the id of a project as its name when that one is loaded again", () => {
+    mockedParseConfig.mockImplementation((repoPath) => {
+      const config = makeConfig();
+      const name = repoPath === "/repos/b" ? "a" : "c";
+      return { valid: true, config: { ...config, project: { ...config.project, name } } };
+    });
+    mockedLoadProjects.mockReturnValue({
+      projects: [
+        { id: "b", repoPath: "/repos/b" },
+        { id: "a", repoPath: "/repos/a" },
+      ],
+    });
+    registryModule.initialize();
+
+    expect(registryModule.applyConfig("a")).toMatchObject({
+      outcome: "rejected",
+      error: { first: "project.name: project b has the name a, which is the id of this project" },
+    });
   });
 
   it("leaves out an entry that cannot be read, and loads the others", () => {

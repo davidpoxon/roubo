@@ -126,6 +126,7 @@ describe("startServer", { concurrent: false }, () => {
   it("records the state files before it reads the first of them (#2143)", async () => {
     const stateDirWatch = await import("./services/state-dir-watch.js");
     const projectRegistry = await import("./services/project-registry.js");
+    vi.mocked(stateDirWatch.noteStateFilesAtLaunch).mockClear();
     vi.mocked(projectRegistry.initialize).mockClear();
 
     const handle = await startServer({ port: 0 });

@@ -886,10 +886,11 @@ export async function startStateDirWatch(options: StateDirWatchOptions = {}): Pr
   }
   const dir = options.dir ?? state.getRouboDir();
   // A state file that is absent is known absent, so a file created by hand
-  // and written by the app inside the settle window is told apart too.
+  // and written by the app inside the settle window is told apart too. That holds
+  // also for one that the launch found and then moved aside, since it did not parse.
   for (const file of STATE_FILES) {
     const abs = path.join(dir, file);
-    if (knownInputHash(abs) === undefined) noteStateFile(abs);
+    if (knownInputHash(abs) === undefined || !fs.existsSync(abs)) noteStateFile(abs);
   }
   const clearing = clearingRejections(handleStateFileChange);
   activeClearing = clearing;

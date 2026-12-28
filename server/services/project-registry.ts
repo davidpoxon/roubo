@@ -317,28 +317,62 @@ function projectCollision(
 }
 
 /**
- * The project of `others` that shares a name with `project`, or null when none
- * does. The workspaces of a project are in a folder of its name, so two projects of
+ * The project of `others` that shares a name with `project`, with the reason as a
+ * clause about both and as one about the other, or null when none does. The workspaces of a project are in a folder of its name, so two projects of
  * one name would put their benches in one folder. The id of a project counts as its
  * name too: it is the name that the project was registered with.
  */
 function nameCollision(
   project: { id: string; config: RouboConfig },
   others: readonly RegisteredProject[],
-): { other: RegisteredProject; message: string } | null {
+): { other: RegisteredProject; message: string; otherHas: string } | null {
   const taken = (holder: string, name: string, by: string) =>
     `the project.name of project ${holder}, ${name}, is taken by project ${by}`;
   const name = project.config.project.name;
   for (const other of others) {
     const otherName = other.config?.project.name;
     if (other.id === name || otherName === name) {
-      return { other, message: taken(project.id, name, other.id) };
+      return {
+        other,
+        message: taken(project.id, name, other.id),
+        otherHas: `project ${other.id} has the name ${name}`,
+      };
     }
     if (otherName === project.id) {
-      return { other, message: taken(other.id, otherName, project.id) };
+      return {
+        other,
+        message: taken(other.id, otherName, project.id),
+        otherHas: `project ${other.id} has the name ${otherName}, which is the id of this project`,
+      };
     }
   }
   return null;
+}
+
+// The projects that are config-invalid only because they collide with another one.
+const collided = new Set<string>();
+
+/**
+ * Load each project of `collided` again that collides with no other project now. Called
+ * after a project was removed, moved or took a new roubo.yaml, so that it does not need
+ * a save of its own or a relaunch to get its config back. One that still collides
+ * keeps its place with the reason that is true now.
+ */
+function retryCollided(): void {
+  for (const projectId of [...collided]) {
+    const current = projects.get(projectId);
+    // An apply below can have loaded it already.
+    if (!current || !collided.has(projectId)) continue;
+    const start = performance.now();
+    const { project } = loadProjectRecord(projectId, current.repoPath, current.settings);
+    const collision = projectCollision(project, getProjects());
+    if (collision !== null) {
+      projects.set(projectId, { ...current, configError: collision });
+      continue;
+    }
+    collided.delete(projectId);
+    reportConfigApply(projectId, applyConfig(projectId), start);
+  }
 }
 
 /**
@@ -367,6 +401,7 @@ export function initialize() {
       project.configValid = false;
       project.configError = collision;
       project.fieldErrors = undefined;
+      collided.add(entry.id);
     }
     // NOTE: the component-binding second pass is deliberately NOT run here. At
     // boot the registry loads before the plugin manager, so no component
@@ -514,6 +549,9 @@ function configErrorOf(
  *   active bench: then it stays, and the file is written back from the
  *   registry, a self-write, so the next launch loads it too.
  * - a registered project whose record carries other settings takes them.
+ *
+ * A project that the launch loaded config-invalid for a collision gets its config
+ * when the edit ends the collision.
  */
 export async function applyProjectsFileEdit(
   persisted: PersistedProjects,
@@ -572,6 +610,7 @@ export async function applyProjectsFileEdit(
       lastConfigOutcomes.delete(entry.id);
     }
     projects.set(entry.id, next);
+    collided.delete(entry.id);
     loadedConfigHashes.set(entry.id, loadedHashes.get(entry.id) ?? null);
     armConfigWatch(next);
     emitConfigLoaded(next);
@@ -592,6 +631,8 @@ export async function applyProjectsFileEdit(
       emitLifecycle({ kind: "registered", project: next });
     }
   }
+
+  retryCollided();
 
   // A refused removal is undone in the file, so the file holds what the
   // registry does and the next launch does not drop a project with benches.
@@ -739,7 +780,9 @@ async function unregisterProjectNow(projectId: string, opts: { force?: boolean }
   }
 
   state.removeProject(projectId);
-  await dropProject(projectId);
+  const dropped = dropProject(projectId);
+  retryCollided();
+  await dropped;
 }
 
 /**
@@ -754,6 +797,7 @@ async function dropProject(projectId: string): Promise<void> {
   const project = projects.get(projectId);
   if (!project) return;
   projects.delete(projectId);
+  collided.delete(projectId);
   loadedConfigHashes.delete(projectId);
   lastConfigOutcomes.delete(projectId);
   const disposed = disposeConfigWatch(projectId);
@@ -838,6 +882,7 @@ export function applyConfig(projectId: string): ConfigApplyResult {
   const base = { id: current.id, repoPath: current.repoPath, settings: current.settings };
 
   let rejected: { first: string; record: RegisteredProject };
+  let collides = false;
   const loadedHash = readConfigHash(current.repoPath);
   const result = parseConfig(current.repoPath);
   if (!result.valid || !result.config) {
@@ -861,12 +906,14 @@ export function applyConfig(projectId: string): ConfigApplyResult {
         ? null
         : nameCollision({ id: projectId, config: result.config }, others);
     if (sameName !== null) {
-      const message = `project.name: project ${sameName.other.id} has the name ${name}`;
+      const message = `project.name: ${sameName.otherHas}`;
+      collides = true;
       rejected = {
         first: message,
         record: { ...base, config: undefined, configValid: false, configError: message },
       };
     } else if (conflicts.length > 0) {
+      collides = true;
       rejected = {
         first: firstErrorLine(`Port conflicts detected: ${conflicts[0]}`),
         record: {
@@ -884,9 +931,11 @@ export function applyConfig(projectId: string): ConfigApplyResult {
       applyComponentBindingValidation(next);
       if (next.configValid) {
         projects.set(projectId, next);
+        collided.delete(projectId);
         loadedConfigHashes.set(projectId, loadedHash);
         lastConfigOutcomes.set(projectId, "applied");
         emitConfigLoaded(next);
+        retryCollided();
         const staleBenchIds = liveBenchSource?.listStaleBenchIds?.(projectId) ?? [];
         return {
           outcome: "applied",
@@ -908,6 +957,8 @@ export function applyConfig(projectId: string): ConfigApplyResult {
   const lastGoodLive = current.configValid && current.config !== undefined;
   if (!lastGoodLive) {
     projects.set(projectId, rejected.record);
+    if (collides) collided.add(projectId);
+    else collided.delete(projectId);
     loadedConfigHashes.set(projectId, loadedHash);
   }
   lastConfigOutcomes.set(projectId, "rejected");
