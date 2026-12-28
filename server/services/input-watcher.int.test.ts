@@ -651,10 +651,13 @@ describe("watchInput lifecycle", () => {
  * deliver one for a write made before the watch was armed; this makes each of
  * those happen every time.
  */
-function silentChokidar(dir: string): (event: string, file: string) => void {
+function silentChokidar(
+  dir: string,
+  close: () => Promise<void> = async () => {},
+): (event: string, file: string) => void {
   const fake = Object.assign(new EventEmitter(), {
     getWatched: () => ({ [dir]: [] }),
-    close: async () => {},
+    close,
   });
   vi.mocked(watch).mockImplementationOnce(() => {
     setImmediate(() => fake.emit("ready"));
@@ -662,6 +665,47 @@ function silentChokidar(dir: string): (event: string, file: string) => void {
   });
   return (event, file) => void fake.emit("all", event, file);
 }
+
+describe("watchInput with a chokidar close that never ends (#2149)", () => {
+  // As chokidar 6.0.0 does on macOS after a directory below a watch with a
+  // `depth` was replaced by a symlink.
+  const OPTS = { surface: "plugin", settleMs: 20, rearmPollMs: 50 };
+
+  it("ends its dispose, says so, and calls no handler after it", async () => {
+    const send = silentChokidar(stateDir, () => new Promise(() => {}));
+    const file = path.join(stateDir, "settings.json");
+    fs.writeFileSync(file, "{}");
+    const warnings = expectConsole("warn", "watch close not ended");
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const w = watchInput(file, OPTS, handler);
+    await w.ready;
+
+    await w.dispose();
+
+    expect(warnings).toHaveLength(1);
+    fs.writeFileSync(file, '{"theme":"dark"}');
+    send("change", file);
+    await quiet({ settleMs: OPTS.settleMs, pollMs: OPTS.rearmPollMs });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("arms again after its directory was replaced", async () => {
+    const plugins = path.join(stateDir, "plugins");
+    fs.mkdirSync(plugins);
+    silentChokidar(plugins, () => new Promise(() => {}));
+    expectConsole("warn", "watch close not ended");
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const w = track(watchInput(plugins, OPTS, handler));
+    await w.ready;
+
+    fs.renameSync(plugins, path.join(stateDir, "away"));
+    fs.mkdirSync(plugins);
+    await waitFor(() => rearmedLines().length === 1);
+    fs.mkdirSync(path.join(plugins, "p1"));
+
+    await waitFor(() => handler.mock.calls.length === 1);
+  });
+});
 
 describe("watchInput when the system drops, repeats or delays events", () => {
   const OPTS = { surface: "project-config", settleMs: 20, rearmPollMs: 50 };

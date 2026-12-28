@@ -568,6 +568,29 @@ interface SeenInput {
 
 type RunMode = "event" | "quiet" | "seed";
 
+/** How long a close of one chokidar watcher may take before it is left to end by itself. */
+const WATCHER_CLOSE_TIMEOUT_MS = 1_000;
+
+/**
+ * Close a chokidar watcher, and wait for it no longer than the limit. On macOS the
+ * close of chokidar 6.0.0 never ends after a directory below a watch with a `depth`
+ * was replaced by a symlink. The watcher sends no event from the call on, so what
+ * waits here, a shutdown or a re-arm, can go on without the end of it (#2149).
+ */
+async function closeWithin(w: FSWatcher, dir: string): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => resolve("late"), WATCHER_CLOSE_TIMEOUT_MS);
+  });
+  try {
+    if ((await Promise.race([w.close(), limit])) === "late") {
+      console.warn(`${LOG_PREFIX} watch close not ended path=${dir}`);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Watch one input. `target` is a file, or a directory whose entries (filtered
  * by `allow` and `ignored`) are the inputs; `options.kind` says which when the
@@ -991,7 +1014,7 @@ export function watchInput(
     const settle = settleArm;
     settleArm = null;
     settle?.();
-    if (w) await w.close();
+    if (w) await closeWithin(w, dir);
   }
 
   /**

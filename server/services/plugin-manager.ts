@@ -40,6 +40,7 @@ import {
   type IsolationProbes,
 } from "./plugin-isolation-sandbox.js";
 import { redactSecrets } from "./log-redaction.js";
+import { DEFAULT_OUTCOME_REASONS, isInsideWatchRoots } from "./input-watcher.js";
 import * as projectRegistry from "./project-registry.js";
 import { resolveActivePlugin } from "./active-plugin.js";
 import * as pluginEnableState from "./plugin-enable-state.js";
@@ -2328,8 +2329,8 @@ export class PluginSwapRefusedError extends Error {
   readonly detail: string;
   /**
    * The numbers of the benches that hold the plugin's component state, for an
-   * `imperative` refusal: the user stops them before the update. Empty for any
-   * other reason.
+   * `imperative` refusal: the user stops them before the update. At least one
+   * for that reason, and empty for any other.
    */
   readonly benchIds: number[];
 
@@ -2363,9 +2364,9 @@ const pendingUpdates = new Map<string, swapState.SwapBenchRef[]>();
 /**
  * The reason to refuse swapping `entry` to the plugin built from its directory,
  * or null when the swap keeps every binding. An imperative plugin owns its
- * resources inside the old process, so it cannot be swapped; a change of kind,
- * contract version, a component config a bench uses, or a permission that
- * needs consent would break a binding the benches rely on.
+ * resources inside the old process, so it cannot be swapped while a bench uses
+ * it; a change of kind, contract version, a component config a bench uses, or a
+ * permission that needs consent would break a binding the benches rely on.
  */
 function swapRefusal(
   entry: PluginEntry,
@@ -2394,9 +2395,11 @@ function swapRefusal(
 
 /**
  * The reason a swap of `entry` from `current` to `next` would break a binding
- * the benches rely on, or null when it keeps every one. On the installer's
- * `update` path the confirm is itself the consent step for the new manifest's
- * permissions, so only a `swap` checks consent.
+ * the benches rely on, or null when it keeps every one. An imperative plugin
+ * that no bench uses holds nothing in its process, so it is replaced on both
+ * paths (#2156). On the installer's `update` path the confirm is itself the
+ * consent step for the new manifest's permissions, so only a `swap` checks
+ * consent.
  */
 function bindingRefusal(
   entry: PluginEntry,
@@ -2405,14 +2408,18 @@ function bindingRefusal(
   path: "swap" | "update",
 ): PluginSwapRefusedError | null {
   const id = entry.record.id;
-  if (current.componentMode === "imperative" || next.componentMode === "imperative") {
+  // The ledger and not `findBenchesUsingPlugin` says which benches use it: an
+  // imperative plugin picks its own process ids (see `updateRefusal`).
+  const benchIds = benchesUsingPlugin(id);
+  const imperative = current.componentMode === "imperative" || next.componentMode === "imperative";
+  if (imperative && benchIds.length > 0) {
     return new PluginSwapRefusedError(
       id,
       "imperative",
       path === "swap"
         ? "an imperative component plugin owns its resources in its process; restart the benches that use it instead"
         : "an imperative component plugin owns its resources in its process",
-      swapState.benchNumbersOf(swapBenchesOf(entry)),
+      benchIds,
     );
   }
   if (next.kind !== current.kind) {
@@ -2563,8 +2570,10 @@ async function rebindSwappedResources(
  * the plugin and its benches stale and leave the resources running.
  *
  * Rejects with PluginSwapRefusedError, before the stop, for an imperative
- * plugin or a binding-breaking manifest change. A swap of a plugin that is not
- * running only takes the new manifest. Only a component plugin holds bench
+ * plugin that a bench uses or a binding-breaking manifest change. A swap of a
+ * plugin that is not running only takes the new manifest. When the directory left
+ * every watch root during the stop, nothing is started from it: the plugin is
+ * errored, and it and its benches are stale (HR-NFR-001). Only a component plugin holds bench
  * resources, so a plugin of any other kind is stopped and started as a restart
  * does, and an exit of its new process takes the crash path with its restart
  * budget. Swaps of one plugin run one at a time.
@@ -2575,6 +2584,27 @@ export function swapProcess(pluginId: string): Promise<void> {
   const run = (entry.swapChain ?? Promise.resolve()).catch(() => {}).then(() => runSwap(entry));
   entry.swapChain = run;
   return run;
+}
+
+/**
+ * Whether the directory or the entry file of `entry` resolves out of every watch
+ * root now, as when it became a symlink while the old process stopped (#2148). The
+ * swap then starts nothing: the plugin is errored, and it and `benches` are stale.
+ */
+async function leftWatchRoots(
+  entry: PluginEntry,
+  benches: swapState.SwapBenchRef[],
+): Promise<boolean> {
+  const { id, pluginDir, manifest } = entry.record;
+  const started = [pluginDir, path.join(pluginDir, manifest?.entry ?? "")];
+  if (started.every((file) => isInsideWatchRoots(file))) return false;
+  entry.record.status = "errored";
+  entry.record.lastError = {
+    code: "swap-start-failed",
+    message: `The new process of plugin "${id}" was not started: ${DEFAULT_OUTCOME_REASONS.outside}.`,
+  };
+  swapState.markPluginStale(id, benches);
+  return true;
 }
 
 async function runSwap(entry: PluginEntry): Promise<void> {
@@ -2601,6 +2631,7 @@ async function runSwap(entry: PluginEntry): Promise<void> {
     await stopPluginProcess(entry);
     entry.record.restartHistory = [];
     entry.record.lastError = null;
+    if (await leftWatchRoots(entry, [])) return;
     await spawnPlugin(entry);
     return;
   }
@@ -2612,6 +2643,7 @@ async function runSwap(entry: PluginEntry): Promise<void> {
     await stopPluginProcess(entry);
     entry.record.restartHistory = [];
     entry.record.lastError = null;
+    if (await leftWatchRoots(entry, benches)) return;
     await startSwappedProcess(entry, benches);
   } finally {
     entry.swapping = false;

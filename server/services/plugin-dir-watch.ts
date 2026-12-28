@@ -155,13 +155,14 @@ export function staleUpdateNotice(
 /**
  * The notice of a swap refused because the plugin keeps its component state
  * in its process: "Plugin my-plugin not updated live. It keeps component
- * state. Stop benches 2 and 5, then update it." With no bench, a relaunch
- * loads the new copy.
+ * state. Stop benches 2 and 5, then update it." A plugin that no bench uses is
+ * never refused for this.
  */
 export function notUpdatedLiveNotice(pluginId: string, benchIds: number[]): string {
-  const head = `Plugin ${pluginId} not updated live. It keeps component state.`;
-  if (benchIds.length === 0) return `${head} Relaunch Roubo to update it.`;
-  return `${head} Stop ${benchList(benchIds)}, then update it.`;
+  return (
+    `Plugin ${pluginId} not updated live. It keeps component state. ` +
+    `Stop ${benchList(benchIds)}, then update it.`
+  );
 }
 
 /** Whether a swap of `record` left it errored or stale, so the update did not hold. */
@@ -206,12 +207,14 @@ function manifestFileOf(dir: string): string | null {
 
 /**
  * The files that fingerprint a plugin directory: its manifest and, when the
- * manifest parses and names a relative entry, that entry file.
+ * manifest parses and names a relative entry, that entry file. A manifest that
+ * resolves out of every watch root is named and not read (#2155).
  */
 export function pluginFingerprintFiles(dir: string): string[] {
   const manifest = manifestFileOf(dir);
   if (manifest === null) return [MANIFEST_NAMES[0]];
   const files = [manifest];
+  if (!isInsideWatchRoots(path.join(dir, manifest))) return files;
   try {
     const parsed = parseManifest(fs.readFileSync(path.join(dir, manifest), "utf8"), manifest);
     if (parsed.ok) {
@@ -381,17 +384,20 @@ function rejectedManifest(
 }
 
 /**
- * The refusal of a directory that became a symlink out of every watch root
- * while the handler waited, or null. It is then neither registered nor
- * swapped, since both read it again and start its entry (HR-NFR-001). The next
- * look of the watch refuses the symlink itself once more.
+ * The refusal of a directory that is out of every watch root, or null: it became
+ * a symlink while the handler waited, or its manifest or its entry file is a
+ * symlink to a file out of them (#2155). It is then neither registered nor
+ * swapped, since both read it again and start its entry (HR-NFR-001).
  */
 function refusedOutside(
   dir: string,
   dirName: string,
   record: PluginRecord | undefined,
 ): HandlerResult | null {
-  if (isInsideWatchRoots(dir)) return null;
+  const inside =
+    isInsideWatchRoots(dir) &&
+    pluginFingerprintFiles(dir).every((file) => isInsideWatchRoots(path.join(dir, file)));
+  if (inside) return null;
   const pluginId = record?.id ?? dirName;
   const update = Boolean(record?.manifest);
   return result("refused", update ? "swap" : "register", {
@@ -403,10 +409,13 @@ function refusedOutside(
 
 async function handlePresent(dir: string, dirName: string): Promise<HandlerResult> {
   let record = userRecordOf(dirName);
+  // Checked before the manifest is read, after each wait, and before a register
+  // or a swap.
+  const outsideAtFirst = refusedOutside(dir, dirName, record);
+  if (outsideAtFirst) return outsideAtFirst;
   const inspection = await pluginManager.inspectPluginDir(dir);
   const valid = inspection !== null && inspection.error === null && inspection.manifest !== null;
 
-  // Checked after each wait: here, and again before a register or a swap.
   const outside = refusedOutside(dir, dirName, record);
   if (outside) return outside;
 
@@ -438,7 +447,7 @@ async function handlePresent(dir: string, dirName: string): Promise<HandlerResul
         if (err.reason === "imperative") {
           return result("refused", "swap", {
             pluginId: record.id,
-            ...(err.benchIds.length > 0 ? { benchIds: [...err.benchIds] } : {}),
+            benchIds: [...err.benchIds],
             summary: notUpdatedLiveNotice(record.id, err.benchIds),
             error: { path: MANIFEST_NAMES[0], first: err.detail },
           });

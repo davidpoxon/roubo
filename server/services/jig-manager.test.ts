@@ -42,6 +42,10 @@ import {
   getProjectJig,
   findProjectJigReferences,
   JigError,
+  startAppJigsWatcher,
+  startWatchers,
+  stopAllWatchers,
+  stopWatchers,
 } from "./jig-manager.js";
 import { expectConsole } from "../../shared/test/console.js";
 
@@ -875,6 +879,77 @@ describe("resolveJigForIssue", () => {
 
     const result = resolveJigForIssue("project-1", "security-dependabot");
     expect(result).toEqual({ jigId: "security-triage", source: "issue-type-mapping" });
+  });
+});
+
+describe("a jig watch whose first change sends no event (#2150)", () => {
+  // The warm-up of a watch ends 3 s after its arm; the cache would hold for 60 s.
+  const WARMUP_MS = 3_000;
+  let base: string;
+  let stateDir: string;
+  let repoDir: string;
+
+  /** Write a jig file 1.5 s after the arm, with a list of the jigs in the cache. */
+  function addJigDuringWarmup(dir: string, id: string): void {
+    listJigsForProject("lantern");
+    vi.advanceTimersByTime(1_500);
+    listJigsForProject("lantern");
+    fs.writeFileSync(path.join(dir, `${id}.md`), VALID_FRONTMATTER);
+  }
+
+  const jigIds = () => listJigsForProject("lantern").map((jig) => jig.id);
+
+  beforeEach(() => {
+    base = fs.mkdtempSync(path.join(os.tmpdir(), "jig-watch-"));
+    stateDir = path.join(base, "state");
+    repoDir = path.join(base, "repo");
+    fs.mkdirSync(path.join(stateDir, "jigs"), { recursive: true });
+    fs.mkdirSync(path.join(repoDir, ".roubo", "jigs"), { recursive: true });
+    vi.mocked(state.getRouboDir).mockReturnValue(stateDir);
+    vi.mocked(projectRegistry.getProject).mockReturnValue({
+      id: "lantern",
+      name: "lantern",
+      repoPath: repoDir,
+    } as ReturnType<typeof projectRegistry.getProject>);
+    vi.useFakeTimers();
+    // A watch that reports nothing, as on macOS just after the arm.
+    vi.spyOn(fs, "watch").mockImplementation((() => ({
+      close() {},
+    })) as unknown as typeof fs.watch);
+    invalidateCache();
+  });
+
+  afterEach(() => {
+    stopAllWatchers();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.mocked(state.getRouboDir).mockReturnValue("/mock-home/.roubo");
+    invalidateCache();
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
+  it("lists a jig that is added to the project folder just after the arm", () => {
+    startWatchers("lantern", repoDir);
+    addJigDuringWarmup(path.join(repoDir, ".roubo", "jigs"), "early");
+    vi.advanceTimersByTime(WARMUP_MS);
+    expect(jigIds()).toContain("early");
+  });
+
+  it("lists a jig that is added to the app folder just after the arm", () => {
+    startAppJigsWatcher();
+    addJigDuringWarmup(path.join(stateDir, "jigs"), "early");
+    vi.advanceTimersByTime(WARMUP_MS);
+    expect(jigIds()).toContain("early");
+  });
+
+  it("leaves no timer when the watches close", () => {
+    startAppJigsWatcher();
+    startWatchers("lantern", repoDir);
+    startWatchers("harbour", repoDir);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    stopWatchers("lantern");
+    stopAllWatchers();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

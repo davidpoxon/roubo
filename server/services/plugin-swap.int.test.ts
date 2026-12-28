@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { lstat, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -69,6 +70,7 @@ vi.mock("./plugin-provenance-state.js", () => ({
 
 import * as pluginManager from "./plugin-manager.js";
 import * as swapState from "./plugin-swap-state.js";
+import { addOwnedWatchRoot } from "./input-watcher.js";
 import { PluginInUseError } from "./plugin-in-use.js";
 import { isAlive } from "../test/process.js";
 
@@ -101,6 +103,16 @@ const connection = rpc.createMessageConnection(
 connection.onRequest("ping", () => "pong");
 connection.onRequest("translate", () => { process.exit(1); });
 connection.listen();
+`;
+
+// Puts a symlink to `outside` in the place of the plugin directory as it stops.
+const linksDirAsItStops = (outside: string) => `${ENTRY_SOURCE}
+process.on("SIGTERM", () => {
+  const fs = require("node:fs");
+  fs.rmSync(__dirname, { recursive: true });
+  fs.symlinkSync(${JSON.stringify(outside)}, __dirname);
+  process.exit(0);
+});
 `;
 
 interface ManifestOptions {
@@ -140,6 +152,7 @@ function manifestYaml(opts: ManifestOptions = {}): string {
 
 let root: string | null = null;
 let pluginDir = "";
+let dropWatchRoot: () => void = () => {};
 
 async function writePlugin(opts: ManifestOptions = {}, entry = ENTRY_SOURCE): Promise<void> {
   await mkdir(pluginDir, { recursive: true });
@@ -166,8 +179,8 @@ function pastFirstRestartBackoff(): Promise<void> {
   return quiet({ settleMs: RESTART_BACKOFF_MS[0] });
 }
 
-async function startDatabase(opts: ManifestOptions = {}): Promise<number> {
-  await writePlugin(opts);
+async function startDatabase(opts: ManifestOptions = {}, entry?: string): Promise<number> {
+  await writePlugin(opts, entry);
   await pluginManager.initialize({ restartBackoffMs: RESTART_BACKOFF_MS });
   await waitFor(() => record().status === "enabled" && record().pid !== null);
   expect(await pluginManager.invoke("database", "ping", {})).toBe("pong");
@@ -209,6 +222,8 @@ beforeEach(async () => {
   root = await mkdtemp(path.join(tmpdir(), "roubo-plugin-swap-"));
   pluginDir = path.join(root, "database");
   process.env.ROUBO_USER_PLUGINS_DIR = root;
+  // The watch of the plugins root allows it, and a swap comes only from that watch.
+  dropWatchRoot = addOwnedWatchRoot(root);
   ledgerFake.entries = [];
   consentFake.acknowledged = ["ports"];
   preRestart.mockReset();
@@ -228,6 +243,7 @@ afterEach(async () => {
   pluginManager.__test.reset();
   await pluginManager.__test.flushLogs();
   delete process.env.ROUBO_USER_PLUGINS_DIR;
+  dropWatchRoot();
   if (root) await rm(root, { recursive: true, force: true });
   root = null;
 });
@@ -432,6 +448,33 @@ describe("swapProcess (HR-FR-009)", () => {
     expect(swapped).not.toHaveBeenCalled();
     expect(record().stale).toBe(false);
   }, 30_000);
+
+  it.each(["component", "integration"])(
+    "HR-NFR-001 starts nothing from the directory of a %s plugin that became a symlink out of every root during the stop (#2148)",
+    async (kind) => {
+      ledgerFake.entries = kind === "component" ? [twoBenches()[0]] : [];
+      const outside = await mkdtemp(path.join(tmpdir(), "roubo-plugin-swap-outside-"));
+      const marker = path.join(outside, "started");
+      await writeFile(path.join(outside, "roubo-plugin.yaml"), manifestYaml({ kind }));
+      await writeFile(
+        path.join(outside, "index.cjs"),
+        `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "");\n${ENTRY_SOURCE}`,
+      );
+      // The old process puts the symlink there while it stops, after the swap's
+      // own checks and before the start of the new process.
+      await startDatabase({ kind }, linksDirAsItStops(outside));
+
+      await pluginManager.swapProcess("database");
+
+      expect((await lstat(pluginDir)).isSymbolicLink()).toBe(true);
+      expect(record()).toMatchObject({ status: "errored", pid: null, stale: true });
+      expect(record().lastError?.message).toContain("resolves outside every allowed root");
+      expect(existsSync(marker)).toBe(false);
+      expect(swapState.isBenchStaleFromSwap("lantern", 2)).toBe(kind === "component");
+      await rm(outside, { recursive: true, force: true });
+    },
+    30_000,
+  );
 
   it("refuses an imperative plugin before the stop", async () => {
     ledgerFake.entries = [twoBenches()[0]];
