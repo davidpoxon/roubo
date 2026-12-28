@@ -910,7 +910,7 @@ describe("a jig watch whose first change sends no event (#2150)", () => {
       id: "lantern",
       name: "lantern",
       repoPath: repoDir,
-    } as ReturnType<typeof projectRegistry.getProject>);
+    } as unknown as ReturnType<typeof projectRegistry.getProject>);
     vi.useFakeTimers();
     // A watch that reports nothing, as on macOS just after the arm.
     vi.spyOn(fs, "watch").mockImplementation((() => ({
