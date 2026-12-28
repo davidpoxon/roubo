@@ -518,8 +518,12 @@ describe("startAllComponents / stopAllComponents", () => {
   // A bench with no component snapshot reads the live roubo.yaml, so a status refresh
   // can ask for the descriptor of a component that the bench does not list (#2168).
   describe("a descriptor that a status refresh cached for a bench with no snapshot (#2168)", () => {
+    const withConfig = (name: string, config: Record<string, unknown>) =>
+      makeConfig({ components: { [name]: { plugin: { id: "process" }, config } } });
     const withCommand = (name: string, command: string) =>
-      makeConfig({ components: { [name]: { plugin: { id: "process" }, config: { command } } } });
+      withConfig(name, { kind: "process", command });
+    // A Stop trusts the cache whatever the definition is, and Compose shows its trace.
+    const oldDatabase = { kind: "docker", composeFile: "old.yml", service: "old" };
 
     function save(config: ReturnType<typeof makeConfig>) {
       vi.mocked(projectRegistry.getProject).mockReturnValue(makeProject({ config }));
@@ -529,9 +533,29 @@ describe("startAllComponents / stopAllComponents", () => {
       vi.mocked(pluginManager.invoke).mockImplementation((async (
         _pluginId: string,
         _method: string,
-        params: { config: { command: string } },
-      ) => ({ schemaVersion: 1, kind: "process", command: params.config.command })) as never);
+        params: { config: Record<string, unknown> },
+      ) => ({ schemaVersion: 1, ...params.config })) as never);
+      setupDockerServiceMocks();
+      vi.mocked(dockerService.getContainerStatuses).mockResolvedValue(new Map());
     });
+
+    /** Hold the next answer of the plugin until the function that this gives is called. */
+    function holdNextAnswer(descriptor: object): () => void {
+      let answer: () => void = () => {};
+      vi.mocked(pluginManager.invoke).mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = () => resolve(descriptor);
+        }) as never,
+      );
+      return answer;
+    }
+
+    /** Stop the component of a bench that did not start it. */
+    async function stopNewBench(): Promise<void> {
+      setupExistingBench({ config: withCommand("web", "npm start") });
+      vi.mocked(dockerService.composeStop).mockClear();
+      await benchManager.stopComponent("test-project", 1, "web");
+    }
 
     const startedCommands = () =>
       vi
@@ -541,26 +565,21 @@ describe("startAllComponents / stopAllComponents", () => {
     it("is not given to the next bench with its number", async () => {
       setupExistingBench({ config: withCommand("app", "true") });
       setupProcessMocks();
-      save(withCommand("web", "sleep 300"));
+      save(withConfig("web", oldDatabase));
       await benchManager.refreshComponentStatuses();
       benchManager.teardownBench("test-project", 1, false);
       await vi.waitFor(() => expect(benchManager.getBench("test-project", 1)).toBeUndefined());
 
-      setupExistingBench({ config: withCommand("web", "npm start") });
+      await stopNewBench();
+      expect(dockerService.composeStop).not.toHaveBeenCalled();
       await benchManager.startComponent("test-project", 1, "web");
-
       expect(startedCommands()).toEqual(["npm start"]);
     });
 
     it("is not given to the next bench when the plugin answers after the Clear", async () => {
-      setupExistingBench({ config: withCommand("web", "sleep 300") });
+      setupExistingBench({ config: withConfig("web", oldDatabase) });
       setupProcessMocks();
-      let answer: () => void = () => {};
-      vi.mocked(pluginManager.invoke).mockReturnValueOnce(
-        new Promise((resolve) => {
-          answer = () => resolve({ schemaVersion: 1, kind: "process", command: "sleep 300" });
-        }) as never,
-      );
+      const answer = holdNextAnswer({ schemaVersion: 1, ...oldDatabase });
       const refresh = benchManager.refreshComponentStatuses();
       await vi.waitFor(() => expect(pluginManager.invoke).toHaveBeenCalledTimes(1));
       benchManager.teardownBench("test-project", 1, false);
@@ -569,10 +588,40 @@ describe("startAllComponents / stopAllComponents", () => {
       answer();
       await refresh;
 
+      await stopNewBench();
+      expect(dockerService.composeStop).not.toHaveBeenCalled();
       await benchManager.startComponent("test-project", 1, "web");
-
       expect(startedCommands()).toEqual(["npm start"]);
     });
+
+    it.each([
+      { asker: "a status refresh", ask: () => benchManager.refreshComponentStatuses() },
+      { asker: "a start", ask: () => benchManager.startComponent("test-project", 1, "web") },
+    ])(
+      "is not used for a start after a container was assigned while the plugin answered $asker",
+      async ({ ask }) => {
+        setupExistingBench({ config: withCommand("web", "npm start") });
+        setupProcessMocks();
+        vi.mocked(dockerService.getContainerInfoById).mockResolvedValue({
+          id: "container-xyz",
+          name: "ext",
+          port: 5999,
+          status: "running",
+        } as never);
+        const answer = holdNextAnswer({ schemaVersion: 1, kind: "process", command: "npm start" });
+        const asked = ask();
+        await vi.waitFor(() => expect(pluginManager.invoke).toHaveBeenCalledTimes(1));
+        await benchManager.assignContainer("test-project", 1, "web", "container-xyz");
+        answer();
+        await asked;
+
+        await benchManager.startComponent("test-project", 1, "web");
+
+        expect(vi.mocked(pluginManager.invoke).mock.lastCall?.[2]).toMatchObject({
+          config: { assignedContainerId: "container-xyz" },
+        });
+      },
+    );
 
     it("is not used for a start after a save of roubo.yaml changed the component", async () => {
       setupExistingBench({ config: withCommand("web", "sleep 300") });

@@ -3605,12 +3605,14 @@ async function getOrResolveDescriptor(
     });
     if (raw && typeof raw === "object" && "kind" in raw) {
       const descriptor = raw as ProvisionDescriptor;
-      // During the wait, a Clear can have dropped what the cache has of this bench, or
-      // a restart can have given the bench new definitions (#2168).
+      // During the wait, a Clear can have dropped what the cache has of this bench, a
+      // restart can have given the bench new definitions, or the user can have
+      // assigned another container (#2168).
       if (
         getBench(projectId, benchId) === bench &&
         !startsAreCalledOff(bench) &&
-        bench.componentSnapshot === snapshot
+        bench.componentSnapshot === snapshot &&
+        bench.assignedContainers?.[componentName] === assigned
       ) {
         const key = descriptorKindKey(projectId, benchId, componentName);
         cacheDescriptor(key, descriptor, componentConfig);
@@ -3917,7 +3919,13 @@ async function provisionComponent(
     }
 
     if (signal.aborted) return;
-    if (rawDescriptor && typeof rawDescriptor === "object" && "kind" in rawDescriptor) {
+    // An answer for another container assignment is good for this start only.
+    if (
+      rawDescriptor &&
+      typeof rawDescriptor === "object" &&
+      "kind" in rawDescriptor &&
+      bench.assignedContainers?.[componentName] === assigned
+    ) {
       cacheDescriptor(
         descriptorKindKey(projectId, benchId, componentName),
         rawDescriptor as ProvisionDescriptor,
