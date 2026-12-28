@@ -622,6 +622,18 @@ describe("planHash stamping under stale results (#1407)", () => {
     expect(view.reconcilable).toBe(false);
   });
 
+  it("reports a reconcile that would only recompute a changed case's status", async () => {
+    await markBothUnderV1();
+    const plan = editedTwoCasePlan();
+    plan.cases[0].steps[0].observations.push({ id: "O9", expected: "A new observation" });
+    writePlan(plan);
+    expect(readPlanAndResults(repo, SLUG).reconcilable).toBe(true);
+
+    await reconcile(repo, SLUG, { confirm: true });
+    expect(readFile().caseResults["TC-001"].derivedStatus).toBe("in_progress");
+    expect(readPlanAndResults(repo, SLUG).reconcilable).toBe(false);
+  });
+
   it("reports a reconcile that would only move the planHash", async () => {
     await markBothUnderV1();
     const plan = twoCasePlan();
