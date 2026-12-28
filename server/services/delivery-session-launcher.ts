@@ -30,8 +30,7 @@
 // settings of the project and of Roubo; with no choice, those settings hold.
 //
 // The skill. Each launch prompt, of a new delivery and of a relaunch, names
-// DELIVERY_SKILL. A `deliveryKernel` that an earlier version stored on a bench
-// decides nothing.
+// DELIVERY_SKILL.
 //
 // The relaunch (DCB-WU-011). A relaunch of a stopped host is a resume: one
 // host session for each bench, so deliveryLaunchBlock refuses it while the
@@ -62,7 +61,6 @@ import {
 } from "./agent-plugin-registry.js";
 import { toLaunchPermissions } from "./agent-permissions.js";
 import { mintDeliveryToken } from "./delivery-token-registry.js";
-import { forgetDeliveryEventLog } from "./delivery-event-log.js";
 import {
   deliveryAgentIdOf,
   findUndeclaredAgentParam,
@@ -418,10 +416,8 @@ function notifyLaunchFailed(bench: Bench, reason: string): void {
  */
 export function bindDeliveryOnCreate(bench: Bench): Promise<void> {
   const k = bindingKey(bench.projectId, bench.id);
-  // A new workspace holds no record yet, so nothing the bench accepted before
-  // carries over: its delivery starts its sequence again, and the operator's
-  // last view of the old delivery (SB-FR-012) is no view of the new one.
-  forgetDeliveryEventLog(bench.projectId, bench.id);
+  // A new workspace starts a new delivery, and the operator's last view of the
+  // one before it (SB-FR-012) is no view of the new one.
   forgetDeliveryLastView(bench);
   const binding = (async () => {
     await benchManager.whenWorkspaceProvisioned(bench.projectId, bench.id);

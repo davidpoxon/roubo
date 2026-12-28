@@ -7,7 +7,7 @@
 // the token of an earlier session stops working, and Clear bench revokes it.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Bench } from "@roubo/shared";
-import { releaseDeliveryControlWaiter } from "./delivery-control-outbox.js";
+import { releaseDeliveryControlWaiter } from "./delivery-control-wait.js";
 import * as stateService from "./state.js";
 
 const TOKEN_BYTES = 32;

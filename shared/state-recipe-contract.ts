@@ -2,11 +2,10 @@
 // the published, versioned shape of one per-case STATE RECIPE (SB-FR-025,
 // SB-US-009). A recipe says how to put a checkout of one unit's commit into the
 // state a test case observes: what the replay requires, the steps that build the
-// state, and the observation the operator makes at the end. The recipe replayer
-// validates a recipe against this contract before it runs a step.
+// state, and the observation the operator makes at the end. Roubo publishes the
+// contract for the tools that write or replay a recipe, and replays none itself.
 //
-// Mirrors delivery-observation-contract.ts: a zod source schema, the inferred
-// type, a runtime validator returning field-named errors, and a versioned `$id`
+// A zod source schema, the inferred type, a runtime validator returning field-named errors, and a versioned `$id`
 // constant. The generate script renders it into schema/ and the CI drift guard
 // keeps the committed JSON equal to the zod source.
 //
@@ -14,10 +13,10 @@
 // a commit, and its steps are shell-neutral verbs, never a vendor, a model or a
 // tool.
 //
-// Compatibility posture (SB-NFR-007), as the observation contract: every object
+// Compatibility posture (SB-NFR-007): every object
 // is `.loose()`, so a later minor version adds a field to a step or to the
 // observation without a major bump. The step `kind` is a CLOSED discriminator:
-// the replayer runs a step by its kind, so a kind it does not know is rejected,
+// a replayer runs a step by its kind, so a kind it does not know is rejected,
 // with the step's index in the error. A new kind is an additive change that
 // bumps the minor, which scripts/contract-compatibility.ts classifies against
 // the committed baseline under shared/__fixtures__/contract-baselines/.
@@ -35,7 +34,7 @@ export const STATE_RECIPE_SCHEMA_VERSION = "1.0.0";
 const IdSchema = z.string().min(1);
 // A non-empty string: a path, a command line, a URL.
 const TextSchema = z.string().min(1);
-// A step's time budget in whole milliseconds; the replayer fails the step when
+// A step's time budget in whole milliseconds; a replayer fails the step when
 // it runs past it. Absent means the replayer's own default.
 const TimeoutMsSchema = z.number().int().positive();
 
@@ -173,8 +172,7 @@ export type StateRecipe = z.infer<typeof StateRecipeSchema>;
 
 // ── Runtime validator ──
 //
-// Wraps `safeParse` (never throws) and returns a discriminated result, as
-// validateDeliveryEvent does. On failure each zod issue becomes a
+// Wraps `safeParse` (never throws) and returns a discriminated result. On failure each zod issue becomes a
 // `path: message` string keyed by the field that failed, so a step of an
 // unknown kind reads `steps.<index>.kind: unknown step kind: ...`.
 

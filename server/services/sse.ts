@@ -5,7 +5,6 @@ import type {
   BenchStatus,
   ComponentStatusValue,
   InputChangedEvent,
-  SpecBenchDecisionMode,
 } from "@roubo/shared";
 import type { DeliveryStreamChange, DeliveryStreamFrame } from "@roubo/shared/delivery-bench";
 
@@ -21,18 +20,6 @@ export interface BenchStatusEvent {
   projectId: string;
   benchId: number;
   status: BenchStatus;
-}
-
-/**
- * A Spec Bench's decision mode in effect changed (SB-FR-032): the session's
- * `mode.changed` applied another mode. The client patches the bench in place,
- * so the bench card's variant badge names the new mode.
- */
-export interface BenchDecisionModeEvent {
-  type: "bench-decision-mode";
-  projectId: string;
-  benchId: number;
-  decisionMode: SpecBenchDecisionMode;
 }
 
 /**
@@ -55,7 +42,6 @@ export interface ComponentStatusChangeEvent {
 export type SseEvent =
   | NotificationEvent
   | BenchStatusEvent
-  | BenchDecisionModeEvent
   | ComponentStatusChangeEvent
   | InputChangedEvent
   | DeliveryStreamFrame;
@@ -109,25 +95,16 @@ export function broadcastBenchStatus(bench: Bench): void {
   });
 }
 
-export function broadcastBenchDecisionMode(
-  projectId: string,
-  benchId: number,
-  decisionMode: SpecBenchDecisionMode,
-): void {
-  broadcast({ type: "bench-decision-mode", projectId, benchId, decisionMode });
-}
-
 /**
  * Broadcast that a bench accepted a batch of delivery events (SB-FR-008), or,
- * with `change: "controls"`, that its control outbox changed with no new event
- * (SB-FR-014). The frame carries the accepted seq and no event: the client
- * reads the snapshot again, and it never skips a `controls` frame.
+ * with `change: "record"`, that its record changed (DCB-FR-003). The frame
+ * carries no data of the delivery: the client reads its queries again.
  */
 export function broadcastDeliveryFrame(
   projectId: string,
   benchId: number,
   seq: number,
-  change: DeliveryStreamChange = "snapshot",
+  change: DeliveryStreamChange = "events",
 ): void {
   broadcast({ type: "delivery", projectId, benchId, change, seq });
 }

@@ -11,10 +11,7 @@ import type {
   JigSettings,
 } from "./config-schema.js";
 import type { AgentPosture } from "./agent-launch-descriptor-schema.js";
-import type { DeliveryControl } from "./delivery-control-contract.js";
-import type { DeliveryCrossCheckDisagreement } from "./delivery-bench.js";
 import type { DeliveryV3Control } from "./delivery-v3/contract.js";
-import type { Author } from "./testbench-contracts.js";
 import type {
   AgentCliStep,
   AgentInstallGuidance,
@@ -1780,131 +1777,6 @@ export interface SpecBenchDeliveryRequest {
 }
 
 /**
- * The extra worktree a Spec Bench checks out at a gate's stack head while a
- * gate sitting is open, so its components run against the code under review.
- * Clear bench removes it before anything else (SB-TC-005).
- */
-export interface BenchGatePin {
-  /** The gate the pin was opened for. */
-  gateId: string;
-  /** Absolute path of the pin worktree. Vetted by the safe-path allowlist on load. */
-  workspacePath: string;
-  /**
-   * The full commit the pin checks out. The gate pin service always records
-   * it; reconcile compares the pin's checked-out commit with it.
-   */
-  commit?: string;
-  /**
-   * In a meta-repo, the path relative to the pin of the submodule that checks
-   * out `commit`, when the gate commit is a commit of that submodule rather than
-   * of the superproject. The superproject is then at the commit the workspace
-   * had checked out when the pin opened. Absent when `commit` is the pin's own.
-   */
-  submodulePath?: string;
-  /**
-   * The components whose one-time setup had run in the bench workspace when
-   * the pin opened. The pin runs every component's setup again in its own
-   * checkout; closing the sitting restores the flags from this list, so the
-   * workspace does not run them again.
-   */
-  workspaceSetupDone?: string[];
-  createdAt: string;
-}
-
-/**
- * What a Spec Bench's delivery cross-check keeps across a server restart: the
- * blocking classes its last refresh found, so a restart raises no notification
- * again for one of them even when the operator dismissed it, and the
- * disagreements that GitHub settles from its last refresh, so the first read
- * after a restart lists them before GitHub answers, and a refresh that cannot
- * read GitHub, or reads a full pull-request page, keeps them per unit.
- */
-export interface DeliveryCrossCheckMemory {
-  seen: string[];
-  github: DeliveryCrossCheckDisagreement[];
-}
-
-/**
- * The last smoke check of a gate's pinned build (SB-FR-023): whether it passed,
- * when it ran, and why it failed when it did.
- */
-export interface BenchSittingSmokeCheck {
-  passed: boolean;
-  checkedAt: string;
-  detail?: string;
-}
-
-/**
- * Where a gate sitting stands (SB-FR-023): `preparing` while the pinned build
- * comes up and its smoke check has not passed (the gate waits for its build),
- * `ready` once the smoke check passed and the operator is called (the gate is
- * ready to sit), and `open` once the operator opened the sitting.
- */
-export type BenchDeliverySittingState = "preparing" | "ready" | "open";
-
-/**
- * The gate sitting a Spec Bench prepares or has open, and the session that
- * runs it.
- */
-export interface BenchDeliverySitting {
-  gateId: string;
-  /** The terminal session of the sitting, stopped by Clear bench after the pin. */
-  sessionId?: string;
-  /** When the sitting opened; absent while it is `preparing` or `ready`. */
-  openedAt?: string;
-  /** When the server started to prepare the gate's pin on `gate.reached`. */
-  preparedAt?: string;
-  /**
-   * The gate commit: the one the delivery record names while the pin is being
-   * made, then the full commit the sitting's pin checks out.
-   */
-  commit?: string;
-  /**
-   * Where the sitting stands. Absent reads as `open`, as a sitting recorded
-   * before the pre-open phases existed.
-   */
-  state?: BenchDeliverySittingState;
-  /** The last smoke check of the pinned build. */
-  smokeCheck?: BenchSittingSmokeCheck;
-  /**
-   * The absolute path of the spec folder that holds test-results.json during
-   * the sitting: the bench workspace's own `.specifications/<slug>/`, beside
-   * the delivery record, never the pin's, so the marks outlive the sitting's
-   * close.
-   */
-  resultsSpecPath?: string;
-  /**
-   * The fix units filed for cases marked Not met during the sitting
-   * (SB-FR-027). Each blocks the gate until a `unit.changed` event moves the
-   * record's unit that carries its fix issue ref to `done` while the case reads
-   * passed in test-results.json. Absent while none is filed.
-   */
-  fixUnitBlockers?: DeliveryFixUnitBlocker[];
-}
-
-/**
- * A fix unit that blocks a gate sitting's gate (SB-FR-027): the case marked
- * Not met, the tracker ref of the fix issue the fix-issue filer filed for it,
- * and when it was filed (ISO-8601).
- */
-export interface DeliveryFixUnitBlocker {
-  caseId: string;
-  fixRef: string;
-  filedAt: string;
-}
-
-/**
- * One control of a Spec Bench's outbox (SB-FR-014): a control of the delivery
- * control contract, stamped with the operator who issued it, in the results
- * writer's Author shape (the git identity of the bench workspace).
- * `reviewAction` marks an operator's review action on an agent decision's card
- * (SB-FR-035): a `review_accept`, or an `overturn` of an agent decision. Once a
- * read has served one (it reads `delivered`, as every durable control a read
- * serves does), no other review action replaces it.
- */
-export type DeliveryOutboxControl = DeliveryControl & { author: Author; reviewAction?: true };
-
-/**
  * The component definitions a bench was set up with (HR-FR-003): the
  * `components`, `ports` and `benches.setup`/`benches.shell` sections of
  * roubo.yaml, frozen when the bench is set up. A running bench keeps reading
@@ -2000,24 +1872,8 @@ export interface Bench {
    * operator made no choice.
    */
   deliveryAgentParams?: DeliveryAgentParams;
-  /** Spec Bench only: the pin worktree of the open gate sitting, if any. */
-  gatePin?: BenchGatePin;
   /** Spec Bench only: hash of the token the delivery session presents. */
   deliveryTokenHash?: string;
-  /**
-   * Spec Bench only: the durable controls of the bench's outbox, in
-   * `control_seq` order (SB-FR-014). Written to state.json before the control
-   * is answered, so the outbox survives a restart and `control_seq` goes on
-   * from its last value; goes with the bench. A volatile control is never here.
-   */
-  deliveryControlQueue?: DeliveryOutboxControl[];
-  /**
-   * Spec Bench only: the last `control_seq` the bench issued, durable or
-   * volatile (SB-FR-014). Written to state.json on every issue, so after a
-   * restart `control_seq` goes on from it even when the last control issued was
-   * volatile and is in no queue; goes with the bench.
-   */
-  deliveryControlSeq?: number;
   /**
    * Spec Bench only: the v3 control store (DCB-WU-009). Written to state.json
    * before a read of the controls wakes, so a control and its number survive a
@@ -2032,8 +1888,6 @@ export interface Bench {
    * resume may launch again.
    */
   deliverySessionId?: string;
-  /** Spec Bench only: the open gate sitting, if any. */
-  deliverySitting?: BenchDeliverySitting;
   /** Spec Bench only: the last delivery event `seq` the operator viewed. */
   deliveryLastViewedSeq?: number;
   /**
@@ -2042,23 +1896,6 @@ export interface Bench {
    * prior view of this one.
    */
   deliveryLastViewedDeliveryId?: string;
-  /**
-   * Spec Bench only: when the delivery was first seen blocking (ISO-8601): the
-   * time of the cross-check refresh that first found a blocking disagreement
-   * while none was there before (SB-FR-030). Cleared when a refresh finds no
-   * blocking disagreement left.
-   */
-  deliveryFirstSeenBlocking?: string;
-  /**
-   * Spec Bench only: the blocking cross-check class that refresh found first,
-   * set and cleared with `deliveryFirstSeenBlocking`.
-   */
-  deliveryFirstSeenBlockingClass?: string;
-  /**
-   * Spec Bench only: what the delivery cross-check keeps across a restart
-   * (SB-FR-030, SB-NFR-005). Absent while it keeps nothing.
-   */
-  deliveryCrossCheckMemory?: DeliveryCrossCheckMemory;
   /**
    * Whether the bench-level setup command (`benches.setup`) has already run to
    * completion for this bench. `benches.setup` is documented as running once
@@ -2140,23 +1977,7 @@ export type NotificationType =
   | "component-error"
   | "agent-launch-failed"
   | "agent-fallback"
-  | "agent-exited-unexpectedly"
-  // A unit of a Spec Bench's delivery reads as jammed (SB-FR-019). One per
-  // unit: its dedupe key is the unit id.
-  | "delivery-jam"
-  // The delivery session of a Spec Bench raised a decision (SB-FR-014). One
-  // per decision: its dedupe key is the decision id. A review call
-  // (`review.opened`, SB-FR-034) raises one too, keyed by the delivery, the
-  // trigger and the oldest unreviewed decision, with only a count in metadata.
-  | "delivery-decision"
-  // The cross-check of a Spec Bench's delivery found a blocking class that the
-  // refresh before it did not (SB-FR-030). One per class: its dedupe key is the
-  // class, and it goes when a refresh no longer finds the class.
-  | "delivery-crosscheck"
-  // A gate of a Spec Bench's delivery is ready to sit (SB-FR-023): its pinned
-  // build is live at the stack head and passed its smoke check. One per gate:
-  // its dedupe key is the gate id, and it goes when the sitting opens or closes.
-  | "delivery-sitting";
+  | "agent-exited-unexpectedly";
 
 export type NotificationPriority = "info" | "action-needed";
 
@@ -2165,13 +1986,6 @@ export interface BenchNotification {
   type: NotificationType;
   priority: NotificationPriority;
   sourceSessionId?: string;
-  /**
-   * Tells apart notifications of one type and source that are about different
-   * things, such as the `delivery-jam` of each unit (keyed by the unit id) or
-   * the `delivery-decision` of each decision (keyed by the decision id). A
-   * repeat with the same type, source and key updates the one notification.
-   */
-  dedupeKey?: string;
   metadata?: Record<string, unknown>;
   createdAt: string;
   /**
@@ -2486,36 +2300,16 @@ export interface PersistedBench {
   deliveryDecisionMode?: SpecBenchDecisionMode;
   /** Persisted mirror of Bench.deliveryAgentPluginId. Spec Bench only. */
   deliveryAgentPluginId?: string;
-  /**
-   * The kernel that a set-up of an earlier version stored, `current` or `next`.
-   * It has no meaning now: a state file that holds it loads, no launch reads
-   * it, and it leaves the record when the bench is next saved.
-   */
-  deliveryKernel?: string;
   /** Persisted mirror of Bench.deliveryAgentParams. Spec Bench only. */
   deliveryAgentParams?: DeliveryAgentParams;
-  /** Persisted mirror of Bench.gatePin. Spec Bench only. */
-  gatePin?: BenchGatePin;
   /** Persisted mirror of Bench.deliveryTokenHash. Spec Bench only. */
   deliveryTokenHash?: string;
-  /** Persisted mirror of Bench.deliveryControlQueue. Spec Bench only. */
-  deliveryControlQueue?: DeliveryOutboxControl[];
-  /** Persisted mirror of Bench.deliveryControlSeq. Spec Bench only. */
-  deliveryControlSeq?: number;
   /** Persisted mirror of Bench.deliveryV3Controls. Spec Bench only. */
   deliveryV3Controls?: DeliveryV3ControlStore;
-  /** Persisted mirror of Bench.deliverySitting. Spec Bench only. */
-  deliverySitting?: BenchDeliverySitting;
   /** Persisted mirror of Bench.deliveryLastViewedSeq. Spec Bench only. */
   deliveryLastViewedSeq?: number;
   /** Persisted mirror of Bench.deliveryLastViewedDeliveryId. Spec Bench only. */
   deliveryLastViewedDeliveryId?: string;
-  /** Persisted mirror of Bench.deliveryFirstSeenBlocking. Spec Bench only. */
-  deliveryFirstSeenBlocking?: string;
-  /** Persisted mirror of Bench.deliveryFirstSeenBlockingClass. Spec Bench only. */
-  deliveryFirstSeenBlockingClass?: string;
-  /** Persisted mirror of Bench.deliveryCrossCheckMemory. Spec Bench only. */
-  deliveryCrossCheckMemory?: DeliveryCrossCheckMemory;
   /**
    * Persisted mirror of `bench.components[name].setupComplete`, keyed by
    * component name. Components themselves are runtime-only; only this flag

@@ -11,9 +11,7 @@
 //   record    the record file of the screen, or null for a bench with no
 //             record. A record of contract 3 passes the record type (and the
 //             copied record schema). A record of a major that Roubo does not
-//             read stays as it is, so the `version` screen can name it. A
-//             record of the old contract passes its check, for the
-//             `old-record` screen.
+//             read stays as it is, so the `version` screen can name it
 //   controls  the controls of the view, as GET .../delivery/view answers them
 //   history   the history of the controls of the view (DCB-WU-012): the
 //             controls that the bench wrote, handled or not. Without it, the
@@ -47,8 +45,7 @@
 
 import { DEFAULT_FORGE_ORIGIN } from "../project-repo";
 import { z } from "zod";
-import { checkDeliveryRecord, selectDeliveryReader } from "../delivery-bench";
-import type { DeliveryRecord } from "../delivery-observation-contract";
+import { selectDeliveryReader } from "../delivery-bench";
 import { CaseStatusSchema } from "../testbench-contracts";
 import {
   DeliveryV3ControlSchema,
@@ -181,7 +178,7 @@ export type ScreenFixtureSpec = z.infer<typeof ScreenFixtureSpecSchema>;
 export type UnreadRecord = Record<string, unknown>;
 
 export interface ScreenFixture {
-  record: DeliveryV3Record | DeliveryRecord | UnreadRecord | null;
+  record: DeliveryV3Record | UnreadRecord | null;
   controls: DeliveryV3Control[];
   history: DeliveryV3Control[];
   events: DeliveryV3Event[];
@@ -216,9 +213,8 @@ export type ScreenFixtureParse =
 
 /**
  * Checks the parsed text of a fixture file. The record is null, a record of
- * contract 3 that passes the record type, a record of the old contract that
- * passes its check, or a record of a major that Roubo does not read. One with
- * no readable version fails.
+ * contract 3 that passes the record type, or a record of a major that Roubo
+ * does not read. One with no readable version, or of the retired major, fails.
  */
 export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
   const file = ScreenFixtureFileSchema.safeParse(raw);
@@ -267,11 +263,8 @@ export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
     }
     case "unknown":
       return { ok: true, fixture: { record: record as UnreadRecord, ...rest } };
-    case "old": {
-      const checked = checkDeliveryRecord(record);
-      if (!checked.ok) return { ok: false, error: `record: ${checked.error.error}` };
-      return { ok: true, fixture: { record: checked.record, ...rest } };
-    }
+    case "none":
+      return { ok: false, error: "record: a bench with no delivery has a null record" };
     case "invalid":
       return { ok: false, error: `record: ${reader.error}` };
   }
@@ -298,7 +291,7 @@ export function screenFixtureView(fixture: ScreenFixture): DeliveryView {
   if (reader.reader === "unknown") {
     return { contract: "unknown", found: reader.found, supported: [...DELIVERY_READ_MAJORS] };
   }
-  if (reader.reader === "old") return { contract: "old" };
+  if (reader.reader === "none") return { contract: "none" };
   return { contract: "invalid", error: { error: reader.error } };
 }
 

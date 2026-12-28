@@ -1,9 +1,7 @@
 // The pure, deterministic verify-gate evaluator (#720, VG-FR-004, VG-FR-005, VG-NFR-007).
 //
-// Lives in `shared/` so the server routes and the shared delivery reducer
-// (delivery-reducer.ts, SB-FR-010) read a gate's state through one function.
-// `server/lib/gate-evaluator.ts` re-exports this module for its existing
-// importers; nothing in here imports from `server/`.
+// `server/lib/gate-evaluator.ts` re-exports this module for its importers;
+// nothing in here imports from `server/`.
 //
 // `evaluateGate` computes a gate's passed / failed / pending / stale /
 // no_gating_cases state from a worktree's recorded results over the gate's gating
@@ -139,8 +137,7 @@ export type GateResults = (BenchResults & { planHash: string; currency?: ResultC
 // result when the file planHash is that hash; only the results that `currency`
 // names as current when the file is stale and `currency` was computed for that
 // hash; null when the file is stale and no usable currency was threaded, which
-// reads as stale throughout. Shared with the delivery reducer so the case result
-// it shows is one the gate judged by. Pure: returns a new object, never the
+// reads as stale throughout. Pure: returns a new object, never the
 // caller's when it filters.
 export function currentCaseResults(
   results: NonNullable<GateResults>,
@@ -195,19 +192,16 @@ function caseGatesByDefaultPolicy(level: number, category: string): boolean {
 }
 
 // Effective status = the override when present, else the derived status (VG-FR-005,
-// VG-NFR-007). An override always wins over the derived value. Read by `isCaseMet`
-// and by `evaluateGate` below; nothing outside this module imports it.
+// VG-NFR-007). An override always wins over the derived value. Read by
+// `evaluateGate` below; nothing outside this module imports it.
 function effectiveCaseStatus(result: CaseResult): CaseStatus {
   return result.statusOverride?.status ?? result.derivedStatus;
 }
 
 // Index the threaded resolutions by the case they are about. First entry wins
 // for a duplicated origin id (a plan cannot hold two cases with one id, so this
-// only guards a malformed caller). Shared with the delivery reducer so both read
-// the same resolution for a case.
-export function indexResolutions(
-  lifecycle: GateLifecycle | undefined,
-): ReadonlyMap<string, Resolution> {
+// only guards a malformed caller).
+function indexResolutions(lifecycle: GateLifecycle | undefined): ReadonlyMap<string, Resolution> {
   const resolutionById = new Map<string, Resolution>();
   for (const resolution of lifecycle?.resolutions ?? []) {
     if (!resolutionById.has(resolution.origin.caseId)) {
@@ -226,11 +220,7 @@ export function indexResolutions(
 // results the caller did not thread in, reads as `undefined`: unverified, so it
 // can never reach `passed` (SATCA-FR-010, VG-NFR-007). A case with no resolution,
 // or a live one, reads its own result.
-//
-// Exported so the delivery reducer's progress count (SB-FR-011) reads each case
-// from the same place the gate does; the two must never disagree on which result
-// a case is judged by.
-export function readCaseResult(
+function readCaseResult(
   id: string,
   caseResults: BenchResults["caseResults"],
   resolutionById: ReadonlyMap<string, Resolution>,
@@ -254,17 +244,6 @@ export function readCaseResult(
     return caseResults[target.caseId];
   }
   return lifecycle?.resultsBySlug?.get(target.slug)?.caseResults[target.caseId];
-}
-
-// A case is met when it has a result, that result is not orphaned, and its
-// effective status is `passed`: the reading of "passed" the gate's PASSED rung
-// applies (VG-FR-004, VG-NFR-007). The delivery reducer's progress count does not
-// call this: it takes each gating case's met reading from `evaluateGate` itself
-// (SB-FR-011). The delivery cross-check reads a result's met reading through it.
-export function isCaseMet(result: CaseResult | undefined): boolean {
-  return (
-    result !== undefined && result.orphaned !== true && effectiveCaseStatus(result) === "passed"
-  );
 }
 
 // Evaluate a verify gate's state. Pure and synchronous: no I/O, no clock, no

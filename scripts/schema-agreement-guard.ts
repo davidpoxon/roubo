@@ -1,5 +1,5 @@
 // SchemaAgreementGuard (issue #1892). The zod schemas under shared/ are what
-// the app enforces. Five kinds of committed file say the same thing a second
+// the app enforces. Four kinds of committed file say the same thing a second
 // time, by hand, and nothing in the app reads them against zod:
 //
 //   - schema/roubo-config.schema.json and schema/roubo-plugin.schema.json, the
@@ -10,9 +10,6 @@
 //     3.2.0, 3.1.0 and 3.0.0 (DCB-TC-003, DCB-TC-165, DCB-NFR-012). Each is pinned by
 //     its sha256. Roubo reads the contract through its own zod types, so a copy
 //     and a type can come to give two verdicts.
-//   - schema/delivery-record.schema.json and schema/delivery-event.schema.json,
-//     the published contract: no field that it requires may name an agent
-//     (SB-TC-018).
 //   - docs/specifications/<slug>/work-units.json, the committed work units
 //     (#800, #803).
 //
@@ -558,69 +555,6 @@ for (const version of DELIVERY_V3_CONTRACTS) {
   }
 }
 
-// ── schema/delivery-record.schema.json and delivery-event.schema.json ──
-
-interface PublishedSchema {
-  items?: PublishedSchema;
-  properties?: Record<string, PublishedSchema>;
-  required?: string[];
-  additionalProperties?: PublishedSchema | boolean;
-  anyOf?: PublishedSchema[];
-}
-
-// Every field name that some object of a schema requires, with its path.
-function requiredFields(schema: PublishedSchema, path: string): string[] {
-  const found = (schema.required ?? []).map((key) => `${path}.${key}`);
-  for (const [key, child] of Object.entries(schema.properties ?? {})) {
-    found.push(...requiredFields(child, `${path}.${key}`));
-  }
-  if (schema.items) found.push(...requiredFields(schema.items, `${path}[]`));
-  if (typeof schema.additionalProperties === "object") {
-    found.push(...requiredFields(schema.additionalProperties, `${path}.*`));
-  }
-  for (const branch of schema.anyOf ?? []) found.push(...requiredFields(branch, path));
-  return found;
-}
-
-// A field name that ties a record to one agent, one vendor or one way of
-// running it.
-const AGENT_SPECIFIC = new Set([
-  "agent",
-  "agents",
-  "claude",
-  "anthropic",
-  "codex",
-  "openai",
-  "gpt",
-  "gemini",
-  "cursor",
-  "copilot",
-  "llm",
-  "model",
-  "prompt",
-  "session",
-  "terminal",
-  "transcript",
-  "cli",
-  "command",
-  "argv",
-  "pid",
-]);
-function agentSpecific(path: string): boolean {
-  const name = path.split(/[.[\]*]+/).pop() ?? "";
-  return name.split(/[_\-$]+|(?=[A-Z])/).some((word) => AGENT_SPECIFIC.has(word.toLowerCase()));
-}
-
-for (const file of ["schema/delivery-record.schema.json", "schema/delivery-event.schema.json"]) {
-  const required = requiredFields(readJson(file) as PublishedSchema, "$");
-  if (required.length === 0) problems.push(`${file}: the schema requires no field.`);
-  for (const path of required.filter(agentSpecific)) {
-    problems.push(
-      `${file}: the required field ${path} names an agent, a vendor or a way to run one.`,
-    );
-  }
-}
-
 // ── docs/specifications/<slug>/work-units.json ──
 
 const SPECS = "docs/specifications";
@@ -648,6 +582,6 @@ if (problems.length > 0) {
 }
 
 console.log(
-  "The hand-written JSON Schemas, the benches docs, the copied delivery schemas, the published " +
-    `contract and ${workUnitFiles.length} committed work units file(s) agree with the zod schemas.`,
+  "The hand-written JSON Schemas, the benches docs, the copied delivery schemas and " +
+    `${workUnitFiles.length} committed work units file(s) agree with the zod schemas.`,
 );

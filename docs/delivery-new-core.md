@@ -20,37 +20,28 @@ The **Set up Spec Bench** dialog starts a delivery in the mode **Launch a delive
 
 The dialog offers the **Model** and the **Effort** of the main session. Each shows only when the delivery agent declares it in its configuration schema, and its menu holds the values that the agent declares. A line under them says `For the main session only. This bench keeps the choice for each relaunch.`, and it adds that the models of the units come from the plan, and that you set them at the plan confirmation. The first entry of each menu keeps the setting of the project or of Roubo, and names it, such as `Project setting · <value>`, `Roubo setting · <value>` or `Agent default`. A choice reaches the agent as a setting of that launch, above the settings of the project and of Roubo. With no choice, the bench stores no key for the field. The bench keeps the choice, so a later relaunch starts with it. A value that the delivery agent does not declare is refused with `INVALID_AGENT_PARAMS` (status 400), and no bench is created.
 
-### A record of the old contract
-
-A bench whose record is of the old contract (major 1) shows it read-only, with the badge `read-only`. The Delivery tab keeps the views of the old Delivery tab (the map, the decisions, the cost view and the cases), with no control that starts, resumes or changes the delivery, and with no gate sitting. The TestBench shows the cases read-only, and the bench card offers no **Answer**. A gate sitting that was still open can only be closed, on the TestBench.
-
-While the record is not complete, the tab also shows the badge `old kernel` and a note: no kernel can continue the delivery, and a new delivery seats the units that merged. **Set up a new delivery** in the note opens the set-up dialog on the specification of the bench. While a new bench starts or runs its own delivery session, and after that launch failed, the tab shows the start-up in place of the note, with no launch button.
-
-Roubo does not continue a delivery of the old contract: a resume through the API is refused with `DELIVERY_OLD_CONTRACT` (status 409). A complete delivery is refused with `WRONG_LIFECYCLE_STATE`, and one whose session is still live with `DELIVERY_SESSION_LIVE`, as for a record of contract 3. A new bench still launches a delivery of a spec whose committed record is of the old contract.
-
 ## Contract versions
 
-Roubo reads two major versions of the record.
+Roubo reads one major version of the record.
 
-| Record version                                  | What the Delivery tab shows                            |
-| ----------------------------------------------- | ------------------------------------------------------ |
-| Major 1 (the old contract)                      | The record, [read-only](#a-record-of-the-old-contract) |
-| Major 3 (any `3.x.y`)                           | The tab that this page describes                       |
-| Any other major, such as `2.0.0` or `4.0.0`     | The [version message](#an-unknown-version)             |
-| No record file                                  | [The set-up](#a-bench-with-no-delivery)                |
-| No readable version, or a file that is not JSON | [The read error](#a-record-with-an-error)              |
+| Record version                                  | What the Delivery tab shows                |
+| ----------------------------------------------- | ------------------------------------------ |
+| Major 3 (any `3.x.y`)                           | The tab that this page describes           |
+| Any other major, such as `2.0.0` or `4.0.0`     | The [version message](#an-unknown-version) |
+| No record file, or a record of major 1          | [The set-up](#a-bench-with-no-delivery)    |
+| No readable version, or a file that is not JSON | [The read error](#a-record-with-an-error)  |
 
 Contract 3.1.0 adds the [adjustments](#adjustments) to the record, and three controls: `fix.add` (**Add a bug**), `finding.promote` (**Promote**) and `steering.withdraw` (**Withdraw**). A delivery whose record has contract 3.0.0 shows no adjustments and takes none of these three controls. Its header has no link **Adjustments**, its steer screen has no button **Withdraw**, and its strip has no item **A new plan waits for you**.
 
-A version selector reads the major version that the record names (`contract` in contract 3, `schemaVersion` or the version in `$schema` in the old contract) and picks the reader. Events are selected the same way: Roubo takes events of major 2 (the old contract) and major 3.
+A version selector reads the major version that the record names. Roubo takes only events of major 3.
 
 A record of a later minor of major 3 reads, and Roubo ignores a key that it does not know. The closed lists of the contract, such as the phases and the states of a layer, stay closed: a new value there is a read error. The wait reasons, and the kind, the source and the effect of an adjustment, are the exceptions: a new one shows by its name.
 
-The tab reads the record again as it changes, so a later delivery of another contract changes the tab with no reload. The bench card and the TestBench follow the same choice:
+The tab reads the record again as it changes, so a later delivery changes the tab with no reload. The bench card and the TestBench follow the same choice:
 
 - For a record of contract 3, the card shows the phase and the open layers, and offers **Open delivery**.
 - For a version that Roubo does not read, the card reads `Contract version <version> is not read here`, and for a record that cannot be read it reads `The delivery record cannot be read`. Both offer **Open bench** only.
-- In each of these three cases, and for a record of the old contract, the TestBench shows the cases read-only, with no gate sitting.
+- In each of these cases the TestBench shows the cases read-only.
 
 The **Set up Spec Bench** dialog also reads a committed record of contract 3, and shows its phase and its progress.
 
@@ -59,7 +50,7 @@ The **Set up Spec Bench** dialog also reads a committed record of contract 3, an
 For a record of a major that Roubo does not read, the tab shows:
 
 - the heading `This record has contract version <version>`
-- `This version of Roubo reads the major versions 1 and 3. It shows no data of this delivery and sends no control to it.`
+- `This version of Roubo reads the major version 3. It shows no data of this delivery and sends no control to it.`
 - `Update Roubo to read it. The delivery itself continues in its session.`
 - the path of the record file
 
@@ -71,7 +62,7 @@ The delivery core can be writing the file as Roubo reads it. A record that canno
 
 ## A bench with no delivery
 
-With no record file, the tab shows **No delivery on this bench** above the delivery start-up: the phase of the start-up, the time since the session started, the number of units and gates in the spec, and each start-up step. While the session waits for your answer, **Open the terminal** takes you to it. On a bench that launches its own delivery, **Launch the delivery session** shows when the launch failed or stalled, or when the session ended with no record. A missing record is a wait and not a fault, so the tab shows no read error. The start-up itself still shows as an error a launch that failed or a session that ended with no record.
+With no record file, or with a record of major 1, the tab shows **No delivery on this bench** above the delivery start-up: the phase of the start-up, the time since the session started, the number of units and gates in the spec, and each start-up step. While the session waits for your answer, **Open the terminal** takes you to it. On a bench that launches its own delivery, **Launch the delivery session** shows when the launch failed or stalled, or when the session ended with no record. A missing record is a wait and not a fault, so the tab shows no read error. The start-up itself still shows as an error a launch that failed or a session that ended with no record.
 
 ## The layout of the tab
 

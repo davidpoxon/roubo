@@ -6,7 +6,6 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench } from "@roubo/shared";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
@@ -35,11 +34,11 @@ import {
   recordServiceCounters,
 } from "./record-service.js";
 import { at } from "../../../shared/test/items.js";
-import { deliveryV3Record as v3Record } from "../../../shared/test/delivery.js";
+import {
+  deliveryV3Record as v3Record,
+  retiredDeliveryRecord,
+} from "../../../shared/test/delivery.js";
 import { fakeIntervals } from "../../test/waits.js";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const OLD_RECORD = path.resolve(here, "../../../shared/__fixtures__/delivery-record.json");
 
 /** A record of `units` units in `stacks` stacks, each layer open, as a dense delivery. */
 export function denseRecord(units: number, stacks: number): DeliveryV3Record {
@@ -113,15 +112,15 @@ function passOneInterval(): number {
 }
 
 describe("the reader of the record file", () => {
-  it("gives none with no record file, old for the old contract and unknown for major 4", () => {
+  it("gives none with no record file and for a record of the retired major, and unknown for major 4", () => {
     expect(readBenchDeliveryView(bench)).toEqual({ contract: "none" });
-    write(fs.readFileSync(OLD_RECORD, "utf8"));
-    expect(readBenchDeliveryView(bench)).toEqual({ contract: "old" });
+    write(JSON.stringify(retiredDeliveryRecord()));
+    expect(readBenchDeliveryView(bench)).toEqual({ contract: "none" });
     writeRecord({ ...v3Record(), contract: "4.0.0" });
     expect(readBenchDeliveryView(bench)).toEqual({
       contract: "unknown",
       found: "4.0.0",
-      supported: [1, 3],
+      supported: [3],
     });
   });
 
@@ -171,15 +170,6 @@ describe("the reader of the record file", () => {
     const view = readBenchDeliveryView(bench, t0 + 1_000);
     expect(view.contract).toBe("invalid");
     expect(view.contract === "invalid" && view.error.error).toMatch(/unsafe/);
-  });
-
-  it("keeps the old view while a record of the old contract is half written", () => {
-    const t0 = 600_000;
-    write(fs.readFileSync(OLD_RECORD, "utf8"));
-    expect(readBenchDeliveryView(bench, t0)).toEqual({ contract: "old" });
-    write("{");
-    expect(readBenchDeliveryView(bench, t0 + 1_000)).toEqual({ contract: "old" });
-    expect(readBenchDeliveryView(bench, t0 + 1_000 + READ_ERROR_GRACE_MS).contract).toBe("invalid");
   });
 
   it("reads the file only when its stat changed", () => {
@@ -248,15 +238,15 @@ describe("DCB-TC-011: the last good view of a half-written record", () => {
 });
 
 describe("DCB-TC-010: a later delivery of another contract", () => {
-  it("dcb_tc_010 a record of the old contract drops the last good v3 record", () => {
+  it("dcb_tc_010 a record of the retired major drops the last good v3 record", () => {
     const t0 = 3_000_000;
     writeRecord(v3Record());
     readBenchDeliveryView(bench, t0);
-    write(fs.readFileSync(OLD_RECORD, "utf8"));
-    expect(readBenchDeliveryView(bench, t0 + 1_000)).toEqual({ contract: "old" });
-    // A half-written record now keeps the old view, and no earlier v3 record.
+    write(JSON.stringify(retiredDeliveryRecord()));
+    expect(readBenchDeliveryView(bench, t0 + 1_000)).toEqual({ contract: "none" });
+    // A half-written record now finds no last good record to keep.
     write("{");
-    expect(readBenchDeliveryView(bench, t0 + 2_000)).toEqual({ contract: "old" });
+    expect(readBenchDeliveryView(bench, t0 + 2_000).contract).toBe("invalid");
   });
 });
 
@@ -309,9 +299,9 @@ describe("the watch", () => {
     expect(peekBenchV3DeliveryId(bench)).toBe("demo-delivery-4");
   });
 
-  it("peeks no delivery id for a record that is missing, old or unreadable", () => {
+  it("peeks no delivery id for a record that is missing, of the retired major or unreadable", () => {
     expect(peekBenchV3DeliveryId(bench)).toBeUndefined();
-    write(fs.readFileSync(OLD_RECORD, "utf8"));
+    write(JSON.stringify(retiredDeliveryRecord()));
     expect(peekBenchV3DeliveryId(bench)).toBeUndefined();
     write("{ not json");
     expect(peekBenchV3DeliveryId(bench)).toBeUndefined();

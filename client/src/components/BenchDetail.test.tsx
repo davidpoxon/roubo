@@ -3,7 +3,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route, useNavigate } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { DirtyReason } from "@roubo/shared";
+import type { Bench, DirtyReason } from "@roubo/shared";
 import BenchDetail from "./BenchDetail";
 import { ApiError } from "../lib/api";
 import { refusal, server } from "../test/fake-server";
@@ -103,10 +103,12 @@ vi.mock("./testbench/TestBenchPanel", () => ({
   default: () => <div data-testid="testbench-panel" />,
 }));
 // The Delivery tab reads the delivery through React Query, which this file does
-// not provide; its own suite covers the read. Here it stays pending.
-vi.mock("../hooks/useDelivery", () => ({
-  useDelivery: () => ({ isPending: true, isError: false, isSuccess: false }),
-  useResumeDelivery: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
+// not provide; its own suite covers it.
+vi.mock("./delivery-v3/DeliveryTabSwitch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./delivery-v3/DeliveryTabSwitch")>()),
+  default: ({ bench }: { bench: Bench }) => (
+    <div data-testid="delivery-tab">{bench.focusedSpecPath}</div>
+  ),
 }));
 import { useBenchIssue } from "../hooks/useBenchIssue";
 const mockUseBenchIssue = vi.mocked(useBenchIssue);
@@ -1007,7 +1009,7 @@ describe("BenchDetail", () => {
         "aria-selected",
         "true",
       );
-      expect(screen.getByTestId("delivery-tab-panel")).toHaveTextContent("fixture-spec");
+      expect(screen.getByTestId("delivery-tab")).toHaveTextContent("fixture-spec");
       expect(screen.getByRole("tab", { name: /components/i })).toBeInTheDocument();
       expect(screen.getByRole("tab", { name: /terminal/i })).toBeInTheDocument();
       expect(screen.getByRole("tab", { name: /info/i })).toBeInTheDocument();

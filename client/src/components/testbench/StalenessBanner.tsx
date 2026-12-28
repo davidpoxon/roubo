@@ -11,10 +11,10 @@ import { AlertTriangle } from "lucide-react";
 // `stale` flag it is handed. A whitespace/format-only source edit never sets
 // `stale`, so the banner stays hidden for cosmetic changes (AC5).
 //
-// A read-only TestBench (a Spec Bench outside a gate sitting) passes no
-// onReconcile: the banner still says that the plan changed, but it offers no
-// Reconcile action, because the server refuses the write. The panel also passes
-// none when a Reconcile has nothing to do.
+// A read-only TestBench (that of a Spec Bench) passes no onReconcile: the
+// banner still says that the plan changed, but it offers no Reconcile action,
+// because the server refuses the write. The panel also passes none when a
+// Reconcile has nothing to do.
 //
 // `staleCaseIds` names the live cases whose result was judged against an earlier
 // version of the case (#1696). Staleness is per case, so a Reconcile keeps a

@@ -3,9 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { passTime, useFakeClock } from "../test/fake-clock";
 import { renderHookWithProviders } from "../test/renderWithProviders";
 import { useAllBenches, useBenchDetail, useProjectBenches } from "./useBenches";
-import { DELIVERY_TIME_REFETCH_MS, useDelivery, useDeliveryTime } from "./useDelivery";
 import { usePlugins } from "./usePlugins";
-import { deliverySnapshot, noDeliveryTime } from "../test/delivery-fixtures";
 import { refusal, server } from "../test/fake-server";
 import { makeBench } from "../test/projects";
 
@@ -33,8 +31,7 @@ function openReads<R extends Route>(route: R, data: AnswerOf<R>) {
   };
 }
 
-const FETCH_DELIVERY = "GET /projects/:projectId/benches/:benchId/delivery";
-const FETCH_DELIVERY_TIME = "GET /projects/:projectId/benches/:benchId/delivery/time";
+const FETCH_BENCH = "GET /projects/:projectId/benches/:benchId";
 
 beforeEach(() => {
   useFakeClock();
@@ -49,22 +46,10 @@ describe("a read on an interval that answers with an error", () => {
     name: string;
     open: () => ReturnType<typeof openReads>;
     use: () => unknown;
-    every?: number;
   }>([
     {
-      name: "the delivery",
-      open: () => openReads(FETCH_DELIVERY, deliverySnapshot(7)),
-      use: () => useDelivery("demo", 1),
-    },
-    {
-      name: "the time split",
-      open: () => openReads(FETCH_DELIVERY_TIME, noDeliveryTime()),
-      use: () => useDeliveryTime("demo", 1, 7),
-      every: DELIVERY_TIME_REFETCH_MS,
-    },
-    {
       name: "the bench",
-      open: () => openReads("GET /projects/:projectId/benches/:benchId", makeBench()),
+      open: () => openReads(FETCH_BENCH, makeBench()),
       use: () => useBenchDetail("demo", 1),
     },
     {
@@ -82,47 +67,39 @@ describe("a read on an interval that answers with an error", () => {
       open: () => openReads("GET /plugins", { hostApiVersion: "1.0.0", plugins: [] }),
       use: () => usePlugins(),
     },
-  ])(
-    "holds the error of $name while it reads again, until it has data",
-    async ({ open, use, every = POLL_MS }) => {
-      const reads = open();
-      const { result } = renderHookWithProviders<unknown, unknown>(use);
-      expect(result.current).toMatchObject({ isPending: true, error: null });
+  ])("holds the error of $name while it reads again, until it has data", async ({ open, use }) => {
+    const reads = open();
+    const { result } = renderHookWithProviders<unknown, unknown>(use);
+    expect(result.current).toMatchObject({ isPending: true, error: null });
 
-      await reads.fail("not there");
-      expect(result.current).toMatchObject({ isPending: false, error: { message: "not there" } });
+    await reads.fail("not there");
+    expect(result.current).toMatchObject({ isPending: false, error: { message: "not there" } });
 
-      await passTime(every);
-      expect(reads.count()).toBe(2);
-      expect(result.current).toMatchObject({ isPending: false, error: { message: "not there" } });
+    await passTime(POLL_MS);
+    expect(reads.count()).toBe(2);
+    expect(result.current).toMatchObject({ isPending: false, error: { message: "not there" } });
 
-      await reads.answer();
-      expect(result.current).toMatchObject({ isPending: false, error: null, data: reads.data });
-    },
-  );
-
-  it("holds the error of a new time split over the split that it read before", async () => {
-    const reads = openReads(FETCH_DELIVERY_TIME, noDeliveryTime());
-    const { rerender, result } = renderHookWithProviders<unknown, { seq: number }>(
-      ({ seq }) => useDeliveryTime("demo", 1, seq),
-      { initialProps: { seq: 1 } },
-    );
     await reads.answer();
+    expect(result.current).toMatchObject({ isPending: false, error: null, data: reads.data });
+  });
 
-    rerender({ seq: 2 });
-    expect(result.current).toMatchObject({ data: noDeliveryTime(), error: null });
+  it("holds the error of a later read while it reads again", async () => {
+    const reads = openReads(FETCH_BENCH, makeBench());
+    const { result } = renderHookWithProviders<unknown, unknown>(() => useBenchDetail("demo", 1));
+    await reads.answer();
+    await passTime(POLL_MS);
     await reads.fail("unreadable");
     expect(result.current).toMatchObject({ error: { message: "unreadable" } });
 
-    await passTime(DELIVERY_TIME_REFETCH_MS);
+    await passTime(POLL_MS);
     expect(reads.count()).toBe(3);
-    expect(result.current).toMatchObject({ data: undefined, error: { message: "unreadable" } });
+    expect(result.current).toMatchObject({ error: { message: "unreadable" } });
   });
 
   it("does not show the error of one bench on a bench that it has not read yet", async () => {
-    const reads = openReads(FETCH_DELIVERY, deliverySnapshot(7));
+    const reads = openReads(FETCH_BENCH, makeBench());
     const { rerender, result } = renderHookWithProviders(
-      ({ benchId }: { benchId: number }) => useDelivery("demo", benchId),
+      ({ benchId }: { benchId: number }) => useBenchDetail("demo", benchId),
       { initialProps: { benchId: 1 } },
     );
     await reads.fail("not there");

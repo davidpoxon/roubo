@@ -10,7 +10,7 @@ import express, { type Router } from "express";
 import request from "supertest";
 import { afterEach, beforeEach } from "vitest";
 import type { Bench, PersistedBench } from "@roubo/shared";
-import { forgetDeliveryControlMemory } from "../services/delivery-control-outbox.js";
+import { releaseDeliveryControlWaiters } from "../services/delivery-control-wait.js";
 import { hashDeliveryToken } from "../services/delivery-token-registry.js";
 import { _resetClientsForTest } from "../services/sse.js";
 import { _resetRecordServiceForTest } from "../services/delivery-v3/record-service.js";
@@ -77,7 +77,7 @@ export function useV3Bench(...routers: Router[]): V3Bench {
       return id;
     },
     restart: () => {
-      forgetDeliveryControlMemory();
+      releaseDeliveryControlWaiters();
       _resetRecordServiceForTest();
       v3.bench = live.reload("demo", 1);
       v3.app = appOf();
@@ -101,7 +101,7 @@ export function useV3Bench(...routers: Router[]): V3Bench {
   });
 
   afterEach(() => {
-    forgetDeliveryControlMemory();
+    releaseDeliveryControlWaiters();
     _resetRecordServiceForTest();
   });
 

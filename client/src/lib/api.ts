@@ -1,9 +1,6 @@
 import type {
   RegisteredProject,
   Bench,
-  BenchDeliverySitting,
-  DeliveryFixUnitBlocker,
-  DeliveryOutboxControl,
   CreateBenchRequest,
   BrowseDirectoryResponse,
   RepoScanResult,
@@ -88,17 +85,7 @@ import type {
   CaseStatus,
 } from "@roubo/shared/testbench-contracts";
 import type { ReconcileClassification } from "@roubo/shared/testbench-domain";
-import {
-  isDeliveryReadError,
-  type DeliveryCrossCheckResponse,
-  type DeliveryEventsResponse,
-  type DeliveryReadError,
-  type DeliverySnapshotResponse,
-  type DeliveryTimeResponse,
-  type DeliveryUnitDiffResponse,
-  type SpecBenchSpecSummary,
-} from "@roubo/shared/delivery-bench";
-import type { DeliveryDigest } from "@roubo/shared/delivery-digest";
+import { type SpecBenchSpecSummary } from "@roubo/shared/delivery-bench";
 import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
 import type { CaseImageSide } from "@roubo/shared/delivery-v3/selectors/decisions";
 import type { V3Digest } from "@roubo/shared/delivery-v3/digest";
@@ -697,16 +684,6 @@ export function acceptDeliveryV3Ledger(
   });
 }
 
-// Spec Bench delivery (SB-FR-009). The read answers the folded snapshot, or a
-// 409 whose body is a DeliveryReadError naming the section or field of a record
-// that does not conform; `request` puts that body on `ApiError.details`.
-export function fetchDelivery(
-  projectId: string,
-  benchId: number,
-): Promise<DeliverySnapshotResponse> {
-  return request(`/projects/${projectId}/benches/${benchId}/delivery`);
-}
-
 // The units and gates of the spec a Spec Bench delivers, from the bench
 // workspace. It needs no delivery record, so it reads while the session starts.
 export function fetchDeliverySpecSummary(
@@ -714,77 +691,6 @@ export function fetchDeliverySpecSummary(
   benchId: number,
 ): Promise<SpecBenchSpecSummary> {
   return request(`/projects/${projectId}/benches/${benchId}/delivery/spec-summary`);
-}
-
-// The accepted events above `after` (absent: every one above the record), of
-// one unit when `unit` names it, in seq order, with the bench's accepted seq.
-// The same 409 DeliveryReadError as the snapshot read.
-export function fetchDeliveryEvents(
-  projectId: string,
-  benchId: number,
-  query: { after?: number; unit?: string } = {},
-): Promise<DeliveryEventsResponse> {
-  const params = new URLSearchParams();
-  if (query.after !== undefined) params.set("after", String(query.after));
-  if (query.unit !== undefined) params.set("unit", query.unit);
-  const search = params.toString();
-  return request(
-    `/projects/${projectId}/benches/${benchId}/delivery/events${search ? `?${search}` : ""}`,
-  );
-}
-
-// Where the delivery's elapsed time went (#1671): the delivery's window and
-// each started unit's, split into agent working, waiting on the operator, at a
-// gate and no live session. The same 409 DeliveryReadError as the snapshot read.
-export function fetchDeliveryTime(
-  projectId: string,
-  benchId: number,
-): Promise<DeliveryTimeResponse> {
-  return request(`/projects/${projectId}/benches/${benchId}/delivery/time`);
-}
-
-// The since-you-left digest (SB-FR-012): the units, decisions, gates and drift
-// entries that changed above the bench's last viewed seq. The same 409
-// DeliveryReadError as the snapshot read.
-export function fetchDeliveryDigest(projectId: string, benchId: number): Promise<DeliveryDigest> {
-  return request(`/projects/${projectId}/benches/${benchId}/delivery/digest`);
-}
-
-// Marks the delivery viewed up to `seq` (absent: the current seq), so the next
-// digest lists only what comes after it: 204.
-export function markDeliveryDigestSeen(
-  projectId: string,
-  benchId: number,
-  seq?: number,
-): Promise<void> {
-  return requestVoid(`/projects/${projectId}/benches/${benchId}/delivery/digest/seen`, {
-    method: "POST",
-    body: JSON.stringify(seq === undefined ? {} : { seq }),
-  });
-}
-
-// The bench's last delivery cross-check (SB-FR-030): its disagreements, when it
-// ran, and the source it could not read. The same 409 DeliveryReadError as the
-// snapshot read.
-export function fetchDeliveryCrossCheck(
-  projectId: string,
-  benchId: number,
-): Promise<DeliveryCrossCheckResponse> {
-  return request(`/projects/${projectId}/benches/${benchId}/delivery/crosscheck`);
-}
-
-// The pull-request diff of a unit's layer (SB-FR-013): `git diff` from the head
-// of the layer below (or the stack base) to the unit's head, in the checkout of
-// the bench workspace that holds the head: the workspace or a mapped submodule
-// (#1659). A 409 DELIVERY_DIFF_UNAVAILABLE names why git could not answer.
-export function fetchDeliveryUnitDiff(
-  projectId: string,
-  benchId: number,
-  unitId: string,
-): Promise<DeliveryUnitDiffResponse> {
-  return request(
-    `/projects/${projectId}/benches/${benchId}/delivery/units/${encodeURIComponent(unitId)}/diff`,
-  );
 }
 
 export function resumeDelivery(
@@ -824,180 +730,6 @@ export function launchDelivery(
     method: "POST",
     body: JSON.stringify({}),
   });
-}
-
-// Answer an open decision with one of its options (SB-FR-014): 202 with the
-// decision-answer control the bench's outbox now holds, pending until the
-// session reads it back.
-export function answerDeliveryDecision(
-  projectId: string,
-  benchId: number,
-  decisionId: string,
-  option: string,
-): Promise<DeliveryOutboxControl> {
-  return request(
-    `/projects/${projectId}/benches/${benchId}/delivery/decisions/${encodeURIComponent(decisionId)}/answer`,
-    { method: "POST", body: JSON.stringify({ option }) },
-  );
-}
-
-// Overturn the applied default of a defaulted decision with another of its
-// options (SB-FR-015), or an agent decision's choice at its review
-// (SB-FR-035): 202 with the overturn control, pending until the session reads
-// it back.
-export function overturnDeliveryDecision(
-  projectId: string,
-  benchId: number,
-  decisionId: string,
-  option: string,
-): Promise<DeliveryOutboxControl> {
-  return request(
-    `/projects/${projectId}/benches/${benchId}/delivery/decisions/${encodeURIComponent(decisionId)}/overturn`,
-    { method: "POST", body: JSON.stringify({ option }) },
-  );
-}
-
-// Accept an agent decision as it stands (SB-FR-035): 202 with the review_accept
-// control, pending until the session reads it back.
-export function acceptDeliveryDecision(
-  projectId: string,
-  benchId: number,
-  decisionId: string,
-): Promise<DeliveryOutboxControl> {
-  return request(
-    `/projects/${projectId}/benches/${benchId}/delivery/decisions/${encodeURIComponent(decisionId)}/accept`,
-    { method: "POST", body: JSON.stringify({}) },
-  );
-}
-
-// Send a message on an agent decision's thread (SB-FR-036): 202 with the
-// volatile thread_message control, held for the session's next read; 409
-// THREAD_UNAVAILABLE outside a review or with no live session.
-export function sendDeliveryThreadMessage(
-  projectId: string,
-  benchId: number,
-  decisionId: string,
-  text: string,
-): Promise<DeliveryOutboxControl> {
-  return request(
-    `/projects/${projectId}/benches/${benchId}/delivery/decisions/${encodeURIComponent(decisionId)}/thread`,
-    { method: "POST", body: JSON.stringify({ text }) },
-  );
-}
-
-// Send a steering note for the next unit boundary (SB-FR-016): 202 with the
-// steering-note control, queued until the session reads it back.
-export function sendDeliverySteeringNote(
-  projectId: string,
-  benchId: number,
-  text: string,
-  appliesAt: string,
-): Promise<DeliveryOutboxControl> {
-  return request(`/projects/${projectId}/benches/${benchId}/delivery/steering`, {
-    method: "POST",
-    body: JSON.stringify({ text, applies_at: appliesAt }),
-  });
-}
-
-// Change a role's model tier and, when given, its effort (SB-FR-021): 202 with
-// the role-change control, pending until the session reads it back with a
-// roles.applied.
-export function changeDeliveryRole(
-  projectId: string,
-  benchId: number,
-  role: string,
-  tier: string,
-  effort?: string,
-): Promise<DeliveryOutboxControl> {
-  return request(`/projects/${projectId}/benches/${benchId}/delivery/roles`, {
-    method: "PUT",
-    body: JSON.stringify({ role, tier, ...(effort !== undefined && { effort }) }),
-  });
-}
-
-// Switch the delivery's decision mode (SB-FR-032): 202 with the mode_switch
-// control, pending until the session reads it back with a mode.changed, or 409
-// MODE_UNCHANGED when the mode is in effect already with none pending.
-export function switchDeliveryMode(
-  projectId: string,
-  benchId: number,
-  mode: SpecBenchDecisionMode,
-): Promise<DeliveryOutboxControl> {
-  return request(`/projects/${projectId}/benches/${benchId}/delivery/mode`, {
-    method: "PUT",
-    body: JSON.stringify({ mode }),
-  });
-}
-
-// Pause the delivery, or wind it down (SB-FR-022): 202 with the pause or
-// wind-down control, or 409 WRONG_LIFECYCLE_STATE naming the state.
-export function pauseDelivery(projectId: string, benchId: number): Promise<DeliveryOutboxControl> {
-  return request(`/projects/${projectId}/benches/${benchId}/delivery/pause`, {
-    method: "POST",
-    body: JSON.stringify({}),
-  });
-}
-
-export function windDownDelivery(
-  projectId: string,
-  benchId: number,
-): Promise<DeliveryOutboxControl> {
-  return request(`/projects/${projectId}/benches/${benchId}/delivery/wind-down`, {
-    method: "POST",
-    body: JSON.stringify({}),
-  });
-}
-
-// Approve the delivery (SB-FR-022, SB-FR-029, SB-FR-034): 202 with the
-// approval control, or 409 WRONG_LIFECYCLE_STATE once it is complete,
-// CROSSCHECK_BLOCKED while the last cross-check holds a blocking class,
-// REVIEW_OPEN while a review is open, or GATING_UNMET while a gating case is
-// unmet.
-// Opens the sitting of a gate (SB-FR-023): 201 with the sitting, or 202 when it
-// is open already; a 409 names why it cannot open.
-export function openDeliverySitting(
-  projectId: string,
-  benchId: number,
-  gateId: string,
-): Promise<BenchDeliverySitting> {
-  return request(`/projects/${projectId}/benches/${benchId}/delivery/sittings`, {
-    method: "POST",
-    body: JSON.stringify({ gateId }),
-  });
-}
-
-// Closes the bench's sitting, in any state.
-export function closeDeliverySitting(projectId: string, benchId: number): Promise<void> {
-  return requestVoid(`/projects/${projectId}/benches/${benchId}/delivery/sittings/current`, {
-    method: "DELETE",
-  });
-}
-
-export function approveDelivery(
-  projectId: string,
-  benchId: number,
-  reason?: string,
-): Promise<DeliveryOutboxControl> {
-  return request(`/projects/${projectId}/benches/${benchId}/delivery/approve`, {
-    method: "POST",
-    body: JSON.stringify(reason === undefined ? {} : { reason }),
-  });
-}
-
-/**
- * The blocking classes a 409 CROSSCHECK_BLOCKED names (SB-FR-029), when the
- * error is one; undefined for any other error.
- */
-export function crossCheckBlockedClassesOf(err: unknown): string[] | undefined {
-  if (!(err instanceof ApiError) || err.code !== "CROSSCHECK_BLOCKED") return undefined;
-  const classes = (err.details as { classes?: unknown } | undefined)?.classes;
-  return Array.isArray(classes) ? classes.filter((c): c is string => typeof c === "string") : [];
-}
-
-/** The named read error of a delivery record, when an error carries one. */
-export function deliveryReadErrorOf(err: unknown): DeliveryReadError | undefined {
-  if (!(err instanceof ApiError)) return undefined;
-  return isDeliveryReadError(err.details) ? err.details : undefined;
 }
 
 // TestBench
@@ -2260,55 +1992,6 @@ export function appendNote(
   );
 }
 
-// One step of a state recipe replay, as the stage route reports it. An open-url
-// step carries the URL the client opens; the server opens no browser.
-export interface StageStepReport {
-  index: number;
-  kind: string;
-  status: "passed" | "failed" | "skipped";
-  detail?: string;
-  url?: string;
-}
-
-// The report of the stage route (SB-FR-025): the recipe it replayed, the
-// observation to make, and what became of each step.
-export interface StageCaseReport {
-  caseId: string;
-  unitId: string;
-  commit: string;
-  observation: { description: string; url?: string; path?: string; selector?: string };
-  steps: StageStepReport[];
-}
-
-// True when the stage route found no state recipe for the case, so it opened
-// cold (404 RECIPE_NOT_FOUND), as against a bench that does not exist.
-export function isRecipeNotFound(err: unknown): err is ApiError {
-  return err instanceof ApiError && err.status === 404 && err.code === "RECIPE_NOT_FOUND";
-}
-
-// The step report a 422 of the stage route carries, when a step failed.
-export function stageFailureReport(err: unknown): StageCaseReport | undefined {
-  if (!(err instanceof ApiError) || err.status !== 422) return undefined;
-  const details = err.details as Partial<StageCaseReport> | undefined;
-  return Array.isArray(details?.steps) ? (details as StageCaseReport) : undefined;
-}
-
-// POST /testbench/cases/:caseId/stage (SB-FR-025, SB-US-009): replays the
-// case's state recipe in the gate sitting's pinned checkout. 200 with the step
-// report; 404 RECIPE_NOT_FOUND when the case has no recipe (it opens cold); 409
-// when the recipe names another commit than the pin, naming the pin commit; 422
-// with the report when a step fails. Each refusal is an ApiError.
-export function stageTestbenchCase(
-  projectId: string,
-  benchId: number,
-  caseId: string,
-): Promise<StageCaseReport> {
-  return request(
-    `/projects/${projectId}/benches/${benchId}/testbench/cases/${encodeURIComponent(caseId)}/stage`,
-    { method: "POST" },
-  );
-}
-
 // TestBench observation mark (#471, FR-007/FR-008). PUT records a pass/fail mark
 // for one observation and returns the updated CaseResult: the server stamps the
 // author + timestamp and recomputes derivedStatus (server is source of truth).
@@ -2377,38 +2060,17 @@ export function setCaseLifecycle(
   );
 }
 
-// TestBench status override (#471, FR-010). PUT sets an explicit override (one of
-// the five CaseStatus values) or clears it (override: null). Returns the updated
-// CaseResult with statusOverride set or absent. The override is recorded
-// distinctly from derivedStatus and takes precedence over later marks.
-// The evidence of a mark (SB-FR-027): a note, a screenshot as a base64 PNG,
-// JPEG or WebP data URL, or both.
-export interface CaseMarkEvidence {
-  note?: string;
-  screenshot?: string;
-}
-
-// The answer of the case status route: the CaseResult, and what the bench
-// variant adds beside it. A Spec Bench answers a Not met mark with the fix unit
-// it filed below the gate, or why it filed none.
-export type CaseStatusMarkResponse = CaseResult & {
-  fixUnit?: DeliveryFixUnitBlocker & { linkStatus?: string; alreadyFiled?: true };
-  fixUnitError?: { error: string; code?: string };
-  evidence?: { screenshot: string };
-};
-
 export function setStatusOverride(
   projectId: string,
   benchId: number,
   caseId: string,
   override: CaseStatus | null,
-  evidence?: CaseMarkEvidence,
-): Promise<CaseStatusMarkResponse> {
+): Promise<CaseResult> {
   return request(
     `/projects/${projectId}/benches/${benchId}/testbench/cases/${encodeURIComponent(caseId)}/status`,
     {
       method: "PUT",
-      body: JSON.stringify(evidence === undefined ? { override } : { override, evidence }),
+      body: JSON.stringify({ override }),
     },
   );
 }

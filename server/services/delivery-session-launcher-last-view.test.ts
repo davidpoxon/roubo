@@ -1,6 +1,6 @@
 // A Spec Bench bound to its delivery again (Cleanup & Retry re-provisions the
 // workspace, so the delivery starts its seq again) forgets the operator's last
-// view of the old delivery, and saves the bench (SB-FR-012).
+// view of the earlier delivery, and saves the bench (SB-FR-012).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench } from "@roubo/shared";
 
@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 
 describe("bindDeliveryOnCreate", () => {
-  it("SB-TC-023 forgets the last view of the old delivery and saves the bench", async () => {
+  it("SB-TC-023 forgets the last view of the earlier delivery and saves the bench", async () => {
     await bindDeliveryOnCreate(bench);
     expect(bench.deliveryLastViewedSeq).toBeUndefined();
     expect(bench.deliveryLastViewedDeliveryId).toBeUndefined();

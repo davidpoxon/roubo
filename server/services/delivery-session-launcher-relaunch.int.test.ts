@@ -101,7 +101,6 @@ import {
 
 const SLUG = "fixture-spec";
 const here = path.dirname(fileURLToPath(import.meta.url));
-const OLD_RECORD = path.resolve(here, "../../shared/__fixtures__/delivery-record.json");
 const V3_RECORD = path.resolve(
   here,
   "../../shared/delivery-v3/fixtures/delivery-record.running.valid.json",
@@ -207,7 +206,7 @@ describe("DCB-TC-097: start a stopped host again from the bench", () => {
 });
 
 describe("DCP-TC-093: one skill name", () => {
-  it("DCP-TC-093 names /product-dev:deliver-spec in each launch prompt, and starts no session for a record of the old contract", async () => {
+  it("DCP-TC-093 names /product-dev:deliver-spec in each launch prompt", async () => {
     const bench = specBench();
     const promptOf = async (options: { resume?: string }): Promise<string> => {
       await launchDeliverySession(bench, options);
@@ -218,7 +217,7 @@ describe("DCP-TC-093: one skill name", () => {
       return deliveryLaunchPrompt(launch);
     };
 
-    // Step 1: a new delivery, a relaunch with no record, and a relaunch with a
+    // A new delivery, a relaunch with no record, and a relaunch with a
     // record of contract 3.
     expect(await promptOf({})).toMatch(
       /^Use the skill \/product-dev:deliver-spec to deliver the spec fixture-spec\./,
@@ -230,17 +229,6 @@ describe("DCP-TC-093: one skill name", () => {
     expect(await promptOf({ resume: deliveryId })).toMatch(
       /^Use the skill \/product-dev:deliver-spec to resume the delivery /,
     );
-
-    // Step 2: a record of the old contract that is not complete.
-    launches = [];
-    fs.copyFileSync(
-      OLD_RECORD,
-      path.join(workspace, ".specifications", SLUG, DELIVERY_RECORD_FILE),
-    );
-    const res = await request(app).post(`${base}/resume`);
-    expect(res.status).toBe(409);
-    expect(res.body).toMatchObject({ code: "DELIVERY_OLD_CONTRACT", state: "running" });
-    expect(launches).toHaveLength(0);
   });
 });
 

@@ -20,21 +20,17 @@ import { registerSpecbenchTestbenchAdapter } from "./lib/specbench-testbench-ada
 import { isAlertExternalId } from "./services/alert-external-id.js";
 import * as processManager from "./services/process-manager.js";
 import * as terminalService from "./services/terminal.js";
-import { releaseDeliveryControlWaiters } from "./services/delivery-control-outbox.js";
+import { releaseDeliveryControlWaiters } from "./services/delivery-control-wait.js";
 import {
   isLiveV3DeliveryHost,
   stopDeliveryRecordWatch,
 } from "./services/delivery-v3/record-service.js";
-import { resumeGateSittingWatches } from "./services/gate-pin.js";
 import projectsRouter from "./routes/projects.js";
 import benchesRouter from "./routes/benches.js";
 import containersRouter from "./routes/containers.js";
 import filesystemRouter from "./routes/filesystem.js";
 import terminalRouter from "./routes/terminal.js";
-import testbenchRouter, {
-  TESTBENCH_CASE_STATUS_PATH,
-  testbenchCaseStatusBodyParser,
-} from "./routes/testbench.js";
+import testbenchRouter from "./routes/testbench.js";
 import gatesRouter from "./routes/gates.js";
 import deliveryRouter from "./routes/delivery.js";
 import deliveryV3Router from "./routes/delivery-v3.js";
@@ -148,8 +144,6 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   // events, which is over the global limit, so it parses its own body first;
   // the global parser then skips the body it finds already read.
   app.use(DELIVERY_EVENT_HOOK_PATH, deliveryEventBodyParser);
-  // The case status route can carry a mark's screenshot, over the global limit.
-  app.use(TESTBENCH_CASE_STATUS_PATH, testbenchCaseStatusBodyParser);
   app.use(express.json({ limit: "210kb" }));
 
   // The screen fixtures come first: with ROUBO_E2E=1 they answer for the
@@ -366,8 +360,8 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   // The delivery domain registers its Spec Bench host before the bench manager
   // hydrates and reconciles any Spec Bench (SB-FR-004).
   registerSpecbenchVariantHost();
-  // And the Spec Bench's TestBench host, so a sitting's cases are marked on the
-  // TestBench surfaces (SB-FR-026).
+  // And the Spec Bench's TestBench host, so its cases show on the TestBench
+  // surfaces (SB-FR-026).
   registerSpecbenchTestbenchAdapter();
 
   console.log("Initializing bench manager...");
@@ -384,10 +378,6 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
 
   console.log("Reconciling state with system...");
   await benchManager.reconcile();
-
-  // A Spec Bench gate that waited for its build when the server stopped is
-  // called once its build is up (SB-FR-023): its smoke check runs again.
-  resumeGateSittingWatches(benchManager.getBenches());
 
   console.log("Loading persisted terminal sessions...");
   terminalService.loadPersistedSessions();

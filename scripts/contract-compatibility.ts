@@ -60,8 +60,7 @@ const VERSION_CONST_PROPERTIES = new Set(["$schema", "schemaVersion"]);
 // this order, as the contracts in shared/ spell their discriminators.
 const PREFERRED_DISCRIMINATORS = ["type", "kind"];
 
-// A contract whose root is a union (see schema/delivery-control.schema.json
-// and schema/delivery-event.schema.json) carries its `$schema` /
+// A contract whose root is a union carries its `$schema` /
 // `schemaVersion` consts in each root option, not at the root itself.
 // diffOptions records the path of each root option it compares, so a
 // discriminator value with a dot in it (`unit.changed`) is still a root option.

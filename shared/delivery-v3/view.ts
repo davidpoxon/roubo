@@ -4,9 +4,9 @@
 //
 // The view names the reader of the record in the bench workspace:
 //
-//   {contract: "none"}       no record file: the tab offers the set-up
-//   {contract: "old"}        a record of the old contract (major 1): the old
-//                            tab reads it through its own routes, as today
+//   {contract: "none"}       no record file, or a record of the retired major
+//                            (see selectDeliveryReader): the tab offers the
+//                            set-up
 //   {contract: "unknown", found, supported}
 //                            a record of a major that Roubo does not read: the
 //                            tab names it and shows no data and no control
@@ -27,8 +27,8 @@
 
 import type { DeliveryV3Control, DeliveryV3Phase, DeliveryV3Record } from "./contract";
 
-/** The major versions of the record that this Roubo reads, oldest first. */
-export const DELIVERY_READ_MAJORS = [1, 3] as const;
+/** The major versions of the record that this Roubo reads. */
+export const DELIVERY_READ_MAJORS = [3] as const;
 
 export interface DeliveryViewError {
   error: string;
@@ -82,7 +82,6 @@ export interface DeliveryV3View {
 
 export type DeliveryView =
   | { contract: "none" }
-  | { contract: "old" }
   | { contract: "unknown"; found: string; supported: number[] }
   | { contract: "invalid"; error: DeliveryViewError }
   | DeliveryV3View;
@@ -153,9 +152,9 @@ export function selectV3Header(record: DeliveryV3Record): DeliveryV3HeaderModel 
 export function unknownVersionText(supported: readonly number[]): string {
   const majors =
     supported.length <= 1
-      ? supported.join("")
-      : `${supported.slice(0, -1).join(", ")} and ${supported.at(-1)}`;
-  return `This version of Roubo reads the major versions ${majors}. It shows no data of this delivery and sends no control to it.`;
+      ? `version ${supported.join("")}`
+      : `versions ${supported.slice(0, -1).join(", ")} and ${supported.at(-1)}`;
+  return `This version of Roubo reads the major ${majors}. It shows no data of this delivery and sends no control to it.`;
 }
 
 /** The age of `since` at `now`, in words: `8 s ago`, `3 min ago`, `2 h ago`. */

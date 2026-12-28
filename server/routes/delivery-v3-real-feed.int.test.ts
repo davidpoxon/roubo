@@ -30,8 +30,6 @@ import {
 } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryView } from "@roubo/shared/delivery-v3/view";
 
-import { forgetDeliveryControlMemory } from "../services/delivery-control-outbox.js";
-import { forgetDeliveryEventLog } from "../services/delivery-event-log.js";
 import { hashDeliveryToken } from "../services/delivery-token-registry.js";
 import { _resetClientsForTest } from "../services/sse.js";
 import { _resetRecordServiceForTest } from "../services/delivery-v3/record-service.js";
@@ -74,8 +72,6 @@ beforeEach(() => {
     deliveryBindMode: "launch",
     deliveryTokenHash: hashDeliveryToken(TOKEN),
   });
-  forgetDeliveryEventLog();
-  forgetDeliveryControlMemory();
   _resetClientsForTest();
   _resetRecordServiceForTest();
   _resetV3EventLogsForTest();

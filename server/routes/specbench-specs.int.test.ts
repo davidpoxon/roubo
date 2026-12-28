@@ -4,28 +4,21 @@
 // (SB-FR-003, SB-TC-007 step 2).
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import express from "express";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DELIVERY_RECORD_FILE } from "@roubo/shared/delivery-bench";
-import type { DeliveryRecord } from "@roubo/shared/delivery-observation-contract";
+import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 
 import * as projectRegistry from "../services/project-registry.js";
-import {
-  DELIVERY_RECORD_MAX_BYTES,
-  loadCommittedDeliveryRecord,
-} from "../lib/delivery-record-loader.js";
+import { DELIVERY_RECORD_MAX_BYTES } from "../lib/delivery-record-loader.js";
 import router from "./specbench-specs.js";
 import { gate, workUnit } from "../test/gates.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { initRepository, useRepository } from "../test/repository.js";
 import { specDir, writeWorkUnits } from "../test/spec-folder.js";
+import { deliveryV3Record, retiredDeliveryRecord } from "../../shared/test/delivery.js";
 import { git } from "../../shared/test/git.js";
-
-const FIXTURE_RECORD = fileURLToPath(
-  new URL("../../shared/__fixtures__/delivery-record.json", import.meta.url),
-);
 
 function writeRecord(slug: string, body: unknown, root = repo): string {
   const folder = path.join(root, ".specifications", slug);
@@ -39,19 +32,18 @@ function commitRecord(slug: string, body: unknown, root = repo): void {
   git(root, "commit", "-q", "-m", "record");
 }
 
-function twoUnitsIn(): DeliveryRecord {
-  const record = JSON.parse(fs.readFileSync(FIXTURE_RECORD, "utf8")) as DeliveryRecord;
-  record.units = record.units.map((item) => ({
-    ...item,
-    status: item.id === "A" || item.id === "B" ? "done" : "pending",
-  }));
-  return record;
+function twoUnitsIn(): DeliveryV3Record {
+  const record = deliveryV3Record();
+  return {
+    ...record,
+    units: record.units.map((item, index) => ({ ...item, status: index < 2 ? "done" : "planned" })),
+  };
 }
 
-function deliveryOf(record: DeliveryRecord, unitsDone: number) {
+function deliveryOf(record: DeliveryV3Record, unitsDone: number) {
   return {
     deliveryId: record.delivery_id,
-    lifecycleState: record.lifecycle.state,
+    lifecycleState: record.phase,
     unitsDone,
     units: record.units.length,
   };
@@ -135,17 +127,19 @@ describe("GET /:projectId/specbench/specs/:slug/summary", () => {
     writeRecord("fixture-spec", {
       ...record,
       units: record.units.map((item) => ({ ...item, status: "done" })),
-      lifecycle: { ...record.lifecycle, state: "paused" },
+      phase: "paused",
     });
     const res = await request(app).get(SUMMARY);
     expect(res.body.delivery).toEqual(deliveryOf(record, 2));
   });
 
-  it("SB-TC-007: names no delivery for a committed record that does not conform", async () => {
-    commitRecord("fixture-spec", { units: [] });
-    const res = await request(app).get(SUMMARY);
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ slug: "fixture-spec", units: 0, gates: 0 });
+  it("SB-TC-007: names no delivery for a committed record that does not conform, or of the retired major", async () => {
+    for (const record of [{ units: [] }, retiredDeliveryRecord()]) {
+      commitRecord("fixture-spec", record);
+      const res = await request(app).get(SUMMARY);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ slug: "fixture-spec", units: 0, gates: 0 });
+    }
   });
 
   it("SB-TC-007: with Branch from default branch, reads the default branch, not the checked-out one", async () => {
@@ -263,11 +257,6 @@ describe("GET /:projectId/specbench/specs/:slug/summary", () => {
     const res = await request(app).get(SUMMARY);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ slug: "fixture-spec", units: 0, gates: 0 });
-    const loaded = await loadCommittedDeliveryRecord(repo, "HEAD", "fixture-spec");
-    expect(loaded.ok ? undefined : loaded.error).toMatchObject({
-      code: "DELIVERY_INVALID",
-      errors: ["the record is too large"],
-    });
   });
 
   it("answers 0 units and 0 gates for a spec with no work-units.json", async () => {

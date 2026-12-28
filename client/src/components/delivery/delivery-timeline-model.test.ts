@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { seamLabel, timelineTime } from "./delivery-timeline-model";
+import { timelineTime } from "./delivery-timeline-model";
 
 // Each time is built from local calendar parts, so the cases hold in any TZ.
 const local = (month: number, day: number, h: number, m: number, s: number, year = 2026) =>
@@ -45,19 +45,5 @@ describe("timelineTime", () => {
   it("reads no time and an unparsable stamp as they are", () => {
     expect(timelineTime(null, now)).toBe("no time");
     expect(timelineTime("not a time", now)).toBe("not a time");
-  });
-});
-
-describe("seamLabel", () => {
-  it("reads the seam's time against now", () => {
-    const seam = {
-      kind: "seam" as const,
-      key: "seam:s-1",
-      name: "s-1",
-      status: "ok",
-      at: local(11, 12, 9, 44, 0),
-    };
-    expect(seamLabel(seam, now)).toBe("s-1 · ok · Thu 09:44:00");
-    expect(seamLabel({ ...seam, at: null }, now)).toBe("s-1 · ok · no time");
   });
 });

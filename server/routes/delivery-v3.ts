@@ -1,6 +1,5 @@
 // The delivery routes of contract 3 (DCB-FR-002, DCB-FR-005), mounted under
-// /api/projects beside the old delivery routes (routes/delivery.ts), which
-// carry no v3 route.
+// /api/projects beside the routes of the delivery session (routes/delivery.ts).
 //
 // Base: /api/projects/:projectId/benches/:id/delivery
 //
@@ -11,12 +10,11 @@
 //            session, forgeOrigin}. Each fact of the view comes from the
 //            record file, but for forgeOrigin, the forge origin of the
 //            project from `project.repo` of its roubo.yaml. A
-//            bench with no record answers {contract: "none"}, a record of the
-//            old contract
-//            {contract: "old"}, one of a major Roubo does not read
+//            bench with no record, or with a record of the retired major 1,
+//            answers {contract: "none"}, one of a major Roubo does not read
 //            {contract: "unknown", found, supported}, and one that cannot be
 //            read {contract: "invalid", error}. A record that cannot be read
-//            keeps the last good view, v3 or old, for up to 10 seconds, and
+//            keeps the last good view for up to 10 seconds, and
 //            an unsafe record path gives the read error at once (see
 //            services/delivery-v3/record-service.ts). The read also watches
 //            the record file, so a change of it sends the delivery frame with

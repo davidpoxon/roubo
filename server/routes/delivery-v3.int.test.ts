@@ -7,7 +7,6 @@
 import { openSession, useLiveTerminal } from "../test/live-terminal.js";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import express from "express";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -17,11 +16,6 @@ import type { DeliveryV3Event, DeliveryV3Record } from "@roubo/shared/delivery-v
 import type { DeliveryView } from "@roubo/shared/delivery-v3/view";
 
 import { getSessionAttention, noteWaitingNotification } from "../services/terminal.js";
-import {
-  deliveryControlsOf,
-  forgetDeliveryControlMemory,
-} from "../services/delivery-control-outbox.js";
-import { forgetDeliveryEventLog } from "../services/delivery-event-log.js";
 import { hashDeliveryToken } from "../services/delivery-token-registry.js";
 import { _resetClientsForTest } from "../services/sse.js";
 import { _resetRecordServiceForTest } from "../services/delivery-v3/record-service.js";
@@ -29,19 +23,17 @@ import { _resetV3EventLogsForTest } from "../services/delivery-v3/event-log.js";
 import deliveryHooksRouter, { deliveryEventBodyParser } from "./delivery-hooks.js";
 import deliveryRouter from "./delivery.js";
 import deliveryV3Router from "./delivery-v3.js";
+import deliveryV3ControlsRouter from "./delivery-v3-controls.js";
 import { at } from "../../shared/test/items.js";
-import { deliveryV3Record as v3Record } from "../../shared/test/delivery.js";
+import {
+  deliveryV3LayerEvent,
+  deliveryV3Record as v3Record,
+  retiredDeliveryRecord,
+} from "../../shared/test/delivery.js";
 import { writeDeliveryRecord } from "../test/delivery-workspace.js";
 import { useLiveProjects } from "../test/live-projects.js";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const OLD_RECORD = path.resolve(here, "../../shared/__fixtures__/delivery-record.json");
-
 const TOKEN = "delivery-token-for-the-v3-routes";
-
-function oldRecord(): Record<string, unknown> {
-  return JSON.parse(fs.readFileSync(OLD_RECORD, "utf8")) as Record<string, unknown>;
-}
 
 const live = useLiveProjects();
 useLiveTerminal();
@@ -56,18 +48,7 @@ function withLayerState(record: DeliveryV3Record, state: "published" | "ready"):
   return copy;
 }
 
-function layerEvent(seq: number, state: "published" | "ready"): DeliveryV3Event {
-  const layer = { ...at(at(v3Record().stacks, 0).layers, 0), state };
-  return {
-    contract: "3.0.0",
-    delivery_id: "demo-delivery-3",
-    seq,
-    at: "2026-12-15T09:41:00Z",
-    kind: "layer.state",
-    subject: "WU-002",
-    data: { stack: "s1", layer },
-  };
-}
+const layerEvent = deliveryV3LayerEvent;
 
 async function view(): Promise<DeliveryView> {
   const res = await request(app).get("/api/projects/demo/benches/1/delivery/view");
@@ -100,8 +81,6 @@ beforeEach(() => {
     deliveryBindMode: "launch",
     deliveryTokenHash: hashDeliveryToken(TOKEN),
   });
-  forgetDeliveryEventLog();
-  forgetDeliveryControlMemory();
   _resetClientsForTest();
   _resetRecordServiceForTest();
   _resetV3EventLogsForTest();
@@ -110,6 +89,7 @@ beforeEach(() => {
   app.use(express.json());
   app.use("/api/projects", deliveryRouter);
   app.use("/api/projects", deliveryV3Router);
+  app.use("/api/projects", deliveryV3ControlsRouter);
   app.use("/api/hooks", deliveryHooksRouter);
 });
 
@@ -201,60 +181,26 @@ describe("DCB-TC-007: a bench with no delivery", () => {
   });
 });
 
-describe("DCB-TC-004: a record of the old contract is read by its major version", () => {
-  it("dcb_tc_004 answers old for a record of version 1.4.0, and the old routes read it as today", async () => {
-    writeDeliveryRecord(specFolder, oldRecord());
-    expect(await view()).toEqual({ contract: "old" });
-    const snapshot = await request(app).get("/api/projects/demo/benches/1/delivery");
-    expect(snapshot.status).toBe(200);
-    expect(snapshot.body.deliveryId).toBe("demo-delivery-1");
-    expect(Object.keys(snapshot.body.decisionsById)).toContain("decision-1");
-  });
-
-  it("dcb_tc_004 an answer to the decision has the shape of the old contract and lands in the old control store only", async () => {
-    writeDeliveryRecord(specFolder, oldRecord());
-    const res = await request(app)
-      .post("/api/projects/demo/benches/1/delivery/decisions/decision-1/answer")
-      .send({ option: "one file per stack" });
-    expect(res.status).toBe(202);
-    expect(res.body).toMatchObject({
-      kind: "decision-answer",
-      target_id: "decision-1",
-      body: { option: "one file per stack" },
-    });
-    expect(res.body).not.toHaveProperty("contract");
-    expect(deliveryControlsOf(bench).map((control) => control.control_seq)).toEqual([
-      res.body.control_seq,
-    ]);
-    // The v3 view holds no control: the view is not v3, and no v3 store holds one.
-    expect(await view()).toEqual({ contract: "old" });
+describe("a record of the retired major", () => {
+  it("answers {contract: none}, as a bench with no delivery does", async () => {
+    writeDeliveryRecord(specFolder, retiredDeliveryRecord());
+    expect(await view()).toEqual({ contract: "none" });
   });
 });
 
 describe("DCB-TC-005: a record of major 4", () => {
   it("dcb_tc_005 names the version and the majors Roubo reads, with no delivery data", async () => {
     writeDeliveryRecord(specFolder, { ...v3Record(), contract: "4.0.0" });
-    expect(await view()).toEqual({ contract: "unknown", found: "4.0.0", supported: [1, 3] });
+    expect(await view()).toEqual({ contract: "unknown", found: "4.0.0", supported: [3] });
   });
 
   it("dcb_tc_005 the API refuses a control for the bench, and the control store gets no entry", async () => {
     writeDeliveryRecord(specFolder, { ...v3Record(), contract: "4.0.0" });
-    const pause = await request(app).post("/api/projects/demo/benches/1/delivery/pause").send({});
+    const pause = await request(app)
+      .post("/api/projects/demo/benches/1/delivery/v3/controls")
+      .send({ kind: "pause", target: null, data: {} });
     expect(pause.status).toBe(409);
-    expect(pause.body.code).toBe("DELIVERY_VERSION_MISMATCH");
-    const answer = await request(app)
-      .post("/api/projects/demo/benches/1/delivery/decisions/D-1/answer")
-      .send({ option: "On the control" });
-    expect(answer.status).toBe(409);
-    expect(deliveryControlsOf(bench)).toEqual([]);
-    expect(bench.deliveryControlQueue ?? []).toEqual([]);
-  });
-
-  it("the old routes refuse a record of contract 3 the same way", async () => {
-    writeDeliveryRecord(specFolder, v3Record());
-    const res = await request(app).get("/api/projects/demo/benches/1/delivery");
-    expect(res.status).toBe(409);
-    expect(res.body).toMatchObject({ code: "DELIVERY_VERSION_MISMATCH", found: "3.0.0" });
+    expect(bench.deliveryV3Controls).toBeUndefined();
   });
 });
 
@@ -282,7 +228,7 @@ describe("DCB-TC-008: each fact comes from the record and not from an event", ()
 });
 
 describe("the event endpoint with events of contract 3", () => {
-  it("selects the v3 log by the version of the events and refuses no event because of a gap", async () => {
+  it("refuses no event because of a gap", async () => {
     writeDeliveryRecord(specFolder, v3Record());
     expect((await postEvents({ events: [layerEvent(50, "ready")] })).body).toEqual({
       acceptedSeq: 50,
@@ -353,25 +299,25 @@ describe("the event endpoint with events of contract 3", () => {
   });
 
   it("answers 409 for a timeline while the view is not v3, and 400 for an empty unit", async () => {
-    writeDeliveryRecord(specFolder, oldRecord());
+    writeDeliveryRecord(specFolder, retiredDeliveryRecord());
     const res = await request(app).get("/api/projects/demo/benches/1/delivery/v3/timeline");
     expect(res.status).toBe(409);
-    expect(res.body).toMatchObject({ code: "NOT_V3_DELIVERY", contract: "old" });
+    expect(res.body).toMatchObject({ code: "NOT_V3_DELIVERY", contract: "none" });
     writeDeliveryRecord(specFolder, v3Record());
     const empty = await request(app).get("/api/projects/demo/benches/1/delivery/v3/timeline?unit=");
     expect(empty.status).toBe(400);
   });
 });
 
-describe("DCB-TC-010: a later delivery with another contract changes the reader", () => {
+describe("DCB-TC-010: a later delivery changes the view", () => {
   it("dcb_tc_010 shows nothing of the earlier delivery after each change of the record file", async () => {
     writeDeliveryRecord(specFolder, v3Record());
     await postEvents(layerEvent(43, "ready"));
     const first = await view();
     expect(first.contract === "v3" && first.record.decisions).toHaveLength(1);
 
-    writeDeliveryRecord(specFolder, { ...oldRecord(), delivery_id: "demo-delivery-old" });
-    expect(await view()).toEqual({ contract: "old" });
+    writeDeliveryRecord(specFolder, retiredDeliveryRecord());
+    expect(await view()).toEqual({ contract: "none" });
 
     const third = { ...v3Record(), delivery_id: "demo-delivery-third", decisions: [], seq: 1 };
     writeDeliveryRecord(specFolder, third);

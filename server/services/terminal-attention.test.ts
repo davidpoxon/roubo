@@ -240,9 +240,9 @@ describe("DCB-TC-102 keep the alerts of today", () => {
     expect(getSessionAttention(session.id)).toBeNull();
   });
 
-  it("dcb_tc_102 an idle notification of the session of an old delivery raises the alert", async () => {
+  it("dcb_tc_102 an idle notification of the session of a delivery with no live record raises the alert", async () => {
     const session = await launch();
-    // The delivery session of the bench, but its record is not a live v3 one.
+    // The delivery session of the bench, but its record is not a live one.
     host(session.id, false);
     expect(noteWaitingNotification(bench, session.id, "idle_prompt")).toBe(true);
     expect(getSessionAttention(session.id)?.kind).toBe("idle");
@@ -286,7 +286,7 @@ describe("DCB-TC-102 keep the alerts of today", () => {
     );
   });
 
-  it("dcb_tc_102 the quiescence fallback of an old delivery host raises the alert of today", async () => {
+  it("dcb_tc_102 the quiescence fallback of the host of a delivery with no live record raises the alert", async () => {
     const session = await launch();
     host(session.id, false);
     noteWaitingNotification(bench, session.id, "idle_prompt");

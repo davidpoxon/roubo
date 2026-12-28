@@ -1,15 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type {
-  Bench,
-  BenchNotification,
-  BenchStatus,
-  InputChangedEvent,
-  SpecBenchDecisionMode,
-} from "@roubo/shared";
+import type { Bench, BenchNotification, BenchStatus, InputChangedEvent } from "@roubo/shared";
 import type { DeliveryStreamFrame } from "@roubo/shared/delivery-bench";
-import type { DeliverySnapshot } from "@roubo/shared/delivery-reducer";
-import { formatNotification, notificationRouteTo } from "../lib/notifications";
+import { formatNotification } from "../lib/notifications";
 import { inputChangedQueryKeys, publishInputChanged } from "../lib/input-changed";
 import { refreshQueries } from "../lib/issue-source-queries";
 import { deliveryQueryKey } from "./useDelivery";
@@ -28,50 +21,20 @@ interface BenchStatusEvent {
   status: BenchStatus;
 }
 
-// A Spec Bench's decision mode in effect changed (SB-FR-032).
-interface BenchDecisionModeEvent {
-  type: "bench-decision-mode";
-  projectId: string;
-  benchId: number;
-  decisionMode: SpecBenchDecisionMode;
-}
-
-type SseEvent =
-  | NotificationsEvent
-  | BenchStatusEvent
-  | BenchDecisionModeEvent
-  | InputChangedEvent
-  | DeliveryStreamFrame;
+type SseEvent = NotificationsEvent | BenchStatusEvent | InputChangedEvent | DeliveryStreamFrame;
 
 // How long the hook waits before it opens the stream again when the browser
 // gave the connection up (readyState CLOSED). A connection that only dropped is
 // reopened by the EventSource itself, after the retry delay the server sends.
 export const SSE_RECONNECT_MS = 2_000;
 
-// A delivery frame (SB-FR-008) says the bench accepted events up to `seq`. The
-// frame carries no event, so the client reads the snapshot again unless the one
-// it holds is already at that seq. A frame that jumps past the held seq (a
-// sequence gap: frames were missed, or the batch held several events) gets the
-// same refetch, and the server's snapshot folds every accepted event, so none is
-// missing from the timeline. The invalidation matches the key as a prefix, so
-// the bench's event lists (useDeliveryFeed) are read again with it. A
-// `controls` frame says the control outbox changed with no new event (a
-// decision answer, SB-FR-014): its seq is one the client may already hold, so
-// it is never skipped. Nor is a `record` frame: the record file changed, maybe
-// with no event (DCB-FR-003), so the view under the same key is read again.
+// A delivery frame (SB-FR-008) says that the bench accepted events, or that its
+// record file changed (DCB-FR-003). It carries neither, so each read of the
+// bench's delivery runs again: the invalidation matches the key as a prefix.
 function applyDeliveryFrame(queryClient: QueryClient, frame: DeliveryStreamFrame): void {
-  const key = deliveryQueryKey(frame.projectId, frame.benchId);
-  const held = queryClient.getQueryData<DeliverySnapshot>(key);
-  if (
-    frame.change !== "controls" &&
-    frame.change !== "record" &&
-    held !== undefined &&
-    typeof held.seq === "number" &&
-    frame.seq <= held.seq
-  ) {
-    return;
-  }
-  void queryClient.invalidateQueries({ queryKey: key });
+  void queryClient.invalidateQueries({
+    queryKey: deliveryQueryKey(frame.projectId, frame.benchId),
+  });
 }
 
 // Patches one bench in the bench caches in place, with no refetch.
@@ -126,15 +89,6 @@ export function useNotificationStream(): void {
         return;
       }
 
-      if (data.type === "bench-decision-mode") {
-        // The session applied another mode: the bench card's variant badge
-        // names it at once, as a status change patches the card.
-        patchBench(queryClient, data.projectId, data.benchId, {
-          deliveryDecisionMode: data.decisionMode,
-        });
-        return;
-      }
-
       if (data.type === "bench-status") {
         // Patch caches in place so the bench card transitions in a single render
         // frame, with no refetch round-trip and no flicker.
@@ -152,7 +106,7 @@ export function useNotificationStream(): void {
           if (n.priority === "action-needed" && !firedIds.current.has(n.id)) {
             firedIds.current.add(n.id);
             const { title, body } = formatNotification(n);
-            const routeTo = notificationRouteTo(data.projectId, data.benchId, n);
+            const routeTo = `roubo://project/${data.projectId}/bench/${String(data.benchId)}`;
             window.roubo.showNotification({ title, body, routeTo });
           }
         }
@@ -167,7 +121,7 @@ export function useNotificationStream(): void {
         if (!interrupted) return;
         interrupted = false;
         // Every delivery frame sent while the stream was down is lost, so each
-        // delivery snapshot is read again (SB-TC-054).
+        // delivery read runs again (SB-TC-054).
         void queryClient.invalidateQueries({ queryKey: ["delivery"] });
       };
       next.onerror = (e) => {
