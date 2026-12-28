@@ -1541,9 +1541,7 @@ async function stopBenchForUnregister(
     await attempt("clearing its ledger rows", () => clearLedgerForBench(projectId, benchId));
   }
 
-  await attempt("clearing its state", () =>
-    clearBenchRuntimeState(projectId, benchId, componentNames),
-  );
+  await attempt("clearing its state", () => clearBenchRuntimeState(projectId, benchId));
 }
 
 /**
@@ -2530,7 +2528,7 @@ async function runTeardownBackground(
     // across every owning plugin, so another project's bench with the same id
     // keeps its rows (#1499).
     clearLedgerForBench(projectId, benchId);
-    clearBenchRuntimeState(projectId, benchId, Object.keys(bench.components));
+    clearBenchRuntimeState(projectId, benchId);
 
     // Step 4: Save permissions from workspace before removal
     updateStep(bench.teardownSteps, "save-permissions", "running");
@@ -2644,11 +2642,7 @@ async function runTeardownBackground(
  * it, after their stop steps, because the bench id can be reused by a later
  * bench. The ledger is persisted and each caller releases it separately.
  */
-function clearBenchRuntimeState(
-  projectId: string,
-  benchId: number,
-  componentNames: string[],
-): void {
+function clearBenchRuntimeState(projectId: string, benchId: number): void {
   // Drop this bench's in-memory audit log (#680) so a cleared bench's recorded
   // broker calls do not leak into a later bench that reuses the same id, and
   // drop the per-bench BrokerContext(s) the plugin connection resolved against
@@ -2676,9 +2670,7 @@ function clearBenchRuntimeState(
   // cleared bench's config. This is the same id-reuse leak the audit-log and
   // broker-context clears above prevent. Runs after the docker-down step that
   // reads these descriptors to tear compose projects down.
-  for (const name of componentNames) {
-    componentDescriptors.delete(descriptorKindKey(projectId, benchId, name));
-  }
+  dropBenchDescriptors(projectId, benchId);
 }
 
 /**
@@ -3291,9 +3283,7 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
   // Reset bench state for re-provisioning. The workspace is set up again from
   // scratch, so the bench takes a new snapshot of the live definitions, as
   // createBench does (HR-FR-003), and drops the descriptors of the old one.
-  for (const name of Object.keys(bench.components)) {
-    componentDescriptors.delete(descriptorKindKey(projectId, benchId, name));
-  }
+  dropBenchDescriptors(projectId, benchId);
   // The project can have moved, or its roubo.yaml changed, during the awaits
   // above, so read it again.
   const latest = projectRegistry.getProject(projectId);
@@ -3388,12 +3378,7 @@ export async function restartBenchWithConfig(projectId: string, benchId: number)
       "INVALID_STATE",
     );
   }
-  for (const name of new Set([
-    ...Object.keys(priorConfig.components),
-    ...Object.keys(bench.components),
-  ])) {
-    componentDescriptors.delete(descriptorKindKey(projectId, benchId, name));
-  }
+  dropBenchDescriptors(projectId, benchId);
 
   // Read the live config again: stopping awaited, and a save in that window is
   // the newest definition.
@@ -3450,8 +3435,37 @@ export async function restartBenchWithConfig(projectId: string, benchId: number)
  */
 const componentDescriptors = new Map<string, ProvisionDescriptor>();
 
+/**
+ * The component definition that each cached descriptor was translated from. A bench
+ * with a snapshot has one definition of a component. A bench with none reads the live
+ * roubo.yaml, where each save gives a new one, and then a start asks the plugin again
+ * (#2168).
+ */
+const describedDefinitions = new WeakMap<ProvisionDescriptor, ComponentConfig>();
+
 function descriptorKindKey(projectId: string, benchId: number, componentName: string): string {
   return `${projectId}:${benchId}:${componentName}`;
+}
+
+function cacheDescriptor(
+  key: string,
+  descriptor: ProvisionDescriptor,
+  definition: ComponentConfig,
+): void {
+  componentDescriptors.set(key, descriptor);
+  describedDefinitions.set(descriptor, definition);
+}
+
+/**
+ * Drops each cached descriptor of a bench. It goes by the number of the bench and not by
+ * the components that the bench lists: a bench with no snapshot reads the live
+ * roubo.yaml, so a status refresh also caches a component that a save added (#2168).
+ */
+function dropBenchDescriptors(projectId: string, benchId: number): void {
+  const prefix = descriptorKindKey(projectId, benchId, "");
+  for (const key of componentDescriptors.keys()) {
+    if (key.startsWith(prefix)) componentDescriptors.delete(key);
+  }
 }
 
 /** Whether a component runs in a container, by the descriptor that its plugin gave. */
@@ -3549,6 +3563,7 @@ async function getOrResolveDescriptor(
   if (!config || !bench) return undefined;
   const componentConfig = config.components[componentName];
   if (!componentConfig) return undefined;
+  const snapshot = bench.componentSnapshot;
 
   try {
     const root = variantHosts.componentRoot(bench);
@@ -3590,7 +3605,16 @@ async function getOrResolveDescriptor(
     });
     if (raw && typeof raw === "object" && "kind" in raw) {
       const descriptor = raw as ProvisionDescriptor;
-      componentDescriptors.set(descriptorKindKey(projectId, benchId, componentName), descriptor);
+      // During the wait, a Clear can have dropped what the cache has of this bench, or
+      // a restart can have given the bench new definitions (#2168).
+      if (
+        getBench(projectId, benchId) === bench &&
+        !startsAreCalledOff(bench) &&
+        bench.componentSnapshot === snapshot
+      ) {
+        const key = descriptorKindKey(projectId, benchId, componentName);
+        cacheDescriptor(key, descriptor, componentConfig);
+      }
       return descriptor;
     }
   } catch {
@@ -3841,11 +3865,12 @@ async function provisionComponent(
   // rather than re-invoking the plugin's translate every start (CP-TC-002 S002):
   // translate is a pure config->descriptor mapping, so the cached descriptor is
   // authoritative until teardown drops the cache or the config's inputs change
-  // (assignContainer / unassignContainer invalidate it explicitly). Imperative
-  // components returned above, so this is the declarative (translate) path only.
-  let rawDescriptor: unknown = componentDescriptors.get(
-    descriptorKindKey(projectId, benchId, componentName),
-  );
+  // (assignContainer / unassignContainer invalidate it explicitly, and a changed
+  // definition is compared here). Imperative components returned above, so this is
+  // the declarative (translate) path only.
+  const cached = componentDescriptors.get(descriptorKindKey(projectId, benchId, componentName));
+  let rawDescriptor: unknown =
+    cached && describedDefinitions.get(cached) === componentConfig ? cached : undefined;
 
   if (rawDescriptor === undefined) {
     // Cache miss: resolve `{{ports.x}}` / `{{urls.x}}` / `{{components.x}}` template
@@ -3893,9 +3918,10 @@ async function provisionComponent(
 
     if (signal.aborted) return;
     if (rawDescriptor && typeof rawDescriptor === "object" && "kind" in rawDescriptor) {
-      componentDescriptors.set(
+      cacheDescriptor(
         descriptorKindKey(projectId, benchId, componentName),
         rawDescriptor as ProvisionDescriptor,
+        componentConfig,
       );
     }
   }
@@ -5347,7 +5373,7 @@ export const __test = {
     initialize();
     for (const bench of before) {
       if (benches.has(benchKey(bench.projectId, bench.id))) continue;
-      clearBenchRuntimeState(bench.projectId, bench.id, Object.keys(bench.components));
+      clearBenchRuntimeState(bench.projectId, bench.id);
       clearBenchRepathed(bench.projectId, bench.id);
     }
   },

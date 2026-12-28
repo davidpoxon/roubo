@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import {
   useBenchManager,
   benchManager,
@@ -513,6 +513,77 @@ describe("startAllComponents / stopAllComponents", () => {
       .mocked(pluginManager.invoke)
       .mock.calls.filter((call) => call[1] === "translate");
     expect(translateCalls).toHaveLength(2);
+  });
+
+  // A bench with no component snapshot reads the live roubo.yaml, so a status refresh
+  // can ask for the descriptor of a component that the bench does not list (#2168).
+  describe("a descriptor that a status refresh cached for a bench with no snapshot (#2168)", () => {
+    const withCommand = (name: string, command: string) =>
+      makeConfig({ components: { [name]: { plugin: { id: "process" }, config: { command } } } });
+
+    function save(config: ReturnType<typeof makeConfig>) {
+      vi.mocked(projectRegistry.getProject).mockReturnValue(makeProject({ config }));
+    }
+
+    beforeEach(() => {
+      vi.mocked(pluginManager.invoke).mockImplementation((async (
+        _pluginId: string,
+        _method: string,
+        params: { config: { command: string } },
+      ) => ({ schemaVersion: 1, kind: "process", command: params.config.command })) as never);
+    });
+
+    const startedCommands = () =>
+      vi
+        .mocked(processManager.startProcess)
+        .mock.calls.map(([, command, args]) => [command, ...args].join(" "));
+
+    it("is not given to the next bench with its number", async () => {
+      setupExistingBench({ config: withCommand("app", "true") });
+      setupProcessMocks();
+      save(withCommand("web", "sleep 300"));
+      await benchManager.refreshComponentStatuses();
+      benchManager.teardownBench("test-project", 1, false);
+      await vi.waitFor(() => expect(benchManager.getBench("test-project", 1)).toBeUndefined());
+
+      setupExistingBench({ config: withCommand("web", "npm start") });
+      await benchManager.startComponent("test-project", 1, "web");
+
+      expect(startedCommands()).toEqual(["npm start"]);
+    });
+
+    it("is not given to the next bench when the plugin answers after the Clear", async () => {
+      setupExistingBench({ config: withCommand("web", "sleep 300") });
+      setupProcessMocks();
+      let answer: () => void = () => {};
+      vi.mocked(pluginManager.invoke).mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = () => resolve({ schemaVersion: 1, kind: "process", command: "sleep 300" });
+        }) as never,
+      );
+      const refresh = benchManager.refreshComponentStatuses();
+      await vi.waitFor(() => expect(pluginManager.invoke).toHaveBeenCalledTimes(1));
+      benchManager.teardownBench("test-project", 1, false);
+      await vi.waitFor(() => expect(benchManager.getBench("test-project", 1)).toBeUndefined());
+      setupExistingBench({ config: withCommand("web", "npm start") });
+      answer();
+      await refresh;
+
+      await benchManager.startComponent("test-project", 1, "web");
+
+      expect(startedCommands()).toEqual(["npm start"]);
+    });
+
+    it("is not used for a start after a save of roubo.yaml changed the component", async () => {
+      setupExistingBench({ config: withCommand("web", "sleep 300") });
+      setupProcessMocks();
+      await benchManager.refreshComponentStatuses();
+      save(withCommand("web", "npm start"));
+
+      await benchManager.startComponent("test-project", 1, "web");
+
+      expect(startedCommands()).toEqual(["npm start"]);
+    });
   });
 
   it("re-caches the assigned container on reconcile so a later start still adopts it (CP-TC-056)", async () => {
