@@ -326,8 +326,8 @@ export interface ComponentPluginHooks {
    */
   findBenchesUsingPlugin?: (pluginId: string) => swapState.SwapBenchRef[];
   /**
-   * The numbers of the benches with a component of this imperative plugin that is
-   * not stopped. Such a plugin holds the component in its process, and the
+   * The numbers of the benches with a component of this imperative plugin that
+   * runs, starts or stops. Such a plugin holds the component in its process, and the
    * ownership ledger does not list all that it started, such as a container (#2156).
    * Empty for another plugin. Host-internal, like `onComponentPluginSwapped`.
    */
@@ -2305,7 +2305,7 @@ function swapBenchesOf(entry: PluginEntry): swapState.SwapBenchRef[] {
  * The ids of the benches that use `pluginId`, ascending: each bench whose
  * ownership ledger entry under the plugin still records a host process or a
  * compose project (HR-FR-010), and each bench with a component of an imperative
- * plugin that is not stopped. It is the single source of the removal refusal. It
+ * plugin that runs, starts or stops. It is the single source of the removal refusal. It
  * returns bench numbers without their project, so a number here
  * can stand for a bench of more than one project; a swap names its benches by
  * project through `findBenchesUsingPlugin` instead.

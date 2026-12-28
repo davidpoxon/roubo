@@ -1449,6 +1449,18 @@ describe("imperative component dispatch (#887)", () => {
     expect(using()).toEqual([]);
   });
 
+  it("does not count a bench whose component failed to start, since nothing there can be stopped (#2156)", async () => {
+    setupExistingBench();
+    setupProcessMocks();
+    vi.mocked(pluginManager.getRecord).mockReturnValue(imperativeRecord());
+    vi.mocked(pluginManager.invoke).mockRejectedValue(new Error("spawn echo ENOENT"));
+
+    await benchManager.startComponent("test-project", 1, "backend");
+
+    expect(benchManager.getBench("test-project", 1)?.components.backend.status).toBe("error");
+    expect(benchManager.findBenchesRunningImperativePlugin("process")).toEqual([]);
+  });
+
   it("counts no bench as using a plugin whose components the host runs (#2156)", async () => {
     setupExistingBench();
     setupProcessMocks();

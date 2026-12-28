@@ -165,6 +165,19 @@ export function notUpdatedLiveNotice(pluginId: string, benchIds: number[]): stri
   );
 }
 
+/**
+ * The notice of a swap that ended after the stop of the old process, since the
+ * directory was then out of every watch root (#2148): "Plugin database stopped and
+ * not updated: the input resolves outside every allowed root. The components of
+ * bench 2 still run."
+ */
+function stoppedOutsideNotice(pluginId: string, benchIds: number[]): string {
+  const head = `Plugin ${pluginId} stopped and not updated: ${DEFAULT_OUTCOME_REASONS.outside}.`;
+  return benchIds.length === 0
+    ? head
+    : `${head} The components of ${benchList(benchIds)} still run.`;
+}
+
 /** Whether a swap of `record` left it errored or stale, so the update did not hold. */
 function swapDidNotHold(record: PluginRecord | undefined): boolean {
   return record !== undefined && (record.stale === true || record.status === "errored");
@@ -473,9 +486,15 @@ async function handlePresent(dir: string, dirName: string): Promise<HandlerResul
     if (swapDidNotHold(pluginManager.getRecord(record.id))) {
       // When the directory left every root while the old process stopped, the swap
       // started nothing (#2148).
-      const left = refusedOutside(dir, dirName, record);
-      if (left) return left;
       const benchIds = staleBenchIds(record.id);
+      if (refusedOutside(dir, dirName, record)) {
+        return result("refused", "swap", {
+          pluginId: record.id,
+          ...(benchIds.length > 0 ? { benchIds } : {}),
+          summary: stoppedOutsideNotice(record.id, benchIds),
+          error: { path: dirName, first: DEFAULT_OUTCOME_REASONS.outside },
+        });
+      }
       return result("applied", "swap", {
         pluginId: record.id,
         ...(benchIds.length > 0 ? { benchIds } : {}),

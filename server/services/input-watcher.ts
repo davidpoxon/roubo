@@ -880,8 +880,10 @@ export function watchInput(
       if (Array.isArray(complete)) files = complete;
     }
 
-    // A save that landed during the gate is a change after all.
-    if (asked === "event" && mode === "seed" && armedAs !== wholeSignature(unit)) mode = "event";
+    // A save that landed during the arm or the gate is a change after all.
+    if (mode === "seed" && armedAs !== undefined && armedAs !== wholeSignature(unit)) {
+      mode = "event";
+    }
 
     const hashed = files;
     const stale = take(() => hashed ?? walkFiles(unit));

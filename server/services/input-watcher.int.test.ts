@@ -786,6 +786,28 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     await w.ready;
   });
 
+  it("applies a save that lands while the initial scan waits for the input to settle", async () => {
+    const inputs = path.join(stateDir, "inputs");
+    const unit = path.join(inputs, "p1");
+    const entry = path.join(unit, "entry.js");
+    fs.mkdirSync(unit, { recursive: true });
+    fs.writeFileSync(entry, "one");
+    silentChokidar(inputs);
+    const gate = vi.fn(async () => ["entry.js"]);
+    gate.mockImplementationOnce(async () => {
+      fs.writeFileSync(entry, "two");
+      return ["entry.js"];
+    });
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const w = track(watchInput(inputs, { ...OPTS, settled: gate }, handler));
+
+    await w.ready;
+    await quiet(QUIET);
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(outcomeCount("applied")).toBe(1);
+  });
+
   it("applies a save, a delete and a new file whose events never arrive, once each", async () => {
     const file = path.join(projectDir, "roubo.yaml");
     fs.writeFileSync(file, "name: one\n");

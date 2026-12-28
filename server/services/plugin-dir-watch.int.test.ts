@@ -896,20 +896,29 @@ describe("a plugin directory changed in place", () => {
   }, 30_000);
 
   it("says that an update was refused when the directory left the roots while the old process stopped (#2148)", async () => {
+    // The close of chokidar does not end after such a replacement (#2149).
+    allowConsole("warn", "watch close not ended");
+    benchesFromLedger();
     await startWatch();
     const startedOutside = path.join(scratch, "outside.started");
-    const outside = buildPlugin("outside", { id: "my-plugin", marker: startedOutside });
-    await dropRunningPlugin("my-plugin", { linkedAtStop: outside });
+    const kind = "component";
+    const outside = buildPlugin("outside", { id: "database", kind, marker: startedOutside });
+    hoisted.ledger = [
+      { pluginId: "database", benchId: 2, processIds: [], composeProjects: ["roubo-l-bench-2"] },
+    ];
+    await dropRunningPlugin("database", { kind, linkedAtStop: outside });
     hoisted.events = [];
 
-    fs.writeFileSync(path.join(root, "my-plugin", "index.cjs"), entrySource(undefined, "two"));
+    fs.writeFileSync(path.join(root, "database", "index.cjs"), entrySource(undefined, "two"));
 
     await waitFor(() => hoisted.events.length === 1);
     expect(hoisted.events[0]).toMatchObject({
       outcome: "refused",
-      summary: "Plugin my-plugin not updated: the input resolves outside every allowed root.",
+      benchIds: [2],
+      summary:
+        "Plugin database stopped and not updated: the input resolves outside every allowed root. The components of bench 2 still run.",
     });
-    expect(record("my-plugin")?.status).toBe("errored");
+    expect(record("database")?.status).toBe("errored");
     expect(fs.existsSync(startedOutside)).toBe(false);
   }, 30_000);
 

@@ -59,6 +59,7 @@ vi.mock("./services/bench-manager.js", () => ({
   handleComponentPluginSwapped: vi.fn(() => Promise.resolve()),
   findBindingsBrokenBySwap: vi.fn(() => []),
   findBenchesUsingPlugin: vi.fn(() => []),
+  findBenchesRunningImperativePlugin: vi.fn(),
 }));
 vi.mock("./services/process-manager.js", () => ({
   stopAllProcesses: vi.fn(() => Promise.resolve()),
@@ -179,6 +180,7 @@ describe("startServer", { concurrent: false }, () => {
       expect.objectContaining({
         onComponentPluginPreRestart: benchManager.handleComponentPluginPreRestart,
         onComponentPluginRestarted: benchManager.handleComponentPluginRestarted,
+        findBenchesRunningImperativePlugin: benchManager.findBenchesRunningImperativePlugin,
       }),
     );
 
@@ -373,6 +375,7 @@ describe("startServer", { concurrent: false }, () => {
         handleComponentPluginSwapped: vi.fn(() => Promise.resolve()),
         findBindingsBrokenBySwap: vi.fn(() => []),
         findBenchesUsingPlugin: vi.fn(() => []),
+        findBenchesRunningImperativePlugin: vi.fn(),
       }));
       vi.doMock("./services/process-manager.js", () => ({
         stopAllProcesses: vi.fn(() => Promise.resolve()),
