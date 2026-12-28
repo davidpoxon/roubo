@@ -273,6 +273,18 @@ describe("initialize with entries that a live edit rejects (#2141)", () => {
           registryModule.applyConfig("one");
         },
       },
+      {
+        how: "the other project takes another name in a roubo.yaml that its plugin rejects",
+        end: () => {
+          // Rejected at the launch too, so the project has no last good config.
+          pluginManagerMocks.getComponentManifests
+            .mockReturnValueOnce([PROCESS_REQUIRES_PORT_MANIFEST])
+            .mockReturnValueOnce([PROCESS_REQUIRES_PORT_MANIFEST]);
+          registryModule.revalidateComponentBindings();
+          names["/repos/a"] = "harbour";
+          expect(registryModule.applyConfig("one").outcome).toBe("rejected");
+        },
+      },
     ])("gives the project its config back when $how", async ({ end }) => {
       mockedGetPersistedBenches.mockReturnValue([]);
       launch(["one", "/repos/a"], ["lantern-2", "/repos/b"]);

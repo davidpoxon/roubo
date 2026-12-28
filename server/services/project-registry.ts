@@ -351,27 +351,33 @@ function nameCollision(
 
 // The projects that are config-invalid only because they collide with another one.
 const collided = new Set<string>();
+let retryingCollided = false;
 
 /**
  * Load each project of `collided` again that collides with no other project now. Called
- * after a project was removed, moved or took a new roubo.yaml, so that it does not need
- * a save of its own or a relaunch to get its config back. One that still collides
- * keeps its place with the reason that is true now.
+ * after the record of a project was removed or replaced, so that it does not need a
+ * save of its own or a relaunch to get its config back. One that still collides keeps
+ * its place with the reason that is true now. The applies in here call this again,
+ * which does nothing: a project with no config had no name and no port to give free.
  */
 function retryCollided(): void {
-  for (const projectId of [...collided]) {
-    const current = projects.get(projectId);
-    // An apply below can have loaded it already.
-    if (!current || !collided.has(projectId)) continue;
-    const start = performance.now();
-    const { project } = loadProjectRecord(projectId, current.repoPath, current.settings);
-    const collision = projectCollision(project, getProjects());
-    if (collision !== null) {
-      projects.set(projectId, { ...current, configError: collision });
-      continue;
+  if (retryingCollided) return;
+  retryingCollided = true;
+  try {
+    for (const projectId of [...collided]) {
+      const current = projects.get(projectId);
+      if (!current) continue;
+      const start = performance.now();
+      const { project } = loadProjectRecord(projectId, current.repoPath, current.settings);
+      const collision = projectCollision(project, getProjects());
+      if (collision !== null) {
+        projects.set(projectId, { ...current, configError: collision });
+        continue;
+      }
+      reportConfigApply(projectId, applyConfig(projectId), start);
     }
-    collided.delete(projectId);
-    reportConfigApply(projectId, applyConfig(projectId), start);
+  } finally {
+    retryingCollided = false;
   }
 }
 
@@ -957,9 +963,11 @@ export function applyConfig(projectId: string): ConfigApplyResult {
   const lastGoodLive = current.configValid && current.config !== undefined;
   if (!lastGoodLive) {
     projects.set(projectId, rejected.record);
-    if (collides) collided.add(projectId);
-    else collided.delete(projectId);
     loadedConfigHashes.set(projectId, loadedHash);
+    collided.delete(projectId);
+    retryCollided();
+    // Added after the retry, which is for the other projects.
+    if (collides) collided.add(projectId);
   }
   lastConfigOutcomes.set(projectId, "rejected");
   const error = { path: PROJECT_CONFIG_PATH, first: rejected.first };
@@ -1215,6 +1223,7 @@ export const __test = {
   reset(): void {
     projects.clear();
     loadedConfigHashes.clear();
+    collided.clear();
     lastConfigOutcomes.clear();
     for (const watch of configWatches.values()) void watch.dispose();
     configWatches.clear();
