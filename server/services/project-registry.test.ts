@@ -299,9 +299,11 @@ describe("initialize with entries that a live edit rejects (#2141)", () => {
       expect(project("lantern-2")?.configError).toBeUndefined();
     });
 
-    it("names the project that a third one still collides with", async () => {
+    it("gives the name to the first of two others, as a launch does, and says so of the second", async () => {
       mockedGetPersistedBenches.mockReturnValue([]);
       launch(["one", "/repos/a"], ["two", "/repos/b"], ["three", "/repos/c"]);
+      // A save that still collides does not move the project behind the third one.
+      expect(registryModule.applyConfig("two").outcome).toBe("rejected");
 
       await registryModule.unregisterProject("one");
 

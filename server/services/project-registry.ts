@@ -364,9 +364,9 @@ function retryCollided(): void {
   if (retryingCollided) return;
   retryingCollided = true;
   try {
-    for (const projectId of [...collided]) {
-      const current = projects.get(projectId);
-      if (!current) continue;
+    // In the order of the registry, which is the one in which a launch loads them.
+    for (const [projectId, current] of [...projects]) {
+      if (!collided.has(projectId)) continue;
       const start = performance.now();
       const { project } = loadProjectRecord(projectId, current.repoPath, current.settings);
       const collision = projectCollision(project, getProjects());
