@@ -387,7 +387,8 @@ function rejectedManifest(
  * The refusal of a directory that is out of every watch root, or null: it became
  * a symlink while the handler waited, or its manifest or its entry file is a
  * symlink to a file out of them (#2155). It is then neither registered nor
- * swapped, since both read it again and start its entry (HR-NFR-001).
+ * swapped, since both read it again and start its entry (HR-NFR-001). A process
+ * that a swap had already stopped stays stopped.
  */
 function refusedOutside(
   dir: string,
@@ -470,6 +471,10 @@ async function handlePresent(dir: string, dirName: string): Promise<HandlerResul
     // make the swap throw: it leaves the plugin errored and stale, with the
     // bench resources still running. The swap applied, but the notice says so.
     if (swapDidNotHold(pluginManager.getRecord(record.id))) {
+      // When the directory left every root while the old process stopped, the swap
+      // started nothing (#2148).
+      const left = refusedOutside(dir, dirName, record);
+      if (left) return left;
       const benchIds = staleBenchIds(record.id);
       return result("applied", "swap", {
         pluginId: record.id,

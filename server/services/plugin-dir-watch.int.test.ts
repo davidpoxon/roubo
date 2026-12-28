@@ -261,6 +261,8 @@ function buildPlugin(
     marker?: string;
     componentMode?: "imperative";
     launchArg?: string;
+    /** The process replaces its own directory with a symlink to this one as it stops. */
+    linkedAtStop?: string;
   } = {},
 ): string {
   const dir = path.join(scratch, name);
@@ -275,6 +277,18 @@ function buildPlugin(
       ? entrySource(opts.marker)
       : agentEntrySource(opts.launchArg, opts.marker),
   );
+  if (opts.linkedAtStop !== undefined) {
+    fs.appendFileSync(
+      path.join(dir, "index.cjs"),
+      `process.on("SIGTERM", () => {
+  const { rmSync, symlinkSync } = require("node:fs");
+  rmSync(__dirname, { recursive: true });
+  symlinkSync(${JSON.stringify(opts.linkedAtStop)}, __dirname);
+  process.exit(0);
+});
+`,
+    );
+  }
   return dir;
 }
 
@@ -881,6 +895,24 @@ describe("a plugin directory changed in place", () => {
     expect(outcomeLines("database", "applied").at(-1)).toMatch(/ action=swap$/);
   }, 30_000);
 
+  it("says that an update was refused when the directory left the roots while the old process stopped (#2148)", async () => {
+    await startWatch();
+    const startedOutside = path.join(scratch, "outside.started");
+    const outside = buildPlugin("outside", { id: "my-plugin", marker: startedOutside });
+    await dropRunningPlugin("my-plugin", { linkedAtStop: outside });
+    hoisted.events = [];
+
+    fs.writeFileSync(path.join(root, "my-plugin", "index.cjs"), entrySource(undefined, "two"));
+
+    await waitFor(() => hoisted.events.length === 1);
+    expect(hoisted.events[0]).toMatchObject({
+      outcome: "refused",
+      summary: "Plugin my-plugin not updated: the input resolves outside every allowed root.",
+    });
+    expect(record("my-plugin")?.status).toBe("errored");
+    expect(fs.existsSync(startedOutside)).toBe(false);
+  }, 30_000);
+
   it("swaps a plugin that keeps component state when no bench uses it (#2156)", async () => {
     benchesFromLedger();
     await startWatch();
@@ -896,6 +928,26 @@ describe("a plugin directory changed in place", () => {
     expect(summaries()).toEqual(["Plugin my-plugin updated."]);
     expect(record("my-plugin")?.status).toBe("enabled");
     expect(record("my-plugin")?.pid).not.toBe(pid);
+  }, 30_000);
+
+  it("refuses to swap a plugin that keeps component state for a bench that has no ledger entry (#2156)", async () => {
+    pluginManager.registerComponentPluginHooks({
+      findBenchesRunningImperativePlugin: (id) => (id === "my-plugin" ? [3] : []),
+    });
+    await startWatch();
+    const pid = await dropRunningPlugin("my-plugin", {
+      kind: "component",
+      componentMode: "imperative",
+    });
+    hoisted.events = [];
+
+    fs.writeFileSync(path.join(root, "my-plugin", "index.cjs"), entrySource(undefined, "two"));
+
+    await waitFor(() => hoisted.events.length === 1);
+    expect(summaries()).toEqual([
+      "Plugin my-plugin not updated live. It keeps component state. Stop bench 3, then update it.",
+    ]);
+    expect(record("my-plugin")?.pid).toBe(pid);
   }, 30_000);
 
   it("HR-TC-013 refuses to swap a plugin that keeps component state and names the benches to stop", async () => {

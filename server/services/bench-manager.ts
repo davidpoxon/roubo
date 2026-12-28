@@ -3021,6 +3021,22 @@ function benchesBoundTo(pluginId: string): { bench: Bench; names: string[] }[] {
 }
 
 /**
+ * The number of each live bench with a component of `pluginId` that is not stopped,
+ * when the plugin is imperative, and none for another plugin. Registered with
+ * plugin-manager as `findBenchesRunningImperativePlugin`: the state of such a
+ * component is in the process of the plugin, and the ledger does not list a
+ * container that the plugin started through the broker (#2156).
+ */
+export function findBenchesRunningImperativePlugin(pluginId: string): number[] {
+  if (getComponentMode(pluginId) !== "imperative") return [];
+  return benchesBoundTo(pluginId)
+    .filter(({ bench, names }) =>
+      names.some((name) => (bench.components[name]?.status ?? "stopped") !== "stopped"),
+    )
+    .map(({ bench }) => bench.id);
+}
+
+/**
  * The components that benches bind to `pluginId` whose config `next` no longer
  * accepts, each named as `component '<name>' of bench <id>` (HR-FR-009).
  * Registered with plugin-manager as `findBindingsBrokenBySwap`: a swap that

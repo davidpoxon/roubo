@@ -683,7 +683,14 @@ describe("watchInput with a chokidar close that never ends (#2149)", () => {
     const w = watchInput(file, OPTS, handler);
     await w.ready;
 
-    await w.dispose();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let ended = false;
+    const end = w.dispose().then(() => (ended = true));
+    await vi.advanceTimersByTimeAsync(999);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await end;
+    vi.useRealTimers();
 
     expect(warnings).toHaveLength(1);
     fs.writeFileSync(file, '{"theme":"dark"}');
@@ -692,6 +699,8 @@ describe("watchInput with a chokidar close that never ends (#2149)", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  // The limit of one second is real here: the second watcher is a real one, and
+  // its events do not come on a fake clock.
   it("arms again after its directory was replaced", async () => {
     const plugins = path.join(stateDir, "plugins");
     fs.mkdirSync(plugins);
@@ -748,6 +757,34 @@ describe("watchInput when the system drops, repeats or delays events", () => {
       expect(outcomeCount("applied")).toBe(1);
     },
   );
+
+  it("applies a save that lands while the run of an event from before the arm waits for the input to settle (#2128)", async () => {
+    const inputs = path.join(stateDir, "inputs");
+    const unit = path.join(inputs, "p1");
+    const entry = path.join(unit, "entry.js");
+    fs.mkdirSync(unit, { recursive: true });
+    fs.writeFileSync(entry, "one");
+    let settled = () => {};
+    const gate = vi.fn(async () => {
+      await new Promise<void>((resolve) => (settled = resolve));
+      return ["entry.js"];
+    });
+    let armed = () => {};
+    const send = silentChokidar(inputs, { ready: new Promise((resolve) => (armed = resolve)) });
+    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+    const w = track(watchInput(inputs, { ...OPTS, settled: gate }, handler));
+    send("change", entry);
+    await waitFor(() => gate.mock.calls.length === 1);
+
+    fs.writeFileSync(entry, "two");
+    settled();
+
+    await waitFor(() => outcomeCount("applied") === 1);
+    expect(handler).toHaveBeenCalledTimes(1);
+    gate.mockResolvedValue(["entry.js"]);
+    armed();
+    await w.ready;
+  });
 
   it("applies a save, a delete and a new file whose events never arrive, once each", async () => {
     const file = path.join(projectDir, "roubo.yaml");

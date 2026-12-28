@@ -326,6 +326,13 @@ export interface ComponentPluginHooks {
    */
   findBenchesUsingPlugin?: (pluginId: string) => swapState.SwapBenchRef[];
   /**
+   * The numbers of the benches with a component of this imperative plugin that is
+   * not stopped. Such a plugin holds the component in its process, and the
+   * ownership ledger does not list all that it started, such as a container (#2156).
+   * Empty for another plugin. Host-internal, like `onComponentPluginSwapped`.
+   */
+  findBenchesRunningImperativePlugin?: (pluginId: string) => number[];
+  /**
    * Asked by swapProcess before the stop: the components that benches bind to
    * this plugin whose config the next manifest no longer accepts, each named
    * for the refusal message. Empty when the swap keeps every binding. Host-
@@ -2297,13 +2304,14 @@ function swapBenchesOf(entry: PluginEntry): swapState.SwapBenchRef[] {
 /**
  * The ids of the benches that use `pluginId`, ascending: each bench whose
  * ownership ledger entry under the plugin still records a host process or a
- * compose project (HR-FR-010). The ledger is the single source of the removal
- * refusal. It returns bench numbers without their project, so a number here
+ * compose project (HR-FR-010), and each bench with a component of an imperative
+ * plugin that is not stopped. It is the single source of the removal refusal. It
+ * returns bench numbers without their project, so a number here
  * can stand for a bench of more than one project; a swap names its benches by
  * project through `findBenchesUsingPlugin` instead.
  */
 export function benchesUsingPlugin(pluginId: string): number[] {
-  const ids = new Set<number>();
+  const ids = new Set(componentPluginHooks.findBenchesRunningImperativePlugin?.(pluginId));
   for (const entry of ledger.getAllEntries()) {
     if (entry.pluginId !== pluginId) continue;
     if (entry.processIds.length === 0 && entry.composeProjects.length === 0) continue;
@@ -2408,8 +2416,8 @@ function bindingRefusal(
   path: "swap" | "update",
 ): PluginSwapRefusedError | null {
   const id = entry.record.id;
-  // The ledger and not `findBenchesUsingPlugin` says which benches use it: an
-  // imperative plugin picks its own process ids (see `updateRefusal`).
+  // Not from `findBenchesUsingPlugin`: an imperative plugin picks its own process
+  // ids (see `updateRefusal`).
   const benchIds = benchesUsingPlugin(id);
   const imperative = current.componentMode === "imperative" || next.componentMode === "imperative";
   if (imperative && benchIds.length > 0) {
@@ -2797,8 +2805,8 @@ export interface UpdateRefusal {
  * contract version or a component config a bench uses. A plugin no bench uses
  * has no binding to break, and updates as before.
  *
- * Whether a bench uses the plugin comes from `benchesUsingPlugin`, the ledger
- * source of the removal refusal (HR-FR-010), and not from the swap's
+ * Whether a bench uses the plugin comes from `benchesUsingPlugin`, the source of
+ * the removal refusal (HR-FR-010), and not from the swap's
  * `findBenchesUsingPlugin`: that one keeps only the handles a declarative
  * plugin's engine names, and an imperative plugin picks its own process ids.
  */

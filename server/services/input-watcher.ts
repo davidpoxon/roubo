@@ -778,6 +778,7 @@ export function watchInput(
       // An event from before the arm brings no save: the input only loads.
       if (beforeArm.get(unit) === wholeSignature(unit)) mode = "seed";
     }
+    const armedAs = beforeArm.get(unit);
     const surface = options.surfaceOf?.(unit) ?? options.surface;
     if (options.hold) {
       try {
@@ -878,6 +879,9 @@ export function watchInput(
       }
       if (Array.isArray(complete)) files = complete;
     }
+
+    // A save that landed during the gate is a change after all.
+    if (asked === "event" && mode === "seed" && armedAs !== wholeSignature(unit)) mode = "event";
 
     const hashed = files;
     const stale = take(() => hashed ?? walkFiles(unit));
