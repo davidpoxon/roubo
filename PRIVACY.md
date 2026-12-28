@@ -74,7 +74,7 @@ For a complete reset, do both. You can also delete the `~/.roubo/` directory at 
 
 Your OAuth token is stored in a file readable only by your operating system user account. As with any locally stored credential (such as the keys in `~/.ssh/` or the cache used by your git credential helper), anyone with administrative or physical access to your computer could in principle read that file. We recommend keeping disk encryption enabled and following normal account-level security practices on your machine.
 
-If you discover a security issue in Roubo, please report it by opening an issue at [github.com/davidpoxon/roubo/issues](https://github.com/davidpoxon/roubo/issues). For sensitive reports where coordinated disclosure is appropriate, please indicate that in the issue title and request a private channel before sharing details.
+If you discover a security issue in Roubo, please do not open a public issue. Email <security@roubo.dev> directly.
 
 ## Children's privacy
 
