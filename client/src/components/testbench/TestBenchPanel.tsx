@@ -123,7 +123,9 @@ export default function TestBenchPanel({
   // and the add/changed/orphan classification; this panel only renders them and
   // dispatches the preview/apply/purge calls. The classification is fetched via a
   // preview (no write) when the dialog opens, then Apply persists the
-  // orphan-not-delete results and the plan-query invalidation clears the banner.
+  // orphan-not-delete results and the plan-query invalidation refreshes the
+  // banner. The banner then stays while a changed case is not marked again, with
+  // no Reconcile action, because the server reports nothing left to reconcile.
   const [isReconcileOpen, setIsReconcileOpen] = useState(false);
   const [classification, setClassification] = useState<ReconcileClassification | null>(null);
   const reconcilePreview = useReconcilePreview();
@@ -168,8 +170,8 @@ export default function TestBenchPanel({
   // replacement in this panel's live list (#1161).
   //
   // The per-case currency (#1696): the live cases whose result was judged against
-  // an earlier version of the case. The banner names them and each row carries a
-  // Stale label. Undefined when an older server sends no currency.
+  // an earlier version of the case. Each row carries a Stale label, and the banner
+  // names them when the server sends no `staleCaseIds` of its own. Undefined when an older server sends no currency.
   const staleCaseIds = useMemo(
     () => (data ? staleCaseIdsOf(data.plan.cases, data.results, data.currentCaseIds) : undefined),
     [data],
@@ -410,8 +412,8 @@ export default function TestBenchPanel({
       <ResultsRecoveryBanner recoveryReason={data.recoveryReason} />
       <StalenessBanner
         stale={data.stale}
-        staleCaseIds={staleCaseIds}
-        onReconcile={readOnly ? undefined : openReconcile}
+        staleCaseIds={data.staleCaseIds ?? staleCaseIds}
+        onReconcile={readOnly || data.reconcilable === false ? undefined : openReconcile}
       />
       <div className="rounded-lg ring-1 ring-inset ring-border bg-bg-base px-4 py-3">
         <ProgressBar counts={model.overall} label="Overall" />

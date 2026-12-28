@@ -134,6 +134,17 @@ describe("TestBenchPanel reconcile wiring (#487)", () => {
     expect(screen.getAllByText("Stale")).toHaveLength(inRows);
   });
 
+  it("offers no Reconcile when the server reports nothing to reconcile, and names the cases to mark", () => {
+    setPlan([makeCase("TC-A"), makeCase("TC-C")], {
+      stale: true,
+      staleCaseIds: ["TC-C"],
+      reconcilable: false,
+    });
+    render(<TestBenchPanel projectId="p1" benchId={1} focusedSpecPath={FOCUSED} />);
+    expect(screen.getByText(/recorded against an earlier version: TC-C\./)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reconcile" })).toBeNull();
+  });
+
   it("labels no case when the server sends no per-case currency", () => {
     const passed = { observationMarks: {}, derivedStatus: "passed" as const, notes: [] };
     setPlan([makeCase("TC-A")], {

@@ -519,10 +519,12 @@ router.get(
       // The per-case currency follows the filter, so it names no case outside
       // the filtered plan (#1696).
       const currentCaseIds = result.currentCaseIds.filter((id) => subsetCaseIds.has(id));
+      const staleCaseIds = result.staleCaseIds?.filter((id) => subsetCaseIds.has(id));
       res.json({
         ...result,
         plan: filteredPlan,
         currentCaseIds,
+        staleCaseIds,
         filteredToGateIds: gateIds,
         lifecycle,
       });

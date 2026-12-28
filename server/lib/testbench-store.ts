@@ -51,6 +51,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import {
   assertRealpathWithin,
   assertSafeIdentifier,
@@ -364,6 +365,17 @@ export interface PlanAndResults {
   // is what lets staleness be judged per case on the read side: a gate is stale
   // only while one of its own gating cases is missing from it (#1407).
   currentCaseIds: string[];
+  // The live case ids that keep the results stale until they are marked again,
+  // in plan order. These are the recorded cases whose result is not current and,
+  // under a planHash that does not match, also those whose override stands over a
+  // verdict judged against an older body (staleResultCaseIds). Set only when the
+  // results are stale.
+  staleCaseIds?: string[];
+  // Whether a confirmed reconcile has something to do: an orphaned result to flag
+  // or purge, or a write that changes a result or the planHash. False when only
+  // staleCaseIds hold the results stale, because a reconcile never accepts a
+  // changed case as current. Set only when the results are stale.
+  reconcilable?: boolean;
   // The freshly computed sha256 of canonicalize(plan).
   planHash: string;
   // sha256 over the RAW test-cases.json bytes this read saw (#1167). Distinct
@@ -475,12 +487,16 @@ export function readPlanAndResults(rootPath: string, slug: string): PlanAndResul
   }
 
   const fileFresh = file.planHash === planHash;
-  const stale = !fileFresh || noncurrentLiveCaseIds(plan, file.caseResults, true).length > 0;
+  const staleCaseIds = fileFresh
+    ? noncurrentLiveCaseIds(plan, file.caseResults, true)
+    : staleResultCaseIds(plan, file.caseResults, false);
+  const stale = !fileFresh || staleCaseIds.length > 0;
   return {
     plan,
     results: fileResults(file),
     stale,
     currentCaseIds: currentResultCaseIds(plan, file.caseResults, fileFresh),
+    ...(stale && { staleCaseIds, reconcilable: reconcileHasWork(plan, file, planHash) }),
     planHash,
     caseFileFingerprint,
     recovered,
@@ -504,6 +520,19 @@ function stampedPlanHash(
     return planHash;
   }
   return file.planHash;
+}
+
+// Whether a confirmed reconcile of the file has something to do (see
+// PlanAndResults.reconcilable). An orphan that is already flagged counts, because
+// the reconcile dialog is also where orphans are purged.
+function reconcileHasWork(plan: TestCasesPlan, file: TestResultsFile, planHash: string): boolean {
+  const fresh = file.planHash === planHash;
+  const { classification, nextResults } = reconcileDomain(plan, fileResults(file), { fresh });
+  return (
+    classification.removed.length > 0 ||
+    !isDeepStrictEqual(nextResults.caseResults, file.caseResults) ||
+    stampedPlanHash(plan, { ...file, ...nextResults }, planHash, fresh) !== file.planHash
+  );
 }
 
 // The sha256 hex of a case's canonical body, as a mark records it

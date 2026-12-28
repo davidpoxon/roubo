@@ -15,8 +15,9 @@ export function useReconcilePreview() {
 }
 
 // Apply reconcile: persists the non-destructive (orphan-not-delete) results and
-// refreshes the plan hash. Orphans are retained, never purged. Invalidates the
-// plan query so the banner clears once the stored hash matches the plan again.
+// moves the plan hash to the current plan unless a changed case still holds an old
+// result. Orphans are retained, never purged. Invalidates the plan query so the
+// banner follows the new state.
 export function useReconcileApply() {
   const queryClient = useQueryClient();
   return useMutation({

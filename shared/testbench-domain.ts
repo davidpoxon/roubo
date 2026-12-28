@@ -99,8 +99,8 @@ export interface ReconcileClassification {
 export interface ReconcileResult {
   classification: ReconcileClassification;
   // A non-destructive reconciled BenchResults: orphans flagged, changed cases'
-  // derivedStatus recomputed from their kept marks, every other datum copied
-  // verbatim. A changed case gets a snapshot only when it has none and the
+  // derivedStatus recomputed from their kept marks (a verification with no marks
+  // keeps its derivedStatus), every other datum copied verbatim. A changed case gets a snapshot only when it has none and the
   // results are fresh (see ReconcileOptions); otherwise it keeps the snapshot of
   // the body its marks were judged against, so it stays stale (#1407, #1696).
   // The caller persists this; reconcile never deletes.
@@ -184,8 +184,8 @@ export function reconcile(
     nextCaseResults[caseId] = copyCaseResult(result);
   }
 
-  // changed cases: keep every mark, note, and override; recompute derivedStatus
-  // from the kept marks. Only a legacy result with no snapshot, under fresh
+  // changed cases: keep every mark, note, override, and verification; recompute
+  // derivedStatus from the kept marks. Only a legacy result with no snapshot, under fresh
   // results, gets the current body. A recorded snapshot names an older body the
   // marks were judged against, and refreshing it would make them read as
   // current (#1407; under a fresh file too, #1696, as for a restored case).
@@ -194,7 +194,14 @@ export function reconcile(
     if (options.fresh && next.caseCanon === undefined) {
       next.caseCanon = planCanonById.get(caseId);
     }
-    next.derivedStatus = deriveStatus(planCaseObservationIds(plan, caseId), next.observationMarks);
+    // A machine verdict can be a derivedStatus plus verification with no marks:
+    // there is nothing to recompute it from, so it is kept.
+    if (next.verification === undefined || Object.keys(next.observationMarks).length > 0) {
+      next.derivedStatus = deriveStatus(
+        planCaseObservationIds(plan, caseId),
+        next.observationMarks,
+      );
+    }
   }
 
   // removed cases: flag orphaned, retain on disk, exclude from the rollup.
@@ -311,30 +318,10 @@ export function noncurrentLiveCaseIds(
 }
 
 // Deep-copy a CaseResult so reconcile/purge never mutate the caller's input
-// (these are pure functions). Marks, notes, and the override are copied by value.
+// (these are pure functions). It copies the whole value, not a list of fields:
+// a field that the list does not name would be lost on the next write.
 function copyCaseResult(result: CaseResult): CaseResult {
-  const observationMarks: Record<string, ObservationMark> = {};
-  for (const [id, mark] of Object.entries(result.observationMarks)) {
-    observationMarks[id] = { ...mark, author: { ...mark.author } };
-  }
-  const copy: CaseResult = {
-    observationMarks,
-    derivedStatus: result.derivedStatus,
-    notes: result.notes.map((note) => ({ ...note, author: { ...note.author } })),
-  };
-  if (result.statusOverride !== undefined) {
-    copy.statusOverride = {
-      ...result.statusOverride,
-      author: { ...result.statusOverride.author },
-    };
-  }
-  if (result.orphaned !== undefined) {
-    copy.orphaned = result.orphaned;
-  }
-  if (result.caseCanon !== undefined) {
-    copy.caseCanon = result.caseCanon;
-  }
-  return copy;
+  return structuredClone(result);
 }
 
 // Purge orphaned results (FR-017, spike-407 AC5). This is the ONLY delete path,
