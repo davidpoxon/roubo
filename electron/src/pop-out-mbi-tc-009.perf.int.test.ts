@@ -36,10 +36,20 @@ const ROOT = path.join(import.meta.dirname, "..", "..");
 const CONTENTS = path.join(ROOT, `electron/out/Roubo-darwin-${process.arch}/Roubo.app`, "Contents");
 // What the package holds of this repository, without what the build leaves out.
 const SOURCES = ["client", "design-tokens", "electron/src", "server", "shared", "schema"];
+// What sets the version of Electron, the dependencies and the settings of the package.
+const PACKAGE_FILES = [
+  "electron/package.json",
+  "electron/forge.config.ts",
+  "package.json",
+  "package-lock.json",
+];
 const NOT_PACKAGED =
   /(^|\/)(node_modules|dist|test|__fixtures__)\/|\.test\.tsx?$|\.md$|\.tsbuildinfo$|(^|\/)\.[^/]*$/;
 
-/** Why there is no package of this code to measure, or undefined when there is one. */
+/**
+ * Why there is no package of this code to measure, or undefined when there is one. The age
+ * is the time of the file on disk, so a file that was only deleted does not show.
+ */
 function missingPackage(): string | undefined {
   const archive = path.join(CONTENTS, "Resources", "app.asar");
   const packaged = fs.statSync(archive, { throwIfNoEntry: false });
@@ -50,6 +60,7 @@ function missingPackage(): string | undefined {
       .map((file) => path.join(folder, file)),
   )
     .filter((file) => !NOT_PACKAGED.test(file))
+    .concat(PACKAGE_FILES)
     .map((file) => ({ file, stat: fs.statSync(path.join(ROOT, file)) }))
     .find(({ stat }) => stat.isFile() && stat.mtimeMs > packaged.mtimeMs);
   return newer && `the packaged app is older than ${newer.file}: run \`npm run electron:make\``;
