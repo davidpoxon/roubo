@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { updateElectronApp } from "update-electron-app";
 import { AttentionGate, type AttentionRequest } from "./attention-gate.js";
 import { resolveBootstrap, type ServerHandleLike } from "./bootstrap.js";
+import { deepLinkWindow } from "./deep-link-routing.js";
 import { LayoutFileStore } from "./layout-file-store.js";
 import { installApplicationMenu } from "./menu.js";
 import { shutdownWithTimeout } from "./shutdown.js";
@@ -63,14 +64,12 @@ const registry = new WindowRegistry((changed) => {
   broadcast("windows-changed", { keys: registry.keys() }, changed);
 });
 const layoutStore = new LayoutFileStore(() => app.getPath("userData"));
-// Only the most recent deep link from before the page listens is kept; earlier
-// ones are superseded.
-let pendingDeepLinkUrl: string | null = null;
-// True once the page of the main window listens for deep links. Electron keeps no
-// message for a page that does not listen yet, so a link that is sent before that is
-// lost (#1981).
-let isReady = false;
-// The same for the page that the user picks in the menu.
+// The windows whose page listens for deep links. Electron keeps no message for a page that
+// does not listen yet, so a link that is sent before that is lost (#1981).
+const linkListeners = new Set<WindowKey>();
+// The last link that waits for the page of a window. It takes the place of earlier ones.
+const pendingLinks = new Map<WindowKey, string>();
+// The same for the page that the user picks in the menu, which opens in the main window.
 let menuListens = false;
 let pendingMenuPath: string | null = null;
 // The same for the session that a window must show: the windows whose page listens for
@@ -100,6 +99,12 @@ export function trackWindow(key: WindowKey, w: BrowserWindow): void {
   w.webContents.on("did-finish-load", keepBounds);
   w.on("move", keepBounds);
   w.on("resize", keepBounds);
+  // The user came to the window or left it, so the next event can flash it again.
+  const endFlash = (): void => {
+    if (flashingWindow === w) flashingWindow = null;
+  };
+  w.on("focus", endFlash);
+  w.on("blur", endFlash);
   w.on("closed", () => {
     registry.remove(key, w);
     // Roubo quits after its last window, and a quit leaves the layout as it is.
@@ -115,8 +120,9 @@ const overlayTheme = {
 
 /** The page of the window does not listen yet, or no more. */
 function forgetListeners(key: WindowKey): void {
+  linkListeners.delete(key);
   focusListeners.delete(key);
-  if (key === MAIN_WINDOW_KEY) isReady = menuListens = false;
+  if (key === MAIN_WINDOW_KEY) menuListens = false;
 }
 
 function createWindow(key: WindowKey, url: string): void {
@@ -124,6 +130,8 @@ function createWindow(key: WindowKey, url: string): void {
   const newWin = new BrowserWindow({
     width: 1280,
     height: 820,
+    // In a lower window, the terminal of a bench has no space for one full row.
+    minHeight: 500,
     titleBarStyle: macOS ? "hiddenInset" : "hidden",
     trafficLightPosition: macOS ? { x: 16, y: 13 } : undefined,
     titleBarOverlay: macOS ? undefined : { ...overlayTheme.light, height: 40 },
@@ -136,6 +144,7 @@ function createWindow(key: WindowKey, url: string): void {
   trackWindow(key, newWin);
   newWin.on("closed", () => {
     forgetListeners(key);
+    pendingLinks.delete(key);
     pendingFocus.delete(key);
     if (key === MAIN_WINDOW_KEY) pendingMenuPath = null;
   });
@@ -170,7 +179,7 @@ function showMainWindow(): void {
  */
 function openMenuPage(path: string): void {
   // The user picked this page after the link.
-  pendingDeepLinkUrl = null;
+  pendingLinks.delete(MAIN_WINDOW_KEY);
   if (!registry.main()?.isFocused()) showMainWindow();
   if (menuListens) registry.main()?.webContents.send("menu-navigate", path);
   else pendingMenuPath = path;
@@ -200,10 +209,22 @@ function focusSession(projectId: unknown, benchId: unknown, sessionId: unknown):
   else pendingFocus.set(key, session);
 }
 
+// The window that flashes. The page of each window sends its count for the same event, so
+// a window that flashes already is not asked again.
+let flashingWindow: BrowserWindow | null = null;
+
 /** Flash the main window, or another one when the user closed it, or stop each flash. */
 function flashWindow(on: boolean): void {
-  const flashing = registry.main() ? MAIN_WINDOW_KEY : registry.keys().at(0);
-  for (const key of registry.keys()) if (!on || key === flashing) registry.flashFrame(key, on);
+  if (!on) {
+    flashingWindow = null;
+    for (const key of registry.keys()) registry.flashFrame(key, false);
+    return;
+  }
+  const key = registry.main() ? MAIN_WINDOW_KEY : registry.keys().at(0);
+  const target = key ? registry.get(key) : null;
+  if (!key || !target || target === flashingWindow) return;
+  flashingWindow = target;
+  registry.flashFrame(key, true);
 }
 
 const attentionGate = new AttentionGate({
@@ -211,8 +232,7 @@ const attentionGate = new AttentionGate({
   notify: ({ title, body, routeTo }) => {
     const notification = new Notification({ title, body });
     notification.on("click", () => {
-      showMainWindow();
-      if (routeTo) dispatchDeepLink(routeTo);
+      if (!routeTo || !dispatchDeepLink(routeTo)) showMainWindow();
     });
     notification.show();
   },
@@ -225,7 +245,8 @@ const attentionGate = new AttentionGate({
 });
 
 export function setIsReady(ready: boolean): void {
-  isReady = ready;
+  if (ready) linkListeners.add(MAIN_WINDOW_KEY);
+  else linkListeners.delete(MAIN_WINDOW_KEY);
 }
 
 export function handleShowNotification(req: unknown): void {
@@ -266,30 +287,29 @@ export function handleSetBadgeCount(count: unknown): void {
   // TODO: Windows — use setOverlayIcon() of the main window for taskbar badge
 }
 
-// GitHub sign-in uses the device flow, so no OAuth callback arrives here; any
-// roubo:// URL other than a project link is ignored.
-export function handleDeepLink(url: string): void {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "roubo:") return;
+const windowOfLink = (url: string): WindowKey | null =>
+  deepLinkWindow(url, (key) => registry.get(key) !== null);
 
-    if (parsed.hostname === "project") {
-      if (registry.reveal(MAIN_WINDOW_KEY)) registry.main()?.webContents.send("deep-link", url);
-    }
-  } catch {
-    // Silently ignore an invalid URL
-  }
+/** Bring the window that opens the link to the front, and send the link to its page. */
+export function handleDeepLink(url: string): void {
+  const key = windowOfLink(url);
+  if (key && registry.reveal(key)) registry.get(key)?.webContents.send("deep-link", url);
 }
 
-export function dispatchDeepLink(url: string): void {
+/** Open a link once the page of its window listens. False for a link that Roubo ignores. */
+export function dispatchDeepLink(url: string): boolean {
+  const key = windowOfLink(url);
+  if (!key) return false;
   // The link came after the page that the user picked in the menu.
-  pendingMenuPath = null;
-  if (isReady) {
+  if (key === MAIN_WINDOW_KEY) pendingMenuPath = null;
+  if (linkListeners.has(key)) {
     handleDeepLink(url);
   } else {
-    pendingDeepLinkUrl = url;
-    if (!registry.main()) showMainWindow();
+    pendingLinks.set(key, url);
+    // Only the main window can be closed here.
+    if (!registry.reveal(key)) showMainWindow();
   }
+  return true;
 }
 
 // macOS: protocol URL fires open-url on the already-running instance (register before ready)
@@ -319,22 +339,25 @@ if (!app.requestSingleInstanceLock()) {
   const startUrl = process.argv.find((arg) => arg.startsWith("roubo://"));
   if (startUrl) dispatchDeepLink(startUrl);
 
-  // The preload script sends this when the page starts to listen, and when it stops. A
-  // link and a page of the menu open in the main window, so the other windows do not count.
-  const isMainPage = ({ sender }: Electron.IpcMainEvent): boolean =>
-    (registry.keyOf(sender) ?? MAIN_WINDOW_KEY) === MAIN_WINDOW_KEY;
-
+  // The preload script sends each `-listening` message when the page starts to listen, and
+  // when it stops. One of a window that closed can come late, and its page is then the one
+  // of no window: it says nothing about the window that is open now.
   ipcMain.on("deep-link-listening", (event, listening: boolean) => {
-    if (!isMainPage(event)) return;
-    isReady = listening;
-    if (isReady && pendingDeepLinkUrl) {
-      handleDeepLink(pendingDeepLinkUrl);
-      pendingDeepLinkUrl = null;
+    const key = registry.keyOf(event.sender);
+    if (!key) return;
+    if (!listening) {
+      linkListeners.delete(key);
+      return;
     }
+    linkListeners.add(key);
+    const url = pendingLinks.get(key);
+    if (url) event.sender.send("deep-link", url);
+    pendingLinks.delete(key);
   });
 
   ipcMain.on("menu-navigate-listening", (event, listening: boolean) => {
-    if (!isMainPage(event)) return;
+    // A page of the menu opens in the main window, so the other windows do not count.
+    if (registry.keyOf(event.sender) !== MAIN_WINDOW_KEY) return;
     menuListens = listening;
     if (menuListens && pendingMenuPath) {
       registry.main()?.webContents.send("menu-navigate", pendingMenuPath);

@@ -1,40 +1,48 @@
 import { EventEmitter } from "node:events";
 import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
 // The start of the desktop app, and what its page gets from it. `main.ts` and
 // `preload.cts` run together on one fake Electron, whose two sides are joined as
-// the real ones are: a message to a page that does not listen yet is lost.
+// the real ones are: a message to a page that does not listen yet is lost, and a
+// message from a page names that page.
 
 const URL_OF_SERVER = "http://127.0.0.1:4711";
 const LINK = "roubo://project/shop/bench/7";
 
+type FakeWindow = ReturnType<typeof fakeElectron>["windows"][number];
+type PageApi = NonNullable<Window["roubo"]>;
 type Handler = (event: unknown, ...args: unknown[]) => unknown;
 type MenuItem = { label?: string; submenu?: MenuItem[]; click?: () => void };
 
 function fakeElectron({ lock = true, packaged = false } = {}) {
   const toMain = new EventEmitter();
-  const toPage = new EventEmitter();
   const handlers = new Map<string, Handler>();
-  const windows: FakeWindow[] = [];
+  const windows: AppWindow[] = [];
   const answers: Error[] = [];
 
-  class FakeWindow extends EventEmitter {
+  class AppWindow extends EventEmitter {
+    toPage = new EventEmitter();
     webContents = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
       setWindowOpenHandler: vi.fn(),
-      send: (channel: string, ...args: unknown[]) => toPage.emit(channel, {}, ...args),
+      send: (channel: string, ...args: unknown[]) => this.toPage.emit(channel, {}, ...args),
     });
     restore = vi.fn();
     focus = vi.fn();
     isFocused = () => false;
     isMinimized = () => true;
+    flashFrame = vi.fn();
+    close = () => void this.emit("closed");
     setTitleBarOverlay = vi.fn();
     loadURL = vi.fn((_url: string) => {
       const error = answers.shift();
       return error ? Promise.reject(error) : Promise.resolve();
     });
-    constructor(readonly options: { webPreferences: { preload: string } }) {
+    constructor(readonly options: { minHeight?: number }) {
       super();
       windows.push(this);
     }
@@ -63,6 +71,8 @@ function fakeElectron({ lock = true, packaged = false } = {}) {
     requestSingleInstanceLock: () => lock,
     setAsDefaultProtocolClient: vi.fn(),
     getVersion: () => "1.2.3",
+    // No window here has bounds to save, so nothing makes this folder.
+    getPath: () => path.join(os.tmpdir(), "roubo-main-start"),
     dock: { setBadge: vi.fn() },
   });
   // Each check downloads the release that the feed has, when it has one.
@@ -82,29 +92,34 @@ function fakeElectron({ lock = true, packaged = false } = {}) {
   };
   const clipboard = { writeText: vi.fn() };
   const setApplicationMenu = vi.fn((_menu: MenuItem[]) => undefined);
-  const page: { roubo?: NonNullable<Window["roubo"]> } = {};
   const module = {
     app,
     autoUpdater,
     dialog,
-    BrowserWindow: FakeWindow,
+    BrowserWindow: AppWindow,
     clipboard,
-    contextBridge: {
-      exposeInMainWorld: (_name: "roubo", api: typeof page.roubo) => (page.roubo = api),
-    },
     ipcMain: Object.assign(toMain, {
       handle: (channel: string, handler: Handler) => handlers.set(channel, handler),
-    }),
-    ipcRenderer: Object.assign(toPage, {
-      send: (channel: string, ...args: unknown[]) => toMain.emit(channel, {}, ...args),
-      invoke: async (channel: string, ...args: unknown[]) => handlers.get(channel)?.({}, ...args),
     }),
     Menu: { buildFromTemplate: (template: MenuItem[]) => template, setApplicationMenu },
     Notification: FakeNotification,
     shell: { openExternal: vi.fn() },
   };
+  /** What the preload script of a page of `window` imports. */
+  const preloadModule = (
+    { toPage, webContents: sender }: Pick<AppWindow, "toPage" | "webContents">,
+    exposeInMainWorld: (name: string, api: PageApi) => void,
+  ) => ({
+    contextBridge: { exposeInMainWorld },
+    ipcRenderer: Object.assign(toPage, {
+      send: (channel: string, ...args: unknown[]) => toMain.emit(channel, { sender }, ...args),
+      invoke: async (channel: string, ...args: unknown[]) =>
+        handlers.get(channel)?.({ sender }, ...args),
+    }),
+  });
   return {
     module,
+    preloadModule,
     app,
     answers,
     autoUpdater,
@@ -112,7 +127,6 @@ function fakeElectron({ lock = true, packaged = false } = {}) {
     dialog,
     feed,
     notifications,
-    page,
     setApplicationMenu,
     setReady,
     windows,
@@ -146,14 +160,32 @@ async function openWindow() {
  * The page of the window loads, or loads again, and gets what the preload script
  * gives it. The listeners of the page before it are gone.
  */
-async function loadPage() {
-  electron.module.ipcRenderer.removeAllListeners();
-  electron.windows[0]?.webContents.emit("did-navigate");
+async function loadPage(window: FakeWindow = electron.windows[0]) {
+  window.toPage.removeAllListeners();
+  window.webContents.emit("did-navigate");
+  const expose = vi.fn((_name: string, _api: PageApi) => undefined);
+  vi.resetModules();
+  vi.doMock("electron", () => electron.preloadModule(window, expose));
   await import("./preload.cjs");
-  const { roubo } = electron.page;
-  if (!roubo) throw new Error("the preload script gave the page nothing");
-  return roubo;
+  return expose.mock.calls[0][1];
 }
+
+/** The user picks Settings in the menu. */
+function openSettings() {
+  const items = electron.setApplicationMenu.mock.calls[0][0].flatMap((menu) => menu.submenu);
+  items.find((item) => item?.label?.startsWith("Settings"))?.click?.();
+}
+
+/** The app is open on its main window, and on a window for each of the benches. */
+async function openBenchWindows(...benchIds: number[]) {
+  await launch();
+  const main = await openWindow();
+  const page = await loadPage();
+  for (const benchId of benchIds) await page.openBenchWindow("shop", benchId);
+  return { main, page, benches: electron.windows.slice(1) };
+}
+
+const openLink = (url: string) => electron.app.emit("open-url", { preventDefault: vi.fn() }, url);
 
 beforeEach(() => {
   vi.resetModules();
@@ -176,6 +208,11 @@ describe("the start of the desktop app", () => {
     await launch();
     const window = await openWindow();
     expect(window.loadURL.mock.calls).toEqual([[URL_OF_SERVER]]);
+  });
+
+  it("keeps the main window and the one of a bench high enough for a terminal", async () => {
+    await openBenchWindows(7);
+    expect(electron.windows.map(({ options }) => options.minHeight)).toEqual([500, 500]);
   });
 
   it("tries again until the server of a development run answers", async () => {
@@ -326,7 +363,7 @@ describe("a second start", () => {
 describe("a link that arrives before the page listens (#1981)", () => {
   it("reaches the page once the page listens, on macOS", async () => {
     await launch();
-    electron.app.emit("open-url", { preventDefault: vi.fn() }, LINK);
+    openLink(LINK);
     await openWindow();
     const opened = vi.fn();
     (await loadPage()).onDeepLink(opened);
@@ -347,7 +384,7 @@ describe("a link that arrives before the page listens (#1981)", () => {
     await openWindow();
     (await loadPage()).onDeepLink(vi.fn());
     const roubo = await loadPage();
-    electron.app.emit("open-url", { preventDefault: vi.fn() }, LINK);
+    openLink(LINK);
     const opened = vi.fn();
     roubo.onDeepLink(opened);
     expect(opened.mock.calls).toEqual([[LINK]]);
@@ -372,7 +409,7 @@ describe("a link that arrives before the page listens (#1981)", () => {
     const roubo = await loadPage();
     const stop = roubo.onDeepLink(vi.fn());
     stop();
-    electron.app.emit("open-url", { preventDefault: vi.fn() }, LINK);
+    openLink(LINK);
     const opened = vi.fn();
     roubo.onDeepLink(opened);
     expect(opened.mock.calls).toEqual([[LINK]]);
@@ -380,7 +417,7 @@ describe("a link that arrives before the page listens (#1981)", () => {
 
   it("opens once, also when the page listens again", async () => {
     await launch();
-    electron.app.emit("open-url", { preventDefault: vi.fn() }, LINK);
+    openLink(LINK);
     await openWindow();
     const roubo = await loadPage();
     const first = vi.fn();
@@ -393,9 +430,144 @@ describe("a link that arrives before the page listens (#1981)", () => {
   });
 });
 
+describe("a link with more than one window open", () => {
+  const link = (benchId: number) => `roubo://project/shop/bench/${benchId}`;
+
+  it("MBI-TC-003 opens a link or a notification in the window that shows the bench, else in the main one", async () => {
+    const { main, page, benches } = await openBenchWindows(7);
+    const [popped] = benches;
+    const [inMain, inPopped] = [vi.fn(), vi.fn()];
+    page.onDeepLink(inMain);
+    const poppedPage = await loadPage(popped);
+    poppedPage.onDeepLink(inPopped);
+
+    openLink(link(7));
+    expect(inPopped.mock.calls).toEqual([[link(7)]]);
+    expect(popped.focus).toHaveBeenCalledTimes(1);
+    expect(inMain).not.toHaveBeenCalled();
+    expect(main.focus).not.toHaveBeenCalled();
+
+    for (const benchId of [7, 8]) {
+      poppedPage.showNotification({ title: "Ready", body: "It waits", routeTo: link(benchId) });
+    }
+    const [ofPopped, ofOther] = electron.notifications;
+    ofPopped.click?.();
+    expect(inPopped).toHaveBeenCalledTimes(2);
+    expect(main.focus).not.toHaveBeenCalled();
+    ofOther.click?.();
+    expect(inMain.mock.calls).toEqual([[link(8)]]);
+    expect(main.focus).toHaveBeenCalledTimes(1);
+
+    main.close();
+    ofOther.click?.();
+    expect(electron.windows).toHaveLength(3);
+    const inReopened = vi.fn();
+    (await loadPage(electron.windows[2])).onDeepLink(inReopened);
+    expect(inReopened.mock.calls).toEqual([[link(8)]]);
+    expect(inPopped).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a link for the window of the bench until its page listens, and the page that the menu opens in the main one", async () => {
+    const { main, page, benches } = await openBenchWindows(7);
+    openSettings();
+    main.focus.mockClear();
+    openLink(link(7));
+    expect(benches[0].focus).toHaveBeenCalledTimes(1);
+    const [navigate, inMain, inPopped] = [vi.fn(), vi.fn(), vi.fn()];
+    page.onDeepLink(inMain);
+    page.onNavigate(navigate);
+    (await loadPage(benches[0])).onDeepLink(inPopped);
+    expect(inPopped.mock.calls).toEqual([[link(7)]]);
+    expect(navigate.mock.calls).toEqual([["/settings"]]);
+    expect(inMain).not.toHaveBeenCalled();
+    expect(main.focus).not.toHaveBeenCalled();
+  });
+
+  it("drops a link that waits for the main window when the user closes that window", async () => {
+    const { main, benches } = await openBenchWindows(7);
+    openLink(link(8));
+    main.close();
+    electron.app.emit("second-instance", {}, ["/usr/bin/roubo"]);
+    const inReopened = vi.fn();
+    (await loadPage(electron.windows[2])).onDeepLink(inReopened);
+    expect(inReopened).not.toHaveBeenCalled();
+    expect(benches[0].focus).not.toHaveBeenCalled();
+  });
+
+  it("keeps a link and a page of the menu when a page of a closed window says late that it listens", async () => {
+    const { benches } = await openBenchWindows(7);
+    const late = await loadPage(benches[0]);
+    benches[0].close();
+    const page = await loadPage();
+    late.onDeepLink(vi.fn());
+    openLink(link(8));
+    const inMain = vi.fn();
+    page.onDeepLink(inMain);
+    expect(inMain.mock.calls).toEqual([[link(8)]]);
+
+    const reloaded = await loadPage();
+    late.onNavigate(vi.fn());
+    openSettings();
+    const navigate = vi.fn();
+    reloaded.onNavigate(navigate);
+    expect(navigate.mock.calls).toEqual([["/settings"]]);
+  });
+
+  it("brings the main window to the front for a notification whose link it does not know", async () => {
+    const { main, page } = await openBenchWindows();
+    page.showNotification({ title: "Ready", body: "It waits", routeTo: "roubo://oauth/github" });
+    electron.notifications[0].click?.();
+    expect(main.focus).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("MBI-TC-006 a notification with more than one window open", () => {
+  /** Each window gets the notification from the server, and then counts the benches. */
+  async function raiseInEachWindow() {
+    const { main, benches } = await openBenchWindows(7, 8);
+    const pages: PageApi[] = [];
+    for (const window of electron.windows) pages.push(await loadPage(window));
+    const raise = (id: string, count: number) => {
+      for (const page of pages) page.showNotification({ id, title: "Ready", body: "It waits" });
+      for (const page of pages) page.setBadgeCount(count);
+    };
+    raise("n1", 1);
+    return { main, benches, raise };
+  }
+
+  it("shows one notification and asks for attention one time on Linux", async () => {
+    stubProcess({ platform: "linux" });
+    const { main, benches } = await raiseInEachWindow();
+    expect(electron.notifications).toHaveLength(1);
+    expect(main.flashFrame.mock.calls).toEqual([[true]]);
+    for (const bench of benches) expect(bench.flashFrame).not.toHaveBeenCalled();
+  });
+
+  it("asks for attention again on Linux after the user came to the window or left it", async () => {
+    stubProcess({ platform: "linux" });
+    const { main, raise } = await raiseInEachWindow();
+    main.emit("focus");
+    raise("n2", 2);
+    expect(main.flashFrame).toHaveBeenCalledTimes(2);
+    main.emit("blur");
+    raise("n3", 3);
+    expect(main.flashFrame).toHaveBeenCalledTimes(3);
+  });
+
+  it("shows one notification and one mark on the dock icon on macOS", async () => {
+    stubProcess({ platform: "darwin" });
+    const { main } = await raiseInEachWindow();
+    expect(electron.notifications).toHaveLength(1);
+    // The mark has no number, so the count of each window sets the same one again.
+    expect(new Set(electron.app.dock.setBadge.mock.calls.flat())).toEqual(new Set(["•"]));
+    expect(main.flashFrame).not.toHaveBeenCalled();
+  });
+});
+
 describe("what the page gets from the desktop app", () => {
   it("knows the version of the app", async () => {
     await launch();
+    await openWindow();
     expect(await (await loadPage()).getAppVersion()).toBe("1.2.3");
   });
 
@@ -405,17 +577,16 @@ describe("what the page gets from the desktop app", () => {
     const roubo = await loadPage();
     const navigate = vi.fn();
     const stop = roubo.onNavigate(navigate);
-    const items = electron.setApplicationMenu.mock.calls[0][0].flatMap((menu) => menu.submenu);
-    const settings = items.find((item) => item?.label?.startsWith("Settings"));
-    settings?.click?.();
+    openSettings();
     expect(navigate.mock.calls).toEqual([["/settings"]]);
     stop();
-    settings?.click?.();
+    openSettings();
     expect(navigate).toHaveBeenCalledTimes(1);
   });
 
   it("writes a text to the clipboard, and says when it did not", async () => {
     await launch();
+    await openWindow();
     const roubo = await loadPage();
     expect(await roubo.writeClipboard("npm test")).toBe(true);
     expect(await roubo.writeClipboard("")).toBe(false);
@@ -437,6 +608,7 @@ describe("what the page gets from the desktop app", () => {
   it("knows that it runs on macOS, and puts a mark on the dock icon and takes it off", async () => {
     stubProcess({ platform: "darwin" });
     await launch();
+    await openWindow();
     const roubo = await loadPage();
     expect(roubo.platform).toBe("darwin");
     roubo.setBadgeCount(2);
