@@ -81,6 +81,8 @@ function exitLine(code: number | undefined, unexpected?: SessionUnexpectedExit):
 
 // How far the pointer may move between press and release and still click a link.
 const LINK_CLICK_SLOP_PX = 4;
+// How long after a click a second one still makes it a double click.
+const MULTI_CLICK_MS = 500;
 
 export default function Terminal({
   sessionId,
@@ -153,6 +155,8 @@ export default function Terminal({
   // How many sizes this terminal has sent. A size that it has yet to take is out
   // of date once it has sent its own.
   const resizesSentRef = useRef(0);
+  // Set when this terminal took focus and still has to send its size.
+  const announceDueRef = useRef(false);
 
   // Initialize xterm instance
   useEffect(() => {
@@ -318,6 +322,8 @@ export default function Terminal({
     const sent = resizesSentRef.current;
     term.write("", () => {
       if (termRef.current !== term || resizesSentRef.current !== sent) return;
+      // The other viewer resized last, so an older claim of this one ends.
+      announceDueRef.current = false;
       if (term.cols === cols && term.rows === rows) return;
       adoptedRef.current = true;
       adoptingPtySizeRef.current = true;
@@ -497,44 +503,51 @@ export default function Terminal({
     });
     observer.observe(el);
 
-    // xterm takes focus on the press of a mouse button. A terminal that has the
-    // size of another viewer changes its grid when it fits again, and xterm then
-    // drops the link under the pointer and the selection. So it waits for the
-    // release, and until nothing is selected.
-    let due = false;
+    // A terminal that has the size of another viewer changes its grid when it
+    // fits again. xterm then drops the link under the pointer and the selection,
+    // and a second click lands on text that has moved. A click also gives focus,
+    // so the fit waits until the click is over and nothing is selected.
     let pressed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const announceWhenFree = () => {
-      if (!due) return;
-      if (adoptedRef.current && (pressed || termRef.current?.hasSelection())) return;
-      due = false;
+      if (!announceDueRef.current || pressed || termRef.current?.hasSelection()) return;
+      announceDueRef.current = false;
       announceSize();
     };
+    const waitForClicks = () => {
+      clearTimeout(timer);
+      if (announceDueRef.current) timer = setTimeout(announceWhenFree, MULTI_CLICK_MS);
+    };
     const onFocusIn = () => {
-      due = true;
-      announceWhenFree();
+      if (!adoptedRef.current) return announceSize();
+      announceDueRef.current = true;
+      waitForClicks();
     };
     const onFocusOut = () => {
-      due = false;
+      announceDueRef.current = false;
     };
-    const onMouseDown = (event: MouseEvent) => {
-      if (event.button === 0) pressed = true;
+    const onPress = () => {
+      pressed = true;
     };
-    // On the window, so xterm has handled the release first.
-    const onMouseUp = () => {
+    // A native context menu can take the release, so its event counts as one.
+    const onRelease = () => {
       pressed = false;
-      announceWhenFree();
+      waitForClicks();
     };
     el.addEventListener("focusin", onFocusIn);
     el.addEventListener("focusout", onFocusOut);
-    el.addEventListener("mousedown", onMouseDown, true);
-    window.addEventListener("mouseup", onMouseUp);
-    const selection = termRef.current?.onSelectionChange(announceWhenFree);
+    el.addEventListener("mousedown", onPress, true);
+    window.addEventListener("mouseup", onRelease, true);
+    window.addEventListener("contextmenu", onRelease, true);
+    const selection = termRef.current?.onSelectionChange(waitForClicks);
     return () => {
       observer.disconnect();
+      clearTimeout(timer);
       el.removeEventListener("focusin", onFocusIn);
       el.removeEventListener("focusout", onFocusOut);
-      el.removeEventListener("mousedown", onMouseDown, true);
-      window.removeEventListener("mouseup", onMouseUp);
+      el.removeEventListener("mousedown", onPress, true);
+      window.removeEventListener("mouseup", onRelease, true);
+      window.removeEventListener("contextmenu", onRelease, true);
       selection?.dispose();
     };
   }, [sessionId, announceSize]);
