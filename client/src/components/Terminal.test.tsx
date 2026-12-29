@@ -421,6 +421,7 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
     size?: { cols: number; rows: number },
   ) => void;
   type MessageFn = (msg: { type: string; cols?: number; rows?: number }) => void;
+  type Captured = { onOpen: () => void; onReplay: ReplayFn; onMessage: MessageFn };
 
   afterEach(() => {
     mockTerminalInstance.resize.mockReset();
@@ -429,19 +430,9 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
 
   function connect() {
     const ws = { readyState: WebSocket.OPEN, send: vi.fn() };
-    const captured: { onReplay: ReplayFn; onMessage: MessageFn } = {
-      onReplay: () => {},
-      onMessage: () => {},
-    };
-    mockUseTerminalConnection.mockImplementation((({
-      onReplay,
-      onMessage,
-    }: {
-      onReplay: ReplayFn;
-      onMessage: MessageFn;
-    }) => {
-      captured.onReplay = onReplay;
-      captured.onMessage = onMessage;
+    const captured: Captured = { onOpen: () => {}, onReplay: () => {}, onMessage: () => {} };
+    mockUseTerminalConnection.mockImplementation((({ onOpen, onReplay, onMessage }: Captured) => {
+      Object.assign(captured, { onOpen, onReplay, onMessage });
       return { wsRef: { current: ws }, state: "connected", attempt: 0, retry: vi.fn() };
     }) as never);
     return { ws, captured };
@@ -573,6 +564,55 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
     restore = stubDimensions(300, 400);
     resize();
     expect(mockFitAddonInstance.fit).toHaveBeenCalled();
+    restore();
+  });
+
+  it("fits a container whose new size it learns of only after it took another viewer's size", () => {
+    let restore = stubDimensions(200, 400);
+    const { captured } = connect();
+    render(<Terminal sessionId="sess-1" active />);
+    Object.assign(mockTerminalInstance, { cols: 120, rows: 40 });
+
+    // The container has its new size, but the observer has not reported it yet.
+    restore();
+    restore = stubDimensions(300, 400);
+    captured.onMessage({ type: "resize-applied", cols: 80, rows: 24 });
+    mockFitAddonInstance.fit.mockClear();
+    resize();
+
+    expect(mockFitAddonInstance.fit).toHaveBeenCalled();
+    restore();
+  });
+
+  it("sends with each resize how many sizes of other viewers this connection has seen", async () => {
+    const restore = stubDimensions();
+    let onOwnResize: (size: { cols: number; rows: number }) => void = () => {};
+    mockTerminalInstance.onResize.mockImplementation(((fn: typeof onOwnResize) => {
+      onOwnResize = fn;
+      return { dispose: vi.fn() };
+    }) as never);
+    const { ws, captured } = connect();
+    const { container, rerender } = render(<Terminal sessionId="sess-1" active={false} />);
+    const resizes = () => ws.send.mock.calls.map(([frame]) => JSON.parse(frame));
+    const size = { type: "resize", cols: 80, rows: 24 };
+    // None seen: the frame that a single viewer has always sent.
+    expect(resizes()).toEqual([size]);
+
+    captured.onMessage({ type: "resize-applied", cols: 120, rows: 40 });
+    captured.onMessage({ type: "resize-applied", cols: 100, rows: 30 });
+    ws.send.mockClear();
+    onOwnResize({ cols: 80, rows: 24 });
+    fireEvent.focusIn(container.firstChild?.firstChild as HTMLElement);
+    expect(resizes()).toEqual([
+      { ...size, resizesSeen: 2 },
+      { ...size, resizesSeen: 2 },
+    ]);
+
+    // A new connection starts at zero, as the server does.
+    captured.onOpen();
+    ws.send.mockClear();
+    rerender(<Terminal sessionId="sess-1" active />);
+    await vi.waitFor(() => expect(resizes()).toEqual([size]));
     restore();
   });
 

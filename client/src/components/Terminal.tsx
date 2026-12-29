@@ -145,9 +145,11 @@ export default function Terminal({
   // Set while the terminal takes the PTY's size, so term.onResize does not send
   // that size back to a PTY that already has it.
   const adoptingPtySizeRef = useRef(false);
-  // The size of the container when the terminal took the PTY's size, until the
-  // terminal fits the container again.
-  const adoptedInRef = useRef<{ width: number; height: number } | null>(null);
+  // Set while the terminal has the size of another viewer, until it fits its
+  // container again.
+  const adoptedRef = useRef(false);
+  // How many `resize-applied` frames this connection has received.
+  const resizesSeenRef = useRef(0);
 
   // Initialize xterm instance
   useEffect(() => {
@@ -240,7 +242,7 @@ export default function Terminal({
     const safeFit = () => {
       const el = containerRef.current;
       if (!el || !canFit(el)) return false;
-      adoptedInRef.current = null;
+      adoptedRef.current = false;
       fit.fit();
       return true;
     };
@@ -251,13 +253,16 @@ export default function Terminal({
     fitRef.current = fit;
     safeFitRef.current = safeFit;
 
+    let { offsetWidth: width, offsetHeight: height } = containerRef.current;
     const observer = new ResizeObserver(() => {
+      const el = containerRef.current;
+      if (!el) return;
+      const sameSize = el.offsetWidth === width && el.offsetHeight === height;
+      ({ offsetWidth: width, offsetHeight: height } = el);
       // The strips at the top change only the padding. A terminal that took the
       // size of another viewer keeps it then: a fit would take the PTY back, and
       // two viewers that both show the strip would do so in turn.
-      const el = containerRef.current;
-      const adoptedIn = adoptedInRef.current;
-      if (el && adoptedIn?.width === el.offsetWidth && adoptedIn.height === el.offsetHeight) return;
+      if (adoptedRef.current && sameSize) return;
       safeFit();
     });
     observer.observe(containerRef.current);
@@ -285,7 +290,7 @@ export default function Terminal({
       termRef.current = null;
       fitRef.current = null;
       safeFitRef.current = null;
-      adoptedInRef.current = null;
+      adoptedRef.current = false;
     };
   }, [sessionId]);
 
@@ -306,14 +311,17 @@ export default function Terminal({
     const { cols, rows } = size ?? {};
     if (!isCellCount(cols) || !isCellCount(rows)) return;
     if (term.cols === cols && term.rows === rows) return;
-    const el = containerRef.current;
-    adoptedInRef.current = el && { width: el.offsetWidth, height: el.offsetHeight };
+    adoptedRef.current = true;
     adoptingPtySizeRef.current = true;
     try {
       term.resize(cols, rows);
     } finally {
       adoptingPtySizeRef.current = false;
     }
+  }, []);
+
+  const onOpen = useCallback(() => {
+    resizesSeenRef.current = 0;
   }, []);
 
   // The failure is replayed, not just pushed live, so reattaching to an already
@@ -375,7 +383,9 @@ export default function Terminal({
         if (msg.launchFailure) setSocketFailure(msg.launchFailure);
         if (msg.unexpectedExit) setUnexpectedExit(msg.unexpectedExit);
       } else if (msg.type === "resize-applied") {
-        // Another viewer resized the shared PTY.
+        // Another viewer resized the shared PTY, or a resize sent from here
+        // crossed such a frame and the server repeats the size it applied.
+        resizesSeenRef.current += 1;
         adoptPtySize(msg);
       }
     },
@@ -384,9 +394,23 @@ export default function Terminal({
 
   const { wsRef, state, attempt, retry } = useTerminalConnection({
     sessionId,
+    onOpen,
     onReplay,
     onMessage,
   });
+
+  // The count of frames seen tells the server whether one is still on its way.
+  // This terminal takes the older size of that frame when it arrives, so the
+  // server then sends the size it applied once more.
+  const sendResize = useCallback(
+    (cols: number, rows: number) => {
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const resizesSeen = resizesSeenRef.current || undefined;
+      ws.send(JSON.stringify({ type: "resize", cols, rows, resizesSeen }));
+    },
+    [wsRef],
+  );
 
   // Send input and resize to server
   useEffect(() => {
@@ -404,17 +428,14 @@ export default function Terminal({
 
     const resizeDisposable = term.onResize(({ cols, rows }) => {
       if (adoptingPtySizeRef.current) return;
-      const ws = wsRef.current;
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "resize", cols, rows }));
-      }
+      sendResize(cols, rows);
     });
 
     return () => {
       inputDisposable.dispose();
       resizeDisposable.dispose();
     };
-  }, [sessionId, wsRef]);
+  }, [sessionId, wsRef, sendResize]);
 
   // Send initial resize when connected: only if container has real dimensions.
   // If not yet sized, the ResizeObserver will fit once layout settles and
@@ -422,15 +443,12 @@ export default function Terminal({
   useEffect(() => {
     if (state !== "connected") return;
     const fit = fitRef.current;
-    const ws = wsRef.current;
-    if (!fit || !ws) return;
+    if (!fit) return;
 
     if (!safeFitRef.current?.()) return;
     const dims = fit.proposeDimensions();
-    if (dims && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "resize", cols: dims.cols, rows: dims.rows }));
-    }
-  }, [state, wsRef]);
+    if (dims) sendResize(dims.cols, dims.rows);
+  }, [state, sendResize]);
 
   // A session can have several viewers (the Terminal tab open in two windows),
   // all sharing one PTY, and the server applies the last size any of
@@ -443,8 +461,8 @@ export default function Terminal({
     const ws = wsRef.current;
     if (!term || !ws || ws.readyState !== WebSocket.OPEN) return;
     if (!safeFitRef.current?.()) return;
-    ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
-  }, [wsRef]);
+    sendResize(term.cols, term.rows);
+  }, [wsRef, sendResize]);
 
   // Re-fit and re-send the size when the tab becomes active.
   useEffect(() => {

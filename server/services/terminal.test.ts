@@ -101,6 +101,19 @@ function createMockWs(overrides: Record<string, unknown> = {}) {
   } as any;
 }
 
+/** A viewer sends its size, with how many `resize-applied` frames it has seen. */
+function resize(
+  ws: ReturnType<typeof createMockWs>,
+  cols: number,
+  rows: number,
+  resizesSeen?: unknown,
+) {
+  ws._trigger("message", Buffer.from(JSON.stringify({ type: "resize", cols, rows, resizesSeen })));
+}
+
+const applied = (cols: number, rows: number) =>
+  JSON.stringify({ type: "resize-applied", cols, rows });
+
 beforeEach(() => {
   allowConsole("info", /^\{"event":"terminal\.socket-(attached|detached)"/);
   vi.resetModules();
@@ -698,24 +711,55 @@ describe("handleWebSocket", () => {
     handleWebSocket(session.id, second);
     first._sent.length = 0;
     second._sent.length = 0;
-    const resize = (ws: ReturnType<typeof createMockWs>, cols: number, rows: number) =>
-      ws._trigger("message", Buffer.from(JSON.stringify({ type: "resize", cols, rows })));
-    const applied = (cols: number, rows: number) =>
-      JSON.stringify({ type: "resize-applied", cols, rows });
 
     resize(first, 120, 40);
     expect(pty).toMatchObject({ cols: 120, rows: 40 });
-    resize(second, 80, 24);
+    resize(second, 80, 24, 1);
     expect(pty).toMatchObject({ cols: 80, rows: 24 });
 
     // The first viewer sends its unchanged size again when it is shown again or
     // takes focus, which brings the PTY back to it.
-    resize(first, 120, 40);
+    resize(first, 120, 40, 1);
     expect(pty).toMatchObject({ cols: 120, rows: 40 });
 
     expect(first._sent).toEqual([applied(80, 24)]);
     expect(second._sent).toEqual([applied(120, 40), applied(120, 40)]);
   });
+
+  it.each([
+    ["no count, so none seen", undefined],
+    ["a count that is not a number", "1"],
+  ])(
+    "repeats the applied size to a sender whose resize crossed another viewer's: %s",
+    async (_, resizesSeen) => {
+      const pty = createMockPty();
+      spawnMock.mockReturnValue(pty);
+      const { createSession, handleWebSocket } = await loadModule();
+
+      const session = createSession("project1", 1, "/workspace", "My Project");
+      const first = createMockWs();
+      const second = createMockWs();
+      handleWebSocket(session.id, first);
+      handleWebSocket(session.id, second);
+      first._sent.length = 0;
+      second._sent.length = 0;
+
+      // The second viewer sends its size before the frame of the first one's
+      // resize reaches it. It then takes 120x40, which the PTY no longer has.
+      resize(first, 120, 40);
+      resize(second, 80, 24, resizesSeen);
+      expect(first._sent).toEqual([applied(80, 24)]);
+      expect(second._sent).toEqual([applied(120, 40), applied(80, 24)]);
+
+      // The repeated frame counts too: a viewer that has not seen it is told again,
+      // and one that has seen each frame is not.
+      resize(second, 81, 24, 1);
+      expect(second._sent.slice(2)).toEqual([applied(81, 24)]);
+      resize(second, 82, 24, 3);
+      expect(second._sent).toHaveLength(3);
+      expect(pty).toMatchObject({ cols: 82, rows: 24 });
+    },
+  );
 
   it("#1661 carries the PTY's size on the replay, so a hidden viewer parses it at that size", async () => {
     const pty = createMockPty();
