@@ -60,6 +60,8 @@ const STEPS = {
   S003: { id: "S003", instruction: "Close the popped window", owners: OWNERS },
 } satisfies Record<string, JourneyStep>;
 
+const KEEPS_RUNNING = "Every session, component and agent of the bench keeps running";
+
 /** Take a step and check one expectation of it. What fails there is reported with its step. */
 async function observe<T>(
   step: JourneyStep,
@@ -280,16 +282,11 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
     },
   );
 
-  await observe(
-    S003,
-    "S003-O01",
-    "Every session, component and agent of the bench keeps running",
-    async () => {
-      await poppedWindow.evaluate((win) => win.close());
-      await expect.poll(countWindows).toBe(1);
-      await expectAllRunning();
-    },
-  );
+  await observe(S003, "S003-O01", KEEPS_RUNNING, async () => {
+    await poppedWindow.evaluate((win) => win.close());
+    await expect.poll(countWindows).toBe(1);
+    await expectAllRunning();
+  });
   await observe(
     S003,
     "S003-O02",
@@ -304,8 +301,8 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
       await expect(main.getByText("popped-output", { exact: true })).toBeVisible();
       // The shell still answers.
       await runCommand(main, "main");
-      // A stop that comes some time after the close shows here.
-      await expectAllRunning();
     },
   );
+  // A stop that comes some time after the close shows here.
+  await observe(S003, "S003-O01", KEEPS_RUNNING, expectAllRunning);
 });
