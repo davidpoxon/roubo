@@ -38,7 +38,17 @@ async function openTwoViews(small: Page) {
 
   const large = await small.context().newPage();
   await large.setViewportSize({ width: 1600, height: 1000 });
+  // The terminal drops a key that comes before its socket is open, which the first
+  // frame shows.
+  let open = false;
+  await large.routeWebSocket(/\/ws\/terminal\//, (socket) => {
+    socket.connectToServer().onMessage((frame) => {
+      socket.send(frame);
+      open = true;
+    });
+  });
   await openTerminalTab(large, BENCH);
+  await expect.poll(() => open).toBe(true);
   await large.getByRole("textbox", { name: "Terminal input" }).focus();
   return large;
 }

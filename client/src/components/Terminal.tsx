@@ -199,6 +199,11 @@ export default function Terminal({
   // still has to send its size.
   const announceDueRef = useRef(false);
   const announceSizeRef = useRef<() => void>(() => {});
+  // What the server knows of this terminal on this connection: the size it has of
+  // it, and whether the user cannot see it. It takes a new one for visible.
+  const toldSizeRef = useRef<PtySize | null>(null);
+  const toldHiddenRef = useRef(false);
+  const reportViewRef = useRef<(size?: PtySize) => void>(() => {});
 
   // Initialize xterm instance
   useEffect(() => {
@@ -368,9 +373,9 @@ export default function Terminal({
   // since the output is then drawn for that viewer's size. It fits its container
   // again, and sends that size, when its container changes size, it is shown
   // again, it takes focus, or the user clicks or types in it. Until then its
-  // container scrolls when it is too small. When the viewer in use closes, the
-  // server sends the size that a remaining viewer sent last.
-  const adoptPtySize = useCallback((size: Partial<PtySize> | undefined) => {
+  // container scrolls when it is too small. A moment after the viewer in use
+  // closed, the server sends the size of a remaining viewer, marked as `restored`.
+  const adoptPtySize = useCallback((size: Partial<PtySize> | undefined, restored = false) => {
     const term = termRef.current;
     if (!term) return;
     const { cols, rows } = size ?? {};
@@ -380,8 +385,9 @@ export default function Terminal({
     const sent = resizesSentRef.current;
     term.write("", () => {
       if (termRef.current !== term || resizesSentRef.current !== sent) return;
-      // The other viewer resized last, so an older claim of this one ends.
-      announceDueRef.current = false;
+      // The other viewer resized last, so an older claim of this one ends. A size
+      // that comes only because a viewer left is no claim of another one.
+      if (!restored) announceDueRef.current = false;
       if (term.cols === cols && term.rows === rows) return;
       // The size that the container fits is this terminal's own: the PTY got it
       // back because the viewer in use closed.
@@ -396,12 +402,20 @@ export default function Terminal({
       } finally {
         adoptingPtySizeRef.current = false;
       }
+      // Its container can have changed in a background page, where no observer
+      // runs. The server then still has the size from before.
+      const told = toldSizeRef.current;
+      if (!adopted && (told?.cols !== cols || told.rows !== rows)) {
+        reportViewRef.current({ cols, rows });
+      }
     });
   }, []);
 
   const onOpen = useCallback(() => {
     resizesSeenRef.current = 0;
     sizeUnsentRef.current = true;
+    toldSizeRef.current = null;
+    toldHiddenRef.current = false;
   }, []);
 
   // The failure is replayed, not just pushed live, so reattaching to an already
@@ -420,13 +434,15 @@ export default function Terminal({
       // connects. In a background page that would take the PTY from the viewer in
       // use, so there it does so only when no attached viewer has sent a size:
       // the PTY then still has the size it started with, or that of a viewer that
-      // left. A page that went to the background after it sent its size keeps it,
-      // because the replay is then older.
+      // left. A terminal that was hidden after it sent its size keeps it, because
+      // the replay is then older.
       const el = containerRef.current;
-      if (el && !canFit(el)) adoptPtySize(size);
-      else if (!pageVisible() && sizeUnsentRef.current) {
-        if (size?.sizedByView) adoptPtySize(size);
-        else if (size) announceSizeRef.current();
+      if (el && sizeUnsentRef.current) {
+        if (!canFit(el)) adoptPtySize(size);
+        else if (!pageVisible()) {
+          if (size?.sizedByView) adoptPtySize(size);
+          else if (size) announceSizeRef.current();
+        }
       }
       for (const line of lines) {
         term.write(line);
@@ -452,6 +468,7 @@ export default function Terminal({
       code?: number;
       cols?: number;
       rows?: number;
+      restored?: boolean;
       launchFailure?: AgentLaunchFailure;
       unexpectedExit?: SessionUnexpectedExit;
     }) => {
@@ -478,7 +495,7 @@ export default function Terminal({
         // here crossed such a frame and the server repeats the size it applied.
         resizesSeenRef.current += 1;
         redrawAskedAtRef.current = Date.now();
-        adoptPtySize(msg);
+        adoptPtySize(msg, msg.restored);
       }
     },
     [adoptPtySize],
@@ -501,11 +518,35 @@ export default function Terminal({
       resizesSentRef.current += 1;
       redrawAskedAtRef.current = Date.now();
       sizeUnsentRef.current = false;
+      toldSizeRef.current = { cols, rows };
       const resizesSeen = resizesSeenRef.current || undefined;
       ws.send(JSON.stringify({ type: "resize", cols, rows, resizesSeen }));
     },
     [wsRef],
   );
+
+  // Tells the server whether the user can see this terminal, when that changed, and
+  // the size that is its own when the server has another one. Neither resizes the
+  // PTY. When a viewer closes, the server prefers the size of a visible one.
+  const reportView = useCallback(
+    (size?: PtySize) => {
+      const el = containerRef.current;
+      const ws = wsRef.current;
+      if (!el || !ws || ws.readyState !== WebSocket.OPEN) return;
+      const hidden = !pageVisible() || !canFit(el);
+      if (hidden === toldHiddenRef.current && !size) return;
+      toldHiddenRef.current = hidden;
+      if (size) toldSizeRef.current = size;
+      ws.send(JSON.stringify({ type: "view", hidden, ...size }));
+    },
+    [wsRef],
+  );
+  useEffect(() => {
+    reportViewRef.current = reportView;
+  }, [reportView]);
+  useEffect(() => {
+    if (state === "connected") reportView();
+  }, [state, reportView]);
 
   // Send input and resize to server
   useEffect(() => {
@@ -588,6 +629,7 @@ export default function Terminal({
     let shown = canFit(el);
     const observer = new ResizeObserver(() => {
       const nowShown = canFit(el);
+      reportView();
       // The observer that fits the terminal was made first, so it has run.
       if (nowShown && (!shown || sizeUnsentRef.current)) announceSize();
       shown = nowShown;
@@ -596,6 +638,7 @@ export default function Terminal({
 
     // The listener that fits the terminal was added first, so it has run.
     const onVisibilityChange = () => {
+      reportView();
       if (pageVisible() && sizeUnsentRef.current) announceSize();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -665,7 +708,7 @@ export default function Terminal({
       key?.dispose();
       selection?.dispose();
     };
-  }, [sessionId, announceSize]);
+  }, [sessionId, announceSize, reportView]);
 
   const showBanner = state === "reconnecting" || state === "ended";
   // Both strips are absolutely positioned at the top of the pane, so the

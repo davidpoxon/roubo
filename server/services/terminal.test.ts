@@ -113,8 +113,23 @@ function resize(
   ws._trigger("message", Buffer.from(JSON.stringify({ type: "resize", cols, rows, resizesSeen })));
 }
 
+/** A viewer says whether the user can see it, and the size that it took as its own. */
+function view(
+  ws: ReturnType<typeof createMockWs>,
+  state: { hidden: boolean; cols?: number; rows?: number },
+) {
+  ws._trigger("message", Buffer.from(JSON.stringify({ type: "view", ...state })));
+}
+
 const applied = (cols: number, rows: number) =>
   JSON.stringify({ type: "resize-applied", cols, rows });
+
+/** The frame of a size that the PTY gets because a viewer left. */
+const restored = (cols: number, rows: number) =>
+  JSON.stringify({ type: "resize-applied", cols, rows, restored: true });
+
+// How long the PTY keeps the size of a viewer that left.
+const RESTORE_DELAY = 2_000;
 
 beforeEach(() => {
   allowConsole("info", /^\{"event":"terminal\.socket-(attached|detached)"/);
@@ -783,8 +798,9 @@ describe("handleWebSocket", () => {
     for (const ws of [first, second, third, hidden]) ws._sent.length = 0;
 
     third._trigger("close");
+    vi.advanceTimersByTime(RESTORE_DELAY);
     expect(pty).toMatchObject({ cols: 120, rows: 40 });
-    for (const ws of [first, second, hidden]) expect(ws._sent).toEqual([applied(120, 40)]);
+    for (const ws of [first, second, hidden]) expect(ws._sent).toEqual([restored(120, 40)]);
     expect(third._sent).toEqual([]);
 
     // The frame counts as one that the viewer has seen.
@@ -793,8 +809,100 @@ describe("handleWebSocket", () => {
 
     // The PTY has the size of the first viewer, so nothing changes for it.
     second._trigger("close");
+    vi.advanceTimersByTime(RESTORE_DELAY);
     expect(first._sent).toHaveLength(1);
     expect(pty.resize).toHaveBeenCalledTimes(6);
+  });
+
+  describe("the size of the PTY after a viewer left", () => {
+    /** Viewers of one session that each sent a size, in this order. */
+    async function sizedViewers(...sizes: Array<[cols: number, rows: number]>) {
+      const pty = createMockPty();
+      spawnMock.mockReturnValue(pty);
+      const { createSession, handleWebSocket } = await loadModule();
+      const session = createSession("project1", 1, "/workspace", "My Project");
+      const attach = () => {
+        const ws = createMockWs();
+        handleWebSocket(session.id, ws);
+        return ws;
+      };
+      const viewers = sizes.map(attach);
+      sizes.forEach(([cols, rows], i) => resize(viewers[i], cols, rows, i));
+      pty.resize.mockClear();
+      const leave = (ws: ReturnType<typeof createMockWs>) => {
+        ws._trigger("close");
+        vi.advanceTimersByTime(RESTORE_DELAY);
+      };
+      return { pty, viewers, attach, leave };
+    }
+
+    it("stays when a remaining viewer has it, also when another one sent its size later", async () => {
+      const { pty, viewers, leave } = await sizedViewers([120, 40], [80, 24], [120, 40], [90, 20]);
+      const [a, c, b, d] = viewers;
+      resize(b, 120, 40, 4);
+      pty.resize.mockClear();
+
+      leave(b);
+      expect(pty.resize).not.toHaveBeenCalled();
+
+      // The viewer that has the size now counts as the last one that sent its size.
+      resize(c, 80, 24, 9);
+      leave(c);
+      expect(pty).toMatchObject({ cols: 120, rows: 40 });
+      expect(a._sent.at(-1)).toBe(restored(120, 40));
+      expect(d._sent.at(-1)).toBe(restored(120, 40));
+    });
+
+    it("comes from a viewer that the user can see, before a hidden one that sent its size later", async () => {
+      const { pty, viewers, leave } = await sizedViewers([120, 40], [80, 24], [100, 30]);
+      const [, c, b] = viewers;
+      view(c, { hidden: true });
+
+      leave(b);
+      expect(pty).toMatchObject({ cols: 120, rows: 40 });
+    });
+
+    it("comes from a hidden viewer when the user can see none, and from one that is shown again", async () => {
+      const { pty, viewers, leave } = await sizedViewers([120, 40], [80, 24], [90, 20], [100, 30]);
+      const [a, c, d, b] = viewers;
+      for (const ws of [a, c, d]) view(ws, { hidden: true });
+
+      leave(b);
+      expect(pty).toMatchObject({ cols: 90, rows: 20 });
+      view(c, { hidden: false });
+      leave(d);
+      expect(pty).toMatchObject({ cols: 80, rows: 24 });
+    });
+
+    it("is the one that a viewer took as its own, and not the older one that it sent", async () => {
+      const { pty, viewers, leave } = await sizedViewers([80, 24], [120, 40]);
+      const [a, b] = viewers;
+      view(a, { hidden: true, cols: 120, rows: 40 });
+      expect(pty.resize).not.toHaveBeenCalled();
+
+      leave(b);
+      expect(pty.resize).not.toHaveBeenCalled();
+    });
+
+    it("does not change when the page of the viewer in use reloads", async () => {
+      const { pty, viewers, attach } = await sizedViewers([80, 24], [120, 40]);
+      const [a, b] = viewers;
+      a._sent.length = 0;
+      b._trigger("close");
+      vi.advanceTimersByTime(RESTORE_DELAY - 1);
+      expect(pty.resize).not.toHaveBeenCalled();
+
+      const reloaded = attach();
+      resize(reloaded, 120, 40);
+      expect(a._sent).toEqual([applied(120, 40)]);
+
+      // A second reload has the whole time again.
+      reloaded._trigger("close");
+      vi.advanceTimersByTime(RESTORE_DELAY - 1);
+      expect(pty.resize.mock.calls).toEqual([[120, 40]]);
+      vi.advanceTimersByTime(1);
+      expect(pty).toMatchObject({ cols: 80, rows: 24 });
+    });
   });
 
   it("survives a PTY that has ended when the viewer in use detaches", async () => {
@@ -817,12 +925,14 @@ describe("handleWebSocket", () => {
     pty.resize.mockReset().mockImplementation(() => {
       throw new Error("ioctl(2) failed, EBADF");
     });
-    expect(() => third._trigger("close")).not.toThrow();
+    third._trigger("close");
+    expect(() => vi.advanceTimersByTime(RESTORE_DELAY)).not.toThrow();
     expect(pty.resize).toHaveBeenCalledExactlyOnceWith(100, 30);
     expect(first._sent).toEqual([]);
 
     pty._emit("exit", { exitCode: 0 });
     second._trigger("close");
+    vi.advanceTimersByTime(RESTORE_DELAY);
     expect(pty.resize).toHaveBeenCalledOnce();
   });
 
@@ -1556,7 +1666,13 @@ describe("the redraw that a resize or a focus report causes", () => {
   }
 
   it.each<[string, (views: { wide: Ws; narrow: Ws }) => void]>([
-    ["the view in use closes and leaves a wider one", ({ narrow }) => narrow._trigger("close")],
+    [
+      "the view in use closes and leaves a wider one",
+      ({ narrow }) => {
+        narrow._trigger("close");
+        vi.advanceTimersByTime(RESTORE_DELAY);
+      },
+    ],
     ["a view sends another size", ({ wide }) => resize(wide, 121, 40)],
     ["the terminal gains focus", ({ wide }) => input(wide, "\x1b[I")],
     ["the terminal loses focus", ({ wide }) => input(wide, "\x1b[O")],
@@ -1578,6 +1694,7 @@ describe("the redraw that a resize or a focus report causes", () => {
     const { pty, wide, narrow, sessionId, dropped } = await waitingSession();
 
     narrow._trigger("close");
+    vi.advanceTimersByTime(RESTORE_DELAY);
     pty._emit("data", "the screen drawn again");
     input(wide, "y");
     expect(mockDismissBySession).toHaveBeenCalledExactlyOnceWith(expect.anything(), sessionId);
