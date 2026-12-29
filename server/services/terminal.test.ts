@@ -1641,7 +1641,7 @@ describe("terminal-waiting quiescence detection", () => {
   });
 });
 
-describe("the redraw that a resize or a focus report causes", () => {
+describe("the redraw that a resize or a look causes", () => {
   type Ws = ReturnType<typeof createMockWs>;
 
   const input = (ws: Ws, data: string) =>
@@ -1680,6 +1680,7 @@ describe("the redraw that a resize or a focus report causes", () => {
     ["a view sends another size", ({ wide }) => resize(wide, 121, 40)],
     ["the terminal gains focus", ({ wide }) => input(wide, "\x1b[I")],
     ["the terminal loses focus", ({ wide }) => input(wide, "\x1b[O")],
+    ["the user scrolls with the wheel", ({ wide }) => input(wide, "\x1b[<65;10;5M")],
   ])("keeps the waiting notification when %s, until output goes on", async (_, look) => {
     const { pty, wide, narrow, dropped } = await waitingSession();
 

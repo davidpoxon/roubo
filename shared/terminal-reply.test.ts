@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { isFocusReport, isTerminalReply } from "./terminal-reply.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTerminalDataReader } from "./terminal-reply.js";
 
-describe("isTerminalReply", () => {
+const FOCUS = "\x1b[I";
+const PRESS = "\x1b[<0;10;5M";
+
+describe("createTerminalDataReader", () => {
   it.each([
-    ["focus gained", "\x1b[I"],
-    ["focus lost", "\x1b[O"],
     ["primary device attributes", "\x1b[?1;2c"],
     ["secondary device attributes", "\x1b[>0;276;0c"],
     ["the device status", "\x1b[0n"],
@@ -16,8 +17,21 @@ describe("isTerminalReply", () => {
     ["a palette colour", "\x1b]4;12;rgb:0000/7f7f/ffff\x1b\\"],
     ["a setting", "\x1bP1$r1;24r\x1b\\"],
     ["a setting that it does not know", "\x1bP0$r\x1b\\"],
-  ])("knows the report of %s", (_, data) => {
-    expect(isTerminalReply(data)).toBe(true);
+  ])("takes the answer to a query for %s as a reply", (_, data) => {
+    expect(createTerminalDataReader()(data)).toBe("reply");
+  });
+
+  it.each([
+    ["the focus gained", FOCUS],
+    ["the focus lost", "\x1b[O"],
+    ["a move with no button", "\x1b[<35;10;5M"],
+    ["a move with no button and Shift", "\x1b[<39;10;5M"],
+    ["a move with a button", "\x1b[<32;10;5M"],
+    ["a scroll up", "\x1b[<64;10;5M"],
+    ["a scroll down with Ctrl", "\x1b[<81;10;5M"],
+    ["a button that goes up", "\x1b[<0;10;5m"],
+  ])("takes %s as a look", (_, data) => {
+    expect(createTerminalDataReader()(data)).toBe("look");
   });
 
   it.each([
@@ -29,18 +43,37 @@ describe("isTerminalReply", () => {
     ["Shift+Tab", "\x1b[Z"],
     ["F3", "\x1bOR"],
     ["Alt+I", "\x1bI"],
-    ["a click", "\x1b[<0;10;5M"],
+    ["a click", PRESS],
+    ["a click of the right button with Ctrl", "\x1b[<18;10;5M"],
     ["a bracketed paste", "\x1b[200~y\x1b[201~"],
     ["a paste that holds a report", "see \x1b[I"],
     ["a report with text after it", "\x1b[Iy"],
   ])("takes %s as input", (_, data) => {
-    expect(isTerminalReply(data)).toBe(false);
+    expect(createTerminalDataReader()(data)).toBe("input");
   });
-});
 
-describe("isFocusReport", () => {
-  it("knows a focus report from each other reply and from input", () => {
-    const chunks = ["\x1b[I", "\x1b[O", "\x1b[0n", "\x1b[1;1R", "I", "\x1bOA", "\x1b[Iy"];
-    expect(chunks.filter(isFocusReport)).toEqual(["\x1b[I", "\x1b[O"]);
+  describe("a click after a focus report", () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it("is a look when it gave the focus, and the next click is input", () => {
+      const read = createTerminalDataReader();
+      expect([FOCUS, PRESS, "\x1b[<0;10;5m", PRESS].map(read)).toEqual([
+        "look",
+        "look",
+        "look",
+        "input",
+      ]);
+    });
+
+    it.each([
+      [249, "look"],
+      [250, "input"],
+    ])("comes %i ms after the report and is %s", (delay, kind) => {
+      const read = createTerminalDataReader();
+      read(FOCUS);
+      vi.advanceTimersByTime(delay);
+      expect(read(PRESS)).toBe(kind);
+    });
   });
 });

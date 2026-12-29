@@ -15,7 +15,7 @@ import type {
   AgentPosture,
   WaitingDetectionSpec,
 } from "@roubo/shared/agent-launch-descriptor-schema";
-import { REDRAW_WINDOW_MS, isFocusReport, isTerminalReply } from "@roubo/shared";
+import { REDRAW_WINDOW_MS, createTerminalDataReader, type TerminalDataKind } from "@roubo/shared";
 import { AgentPostureSchema } from "@roubo/shared/agent-launch-descriptor-schema";
 import { atomicWrite, getRouboDir } from "./state.js";
 import { AgentCommandNotFoundError, getLoginShell, resolveAgentCommand } from "./env.js";
@@ -150,6 +150,9 @@ interface Viewer {
   // Whether the user cannot see the viewer: it is in a hidden panel or tab, or its
   // page is in the background. A viewer says so itself, and is visible until then.
   hidden: boolean;
+  // Tells the input of the user from what the terminal of the viewer sends for a
+  // look or a query. It gets each `input` message of the socket, in order.
+  readData: (data: string) => TerminalDataKind;
 }
 
 interface PtySize {
@@ -171,12 +174,12 @@ interface InternalSession {
   restoreSizeTimer: ReturnType<typeof setTimeout> | null;
   buffer: CircularBuffer<string>;
   // How many chunks were written into the PTY as input: what a viewer typed
-  // through its socket and what core wrote with writeToSession, without the
-  // reports that its terminal sends by itself (isTerminalReply). Only the count
-  // is kept, never the input itself, because typed input can hold a secret that
-  // the terminal never echoed. A test can read it to show that no input was
-  // typed into a session (SB-FR-022). It is kept in memory only, so a session
-  // restored after a restart has null: its input count is not known.
+  // through its socket and what core wrote with writeToSession, without what its
+  // terminal sends for a look or a query (TerminalDataKind). Only the count is
+  // kept, never the input itself, because typed input can hold a secret that the
+  // terminal never echoed. A test can read it to show that no input was typed into
+  // a session (SB-FR-022). It is kept in memory only, so a session restored after a
+  // restart has null: its input count is not known.
   inputCount: number | null;
   exitCode: number | null;
   quiescenceTimer: ReturnType<typeof setTimeout> | null;
@@ -186,8 +189,9 @@ interface InternalSession {
   // drops a notification, so the next idle window can notify again.
   lastOutputAt: number | null;
   lastNotifiedAt: number | null;
-  // When the program last got a new size or a focus report. It answers either one
-  // with a redraw, and that output does not end a wait (isRedraw).
+  // When the program last got a new size or a report of a look, such as a focus
+  // report or a scroll of the mouse. It can answer each one with a redraw, and that
+  // output does not end a wait (isRedraw).
   redrawAskedAt: number | null;
   // Notification wiring resolved once at launch from the agent's declared
   // capabilities (AP-FR-013). Core reads these instead of sniffing the command
@@ -359,9 +363,9 @@ function cancelBufferFlush(id: string): void {
   }
 }
 
-// Whether output that arrives now is the redraw that a new size or a focus report
-// caused. It says nothing about the wait of the session: a look at a terminal must
-// not end it. That matters most for a quiet host (isQuietHost), whose dropped
+// Whether output that arrives now is the redraw that a new size or a report of a
+// look caused. It says nothing about the wait of the session: a look at a terminal
+// must not end it. That matters most for a quiet host (isQuietHost), whose dropped
 // permission request nothing raises again.
 function isRedraw({ redrawAskedAt }: InternalSession): boolean {
   return redrawAskedAt !== null && Date.now() - redrawAskedAt < REDRAW_WINDOW_MS;
@@ -1326,8 +1330,9 @@ export function getSession(sessionId: string): TerminalSession | undefined {
 
 /**
  * How many input chunks were written into a session's PTY: what a viewer
- * typed through its socket and what core wrote with writeToSession. A report that
- * a terminal sends by itself does not count. The input itself is never kept.
+ * typed through its socket and what core wrote with writeToSession. What a
+ * terminal sends for a look or a query does not count (TerminalDataKind). The input
+ * itself is never kept.
  * Undefined when no such session exists, or when the count is not known because
  * the session was restored after a restart: the count is kept in memory only.
  */
@@ -1628,7 +1633,13 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
   // session's pending quiescence check goes on: it belongs to the session, and a
   // viewer that comes or goes does not cancel it. Only output that follows, such
   // as a repaint after a resize, starts it again.
-  const viewer: Viewer = { pingTimer: null, pongDeadline: null, resizesSent: 0, hidden: false };
+  const viewer: Viewer = {
+    pingTimer: null,
+    pongDeadline: null,
+    resizesSent: 0,
+    hidden: false,
+    readData: createTerminalDataReader(),
+  };
 
   // Send buffered output replay
   ws.send(
@@ -1722,10 +1733,12 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
     try {
       const msg = JSON.parse(rawData.toString());
       if (msg.type === "input" && typeof msg.data === "string") {
-        // A report of the terminal itself, such as that it gained focus, goes to
-        // the process only: nobody typed it, so it is no answer and no input.
-        if (isTerminalReply(msg.data)) {
-          if (isFocusReport(msg.data)) internal.redrawAskedAt = Date.now();
+        // A report of a look, such as that the terminal gained focus or that the
+        // mouse moved over it, and a reply to a query go to the process only:
+        // they are no answer of the user and no input.
+        const kind = viewer.readData(msg.data);
+        if (kind !== "input") {
+          if (kind === "look") internal.redrawAskedAt = Date.now();
           internal.pty?.write(msg.data);
           return;
         }
