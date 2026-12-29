@@ -35,7 +35,7 @@ interface Window {
     /**
      * `route` is the page of this bench, with a query or a hash, and is that page when it
      * is left out. A window that is open already keeps its page, whatever the route. The
-     * promise rejects for an id or a route that is not allowed.
+     * promise rejects for an id or a route that is not allowed, and while Roubo quits.
      */
     openBenchWindow: (
       projectId: string,
@@ -47,7 +47,10 @@ interface Window {
       benchId: number,
       sessionId: string,
     ) => Promise<RouboWindowOpened>;
-    /** Close the window of `key`, or the window of this page. */
+    /**
+     * Close the window of `key`, or the window of this page. The last window stays open,
+     * because Roubo quits without one.
+     */
     closeWindow: (key?: RouboWindowKey) => Promise<void>;
     /** Bring the window that has the session to the front, and tell its page. */
     focusSession: (projectId: string, benchId: number, sessionId: string) => Promise<void>;
