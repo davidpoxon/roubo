@@ -47,9 +47,11 @@ if (app.isPackaged) {
   updateElectronApp({ repo: "davidpoxon/roubo", updateInterval: "1 hour", notifyUser: true });
 }
 
+const isDevelopmentRun = process.env.ROUBO_DEV === "1";
+
 // A development run keeps its own folder, so it shares no layout, no storage and no
 // single-instance lock with an installed Roubo. Do this before the lock is asked for.
-if (process.env.ROUBO_DEV === "1") {
+if (isDevelopmentRun) {
   app.setPath("userData", `${app.getPath("userData")}-dev`);
 }
 
@@ -309,7 +311,8 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
 
-  app.setAsDefaultProtocolClient("roubo");
+  // A development run can be open beside an installed Roubo, whose links it must not take.
+  if (!isDevelopmentRun) app.setAsDefaultProtocolClient("roubo");
 
   // Linux: a link that starts the app is an argument of the process. macOS sends
   // `open-url` instead.
