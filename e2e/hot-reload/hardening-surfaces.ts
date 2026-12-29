@@ -81,7 +81,7 @@ export const SURFACES: readonly Surface[] = [
   {
     name: "project-config",
     // A new command, so that a bench that runs is out of date and still runs.
-    save: (n, configFile) => fs.writeFileSync(configFile, configYaml(PROJECT_ID, 300 + n, 39_100)),
+    save: (n, configFile) => fs.writeFileSync(configFile, configYaml(PROJECT_ID, 300 + n, 29_100)),
     notice: () => `Project ${PROJECT_ID}: roubo.yaml applied.`,
   },
   {
@@ -233,7 +233,7 @@ export async function setUpProject(
     ],
   });
   const configFile = path.join(repoPath, ".roubo", "roubo.yaml");
-  fs.writeFileSync(configFile, configYaml(PROJECT_ID, 300, 39_100));
+  fs.writeFileSync(configFile, configYaml(PROJECT_ID, 300, 29_100));
   await untilTrue("the project has its 'web' component", async () => {
     const res = await request.get(`/api/projects/${PROJECT_ID}/config`);
     const { config } = (await res.json()) as { config?: { components?: object } };
@@ -243,7 +243,7 @@ export async function setUpProject(
   fs.mkdirSync(path.join(ADDED_REPO, ".roubo"), { recursive: true });
   fs.writeFileSync(
     path.join(ADDED_REPO, ".roubo", "roubo.yaml"),
-    configYaml(ADDED_PROJECT, 300, 39_800),
+    configYaml(ADDED_PROJECT, 300, 29_800),
   );
   return configFile;
 }

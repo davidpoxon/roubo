@@ -16,7 +16,7 @@ components:
       command: "echo noop"
 ports:
   app:
-    base: 39700
+    base: 29700
 benches:
   max: 1
 integration:

@@ -47,7 +47,7 @@ const NEW_VERSION = "1.1.0";
 const NOTICE_TEXT = `Plugin ${PLUGIN_ID} updated to ${NEW_VERSION}. 1 bench kept its components.`;
 // A range of its own: the other worker can hold the default range of a fixture
 // project, and this component listens on its port.
-const PORT_BASE = 39400;
+const PORT_BASE = 29400;
 
 // The slices that block this journey, named by title: they are filed in a tracker
 // this public repository does not link to (see step-runner.ts).

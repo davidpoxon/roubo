@@ -181,8 +181,10 @@ function cleanupFixtureProject(entry: FixtureProjectEntry): void {
 }
 
 // Default port base for a fixture project. High enough to keep collisions with
-// a developer's pre-existing dev projects unlikely.
-const FIXTURE_DEFAULT_PORT_BASE = 39100;
+// a developer's pre-existing dev projects unlikely, and below 32768: from there
+// Linux gives ports to outgoing connections, so a fixed port can be in use. The
+// port bases that the e2e fixtures and specs name follow the same limit.
+const FIXTURE_DEFAULT_PORT_BASE = 29100;
 
 // AP-TC-026 (#1101): one `roubo.yaml tools:` entry of type `agent`, as a fixture
 // spec declares it. Mirrors the `agent` arm of the strict ToolConfigSchema minus

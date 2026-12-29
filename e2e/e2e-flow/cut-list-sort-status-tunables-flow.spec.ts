@@ -295,7 +295,7 @@ test("TC-062: per-project sort and status tunables persist and are plugin-scoped
     plugin: "jira-self-hosted",
     // Distinct port base so Project B's fixture roubo.yaml does not overlap
     // Project A's port range (the allocator rejects overlapping ranges).
-    portBase: 39200,
+    portBase: 29200,
     integrationConfig: { instance: INSTANCE },
   });
 
