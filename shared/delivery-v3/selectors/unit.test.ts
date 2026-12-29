@@ -177,6 +177,16 @@ describe("selectUnitRounds", () => {
 describe("eventText", () => {
   it("gives a sentence for each event of the timeline", () => {
     expect(eventText(owedEvent(1, "WU-005", 2), 3)).toBe("Owes rework · coder, round 2 of 3");
+    // It does not say who decides: the operator, or the judge in auto mode.
+    const decide = { kind: "decide", by: "operator", round: 0, limit: 3 } as const;
+    const raised: DeliveryV3Event = {
+      ...HEAD,
+      seq: 2,
+      kind: "owed.changed",
+      subject: "WU-005",
+      data: { owed: decide },
+    };
+    expect(eventText(raised, 3)).toBe("Owes decide");
     expect(eventText(returned(2, "WU-005", "failed"), 3)).toBe("The coder failed");
     expect(
       eventText(

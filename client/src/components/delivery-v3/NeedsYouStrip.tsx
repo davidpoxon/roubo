@@ -7,6 +7,7 @@ import {
   lastControlOf,
 } from "@roubo/shared/delivery-v3/selectors/lifecycle";
 import { selectDecisionCards } from "@roubo/shared/delivery-v3/selectors/decisions";
+import { selectHost } from "@roubo/shared/delivery-v3/selectors/host";
 import {
   NOTHING_NEEDS_YOU,
   answersSentText,
@@ -300,7 +301,11 @@ function ItemAction({
   switch (item.kind) {
     case "permission":
     case "login":
-      return onOpenTerminal === undefined ? null : (
+      // A permission request always comes from a session of Roubo. The login can
+      // be that of a host outside it, and then there is no terminal to open.
+      return onOpenTerminal === undefined ||
+        (item.kind === "login" &&
+          !selectHost(view.record, view.session, view.now).offersTerminal) ? null : (
         <Button
           variant={variant}
           size={size}

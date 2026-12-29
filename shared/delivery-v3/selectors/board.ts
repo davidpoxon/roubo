@@ -27,7 +27,8 @@
 //             selectMergeHeld in ./host).
 //   Trunk     One trunk for the board: each merged unit of the record, in
 //             record order.
-//   Live      A layer is live while an agent runs for its unit.
+//   Live      A layer is live while an agent works on its unit, not while
+//             that agent waits (see ./unattended).
 
 import { DEFAULT_FORGE_ORIGIN } from "../../project-repo";
 import {

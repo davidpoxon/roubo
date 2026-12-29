@@ -217,8 +217,9 @@ export function judgeHasIt(
 
 /** Whether the delivery needs the operator for a decision, by the record or by its status and its gate. */
 export function waitsForOperator(record: DecisionFacts, decision: DeliveryV3Decision): boolean {
+  if (decision.status === "raised") return !waitsForJudge(decision);
   if (decision.waits_for !== undefined) return decision.waits_for === "operator";
-  return decision.status === "raised" || holdsItsGate(record, decision);
+  return holdsItsGate(record, decision);
 }
 
 function optionsOf(decision: DeliveryV3Decision): string[] {

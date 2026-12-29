@@ -66,6 +66,13 @@ describe("a decision that the judge answers", () => {
     expect(at(items, 0).decisions.map((card) => card.id)).toEqual(["D-2"]);
   });
 
+  it("shows a raised one that the record gives to nobody as one for the operator", () => {
+    const cards = selectDecisionCards(
+      autoRecord({ decisions: [v3Decision({ id: "D-3", waits_for: null })] }),
+    );
+    expect(cards.waiting.map((card) => card.id)).toEqual(["D-3"]);
+  });
+
   it("is on the decisions screen with a mark of its own, and the operator can still answer it", () => {
     const cards = selectDecisionCards(autoRecord({ decisions: [judged, given] }));
     expect(cards.waiting.map((card) => card.id)).toEqual(["D-2"]);
@@ -158,6 +165,11 @@ describe("an agent that waits", () => {
     expect(places.used.map((place) => place.does)).toEqual([
       "Waits for the end of a usage limit. Tries again at 10:10 UTC.",
     ]);
+    const stopped = selectAgentPlaces(
+      autoRecord({ agents: [agent("WU-005", pause("limit"))] }),
+      "2026-12-15T12:00:00.000Z",
+    );
+    expect(stopped.used.map((place) => place.does)).toEqual(["Waits for the end of a usage limit"]);
   });
 
   it("needs the operator for a login only, while the kernel runs", () => {
@@ -172,7 +184,7 @@ describe("an agent that waits", () => {
       [
         "The login of the agents expired",
         [
-          "2 agents wait for you to log in again. Log in again in the terminal, and the work goes on by itself. Tries again at 10:10 UTC.",
+          "2 agents wait for you to log in again. Log in again where the host session runs, and the work goes on by itself. Tries again at 10:10 UTC.",
         ],
       ],
     ]);

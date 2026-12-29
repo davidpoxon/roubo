@@ -73,9 +73,14 @@ const ROLE_DOES: Readonly<Record<string, string>> = {
   judge: "Answers a decision",
 };
 
-function doesText(record: DeliveryV3Record, agent: Agent): string {
+function doesText(record: DeliveryV3Record, agent: Agent, now: string): string {
   const pause = pauseOf(agent);
-  if (pause !== null) return `${pauseText(pause)}. ${pauseUntilText(pause)}.`;
+  if (pause !== null) {
+    // Only a host that runs tries again.
+    return hostStopped(record, now)
+      ? pauseText(pause)
+      : `${pauseText(pause)}. ${pauseUntilText(pause)}.`;
+  }
   const role = agent.role ?? "";
   if (Object.hasOwn(ROLE_DOES, role)) return ROLE_DOES[role] ?? "";
   const layers = record.stacks.flatMap((stack) => stack.layers);
@@ -86,7 +91,12 @@ function doesText(record: DeliveryV3Record, agent: Agent): string {
   return round === null ? text : `${text}, ${round}`;
 }
 
-function placeOf(record: DeliveryV3Record, agent: Agent, gates: ReadonlySet<string>): AgentPlace {
+function placeOf(
+  record: DeliveryV3Record,
+  agent: Agent,
+  gates: ReadonlySet<string>,
+  now: string,
+): AgentPlace {
   const unit = record.plan.units.find((one) => one.id === agent.unit);
   // The plan gives the setting of the role of the unit. Another role that works
   // on the unit, such as a helper, has the setting of its role.
@@ -100,7 +110,7 @@ function placeOf(record: DeliveryV3Record, agent: Agent, gates: ReadonlySet<stri
     gate: agent.unit !== null && gates.has(agent.unit),
     role: agent.role ?? "agent",
     setting: parts.length === 0 ? null : parts.join(", "),
-    does: doesText(record, agent),
+    does: doesText(record, agent, now),
     since: agent.since,
   };
 }
@@ -171,7 +181,7 @@ export function selectAgentPlaces(record: DeliveryV3Record, now: string): AgentP
   const gates = gateUnitsOf(record);
   const used = record.host.agents
     .filter((agent) => agent.kind === "running")
-    .map((agent) => placeOf(record, agent, gates));
+    .map((agent) => placeOf(record, agent, gates, now));
   const limit = record.plan.parallel_limit;
   const free = Math.max(0, limit - used.length);
   return {

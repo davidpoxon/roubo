@@ -248,6 +248,8 @@ export function eventText(event: DeliveryV3Event, roundLimit: number): string {
     case "layer.state":
       return `Layer ${event.data.layer.state} in ${event.data.stack}, checks ${event.data.layer.checks}`;
     case "owed.changed":
+      // The event does not say who has the decision: the operator, or the judge.
+      if (event.data.owed?.kind === "decide") return "Owes decide";
       return sentence(owedText(event.data.owed, roundLimit) ?? "owes nothing");
     case "gate.status":
       return `Gate ${event.data.status}: ${event.data.passed} passed, ${event.data.failed} failed`;

@@ -28,8 +28,8 @@
 // The log is in memory and keeps a bounded number of events, so it may not
 // hold each event above the last view: the server started since, or an older
 // event left the log. The digest then reports `complete: false`, and adds from
-// the record each thing that waits for the operator: a raised decision, and a
-// layer that the operator owes. What else changed cannot be told from the
+// the record each thing that waits for the operator: a raised decision that the
+// judge does not answer, and a layer that the operator owes. What else changed cannot be told from the
 // record, so the view says so and does not mark the delivery seen on its own.
 //
 // The record can also be ahead of the log while its events are on their way.

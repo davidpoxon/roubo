@@ -1169,3 +1169,29 @@ describe("a visual case", () => {
     expect(screen.queryByRole("group", { name: "Images of TC-013" })).toBeNull();
   });
 });
+
+describe("a decision that the judge answers", () => {
+  it("is on the decisions screen with its own mark and counts as none that waits, with the primary on the one of the operator", () => {
+    const judged = v3Decision({ id: "D-1", waits_for: "judge" });
+    const given = v3Decision({ id: "D-2", waits_for: "operator" });
+    const show = (decisions: DeliveryV3Decision[]) => (
+      <V3DecisionsView
+        view={v3View(deliveryV3Record({ decisions }))}
+        projectId="demo"
+        benchId={4}
+        onBack={() => {}}
+      />
+    );
+    const { rerender } = renderWithProviders(show([judged, given]));
+    const count = () => screen.getByTestId("v3-decisions-count");
+    expect(count()).toHaveTextContent("Decisions that wait for you: 1");
+    const items = () => screen.getAllByRole("listitem").filter((one) => one.dataset.opened);
+    expect(items().map((one) => one.dataset.opened)).toEqual(["true", "false"]);
+    expect(items()[1]).toHaveTextContent("the judge decides");
+
+    rerender(show([judged]));
+    expect(count()).toHaveTextContent("Decisions that wait for you: 0");
+    expect(items()).toHaveLength(1);
+    expect(items()[0]).toHaveTextContent("the judge decides");
+  });
+});

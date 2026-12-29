@@ -214,12 +214,21 @@ describe("the actions of the stopped host and of the permission request", () => 
       paused: { kind: "login" as const, text: "Log in", since: NOW, until: NOW },
     };
     const pressed: string[] = [];
-    render(
+    const strip = (session: DeliveryV3SessionView) => (
       <NeedsYouStrip
-        view={viewOf({ ...base, host: { ...base.host, run_seen_at: NOW, agents: [agent] } })}
+        view={viewOf(
+          { ...base, host: { ...base.host, run_seen_at: NOW, agents: [agent] } },
+          session,
+        )}
         onOpenTerminal={() => pressed.push("terminal")}
-      />,
+      />
     );
+    // A host outside Roubo has no terminal to open.
+    const { rerender } = render(strip({ id: null, state: "none", attention: null }));
+    expect(at(items(), 0)).toHaveTextContent("Log in again where the host session runs");
+    expect(within(at(items(), 0)).queryByRole("button", { name: "Open the terminal" })).toBeNull();
+
+    rerender(strip({ id: "s-1", state: "live", attention: null }));
     const first = at(items(), 0);
     expect(first).toHaveTextContent("The login of the agents expired");
     await userEvent.click(within(first).getByRole("button", { name: "Open the terminal" }));

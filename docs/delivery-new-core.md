@@ -207,7 +207,7 @@ The strip under the line lists each thing that waits for you, the most urgent fi
 
 1. **The main session asks for a permission**: **Open the terminal** takes you to the session
 2. **The host session stopped**: as in the line above, with **Start the host again** and **Change model**
-3. **The login of the agents expired**: an agent waits until you log in again. **Open the terminal** takes you to the session (see [An agent that waits](#an-agent-that-waits))
+3. **The login of the agents expired**: an agent waits until you log in again. **Open the terminal** takes you to a live session of Roubo. For another host, log in where it runs (see [An agent that waits](#an-agent-that-waits))
 4. **The ledger changed outside the kernel**: the kernel goes on once you accept the change, or once the file is corrected or restored when the kernel cannot read it. **Review the change** shows it (see [Accept a changed ledger](#accept-a-changed-ledger))
 5. **The delivery is paused**: **Resume** sends the resume
 6. **The delivery is wound down**: **Resume and start the host** sends the resume and starts the host session, and **Change model** opens the dialog of the model first
@@ -366,7 +366,7 @@ The limit comes from the plan, or was fixed when the delivery started. It does n
 
 In auto mode, an agent whose session ended at a usage limit, with an expired login or in an outage of its provider is not lost. It waits, keeps its place, and the kernel starts its session again at intervals until the work goes on. The record names the wait from contract 3.3.0:
 
-- The card of the agent says what it waits for and when the kernel tries again, such as `Waits for the end of a usage limit. Tries again at 14:20 UTC.` The time of such an agent is no long work.
+- The card of the agent says what it waits for and when the kernel tries again, such as `Waits for the end of a usage limit. Tries again at 14:20 UTC.` While the host is stopped, it gives no time, because nothing tries again. The time of such an agent is no long work.
 - The line **Main session** has the state `Waits for the end of a usage limit`, `Waits for you to log in again` or `Waits for the end of an outage` while no other agent works. While another one works, it counts the agents that wait.
 - Only an expired login needs you. The strip then shows **The login of the agents expired**.
 

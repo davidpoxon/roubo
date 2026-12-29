@@ -47,7 +47,7 @@ import { mergedUnitsOf } from "./board";
 import { MERGE_NOTE, selectMergeOffer, type MergeOffer } from "./can-merge";
 import { controlAvailability } from "./controls";
 import { selectDecisionCards, type DecisionCardModel } from "./decisions";
-import { silenceText } from "./host";
+import { selectHost, silenceText } from "./host";
 import { visibleText } from "./ledger";
 import { NO_READY_LAYER_TEXT, selectOpenCapPrompt, type OpenCapPrompt } from "./open-cap";
 import { PROPOSAL_TITLE, selectProposal } from "./proposal";
@@ -179,7 +179,7 @@ export function selectStrip(
         "login",
         "The login of the agents expired",
         [
-          `${pausesText(logins) ?? ""}. Log in again in the terminal, and the work goes on by itself. ${pauseUntilText(login)}.`,
+          `${pausesText(logins) ?? ""}. ${selectHost(record, session, now).offersTerminal ? "Log in again in the terminal" : "Log in again where the host session runs"}, and the work goes on by itself. ${pauseUntilText(login)}.`,
         ],
         login.since,
       ),
