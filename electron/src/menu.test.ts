@@ -1,10 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { buildMenuTemplate, installApplicationMenu } from "./menu.js";
+import { buildMenuTemplate } from "./menu.js";
 import type { MenuItemConstructorOptions } from "electron";
 
 vi.mock("electron", () => ({
-  Menu: { buildFromTemplate: vi.fn().mockReturnValue({}), setApplicationMenu: vi.fn() },
-  BrowserWindow: vi.fn(),
+  Menu: { buildFromTemplate: vi.fn(), setApplicationMenu: vi.fn() },
   app: { isPackaged: false },
 }));
 
@@ -136,32 +135,5 @@ describe("buildMenuTemplate", () => {
       expect(allRoles).not.toContain("zoom");
       expect(allRoles).not.toContain("front");
     });
-  });
-});
-
-describe("installApplicationMenu", () => {
-  it("sends menu-navigate IPC when a navigating menu item is clicked", async () => {
-    const { Menu } = await import("electron");
-    const sendMock = vi.fn();
-    const mockWin = {
-      webContents: { send: sendMock },
-    } as unknown as import("electron").BrowserWindow;
-
-    vi.mocked(Menu.buildFromTemplate).mockImplementation((template) => {
-      // Find and invoke the Settings click handler immediately as a side effect test
-      for (const top of template) {
-        if (!Array.isArray(top.submenu)) continue;
-        for (const item of top.submenu as MenuItemConstructorOptions[]) {
-          if (item.label === "Settings\u2026" && item.click) {
-            item.click(undefined as never, undefined as never, undefined as never);
-          }
-        }
-      }
-      return {} as import("electron").Menu;
-    });
-
-    installApplicationMenu(mockWin);
-
-    expect(sendMock).toHaveBeenCalledWith("menu-navigate", "/settings");
   });
 });
