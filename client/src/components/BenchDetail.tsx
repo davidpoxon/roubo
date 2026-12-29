@@ -66,7 +66,7 @@ import { stepIcon, stepTextColor, phaseIcon, phaseTextColor } from "../lib/provi
 import Spinner from "./Spinner";
 import NotificationIndicator from "./NotificationIndicator";
 import { useBenchViewState, type BenchTabId } from "../hooks/useBenchViewState";
-import { closeWindowOfBench, onShowBench, showBenchWindow, windowKey } from "../lib/window-mode";
+import { benchWindowKey, onShowBench, showBenchWindow, windowKey } from "../lib/window-mode";
 import { isDirtyBenchError, isMissingPluginError, isConsentError } from "../lib/api";
 import ClearBenchDirtyDialog from "./ClearBenchDirtyDialog";
 import ConfirmDialog, { DIALOG_ACTIONS_CLASS } from "./ui/Dialog";
@@ -591,11 +591,11 @@ function RegisteredBenchDetail() {
 
   // Auto-dismiss bench-level notifications on bench open; session-scoped terminal notifications
   // persist until the user opens the specific terminal (sub-tab click or PTY input).
-  // A window of the bench that is open already does the same when the user asks for it.
+  // The window of the bench does the same when it is open already and the user asks for it.
   useEffect(() => {
     const dismiss = () => dismissBenchNotifications({ projectId, benchId });
     dismiss();
-    return onShowBench(dismiss);
+    if (windowKey() === benchWindowKey(projectId, benchId)) return onShowBench(dismiss);
   }, [projectId, benchId, dismissBenchNotifications]);
 
   // Track when bench enters teardown state and auto-navigate when deleted
@@ -606,12 +606,9 @@ function RegisteredBenchDetail() {
 
   useEffect(() => {
     if (tearingDownBenchRef.current === benchKey && (isError || !bench)) {
-      // The window of a bench goes with its bench: the next bench can get the same number.
-      closeWindowOfBench(projectId, benchId, () => {
-        void navigate(projectId ? `/projects/${projectId}` : "/");
-      });
+      navigate(projectId ? `/projects/${projectId}` : "/");
     }
-  }, [isError, bench, navigate, projectId, benchId, benchKey]);
+  }, [isError, bench, navigate, projectId, benchKey]);
 
   const errorExpanded = bench?.error != null && expandedErrorKey === bench.error;
   const isLongError = !!bench?.error && (bench.error.length > 200 || bench.error.includes("\n"));

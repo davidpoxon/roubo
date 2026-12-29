@@ -8,7 +8,7 @@ import App from "../App";
 import BenchDetail from "./BenchDetail";
 import { ApiError } from "../lib/api";
 import { refusal, server } from "../test/fake-server";
-import { showBenchWindow } from "../lib/window-mode";
+import { onShowBench, showBenchWindow } from "../lib/window-mode";
 
 vi.mock("../hooks/useBenches");
 vi.mock("../hooks/useProjects");
@@ -26,6 +26,7 @@ vi.mock("./LogStream", () => ({ default: () => <div data-testid="log-stream" /> 
 vi.mock("./TerminalTabs", () => ({ default: () => <div data-testid="terminal-tabs" /> }));
 vi.mock("./AssignContainerModal", () => ({ default: () => null }));
 vi.mock("./RegisterProjectModal", () => ({ default: () => null }));
+vi.mock("./BenchDashboard", () => ({ default: () => <p>The project</p> }));
 vi.mock("./IssueTransitionDropdown", () => ({
   default: () => <span data-testid="issue-transition-dropdown" />,
 }));
@@ -885,7 +886,7 @@ describe("BenchDetail", () => {
       });
 
     /** The whole app, on the page of the bench unless `route` is another one. */
-    function renderApp(route = "/projects/proj-1/benches/1") {
+    function renderApp(route = "/projects/proj-1/benches/1", benches?: unknown[]) {
       vi.stubGlobal(
         "EventSource",
         class extends EventTarget {
@@ -897,7 +898,7 @@ describe("BenchDetail", () => {
       server.hold("GET /migration/status");
       server.hold("GET /marketplace/sources");
       server.hold("GET /settings");
-      vi.mocked(useAllBenches).mockReturnValue({ data: [baseBench] } as never);
+      vi.mocked(useAllBenches).mockReturnValue({ data: benches } as never);
       mockUseBenchDetail.mockReturnValue({ data: baseBench } as never);
       return render(
         <QueryClientProvider client={new QueryClient()}>
@@ -983,31 +984,48 @@ describe("BenchDetail", () => {
       expect(dismiss.mock.calls).toEqual([[{ projectId: "proj-1", benchId: 1 }]]);
     });
 
-    it.each<{ shown: string; key: RouboWindowKey; keys: RouboWindowKey[]; closes: number }>([
-      { shown: "its own window", key: "bench:proj-1:1", keys: ["main"], closes: 1 },
-      { shown: "the last window", key: "bench:proj-1:1", keys: [], closes: 0 },
-      { shown: "the window of another bench", key: "bench:proj-1:2", keys: ["main"], closes: 0 },
-    ])("closes $shown with the cleared bench: $closes", async ({ key, keys, closes }) => {
-      openPageOf(key, [...keys, key]);
-      const clearing = { ...baseBench, status: "clearing", teardownSteps: [{ id: "worktree" }] };
-      mockUseBenchDetail.mockReturnValue({ data: clearing } as never);
-      const page = () => (
-        <QueryClientProvider client={new QueryClient()}>
-          <MemoryRouter initialEntries={["/projects/proj-1/benches/1"]}>
-            <Routes>
-              <Route path="/projects/:projectId/benches/:benchId" element={<BenchDetail />} />
-              <Route path="/projects/:projectId" element={<p>The project</p>} />
-            </Routes>
-          </MemoryRouter>
-        </QueryClientProvider>
-      );
-      const { rerender } = render(page());
-      mockUseBenchDetail.mockReturnValue({ data: undefined } as never);
-      rerender(page());
-      await waitFor(() =>
-        expect(closeWindow.mock.calls.length + screen.queryAllByText("The project").length).toBe(1),
-      );
-      expect(closeWindow).toHaveBeenCalledTimes(closes);
+    it("keeps the notifications of a bench that the window of another one shows", async () => {
+      const dismiss = vi.fn();
+      vi.mocked(useDismissBenchNotifications).mockReturnValue({ mutate: dismiss } as never);
+      openPageOf("bench:proj-1:2");
+      renderBench();
+      dismiss.mockClear();
+      const asked = vi.fn();
+      const stop = onShowBench(asked);
+      await showBenchWindow("proj-1", 2);
+      await waitFor(() => expect(asked).toHaveBeenCalled());
+      stop();
+      expect(dismiss).not.toHaveBeenCalled();
+    });
+
+    const BENCH_PAGE = "/projects/proj-1/benches/1";
+    it.each<{ name: string; route: string; benches: unknown[] }>([
+      { name: "on the page of the bench", route: BENCH_PAGE, benches: [] },
+      { name: "on another page", route: "/updates", benches: [{ ...baseBench, id: 2 }] },
+    ])("closes the window of a bench that was cleared, $name", async ({ route, benches }) => {
+      openPageOf("bench:proj-1:1", ["main", "bench:proj-1:1"]);
+      renderApp(route, benches);
+      await waitFor(() => expect(closeWindow).toHaveBeenCalledTimes(1));
+    });
+
+    it("keeps the last window when its bench was cleared, and shows the project there", async () => {
+      openPageOf("bench:proj-1:1", ["bench:proj-1:1"]);
+      renderApp(BENCH_PAGE, []);
+      expect(await screen.findByText("The project")).toBeInTheDocument();
+      await act(async () => undefined);
+      expect(closeWindow).not.toHaveBeenCalled();
+    });
+
+    it.each<{ name: string; key: RouboWindowKey; benches?: unknown[] }>([
+      { name: "whose bench is there", key: "bench:proj-1:1", benches: [baseBench] },
+      { name: "that could not read the benches", key: "bench:proj-1:1" },
+      { name: "that is the main one", key: "main", benches: [] },
+    ])("closes no window $name", async ({ key, benches }) => {
+      openPageOf(key, ["main", "bench:proj-1:1"]);
+      renderApp(BENCH_PAGE, benches);
+      await act(async () => undefined);
+      expect(screen.getByRole("heading", { name: "Bench 1" })).toBeInTheDocument();
+      expect(closeWindow).not.toHaveBeenCalled();
     });
   });
 

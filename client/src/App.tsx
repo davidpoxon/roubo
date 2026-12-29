@@ -4,6 +4,7 @@ import ProjectSidebar from "./components/ProjectSidebar";
 import ErrorBoundary from "./components/ErrorBoundary";
 import TitleBar from "./components/TitleBar";
 import { useProjects } from "./hooks/useProjects";
+import { useAllBenches } from "./hooks/useBenches";
 import BenchDashboard from "./components/BenchDashboard";
 import AllBenchesView from "./components/AllBenchesView";
 import BenchesTab from "./components/BenchesTab";
@@ -23,7 +24,13 @@ import ProjectDeclaredSourceOffer from "./components/marketplace/ProjectDeclared
 import MigrationBanner from "./components/MigrationBanner";
 import SystemStatusBanner from "./components/SystemStatusBanner";
 import InputChangeNotices from "./components/InputChangeNotices";
-import { onShowBench, ownBench } from "./lib/window-mode";
+import {
+  benchWindowKey,
+  closeUnlessLast,
+  onShowBench,
+  ownBench,
+  windowKey,
+} from "./lib/window-mode";
 
 export default function App() {
   useThemeSync();
@@ -53,6 +60,21 @@ export default function App() {
   useEffect(() => {
     if (wayBack) return onShowBench(() => void navigate(wayBack));
   }, [wayBack, navigate]);
+  // The window of a bench goes with its bench, on each of its pages, because the next
+  // bench can get the same number. A read that failed says nothing about the bench.
+  const { data: benches } = useAllBenches();
+  const isCleared =
+    bench !== null &&
+    benches !== undefined &&
+    !benches.some(({ projectId, id }) => benchWindowKey(projectId, id) === windowKey());
+  useEffect(() => {
+    // A window that cannot close stays, as the last one does.
+    if (isCleared) closeUnlessLast().catch(() => undefined);
+  }, [isCleared]);
+  const projectOfCleared = isCleared && isBenchWindow ? bench.projectId : undefined;
+  useEffect(() => {
+    if (projectOfCleared) void navigate(`/projects/${projectOfCleared}`);
+  }, [projectOfCleared, navigate]);
   return (
     <DeclinedSourceOffersProvider>
       <RegisterProjectModalProvider>

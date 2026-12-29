@@ -33,18 +33,9 @@ export function onShowBench(callback: () => void): () => void {
   return () => channel.close();
 }
 
-/**
- * Close this window when it was opened for the bench, else call `stay`. The last window
- * stays open too, because Roubo quits without one.
- */
-export function closeWindowOfBench(projectId: string, benchId: number, stay: () => void): void {
-  const own = ownBench();
-  if (!window.roubo || own?.projectId !== projectId || own.benchId !== String(benchId)) {
-    stay();
-    return;
-  }
-  const { listWindows, closeWindow } = window.roubo;
-  listWindows()
-    .then(({ keys }) => (keys.length > 1 ? closeWindow() : stay()))
-    .catch(stay);
+/** Close this window, unless it is the last one: Roubo quits without a window. */
+export async function closeUnlessLast(): Promise<void> {
+  if (!window.roubo) return;
+  const { keys } = await window.roubo.listWindows();
+  if (keys.length > 1) await window.roubo.closeWindow();
 }
