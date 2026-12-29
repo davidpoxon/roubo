@@ -629,13 +629,17 @@ describe("the windows of the app", () => {
     for (const benchId of [7, 8]) await page.openBenchWindow("shop", benchId);
     await page.closeWindow();
     const benches = windows.slice(1);
-    // Electron sends `close` at once, and `closed` only after the page has unloaded.
-    for (const win of benches) win.close = vi.fn(() => void win.emit("close"));
+    // Electron sends `closed` only after the page has unloaded.
+    for (const win of benches) win.close = vi.fn();
     const [first, second] = [await pageOf(benches[0]), await pageOf(benches[1])];
     await Promise.all([first.closeWindow(), second.closeWindow()]);
     expect(benches.map(({ close }) => vi.mocked(close).mock.calls.length)).toEqual([1, 0]);
 
-    // A page with an unsaved form keeps the first window, so the second one can close.
+    // A page with an unsaved form keeps the first window, until the user closes it.
+    benches[0].webContents.emit("will-prevent-unload");
+    benches[0].emit("close");
+    await second.closeWindow();
+    expect(benches[1].close).not.toHaveBeenCalled();
     benches[0].webContents.emit("will-prevent-unload");
     await second.closeWindow();
     expect(benches[1].close).toHaveBeenCalledTimes(1);
@@ -646,10 +650,11 @@ describe("the windows of the app", () => {
     await page.openBenchWindow("shop", 7);
     const bench = await pageOf(windows[1]);
     bench.showNotification({ title: "Ready", body: "The bench waits" });
+    const link = "roubo://project/shop";
     const askForMain = [
-      () => handler(app.on, "open-url")({ preventDefault: vi.fn() }, "roubo://project/shop"),
       () => handler(app.on, "second-instance")({}, ["roubo"]),
       () => mockNotificationClickHandler?.(),
+      () => handler(app.on, "open-url")({ preventDefault: vi.fn() }, link),
     ];
     handler(app.on, "before-quit")();
     windows[0].close();
@@ -659,12 +664,16 @@ describe("the windows of the app", () => {
     expect(windows).toHaveLength(2);
 
     windows[1].webContents.emit("will-prevent-unload");
+    const opened = vi.fn();
     for (const ask of askForMain) {
       const before = windows.length;
       ask();
       expect(windows).toHaveLength(before + 1);
+      (await pageOf(windows[before])).onDeepLink(opened);
       windows[before].close();
     }
+    // The link of the time of the quit is gone, and the one after it is there.
+    expect(opened.mock.calls).toEqual([[link]]);
     expect(await bench.openBenchWindow("shop", 8)).toMatchObject({ status: "opened" });
   });
 

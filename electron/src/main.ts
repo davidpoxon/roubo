@@ -139,6 +139,13 @@ function forgetListeners(key: WindowKey): void {
   if (key === MAIN_WINDOW_KEY) menuListens = false;
 }
 
+/** Drop what waits for the page of a window that is not there any more. */
+function dropWaiting(key: WindowKey): void {
+  pendingLinks.delete(key);
+  pendingFocus.delete(key);
+  if (key === MAIN_WINDOW_KEY) pendingMenuPath = null;
+}
+
 function createWindow(key: WindowKey, url: string): void {
   const macOS = process.platform === "darwin";
   // Only a window that was open when Roubo quit has a record: a window that closes loses it.
@@ -161,15 +168,15 @@ function createWindow(key: WindowKey, url: string): void {
   trackWindow(key, newWin);
   newWin.on("closed", () => {
     forgetListeners(key);
-    pendingLinks.delete(key);
-    pendingFocus.delete(key);
-    if (key === MAIN_WINDOW_KEY) pendingMenuPath = null;
+    dropWaiting(key);
   });
   // A new page, also the same one loaded again, does not listen yet.
   newWin.webContents.on("did-navigate", () => forgetListeners(key));
   // A page with an unsaved form keeps its window open, and that ends a quit.
   newWin.webContents.on("will-prevent-unload", () => {
     closingWindows.delete(newWin);
+    // The quit opened no main window for what came during it, and a later one is not for that.
+    if (!registry.main()) dropWaiting(MAIN_WINDOW_KEY);
     layoutStore.resume();
   });
   newWin.webContents.setWindowOpenHandler(windowOpenHandler);
@@ -438,7 +445,10 @@ if (!app.requestSingleInstanceLock()) {
     // Roubo quits without a window, so the last one stays. The pages of two windows can ask
     // in the same moment, so a window that is about to close does not count.
     const stays = (other: BrowserWindow): boolean => other !== win && !closingWindows.has(other);
-    if (registry.windows().some(stays)) win.close();
+    if (!registry.windows().some(stays)) return;
+    // On macOS, a window that enters or leaves full screen sends its `close` event later.
+    closingWindows.add(win);
+    win.close();
   });
 
   ipcMain.handle("focus-session", (_event, projectId: unknown, benchId: unknown, id: unknown) =>
