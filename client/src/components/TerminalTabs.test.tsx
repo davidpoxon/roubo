@@ -36,6 +36,7 @@ vi.mock("./Terminal", () => ({
 }));
 
 import type {
+  BenchNotification,
   AgentLaunchFailure,
   JigMeta,
   ProjectAgentState,
@@ -1871,8 +1872,14 @@ describe("TerminalTabs: split panes", () => {
     status: "live",
   });
 
-  const tabs = () => (
-    <TerminalTabs projectId="proj" benchId={1} projectName="Project" hasAssignedIssue={false} />
+  const tabs = (notifications: BenchNotification[] = []) => (
+    <TerminalTabs
+      projectId="proj"
+      benchId={1}
+      projectName="Project"
+      hasAssignedIssue={false}
+      notifications={notifications}
+    />
   );
 
   /** The tabs over a list of sessions that a new terminal adds to, as the server does. */
@@ -2171,20 +2178,48 @@ describe("TerminalTabs: split panes", () => {
     expect(Number.parseFloat(pane(2).style.width)).toBeCloseTo((0.2 / 0.7) * 100);
   });
 
-  it("shows the saved split to a window that has no chosen tab, also when the first session is in no pane", async () => {
-    renderTabs(3).unmount();
-    // The desktop app has a new port after a relaunch, so its page starts with no storage.
-    localStorage.clear();
-    const children = [2, 3].map((n) => ({ type: "pane", sessionId: `session-${n}` }));
-    const root = { type: "split", dir: "row", sizes: [0.4, 0.6], children };
+  /** The desktop app, with a saved split of these sessions side by side. */
+  function stubSavedSplit(...numbers: number[]) {
+    const root = {
+      type: "split",
+      dir: "row",
+      sizes: numbers.map(() => 1 / numbers.length),
+      children: numbers.map((n) => ({ type: "pane", sessionId: `session-${n}` })),
+    };
     vi.stubGlobal("roubo", {
       layout: { get: () => Promise.resolve({ "proj:1": { version: 1, root } }) },
       onLayoutChanged: () => () => {},
     });
+  }
+
+  it("shows the saved split to a window that has no chosen tab, also when the first session is in no pane", async () => {
+    // The first view of the window has no split, and the user chooses no tab in it.
+    renderTabs(3).unmount();
+    stubSavedSplit(2, 3);
     renderWithProviders(tabs());
 
     expect(await screen.findByRole("separator", { name: "Resize panes" })).toBeInTheDocument();
     expect(panes()).toEqual(["Terminal 2", "Terminal 3"]);
+  });
+
+  it("dismisses no notification of the first session before the split is known", async () => {
+    renderTabs(3).unmount();
+    const dismiss = vi.fn();
+    vi.mocked(useDismissNotification).mockReturnValue({
+      mutate: dismiss,
+    } as unknown as ReturnType<typeof useDismissNotification>);
+    const waiting = (n: number) => ({
+      id: `n${n}`,
+      type: "agent-waiting" as const,
+      priority: "action-needed" as const,
+      sourceSessionId: `session-${n}`,
+      createdAt: "2024-01-01T00:00:00Z",
+    });
+    stubSavedSplit(2, 3);
+    renderWithProviders(tabs([waiting(1), waiting(2)]));
+
+    await screen.findByRole("separator", { name: "Resize panes" });
+    expect(dismiss.mock.calls.map(([{ notificationId }]) => notificationId)).toEqual(["n2"]);
   });
 
   it("shows a split of the main window in the window of the bench (MBI-TC-028)", async () => {

@@ -269,14 +269,17 @@ export default function TerminalTabs({
     input.focus();
   });
 
-  // Persist the active terminal session so it can be restored after navigation/reload.
+  // Persist the chosen terminal session so it can be restored after navigation/reload.
   // Guard on sessions !== undefined to avoid clearing a valid persisted ID while the
   // initial fetch is still in flight (before sessions load, activeTab resolves to null).
+  // A fallback is not stored: on the next load it would count as chosen, and hide a split
+  // that came since then.
+  const chosenTab = activeTab === userSelectedTab ? activeTab : null;
   useEffect(() => {
     if (sessions !== undefined) {
-      setActiveTerminalSessionId(activeTab);
+      setActiveTerminalSessionId(chosenTab);
     }
-  }, [activeTab, sessions, setActiveTerminalSessionId]);
+  }, [chosenTab, sessions, setActiveTerminalSessionId]);
 
   // Dismiss session-scoped notifications for the active tab. A ref tracks
   // already-dismissed IDs so each notification is dismissed exactly once per
@@ -293,7 +296,7 @@ export default function TerminalTabs({
     const dismissSeen = () => {
       if (!activeTab || !document.hasFocus()) return;
       // An agent that died unexpectedly is the one notice that must outlive looking
-      // at its tab: the first tab is the active one by default, so dismissing it here
+      // at its tab: a tab is the active one by default, so dismissing it here
       // would clear the record within a poll of it being raised. It is dismissed
       // from the bench view's own notice instead.
       for (const notif of notifications.filter(
