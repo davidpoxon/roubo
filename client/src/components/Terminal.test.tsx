@@ -711,6 +711,44 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
     restore();
   });
 
+  describe("in a page in the background", () => {
+    function showPage(shown: boolean) {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue(shown ? "visible" : "hidden");
+      fireEvent(document, new Event("visibilitychange"));
+    }
+
+    it("sends no size when it connects, and sends it once when the page is shown", () => {
+      const restore = stubDimensions();
+      showPage(false);
+      const { ws } = connect();
+      // The fit gives the size that the terminal has, so xterm reports no resize.
+      render(<Terminal sessionId="sess-1" active={false} />);
+      expect(ws.send).not.toHaveBeenCalled();
+
+      showPage(true);
+      showPage(false);
+      showPage(true);
+      expect(ws.send.mock.calls.map(([frame]) => JSON.parse(frame))).toEqual([
+        { type: "resize", cols: 80, rows: 24 },
+      ]);
+      restore();
+    });
+
+    it("takes the size of the PTY from the replay, without echoing it", () => {
+      forwardResizes();
+      const restore = stubDimensions();
+      showPage(false);
+      const { ws, captured } = connect();
+      render(<Terminal sessionId="sess-1" active={false} />);
+
+      captured.onReplay(["frame\r\n"], undefined, undefined, undefined, { cols: 164, rows: 29 });
+
+      expect(mockTerminalInstance.resize).toHaveBeenCalledWith(164, 29);
+      expect(ws.send).not.toHaveBeenCalled();
+      restore();
+    });
+  });
+
   it("takes the size only after the output before it is parsed", () => {
     const { captured } = connect();
     render(<Terminal sessionId="sess-1" active />);

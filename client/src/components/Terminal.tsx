@@ -62,6 +62,11 @@ function canFit(el: HTMLElement): boolean {
   return el.offsetWidth > 0 && el.offsetHeight > 0;
 }
 
+/** Whether the user can see the browser page: not in a background tab or window. */
+function pageVisible(): boolean {
+  return document.visibilityState === "visible";
+}
+
 /**
  * Whether the element can still scroll the way the wheel turns. The axis with the
  * larger delta decides, because a trackpad sends a little of the other one too.
@@ -170,9 +175,10 @@ export default function Terminal({
   // How many sizes this terminal has sent. A size that it has yet to take is out
   // of date once it has sent its own.
   const resizesSentRef = useRef(0);
-  // Set when a fit ended the size of another viewer and this terminal has not sent
-  // its own since. That fit can give the size that the terminal already had, which
-  // xterm does not report, and the server would keep an older size of this viewer.
+  // Set when a fit ended the size of another viewer, or the connection opened in a
+  // background page, and this terminal has not sent its own size since. The next
+  // fit can give the size that the terminal already had, which xterm does not
+  // report, and the server would have an older size of this viewer or none.
   const sizeUnsentRef = useRef(false);
   // Set when the user took this terminal in use, by focus, a click or a key, and it
   // still has to send its size.
@@ -298,7 +304,7 @@ export default function Terminal({
     observer.observe(containerRef.current);
 
     const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") safeFit();
+      if (pageVisible()) safeFit();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
 
@@ -339,7 +345,8 @@ export default function Terminal({
   // its container, so xterm stays at its 80x24 default. Output drawn for a
   // wider PTY and parsed at 80x24 stays garbled once the panel is shown: the
   // fit then matches the PTY's size, so the agent gets no SIGWINCH and never
-  // redraws (#1661). Until it can fit, the terminal takes the PTY's size.
+  // redraws (#1661). Until it can fit, the terminal takes the PTY's size. In a
+  // background page it does so too, since it sends no size of its own there.
   //
   // A terminal that can fit takes it too when another viewer resizes the PTY,
   // since the output is then drawn for that viewer's size. It fits its container
@@ -392,8 +399,9 @@ export default function Terminal({
     ) => {
       const term = termRef.current;
       if (!term) return;
-      // A terminal that can fit sends its own size when it connects.
-      if (containerRef.current && !canFit(containerRef.current)) adoptPtySize(size);
+      // A terminal that can fit in a visible page sends its own size when it connects.
+      const el = containerRef.current;
+      if (el && !(canFit(el) && pageVisible())) adoptPtySize(size);
       for (const line of lines) {
         term.write(line);
       }
@@ -498,8 +506,14 @@ export default function Terminal({
   // Send initial resize when connected: only if container has real dimensions.
   // If not yet sized, the ResizeObserver will fit once layout settles and
   // term.onResize will forward the correct cols to the PTY automatically.
+  // A page in the background also reconnects, and its size would take the PTY from
+  // the viewer in use, so it sends its size when it is shown.
   useEffect(() => {
     if (state !== "connected") return;
+    if (!pageVisible()) {
+      sizeUnsentRef.current = true;
+      return;
+    }
     const fit = fitRef.current;
     if (!fit) return;
 
@@ -534,8 +548,9 @@ export default function Terminal({
 
   // Re-send the size when the container is shown again after being hidden (a
   // force-mounted tab panel coming back into view keeps `active` unchanged), when
-  // focus moves into the terminal, and when the user takes it in use again while it
-  // still has focus.
+  // the page is shown and the terminal has a size that it did not send, when focus
+  // moves into the terminal, and when the user takes it in use again while it still
+  // has focus.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -547,6 +562,12 @@ export default function Terminal({
       shown = nowShown;
     });
     observer.observe(el);
+
+    // The listener that fits the terminal was added first, so it has run.
+    const onVisibilityChange = () => {
+      if (pageVisible() && sizeUnsentRef.current) announceSize();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     // A terminal that has the size of another viewer changes its grid when it
     // fits again. xterm then drops the link under the pointer and the selection,
@@ -601,6 +622,7 @@ export default function Terminal({
     const selection = termRef.current?.onSelectionChange(waitForClicks);
     return () => {
       observer.disconnect();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       clearTimeout(timer);
       el.removeEventListener("focusin", onFocusIn);
       el.removeEventListener("focusout", onFocusOut);
