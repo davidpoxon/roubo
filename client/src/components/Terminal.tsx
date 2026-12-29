@@ -150,6 +150,9 @@ export default function Terminal({
   const adoptedRef = useRef(false);
   // How many `resize-applied` frames this connection has received.
   const resizesSeenRef = useRef(0);
+  // How many sizes this terminal has sent. A size that it has yet to take is out
+  // of date once it has sent its own.
+  const resizesSentRef = useRef(0);
 
   // Initialize xterm instance
   useEffect(() => {
@@ -310,14 +313,20 @@ export default function Terminal({
     if (!term) return;
     const { cols, rows } = size ?? {};
     if (!isCellCount(cols) || !isCellCount(rows)) return;
-    if (term.cols === cols && term.rows === rows) return;
-    adoptedRef.current = true;
-    adoptingPtySizeRef.current = true;
-    try {
-      term.resize(cols, rows);
-    } finally {
-      adoptingPtySizeRef.current = false;
-    }
+    // xterm parses what it is given later, and resizes at once. The size waits
+    // its turn, so the output before it is parsed at the size it was drawn for.
+    const sent = resizesSentRef.current;
+    term.write("", () => {
+      if (termRef.current !== term || resizesSentRef.current !== sent) return;
+      if (term.cols === cols && term.rows === rows) return;
+      adoptedRef.current = true;
+      adoptingPtySizeRef.current = true;
+      try {
+        term.resize(cols, rows);
+      } finally {
+        adoptingPtySizeRef.current = false;
+      }
+    });
   }, []);
 
   const onOpen = useCallback(() => {
@@ -406,6 +415,7 @@ export default function Terminal({
     (cols: number, rows: number) => {
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      resizesSentRef.current += 1;
       const resizesSeen = resizesSeenRef.current || undefined;
       ws.send(JSON.stringify({ type: "resize", cols, rows, resizesSeen }));
     },
@@ -486,10 +496,46 @@ export default function Terminal({
       shown = nowShown;
     });
     observer.observe(el);
-    el.addEventListener("focusin", announceSize);
+
+    // xterm takes focus on the press of a mouse button. A terminal that has the
+    // size of another viewer changes its grid when it fits again, and xterm then
+    // drops the link under the pointer and the selection. So it waits for the
+    // release, and until nothing is selected.
+    let due = false;
+    let pressed = false;
+    const announceWhenFree = () => {
+      if (!due) return;
+      if (adoptedRef.current && (pressed || termRef.current?.hasSelection())) return;
+      due = false;
+      announceSize();
+    };
+    const onFocusIn = () => {
+      due = true;
+      announceWhenFree();
+    };
+    const onFocusOut = () => {
+      due = false;
+    };
+    const onMouseDown = (event: MouseEvent) => {
+      if (event.button === 0) pressed = true;
+    };
+    // On the window, so xterm has handled the release first.
+    const onMouseUp = () => {
+      pressed = false;
+      announceWhenFree();
+    };
+    el.addEventListener("focusin", onFocusIn);
+    el.addEventListener("focusout", onFocusOut);
+    el.addEventListener("mousedown", onMouseDown, true);
+    window.addEventListener("mouseup", onMouseUp);
+    const selection = termRef.current?.onSelectionChange(announceWhenFree);
     return () => {
       observer.disconnect();
-      el.removeEventListener("focusin", announceSize);
+      el.removeEventListener("focusin", onFocusIn);
+      el.removeEventListener("focusout", onFocusOut);
+      el.removeEventListener("mousedown", onMouseDown, true);
+      window.removeEventListener("mouseup", onMouseUp);
+      selection?.dispose();
     };
   }, [sessionId, announceSize]);
 

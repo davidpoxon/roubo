@@ -30,8 +30,11 @@ const mockTerminalInstance = {
   onData: vi.fn(() => ({ dispose: vi.fn() })),
   onResize: vi.fn(() => ({ dispose: vi.fn() })),
   dispose: vi.fn(),
-  write: vi.fn(),
+  // Parses at once. A test that needs the queue of xterm keeps the callbacks.
+  write: vi.fn((_data: string, parsed?: () => void) => parsed?.()),
   resize: vi.fn(),
+  hasSelection: vi.fn(() => false),
+  onSelectionChange: vi.fn((_changed: () => void) => ({ dispose: vi.fn() })),
   cols: 80,
   rows: 24,
 };
@@ -420,11 +423,13 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
     unexpected?: undefined,
     size?: { cols: number; rows: number },
   ) => void;
-  type MessageFn = (msg: { type: string; cols?: number; rows?: number }) => void;
+  type MessageFn = (msg: { type: string; data?: string; cols?: number; rows?: number }) => void;
   type Captured = { onOpen: () => void; onReplay: ReplayFn; onMessage: MessageFn };
 
   afterEach(() => {
     mockTerminalInstance.resize.mockReset();
+    mockTerminalInstance.write.mockReset();
+    mockTerminalInstance.hasSelection.mockReset();
     Object.assign(mockTerminalInstance, { cols: 80, rows: 24 });
   });
 
@@ -459,8 +464,9 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
     captured.onReplay(["frame\r\n"], undefined, undefined, undefined, { cols: 164, rows: 29 });
 
     expect(mockTerminalInstance.resize).toHaveBeenCalledWith(164, 29);
+    const frame = mockTerminalInstance.write.mock.calls.findIndex(([data]) => data === "frame\r\n");
     expect(mockTerminalInstance.resize.mock.invocationCallOrder[0]).toBeLessThan(
-      mockTerminalInstance.write.mock.invocationCallOrder[0],
+      mockTerminalInstance.write.mock.invocationCallOrder[frame],
     );
   });
 
@@ -613,6 +619,64 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
     ws.send.mockClear();
     rerender(<Terminal sessionId="sess-1" active />);
     await vi.waitFor(() => expect(resizes()).toEqual([size]));
+    restore();
+  });
+
+  it("takes the size only after the output before it is parsed, and not once it has sent its own", () => {
+    const restore = stubDimensions();
+    const { ws, captured } = connect();
+    const { container } = render(<Terminal sessionId="sess-1" active={false} />);
+    const queue: Array<() => void> = [];
+    mockTerminalInstance.write.mockImplementation((_data, parsed) => {
+      queue.push(() => parsed?.());
+    });
+    const parse = () => queue.splice(0).forEach((step) => step());
+
+    captured.onMessage({ type: "output", data: "drawn at 80 columns" });
+    captured.onMessage({ type: "resize-applied", cols: 120, rows: 40 });
+    expect(mockTerminalInstance.resize).not.toHaveBeenCalled();
+    parse();
+    expect(mockTerminalInstance.resize).toHaveBeenCalledExactlyOnceWith(120, 40);
+
+    captured.onMessage({ type: "resize-applied", cols: 100, rows: 30 });
+    ws.send.mockClear();
+    fireEvent.focusIn(container.firstChild?.firstChild as HTMLElement);
+    expect(ws.send).toHaveBeenCalled();
+    parse();
+    expect(mockTerminalInstance.resize).toHaveBeenCalledTimes(1);
+    restore();
+  });
+
+  it("takes its own size back after the click or the selection that gave it focus", async () => {
+    const restore = stubDimensions();
+    const user = userEvent.setup();
+    const { ws, captured } = connect();
+    const { container } = render(<Terminal sessionId="sess-1" active={false} />);
+    const host = container.firstChild?.firstChild as HTMLElement;
+    const selectionChanged = mockTerminalInstance.onSelectionChange.mock.calls[0][0];
+    captured.onMessage({ type: "resize-applied", cols: 120, rows: 40 });
+    mockFitAddonInstance.fit.mockClear();
+    ws.send.mockClear();
+
+    await user.pointer({ keys: "[MouseLeft>]", target: host });
+    fireEvent.focusIn(host);
+    mockTerminalInstance.hasSelection.mockReturnValue(true);
+    await user.pointer("[/MouseLeft]");
+    expect(mockFitAddonInstance.fit).not.toHaveBeenCalled();
+    expect(ws.send).not.toHaveBeenCalled();
+
+    mockTerminalInstance.hasSelection.mockReturnValue(false);
+    selectionChanged();
+    expect(mockFitAddonInstance.fit).toHaveBeenCalledOnce();
+    expect(ws.send).toHaveBeenCalledOnce();
+
+    // With nothing selected, the release is enough.
+    captured.onMessage({ type: "resize-applied", cols: 120, rows: 40 });
+    await user.pointer({ keys: "[MouseLeft>]", target: host });
+    fireEvent.focusIn(host);
+    expect(ws.send).toHaveBeenCalledOnce();
+    await user.pointer("[/MouseLeft]");
+    expect(ws.send).toHaveBeenCalledTimes(2);
     restore();
   });
 
