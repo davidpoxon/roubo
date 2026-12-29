@@ -74,12 +74,15 @@ function notifyWithPayload(sessionId: string, payload?: string) {
     .expect(200);
 }
 
-/** Type in the terminal of the session, as an answer to the agent. */
-function answer(sessionId: string): void {
+/** What the terminal of a viewer sends to the session. */
+function fromTerminal(sessionId: string, data: string): void {
   const ws = createMockWs();
   handleWebSocket(sessionId, ws as never);
-  ws._trigger("message", Buffer.from(JSON.stringify({ type: "input", data: "y" })));
+  ws._trigger("message", Buffer.from(JSON.stringify({ type: "input", data })));
 }
+
+/** Type in the terminal of the session, as an answer to the agent. */
+const answer = (sessionId: string) => fromTerminal(sessionId, "y");
 
 /** The session of each alert that the bench shows. */
 const alerts = () =>
@@ -157,6 +160,23 @@ describe("the origin of an alert after a report that raised none", () => {
     vi.advanceTimersByTime(8_000);
     expect(bench.notifications).toMatchObject([
       { sourceSessionId: sessionId, metadata: { origin: "hook" } },
+    ]);
+  });
+});
+
+describe("a look at the terminal of an agent that asks for focus reports", () => {
+  it("passes the report on, and keeps the alert, its origin and the attention", async () => {
+    writeDeliveryRecord(specFolder, v3Record());
+    const sessionId = await launchHost();
+    await notify(sessionId, "permission_prompt");
+
+    fromTerminal(sessionId, "\x1b[I");
+    fromTerminal(sessionId, "\x1b[O");
+
+    expect(lastPty().write.mock.calls).toEqual([["\x1b[I"], ["\x1b[O"]]);
+    expect(attentionInView()?.kind).toBe("asks");
+    expect(bench.notifications).toMatchObject([
+      { type: "agent-waiting", sourceSessionId: sessionId, metadata: { origin: "hook" } },
     ]);
   });
 });

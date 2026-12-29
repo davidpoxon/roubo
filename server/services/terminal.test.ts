@@ -1283,6 +1283,22 @@ describe("terminal-waiting quiescence detection", () => {
     );
   });
 
+  it("still raises when the terminal reports its focus, which counts as no input", async () => {
+    const pty = createMockPty();
+    spawnMock.mockReturnValue(pty);
+    const { createSession, handleWebSocket, getSessionInputCount } = await loadModule();
+    const session = createSession("project1", 1, "/workspace", "My Project");
+    const ws = createMockWs();
+    handleWebSocket(session.id, ws);
+
+    pty._emit("data", "prompt: ");
+    ws._trigger("message", Buffer.from(JSON.stringify({ type: "input", data: "\x1b[I" })));
+    vi.advanceTimersByTime(2000);
+
+    expect(mockCreateNotification).toHaveBeenCalledOnce();
+    expect(getSessionInputCount(session.id)).toBe(0);
+  });
+
   it("MBI-TC-038 raises for a session that is quiet already when its last view closes", async () => {
     const pty = createMockPty();
     spawnMock.mockReturnValue(pty);

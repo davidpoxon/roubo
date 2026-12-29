@@ -3,7 +3,11 @@ import { Terminal as XTerm, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
-import type { AgentLaunchFailure, SessionUnexpectedExit } from "@roubo/shared";
+import {
+  isTerminalReply,
+  type AgentLaunchFailure,
+  type SessionUnexpectedExit,
+} from "@roubo/shared";
 import {
   useTerminalConnection,
   type PtySize,
@@ -499,8 +503,10 @@ export default function Terminal({
     if (!term) return;
 
     const inputDisposable = term.onData((data) => {
-      // The user replying is the other end of "waiting for your input".
-      setWaitingLatched(false);
+      // The user replying is the other end of "waiting for your input". A report
+      // that xterm sends by itself, such as that it gained focus, is not. The
+      // server tells the two apart in the same way.
+      if (!isTerminalReply(data)) setWaitingLatched(false);
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "input", data }));

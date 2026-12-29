@@ -15,6 +15,7 @@ import type {
   AgentPosture,
   WaitingDetectionSpec,
 } from "@roubo/shared/agent-launch-descriptor-schema";
+import { isTerminalReply } from "@roubo/shared";
 import { AgentPostureSchema } from "@roubo/shared/agent-launch-descriptor-schema";
 import { atomicWrite, getRouboDir } from "./state.js";
 import { AgentCommandNotFoundError, getLoginShell, resolveAgentCommand } from "./env.js";
@@ -161,7 +162,8 @@ interface InternalSession {
   sizes: Map<WebSocket, PtySize>;
   buffer: CircularBuffer<string>;
   // How many chunks were written into the PTY as input: what a viewer typed
-  // through its socket and what core wrote with writeToSession. Only the count
+  // through its socket and what core wrote with writeToSession, without the
+  // reports that its terminal sends by itself (isTerminalReply). Only the count
   // is kept, never the input itself, because typed input can hold a secret that
   // the terminal never echoed. A test can read it to show that no input was
   // typed into a session (SB-FR-022). It is kept in memory only, so a session
@@ -1300,10 +1302,10 @@ export function getSession(sessionId: string): TerminalSession | undefined {
 
 /**
  * How many input chunks were written into a session's PTY: what a viewer
- * typed through its socket and what core wrote with writeToSession. The input
- * itself is never kept. Undefined when no such session exists, or when the
- * count is not known because the session was restored after a restart: the
- * count is kept in memory only.
+ * typed through its socket and what core wrote with writeToSession. A report that
+ * a terminal sends by itself does not count. The input itself is never kept.
+ * Undefined when no such session exists, or when the count is not known because
+ * the session was restored after a restart: the count is kept in memory only.
  */
 export function getSessionInputCount(sessionId: string): number | undefined {
   return sessions.get(sessionId)?.inputCount ?? undefined;
@@ -1555,8 +1557,9 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
 
   // A live session takes the socket as one more viewer; a viewer already
   // attached stays open, keeps its own heartbeat and keeps its output. The
-  // session's pending quiescence check goes on: it belongs to the session, and
-  // no viewer that comes or goes changes when the session went quiet.
+  // session's pending quiescence check goes on: it belongs to the session, and a
+  // viewer that comes or goes does not cancel it. Only output that follows, such
+  // as a repaint after a resize, starts it again.
   const viewer: Viewer = { pingTimer: null, pongDeadline: null, resizesSent: 0 };
 
   // Send buffered output replay
@@ -1651,6 +1654,12 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
     try {
       const msg = JSON.parse(rawData.toString());
       if (msg.type === "input" && typeof msg.data === "string") {
+        // A report of the terminal itself, such as that it gained focus, goes to
+        // the process only: nobody typed it, so it is no answer and no input.
+        if (isTerminalReply(msg.data)) {
+          internal.pty?.write(msg.data);
+          return;
+        }
         writeInput(internal, msg.data);
         // The operator answered in the terminal, so the session no longer asks
         // (DCB-TC-101), and no longer sits idle.
