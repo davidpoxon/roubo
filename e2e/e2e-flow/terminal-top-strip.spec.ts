@@ -6,9 +6,10 @@ import { openTerminalSockets } from "./_support/terminal-sockets.js";
 
 // E2E: a strip at the top of a terminal pane covers no row of the terminal, and the
 // terminal does not change size for it, because a program redraws after each change
-// of size. The strips share one place, and this journey shows the one of an ended
-// session, which nothing clears. jsdom computes no layout, so only a browser shows
-// what the pane cuts off.
+// of size. The window is short, so the test also fails when the pane is higher than
+// the space that it has. The strips share one place, and this journey shows the one
+// of an ended session, which nothing clears. jsdom computes no layout, so only a
+// browser shows what the pane cuts off.
 
 const BENCH = { projectId: "terminal-top-strip", benchId: 1 };
 
@@ -20,7 +21,7 @@ async function boxOf(locator: Locator) {
 
 test.afterEach(({ request }) => destroyAllSessions(request, BENCH));
 
-test("a strip hides neither the first nor the last row, and does not move them", async ({
+test("in a short window, a strip hides neither the first nor the last row, and does not move them", async ({
   page,
   request,
 }) => {
@@ -38,7 +39,7 @@ test("a strip hides neither the first nor the last row, and does not move them",
       },
     ],
   });
-  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.setViewportSize({ width: 1600, height: 500 });
   await openTerminalTab(page, BENCH);
   const open = await openTerminalSockets(page);
   await page.getByRole("button", { name: "New Terminal", exact: true }).click();

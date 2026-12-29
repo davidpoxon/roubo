@@ -744,10 +744,11 @@ export default function Terminal({
   // shows. A terminal that gave up rows for a strip would resize the PTY each time
   // that one comes or goes, and the program would then redraw. The padding is not on
   // the container of the terminal, because FitAddon counts the padding of the
-  // container as space for rows.
+  // container as space for rows. The pane has no minimum height: the area around it
+  // cuts off what does not fit, so in a short window the last rows would be hidden.
   return (
     <div
-      className="relative h-full w-full min-h-[300px] px-1 pt-9 pb-1"
+      className="relative h-full w-full px-1 pt-9 pb-1"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) focusTerminal(event);
       }}
