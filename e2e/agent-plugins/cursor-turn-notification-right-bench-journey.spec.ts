@@ -51,10 +51,11 @@ const observe = makeObserve("APCC-TC-046");
 // `agent-waiting` type the hook does. Two things keep S003 about the hook:
 //   - Both stubs redraw every 250ms while their turn runs, so neither session
 //     goes quiet, and the fallback cannot fire for bench 2 at all.
-//   - The fallback records the session label as the notification's metadata
-//     and the hook route records none, so the first sighting of bench 1's
-//     notification says which path raised it. The stub runs the hook about
-//     500ms after its last redraw, well inside the 3000ms window.
+//   - The hook route records the origin "hook" and no session label. The
+//     fallback records the label, and its origin is "hook" too when it follows
+//     a hook. So the origin and the missing label on the first sighting of
+//     bench 1's notification together say which path raised it. The stub runs
+//     the hook about 500ms after its last redraw, well inside the 3000ms window.
 
 const PROJECT_ID = "apcc-us-004-cursor-notification-journey";
 
@@ -337,8 +338,9 @@ test(
     );
     writeFileSync(join(firstWorkspace, FINISH_TURN_FILE), "finish\n", "utf-8");
 
-    // The FIRST sighting is what tells the hook from the fallback: the fallback
-    // would overwrite the hook notification's metadata once its window lapses.
+    // The FIRST sighting is what tells the hook from the fallback: output after
+    // the hook would drop its notification, and the quiet that follows would
+    // raise a new one with the origin "hook" and the session label.
     let firstSighting: BenchNotification | undefined;
     let firstBenchSeen: BenchNotification[] = [];
     for (let attempt = 0; attempt < 150 && firstSighting === undefined; attempt += 1) {
@@ -354,8 +356,10 @@ test(
     observe(
       STEPS.S003,
       "S003-O01",
-      firstSighting !== undefined && firstSighting.metadata === undefined,
-      `${OBSERVATIONS.S003["S003-O01"]} An agent-waiting notification for session ${firstSessionId} on bench ${FIRST_BENCH}, raised after the turn finished and by the stop hook (no quiescence label metadata).`,
+      firstSighting !== undefined &&
+        firstSighting.metadata?.origin === "hook" &&
+        firstSighting.metadata.label === undefined,
+      `${OBSERVATIONS.S003["S003-O01"]} An agent-waiting notification for session ${firstSessionId} on bench ${FIRST_BENCH}, raised after the turn finished and by the stop hook (metadata origin hook, and no quiescence label).`,
       describeNotifications(firstBenchSeen),
     );
 

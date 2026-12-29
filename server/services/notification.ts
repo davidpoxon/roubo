@@ -21,10 +21,11 @@ export const WAITING_NOTIFICATION_TYPES: ReadonlySet<NotificationType> = new Set
   "agent-waiting",
 ]);
 
-// The sessions whose hook or notifier reported a wait, with no input since. An agent often repaints its screen after its hook fires: that
-// output drops the notification, and the quiet that follows raises it again for
-// the same wait, so the new one is a hook one too. In memory only, because no
-// session outlives the server.
+// The sessions whose hook or notifier reported a wait, with no input since. An
+// agent often repaints its screen after its hook fires: that output drops the
+// notification, and the quiet that follows raises it again for the same wait, so
+// the new one is a hook one too. In memory only, because no session outlives the
+// server.
 const hookSinceInput = new Set<string>();
 
 /**
