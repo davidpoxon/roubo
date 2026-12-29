@@ -1519,12 +1519,11 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
       ws.send(JSON.stringify({ type: "ping" }));
       if (viewer.pongDeadline) clearTimeout(viewer.pongDeadline);
       viewer.pongDeadline = setTimeout(() => {
-        // No pong received: close to trigger client reconnect
-        try {
-          ws.close();
-        } catch {
-          /* ignore */
-        }
+        // No pong received: drop the socket, so a client that is still there
+        // reconnects. `terminate` and not `close`: a severed peer never answers
+        // the closing handshake, and `ws` then holds the socket for 30 seconds
+        // more before it gives up.
+        ws.terminate();
       }, PONG_TIMEOUT_MS);
     }
   }, PING_INTERVAL_MS);
