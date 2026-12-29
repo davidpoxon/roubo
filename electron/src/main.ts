@@ -67,6 +67,11 @@ if (isDevelopmentRun) {
   app.setPath("userData", `${app.getPath("userData")}-dev`);
 }
 
+// How long a quit waits for the server. It stops the plugins and then the components, and
+// each one that does not end by itself gets SIGKILL after 5 s. The container of a plugin
+// adds up to 5 s. With a limit below these 15 s, a component can outlive Roubo.
+const SERVER_STOP_LIMIT_MS = 20_000;
+
 let serverHandle: ServerHandleLike | null = null;
 // The address of the page, from the start of the server until Roubo quits.
 let currentUrl: string | null = null;
@@ -206,8 +211,7 @@ function reopenWindow(key: WindowKey, url: string): void {
 
 /**
  * Bring the main window to the front, and open it again when the user closed it. During a
- * quit it stays closed: Electron does not send `window-all-closed` for each quit, so the
- * address of the page can still be there.
+ * quit it stays closed: the address of the page is still there until all windows closed.
  */
 function showMainWindow(): void {
   if (registry.reveal(MAIN_WINDOW_KEY) || !currentUrl || layoutStore.paused) return;
@@ -521,11 +525,24 @@ if (!app.requestSingleInstanceLock()) {
   autoUpdater.on("before-quit-for-update", () => layoutStore.pause());
   app.on("before-quit", () => layoutStore.pause());
 
-  app.on("window-all-closed", () => {
+  app.on("window-all-closed", () => app.quit());
+
+  // The server stops the components, the sessions and the plugins, so each quit waits for
+  // it: also Quit in the menu, for which Electron does not send `window-all-closed`. This
+  // event comes after the windows closed, so no page can still stop the quit.
+  let serverStops = false;
+  app.on("will-quit", (event) => {
     // The server stops, so a link that comes now opens no window.
     currentUrl = null;
-    void shutdownWithTimeout({ handle: serverHandle, timeoutMs: 5000 })
-      .then(() => app.quit())
+    if (!serverHandle) return;
+    event.preventDefault();
+    if (serverStops) return;
+    serverStops = true;
+    void shutdownWithTimeout({ handle: serverHandle, timeoutMs: SERVER_STOP_LIMIT_MS })
+      .then(() => {
+        serverHandle = null;
+        app.quit();
+      })
       .catch((err: unknown) => {
         console.error("[roubo] unexpected quit error:", err);
         process.exit(1);

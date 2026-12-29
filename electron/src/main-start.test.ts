@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { oneTurn } from "../../server/test/waits.js";
 import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
 // The start of the desktop app, and what its page gets from it. `main.ts` and
@@ -61,11 +62,18 @@ function fakeElectron({ lock = true, packaged = false } = {}) {
 
   let setReady: () => void = () => undefined;
   const ready = new Promise<void>((resolve) => (setReady = resolve));
+  const ended = vi.fn();
   const app = Object.assign(new EventEmitter(), {
     isPackaged: packaged,
     isReady: () => false,
     whenReady: () => ready,
-    quit: vi.fn(),
+    // As in Electron, `will-quit` comes last, and a handler of it can hold the quit.
+    quit: vi.fn(() => {
+      let held = false;
+      app.emit("before-quit", {});
+      app.emit("will-quit", { preventDefault: () => (held = true) });
+      if (!held) ended();
+    }),
     exit: vi.fn(),
     relaunch: vi.fn(),
     requestSingleInstanceLock: () => lock,
@@ -125,6 +133,7 @@ function fakeElectron({ lock = true, packaged = false } = {}) {
     autoUpdater,
     clipboard,
     dialog,
+    ended,
     feed,
     notifications,
     setApplicationMenu,
@@ -239,17 +248,44 @@ describe("the start of the desktop app", () => {
     expect(electron.windows).toEqual([]);
   });
 
-  it("stops the server before it quits, once the last window is closed", async () => {
+  it.each([
+    ["the last window is closed", () => electron.app.emit("window-all-closed")],
+    ["the user picks Quit in the menu", () => electron.app.quit()],
+  ])("stops the server one time before it ends, when %s", async (_how, quit) => {
     let serverStopped: () => void = () => undefined;
     shutdown.mockReturnValue(new Promise<void>((resolve) => (serverStopped = resolve)));
     await launch();
     await openWindow();
-    electron.app.emit("window-all-closed");
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(shutdown).toHaveBeenCalled();
-    expect(electron.app.quit).not.toHaveBeenCalled();
+    quit();
+    // The user asks again while the server stops.
+    electron.app.quit();
+    await oneTurn();
+    expect(shutdown).toHaveBeenCalledTimes(1);
+    expect(electron.ended).not.toHaveBeenCalled();
     serverStopped();
-    await vi.waitFor(() => expect(electron.app.quit).toHaveBeenCalled());
+    await vi.waitFor(() => expect(electron.ended).toHaveBeenCalledTimes(1));
+    expect(shutdown).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the server the 15 s that its slowest stop takes, and then ends without it", async () => {
+    expectConsole("warn", /^\[roubo\] shutdown timed out/);
+    shutdown.mockReturnValue(new Promise(() => undefined));
+    await launch();
+    await openWindow();
+    vi.useFakeTimers();
+    electron.app.quit();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(electron.ended).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(electron.ended).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends at once when a development run quits, which has no server of its own", async () => {
+    resolveBootstrap.mockResolvedValue({ url: URL_OF_SERVER, serverHandle: null });
+    await launch();
+    await openWindow();
+    electron.app.quit();
+    expect(electron.ended).toHaveBeenCalledTimes(1);
   });
 });
 
