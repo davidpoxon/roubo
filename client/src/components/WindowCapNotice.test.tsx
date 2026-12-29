@@ -1,22 +1,23 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showBenchWindow } from "../lib/window-mode";
+import { passTime, useFakeClockUser } from "../test/fake-clock";
 import WindowCapNotice from "./WindowCapNotice";
 
 describe("WindowCapNotice", () => {
   const openBenchWindow = vi.fn();
   let changeWindows: () => void;
+  let user: ReturnType<typeof useFakeClockUser>;
 
   /** The user pops out a bench, and the desktop app gives this answer. */
   async function popOut(status: RouboWindowOpened["status"], open: number) {
     openBenchWindow.mockResolvedValue({ status, open, cap: 8 });
     await act(() => showBenchWindow("shop", open));
   }
-  const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
   const notice = () => screen.queryByRole("status");
 
   beforeEach(() => {
-    vi.useFakeTimers();
+    user = useFakeClockUser();
     vi.stubGlobal("roubo", {
       openBenchWindow,
       onWindowsChanged: (callback: () => void) => {
@@ -28,6 +29,7 @@ describe("WindowCapNotice", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -44,21 +46,31 @@ describe("WindowCapNotice", () => {
 
   it("goes by itself after 8 seconds, and a new answer starts the time again", async () => {
     await popOut("refused", 8);
-    wait(7_000);
+    await passTime(7_000);
     await popOut("refused", 8);
-    wait(7_999);
+    await passTime(7_000);
     expect(notice()).toBeInTheDocument();
-    wait(1);
+    await passTime(1_000);
     expect(notice()).not.toBeInTheDocument();
   });
 
-  it("stays while another window covers its own", async () => {
+  it("goes when the user dismisses it", async () => {
+    await popOut("refused", 8);
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(notice()).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["before", false],
+    ["after", true],
+  ])("stays while the new window has the focus, which it took %s the answer", async (_, focus) => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(focus);
     await popOut("warned", 4);
-    act(() => void window.dispatchEvent(new Event("blur")));
-    wait(60_000);
+    if (focus) act(() => void window.dispatchEvent(new Event("blur")));
+    await passTime(60_000);
     expect(notice()).toBeInTheDocument();
     act(() => void window.dispatchEvent(new Event("focus")));
-    wait(8_000);
+    await passTime(8_000);
     expect(notice()).not.toBeInTheDocument();
   });
 

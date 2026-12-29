@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { onWindowAnswer } from "../lib/window-mode";
+import Button from "./ui/Button";
 import Callout from "./ui/Callout";
 
 /** How long the notice stays while the user looks at its window. */
@@ -10,7 +11,8 @@ const isNotice = ({ status }: RouboWindowOpened) => status === "warned" || statu
 
 /**
  * Says that many windows are open, or that the cap refused one. It is in the window that
- * asked, and takes no pointer event, so what is under it stays usable.
+ * asked. It covers the last buttons of a bench page, so it keeps each click for itself, and
+ * the user can dismiss it to get to them.
  */
 export default function WindowCapNotice() {
   const [answer, setAnswer] = useState<RouboWindowOpened | null>(null);
@@ -42,7 +44,7 @@ export default function WindowCapNotice() {
   if (!answer) return null;
   return (
     // Below the title bar, which holds the window controls on Linux and Windows.
-    <div className="fixed top-14 right-4 z-[90] max-w-sm pointer-events-none">
+    <div className="fixed top-14 right-4 z-[90] max-w-sm">
       <Callout
         variant="neutral"
         role="status"
@@ -53,9 +55,16 @@ export default function WindowCapNotice() {
             : `${answer.open} windows are open`
         }
       >
-        {answer.status === "refused"
-          ? `Roubo allows up to ${answer.cap} windows. Close one to open another.`
-          : `Roubo allows up to ${answer.cap}.`}
+        <div className="flex items-center gap-3">
+          <p>
+            {answer.status === "refused"
+              ? `Roubo allows up to ${answer.cap} windows. Close one to open another.`
+              : `Roubo allows up to ${answer.cap}.`}
+          </p>
+          <Button size="sm" className="shrink-0" onPress={() => setAnswer(null)}>
+            Dismiss
+          </Button>
+        </div>
       </Callout>
     </div>
   );
