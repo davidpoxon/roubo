@@ -12,22 +12,22 @@ function subscribe<T>(channel: string, callback: (value: T) => void): () => void
   return () => ipcRenderer.removeListener(channel, listener);
 }
 
+/**
+ * The same, for a channel whose message can wait in the main process until this page
+ * listens. The main process hears when the page starts, and when it stops.
+ */
+function subscribeToWaiting<T>(channel: string, callback: (value: T) => void): () => void {
+  const stop = subscribe(channel, callback);
+  ipcRenderer.send(`${channel}-listening`, true);
+  return () => {
+    stop();
+    ipcRenderer.send(`${channel}-listening`, false);
+  };
+}
+
 const api: NonNullable<Window["roubo"]> = {
-  onDeepLink: (callback: (url: string) => void): (() => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, url: string) => callback(url);
-    ipcRenderer.on("deep-link", listener);
-    // The link that started the app waits in the main process until now.
-    ipcRenderer.send("deep-link-listening", true);
-    return () => {
-      ipcRenderer.removeListener("deep-link", listener);
-      ipcRenderer.send("deep-link-listening", false);
-    };
-  },
-  onNavigate: (callback: (path: string) => void): (() => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, path: string) => callback(path);
-    ipcRenderer.on("menu-navigate", listener);
-    return () => ipcRenderer.removeListener("menu-navigate", listener);
-  },
+  onDeepLink: (callback) => subscribeToWaiting("deep-link", callback),
+  onNavigate: (callback) => subscribeToWaiting("menu-navigate", callback),
   getAppVersion: (): Promise<string> => ipcRenderer.invoke("app-version") as Promise<string>,
   platform: process.platform,
   setTitleBarOverlayTheme: (theme: "light" | "dark"): void => {
@@ -59,15 +59,7 @@ const api: NonNullable<Window["roubo"]> = {
   closeWindow: (key) => ipcRenderer.invoke("close-window", key) as Promise<void>,
   focusSession: (projectId, benchId, sessionId) =>
     ipcRenderer.invoke("focus-session", projectId, benchId, sessionId) as Promise<void>,
-  onFocusSession: (callback) => {
-    const stop = subscribe("focus-session", callback);
-    // A session that waits for this page comes now.
-    ipcRenderer.send("focus-session-listening", true);
-    return () => {
-      stop();
-      ipcRenderer.send("focus-session-listening", false);
-    };
-  },
+  onFocusSession: (callback) => subscribeToWaiting("focus-session", callback),
   listWindows: () => ipcRenderer.invoke("list-windows") as Promise<{ keys: RouboWindowKey[] }>,
   onWindowsChanged: (callback) => subscribe("windows-changed", callback),
   layout: {

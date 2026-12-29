@@ -659,24 +659,79 @@ describe("the windows of the app", () => {
     expect(opened.mock.calls).toEqual([[LINK]]);
   });
 
-  it("gives the menu a window that is open, and the main one when it opens again", async () => {
-    vi.mocked(installApplicationMenu).mockClear();
+  /** The user picks the page in the menu, whichever window has the focus. */
+  const pickInMenu = (path: string) => vi.mocked(installApplicationMenu).mock.lastCall?.[0](path);
+
+  it("opens the main window again for a page of the menu, and leaves the bench as it is", async () => {
+    const page = await pageOf(await startApp());
+    page.onNavigate(vi.fn());
+    await page.openBenchWindow("shop", 8);
+    const [inBench, inMain] = [vi.fn(), vi.fn()];
+    await page.closeWindow();
+    (await pageOf(windows[1])).onNavigate(inBench);
+    pickInMenu("/settings");
+    expect(windows).toHaveLength(3);
+    const reopened = await pageOf(windows[2]);
+    reopened.onNavigate(inMain)();
+    reopened.onNavigate(inMain);
+    expect(reopened.windowKey).toBe("main");
+    expect(inMain.mock.calls).toEqual([["/settings"]]);
+    expect(inBench).not.toHaveBeenCalled();
+  });
+
+  it("brings the main window to the front for a page of the menu, when it is not there", async () => {
+    const main = await startApp();
+    const navigate = vi.fn();
+    (await pageOf(main)).onNavigate(navigate);
+    pickInMenu("/settings");
+    expect(main.focus).toHaveBeenCalledTimes(1);
+    main.isFocused = () => true;
+    pickInMenu("/updates");
+    expect(main.focus).toHaveBeenCalledTimes(1);
+    expect(navigate.mock.calls).toEqual([["/settings"], ["/updates"]]);
+  });
+
+  it("keeps a page of the menu for the page that loads again", async () => {
+    const main = await startApp();
+    (await pageOf(main)).onNavigate(vi.fn());
+    main.inbox.removeAllListeners();
+    main.webContents.emit("did-navigate");
+    pickInMenu("/settings");
+    const navigate = vi.fn();
+    (await pageOf(main)).onNavigate(navigate);
+    expect(navigate.mock.calls).toEqual([["/settings"]]);
+  });
+
+  it("forgets a page of the menu when the main window closes before it listens", async () => {
     const page = await pageOf(await startApp());
     await page.openBenchWindow("shop", 8);
     const bench = await pageOf(windows[1]);
+    pickInMenu("/settings");
     await page.closeWindow();
     await bench.focusSession("shop", 7, SESSION);
-    expect(vi.mocked(installApplicationMenu).mock.calls).toEqual(windows.map((win) => [win]));
+    const navigate = vi.fn();
+    (await pageOf(windows[2])).onNavigate(navigate);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("gives the menu the window that the user goes to while the main one is closed", async () => {
-    const page = await pageOf(await startApp());
-    await page.openBenchWindow("shop", 7);
-    await page.openBenchWindow("shop", 8);
-    await page.closeWindow();
-    windows[2].isFocused = () => true;
-    windows[2].emit("focus");
-    expect(vi.mocked(installApplicationMenu).mock.lastCall).toEqual([windows[2]]);
+  it("opens the last one of a link and a page of the menu that wait for the main window", async () => {
+    const main = await startApp();
+    const [link, navigate] = [vi.fn(), vi.fn()];
+    const openLink = () => handler(app.on, "open-url")({ preventDefault: vi.fn() }, LINK);
+    const listen = async () => {
+      const page = await pageOf(main);
+      const stops = [page.onDeepLink(link), page.onNavigate(navigate)];
+      for (const stop of stops) stop();
+    };
+    openLink();
+    pickInMenu("/settings");
+    await listen();
+    expect([link, navigate].map((opened) => opened.mock.calls)).toEqual([[], [["/settings"]]]);
+    pickInMenu("/updates");
+    openLink();
+    await listen();
+    expect(link.mock.calls).toEqual([[LINK]]);
+    expect(navigate).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a split tree, and tells each window but the one that sent it", async () => {

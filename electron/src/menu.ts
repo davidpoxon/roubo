@@ -1,4 +1,4 @@
-import { Menu, BrowserWindow, app } from "electron";
+import { Menu, app } from "electron";
 import type { MenuItemConstructorOptions } from "electron";
 
 export interface MenuOptions {
@@ -73,11 +73,8 @@ export function buildMenuTemplate(opts: MenuOptions): MenuItemConstructorOptions
   ];
 }
 
-export function installApplicationMenu(win: BrowserWindow): void {
-  const onNavigate = (path: string): void => {
-    win.webContents.send("menu-navigate", path);
-  };
-
+/** One menu for all windows. `onNavigate` gets the path of the page that the user picks. */
+export function installApplicationMenu(onNavigate: (path: string) => void): void {
   const template = buildMenuTemplate({
     isDev: !app.isPackaged,
     isMac: process.platform === "darwin",

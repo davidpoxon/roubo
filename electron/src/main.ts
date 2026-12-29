@@ -68,6 +68,9 @@ let pendingDeepLinkUrl: string | null = null;
 // message for a page that does not listen yet, so a link that is sent before that is
 // lost (#1981).
 let isReady = false;
+// The same for the page that the user picks in the menu.
+let menuListens = false;
+let pendingMenuPath: string | null = null;
 // The same for the session that a window must show: the windows whose page listens for
 // it, and the last session that waits for the page of a window.
 const focusListeners = new Set<WindowKey>();
@@ -108,23 +111,10 @@ const overlayTheme = {
   dark: { color: "#0c0a09", symbolColor: "#a8a29e" },
 };
 
-/**
- * The window that shows the page of a menu item: the main one, else the one that has the
- * focus, else another that is open.
- */
-let menuWindow: BrowserWindow | null = null;
-
-function attachMenu(): void {
-  const windows = registry.windows();
-  const target = registry.main() ?? windows.find((win) => win.isFocused()) ?? windows.at(0) ?? null;
-  if (target && target !== menuWindow) installApplicationMenu(target);
-  menuWindow = target;
-}
-
 /** The page of the window does not listen yet, or no more. */
 function forgetListeners(key: WindowKey): void {
   focusListeners.delete(key);
-  if (key === MAIN_WINDOW_KEY) isReady = false;
+  if (key === MAIN_WINDOW_KEY) isReady = menuListens = false;
 }
 
 function createWindow(key: WindowKey, url: string): void {
@@ -145,9 +135,8 @@ function createWindow(key: WindowKey, url: string): void {
   newWin.on("closed", () => {
     forgetListeners(key);
     pendingFocus.delete(key);
-    attachMenu();
+    if (key === MAIN_WINDOW_KEY) pendingMenuPath = null;
   });
-  newWin.on("focus", attachMenu);
   // A new page, also the same one loaded again, does not listen yet.
   newWin.webContents.on("did-navigate", () => forgetListeners(key));
   // A page with an unsaved form keeps its window open, and that ends a quit.
@@ -166,12 +155,23 @@ function createWindow(key: WindowKey, url: string): void {
       if (registry.get(key) === newWin) console.error("[roubo] page not loaded:", err);
     });
   }
-  attachMenu();
 }
 
 /** Bring the main window to the front, and open it again when the user closed it. */
 function showMainWindow(): void {
   if (!registry.reveal(MAIN_WINDOW_KEY) && currentUrl) createWindow(MAIN_WINDOW_KEY, currentUrl);
+}
+
+/**
+ * Show a page of the menu in the main window, also when the user picks it in another
+ * window: the window of a bench keeps the page of its bench.
+ */
+function openMenuPage(path: string): void {
+  // The user picked this page after the link.
+  pendingDeepLinkUrl = null;
+  if (!registry.main()?.isFocused()) showMainWindow();
+  if (menuListens) registry.main()?.webContents.send("menu-navigate", path);
+  else pendingMenuPath = path;
 }
 
 // How many windows Roubo is for. It is in each answer, and nothing holds the user to it:
@@ -280,6 +280,8 @@ export function handleDeepLink(url: string): void {
 }
 
 export function dispatchDeepLink(url: string): void {
+  // The link came after the page that the user picked in the menu.
+  pendingMenuPath = null;
   if (isReady) {
     handleDeepLink(url);
   } else {
@@ -314,14 +316,26 @@ if (!app.requestSingleInstanceLock()) {
   const startUrl = process.argv.find((arg) => arg.startsWith("roubo://"));
   if (startUrl) dispatchDeepLink(startUrl);
 
-  // The preload script sends this when the page starts to listen, and when it
-  // stops. A link opens in the main window, so the other windows do not count.
+  // The preload script sends this when the page starts to listen, and when it stops. A
+  // link and a page of the menu open in the main window, so the other windows do not count.
+  const isMainPage = ({ sender }: Electron.IpcMainEvent): boolean =>
+    (registry.keyOf(sender) ?? MAIN_WINDOW_KEY) === MAIN_WINDOW_KEY;
+
   ipcMain.on("deep-link-listening", (event, listening: boolean) => {
-    if ((registry.keyOf(event.sender) ?? MAIN_WINDOW_KEY) !== MAIN_WINDOW_KEY) return;
+    if (!isMainPage(event)) return;
     isReady = listening;
     if (isReady && pendingDeepLinkUrl) {
       handleDeepLink(pendingDeepLinkUrl);
       pendingDeepLinkUrl = null;
+    }
+  });
+
+  ipcMain.on("menu-navigate-listening", (event, listening: boolean) => {
+    if (!isMainPage(event)) return;
+    menuListens = listening;
+    if (menuListens && pendingMenuPath) {
+      registry.main()?.webContents.send("menu-navigate", pendingMenuPath);
+      pendingMenuPath = null;
     }
   });
 
@@ -412,6 +426,7 @@ if (!app.requestSingleInstanceLock()) {
       // Vite listens on 127.0.0.1, and a window of a bench opens on that address only.
       currentUrl = result.url.replace("//localhost:", "//127.0.0.1:");
       console.log("[roubo] loading", currentUrl);
+      installApplicationMenu(openMenuPage);
       createWindow(MAIN_WINDOW_KEY, currentUrl);
     })
     .catch((err: unknown) => {
