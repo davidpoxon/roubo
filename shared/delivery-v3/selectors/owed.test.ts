@@ -24,6 +24,10 @@ describe("owedText", () => {
     expect(owedText({ kind: "code", by: "coder", round: 2, limit: 3 }, 4)).toBe(
       "owes code · coder, round 2 of 4",
     );
+    // The operator gave the unit more rounds than the setting.
+    expect(owedText({ kind: "rework", by: "coder", round: 4, limit: 6 }, 3)).toBe(
+      "owes rework · coder, round 4",
+    );
     expect(owedText(null, 3)).toBeNull();
   });
 

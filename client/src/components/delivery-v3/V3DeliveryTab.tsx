@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { DeliveryAgentParams } from "@roubo/shared";
+import { showsAgentPlaces } from "@roubo/shared/delivery-v3/selectors/agent-places";
 import { takesAdjustments } from "@roubo/shared/delivery-v3/selectors/controls";
 import { silenceText } from "@roubo/shared/delivery-v3/selectors/host";
 import {
@@ -17,7 +18,9 @@ import { useFocusKeeper } from "../../hooks/useFocusKeeper";
 import { useHostRelaunch } from "../../hooks/useHostRelaunch";
 import { V3SentControlsProvider } from "../../hooks/useV3Control";
 import * as api from "../../lib/api";
+import { agentOpener } from "./agent-opener";
 import AdjustmentsView from "./AdjustmentsView";
+import AgentPlaces from "./AgentPlaces";
 import DependencyMap from "./DependencyMap";
 import LedgerChange from "./LedgerChange";
 import MergeOnForge from "./MergeOnForge";
@@ -37,19 +40,20 @@ import V3Summary from "./V3Summary";
 
 // The Delivery tab of a delivery of contract 3 (DCB-FR-007, DCB-WU-002). Its
 // regions keep the order of the `delivery` screen: the header, the line "Main
-// session" and the strip of what needs the operator across the tab, then the
-// stack board with the rail beside it (under it on a narrow tab). Each region
+// session", the strip of what needs the operator and the panel "Agents" (#2197)
+// across the tab, then the stack board with the rail beside it (under it on a narrow tab). Each region
 // has its own component, so a later unit changes only its own region. Each
 // fact comes from the view, which comes from the record file.
 //
 // A layer of the board opens the `unit` screen in the same tab: the header and
 // the line "Main session" stay, and the timeline of the unit with its facts
-// take the place of the strip, the board and the rail. The link "Cases,
+// take the place of the strip, the agents, the board and the rail, as each other
+// screen does. The link "Cases,
 // time and digest" of the header opens the `digest` screen the same way
 // (DCB-WU-003): the digest, the cases and the time of each unit take their
 // place. The tab fills the height of its panel, so the board, the timeline and
-// the digest scroll inside their own panels. The strip and the board scroll as
-// one when the strip leaves too little height for the board.
+// the digest scroll inside their own panels. The strip, the agents and the
+// board scroll as one when they leave too little height for the board.
 //
 // The decision item of the strip takes each answer itself, one decision at a time
 // (#2196). Each entry of "Decided for you" in the rail opens the
@@ -76,8 +80,8 @@ import V3Summary from "./V3Summary";
 // focusScreen).
 //
 // Once a screen closes, the focus goes back to the control of the tab that
-// opened it: the link of the header, or the button of the layer or of the
-// decision (see focusOpener). A screen that opens another one keeps the first
+// opened it: the link of the header, or the button of the layer, of the agent or
+// of the decision (see focusOpener). A screen that opens another one keeps the first
 // control, so the unit view of the digest gives the focus to the digest link.
 //
 // A control can also leave with a new record, such as "Pause" once the kernel
@@ -155,7 +159,7 @@ export type V3TabView =
   // The unit that the map opens on, or null.
   | { name: "map"; unit: string | null };
 
-// The control of the board, the strip or the rail that opens a screen, as its
+// The control of the board, the agents or the rail that opens a screen, as its
 // `data-opens` names it. That control leaves the tab while the screen is open,
 // so the tab finds the new one by this name.
 function openerOf(view: V3TabView | null): string | null {
@@ -166,17 +170,20 @@ function openerOf(view: V3TabView | null): string | null {
 
 // Gives the focus to the control that opened the closed screen: the link of the
 // header, or the control that `opener` names. That control can be gone, such as
-// after a merge or an answer. Then the focus goes to the board for a layer, else
-// to the rail, or to the first link of the header while the tab shows the plan.
+// after a merge or an answer. Then the focus goes to the board for a layer or an
+// agent, and first to the layer of the unit of that agent. Else it goes to the rail, or to the first link of the header while the tab shows the plan.
 function focusOpener(tab: HTMLElement, opener: HTMLElement | string | null): void {
   const find = (selector: string) => tab.querySelector<HTMLElement>(selector);
   let target: HTMLElement | null | undefined;
   if (typeof opener === "string") {
-    target =
+    const named = (name: string) =>
       [...tab.querySelectorAll<HTMLElement>("[data-opens]")].find(
-        (element) => element.dataset.opens === opener,
-      ) ??
-      (opener.startsWith("layer:")
+        (element) => element.dataset.opens === name,
+      );
+    target =
+      named(opener) ??
+      named(opener.replace(/^agent:/, "layer:")) ??
+      (/^(agent|layer):/.test(opener)
         ? find('[data-region="stack-board"] [tabindex="0"]')
         : undefined);
   } else if (opener?.isConnected) {
@@ -415,7 +422,14 @@ export default function V3DeliveryTab({
                 }
               />
             )}
-            <div className="flex min-h-96 flex-1 shrink-0 flex-col items-start gap-4 lg:flex-row">
+            {showsAgentPlaces(view.record) && (
+              <AgentPlaces
+                view={view}
+                countOn={counts}
+                onSelectUnit={(unit) => openFrom({ name: "unit", unit }, agentOpener(unit))}
+              />
+            )}
+            <div className="flex min-h-80 flex-1 shrink-0 flex-col items-start gap-4 lg:flex-row">
               {summary ? (
                 <V3Summary record={view.record} />
               ) : (
