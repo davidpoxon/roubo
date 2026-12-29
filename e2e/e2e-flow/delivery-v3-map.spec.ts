@@ -226,9 +226,8 @@ test.describe("DCB-TC-033 the dependency map of a delivery", () => {
 
     await test.step("2. select the unit with the keyboard: a list in text names each unit it needs and each unit that needs it", async () => {
       await page.keyboard.press("Home");
-      // From WU-001 of s1, along s1 to WU-002, then down to s2.
+      // From WU-001 of s1, along s1 to WU-002: the key selects the unit.
       await page.keyboard.press("ArrowRight");
-      await page.keyboard.press("Enter");
       const selected = page.locator('[data-testid="map-node"][aria-pressed="true"]');
       await expect(selected, MAP).toHaveCount(1);
       const unit = await selected.getAttribute("data-unit");
@@ -241,7 +240,11 @@ test.describe("DCB-TC-033 the dependency map of a delivery", () => {
       ).toBeVisible();
     });
 
-    await test.step("3. close the map with the keyboard: the focus goes back to the link of the header", async () => {
+    await test.step("3. clear the selection, then close the map with the keyboard: the focus goes back to the link of the header", async () => {
+      await page.keyboard.press("Escape");
+      await expect(page.locator('[data-testid="map-node"][aria-pressed="true"]'), MAP).toHaveCount(
+        0,
+      );
       await page.keyboard.press("Escape");
       await expect(page.locator('[data-region="map"]'), MAP).toHaveCount(0);
       await expect(link, MAP).toBeFocused();
