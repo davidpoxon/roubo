@@ -30,12 +30,15 @@ import { MergeAction } from "./MergeOnForge";
 // the path of the unit, and the bar under the map names in text the units
 // that it needs and each unit that needs it. The bar holds the button "Merge
 // on GitHub" when the layer of the unit can merge, and else says why it
-// cannot. A run of planned units is one node, and a press opens it.
+// cannot. A run of planned units is one node, and a press opens it. A press
+// on the selected node, or on the empty ground of the map, clears the
+// selection.
 //
 // Keyboard. The map is one stop of the Tab key. The arrow keys move between
 // the nodes and select the node they reach, Home and End go to the first and
-// the last node, and Escape closes the map, as "Back to the board" does. The
-// tab then puts the focus back on the link of the header.
+// the last node. Escape clears the selection, and with none selected it
+// closes the map, as "Back to the board" does. The tab then puts the focus
+// back on the link of the header.
 //
 // The places are fixed sizes, so the map draws its edges with no measure of
 // the page: an edge between lanes runs in the gaps between the columns and
@@ -251,7 +254,8 @@ export default function DependencyMap({
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
-        onBack();
+        if (node === null) onBack();
+        else setSelected(null);
       }}
       className="flex min-h-0 w-full flex-1 flex-col rounded-control border border-border bg-bg-surface"
     >
@@ -266,7 +270,17 @@ export default function DependencyMap({
           {backLabel}
         </Button>
       </header>
-      <div data-testid="map-scroll" className="min-h-0 flex-1 overflow-auto">
+      <div
+        data-testid="map-scroll"
+        role="presentation"
+        onClick={(event) => {
+          if ((event.target as Element).closest("button") !== null) return;
+          setSelected(null);
+          // The press took the focus out of the map, and Escape needs it there.
+          if (activeId !== null) refs.current.get(activeId)?.focus({ preventScroll: true });
+        }}
+        className="min-h-0 flex-1 overflow-auto"
+      >
         <div
           role="group"
           aria-label="Map of the dependencies"
@@ -353,7 +367,7 @@ export default function DependencyMap({
               onKeyDown={(event) => onItemKey(event, item)}
               onPress={() => {
                 if (item.kind === "fold") openFold(item.fold.units, item.fold.units[0] ?? item.id);
-                else setSelected(item.node.unit);
+                else setSelected(item.node.unit === selected ? null : item.node.unit);
               }}
             />
           ))}

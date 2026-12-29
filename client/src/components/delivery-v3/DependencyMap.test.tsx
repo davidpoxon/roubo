@@ -5,8 +5,9 @@
 // in the built app is e2e/e2e-flow/delivery-v3-map.spec.ts.
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import { SELECT_A_UNIT_TEXT } from "@roubo/shared/delivery-v3/selectors/map";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import DependencyMap from "./DependencyMap";
@@ -163,6 +164,58 @@ describe("DCB-TC-033: find on the map why a unit waits, and merge from it on the
     );
     await userEvent.click(button);
     expect(opened).toEqual(["https://github.com/demo/roubo/pull/412"]);
+  });
+});
+
+describe("DCB-TC-198: clear the selection of the map", () => {
+  function selectedUnits(): (string | null)[] {
+    return screen
+      .getAllByRole("button", { pressed: true })
+      .map((button) => button.getAttribute("data-unit"));
+  }
+
+  it.each([
+    ["a press on the selected unit", () => mapNode("WU-003")],
+    [
+      "a press on the empty ground",
+      () => screen.getByRole("group", { name: "Map of the dependencies" }),
+    ],
+  ])("%s marks no path and says to select a unit", async (_name, target) => {
+    renderWithProviders(<DependencyMap record={deliveryV3Record()} now={NOW} onBack={() => {}} />);
+    await userEvent.click(mapNode("WU-003"));
+    expect(selectedUnits()).toEqual(["WU-003"]);
+    await userEvent.click(target());
+    expect(screen.queryAllByRole("button", { pressed: true })).toEqual([]);
+    for (const edge of screen.getAllByTestId("map-edge")) {
+      expect(edge).toHaveAttribute("data-path", "false");
+    }
+    expect(within(bar()).getByText(SELECT_A_UNIT_TEXT)).toBeInTheDocument();
+  });
+
+  it("clears the selection on Escape, and the map stays open", async () => {
+    const onBack = vi.fn();
+    renderWithProviders(<DependencyMap record={deliveryV3Record()} now={NOW} onBack={onBack} />);
+    await userEvent.click(mapNode("WU-003"));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryAllByRole("button", { pressed: true })).toEqual([]);
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it("closes the map on Escape after a press on the empty ground", async () => {
+    const onBack = vi.fn();
+    renderWithProviders(<DependencyMap record={deliveryV3Record()} now={NOW} onBack={onBack} />);
+    await userEvent.click(mapNode("WU-003"));
+    await userEvent.click(screen.getByRole("group", { name: "Map of the dependencies" }));
+    expect(mapNode("WU-003")).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(onBack).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the selection on a press on the bar under the map", async () => {
+    renderWithProviders(<DependencyMap record={deliveryV3Record()} now={NOW} onBack={() => {}} />);
+    await userEvent.click(mapNode("WU-003"));
+    await userEvent.click(bar());
+    expect(selectedUnits()).toEqual(["WU-003"]);
   });
 });
 
@@ -415,7 +468,12 @@ describe("DCB-TC-036: use the map with the keyboard and read its path as text", 
       "4 units, all in s4",
     );
 
-    // Escape closes the map, and the focus goes back to the link.
+    // Escape clears the selection, and the map stays open with its focus. The
+    // next one closes the map, and the focus goes back to the link.
+    await user.keyboard("{Escape}");
+    expect(mapNode("WU-016")).toHaveAttribute("aria-pressed", "false");
+    expect(mapNode("WU-016")).toHaveFocus();
+    expect(bar()).not.toHaveAttribute("data-unit");
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("region", { name: "Dependencies" })).toBeNull();
     expect(screen.getByRole("button", { name: "Dependencies" })).toHaveFocus();
