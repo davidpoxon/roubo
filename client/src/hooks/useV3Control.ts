@@ -26,7 +26,7 @@ import { deliveryViewQueryKey } from "./useDeliveryView";
 // control, the view no longer lists it, and the record keeps only the seq and
 // the reason of a refusal, so the sent control is the only place left that
 // says what was refused. Under a V3SentControlsProvider the list belongs to
-// the Delivery tab: it outlives a card or a talk that unmounts when the tab
+// the Delivery tab: it outlives a card that unmounts when the tab
 // changes its screen. With no provider, each component keeps its own list.
 //
 // The view holds a history of the controls of the bench too (DCB-WU-012),

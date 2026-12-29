@@ -54,7 +54,7 @@ function record(patch: Partial<DeliveryV3Record> = {}): DeliveryV3Record {
 }
 
 function rail(rec: DeliveryV3Record, now = "2026-12-15T12:20:00Z") {
-  return render(<V3Rail record={rec} now={now} />);
+  return render(<V3Rail view={v3View(rec, { now })} projectId="demo" benchId={4} />);
 }
 
 // `more` gives the result of cases that have none by default.
@@ -286,7 +286,8 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
     expect(screen.getByTestId("v3-run-time-estimate")).toHaveTextContent(/^30 min over$/);
     expect(screen.getByText("Finished")).toBeInTheDocument();
     expect(screen.queryByTestId("v3-run-time-finish")).toBeNull();
-    rerender(<V3Rail record={complete} now="2026-12-16T09:00:00Z" />);
+    const later = v3View(complete, { now: "2026-12-16T09:00:00Z" });
+    rerender(<V3Rail view={later} projectId="demo" benchId={4} />);
     expect(screen.getByTestId("v3-run-time")).toHaveTextContent("10 h of 9 h 30 min run time");
     expect(screen.getByTestId("v3-run-time-finished")).toHaveTextContent(/^18:40 UTC$/);
   });
@@ -311,9 +312,9 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
     (phase) => {
       renderWithProviders(
         <V3Rail
-          record={record({ phase })}
-          now="2026-12-15T19:00:00Z"
-          bench={{ controls: [], projectId: "demo", benchId: 4 }}
+          view={v3View(record({ phase }), { now: "2026-12-15T19:00:00Z" })}
+          projectId="demo"
+          benchId={4}
           atEnd
         />,
       );
@@ -338,38 +339,6 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
     expect(screen.queryByTestId("v3-run-time-estimate")).toBeNull();
     expect(screen.queryByTestId("v3-run-time-finished")).toBeNull();
     expect(screen.queryByText("Finished")).toBeNull();
-  });
-});
-
-describe("the open decision of a delivery that takes no answer", () => {
-  it("offers the card of the decision, and no option, once the delivery is wound down", async () => {
-    const options = deliveryV3Record().decisions[0]?.options ?? [];
-    expect(options.length).toBeGreaterThan(0);
-    const { rerender } = renderWithProviders(
-      <V3DeliveryTab view={v3View(record())} projectId="demo" benchId={4} countOn={false} />,
-    );
-    const rail = () => within(screen.getByRole("list", { name: "Open decisions" }));
-    expect(
-      rail()
-        .getAllByRole("button")
-        .map((button) => button.textContent),
-    ).toEqual(options);
-
-    rerender(
-      <V3DeliveryTab
-        view={v3View(record({ phase: "wound_down" }))}
-        projectId="demo"
-        benchId={4}
-        countOn={false}
-      />,
-    );
-    expect(
-      rail()
-        .getAllByRole("button")
-        .map((button) => button.textContent),
-    ).toEqual(["Answer"]);
-    await userEvent.click(rail().getByRole("button", { name: "Answer decision D-1" }));
-    expect(screen.getByRole("region", { name: "Decisions and gate cases" })).toBeVisible();
   });
 });
 

@@ -1,4 +1,4 @@
-// The v3 contract against the fixtures of observation contracts 3.0.0 to 3.2.0
+// The v3 contract against the fixtures of observation contracts 3.0.0 to 3.3.0
 // (DCB-TC-003, DCB-TC-165, DCB-NFR-012): the zod type gives each fixture the
 // verdict that its name says, and the validator passes a control of each kind
 // that Roubo writes in each contract. `npm run lint:schema-agreement` gives the same fixtures
@@ -22,6 +22,7 @@ import {
   parseDeliveryV3Event,
   parseDeliveryV3Record,
   validateDeliveryV3Control,
+  type DeliveryV3Contract,
   type DeliveryV3Record,
 } from "./contract";
 import {
@@ -145,13 +146,28 @@ describe("DCB-TC-003 and DCB-TC-165: a control of each kind passes the validator
   });
 
   it.each([...V3_CONTROL_KINDS_3_1])(
-    "dcb_tc_165 a written %s control passes with the contract 3.1.0 only",
+    "dcb_tc_165 a written %s control passes with the contract 3.1.0 or later only",
     (kind) => {
-      const checked = validateDeliveryV3Control(writtenControl(kind, "3.1.0"));
-      expect(checked.ok ? [] : checked.errors).toEqual([]);
+      for (const contract of ["3.1.0", "3.3.0"] as const) {
+        const checked = validateDeliveryV3Control(writtenControl(kind, contract));
+        expect(checked.ok ? [] : checked.errors).toEqual([]);
+      }
       expect(validateDeliveryV3Control(writtenControl(kind, "3.0.0")).ok).toBe(false);
     },
   );
+
+  it("takes a permission mode with the plan in the contract 3.3.0 only", () => {
+    const confirm = (contract: DeliveryV3Contract) =>
+      validateDeliveryV3Control({
+        ...writtenControl("plan.confirm", contract),
+        data: { ...DATA["plan.confirm"].data, permission_mode: "auto" },
+      });
+    expect(confirm("3.3.0").ok).toBe(true);
+    expect(confirm("3.1.0")).toEqual({
+      ok: false,
+      errors: ["data.permission_mode: is a key of contract 3.3.0"],
+    });
+  });
 
   it("refuses a control with a key the contract does not name", () => {
     const control = { ...DATA.pause, contract: DELIVERY_V3_CONTRACT, control_seq: 1, at: AT };
@@ -174,12 +190,12 @@ describe("the v3 reader", () => {
   };
 
   it("reads a record of a later minor of major 3 and drops the keys it does not know", () => {
-    const later = { ...estimates(), contract: "3.3.0", added_in_3_3: { any: "value" } };
+    const later = { ...estimates(), contract: "3.4.0", added_in_3_4: { any: "value" } };
     const read = parseDeliveryV3Record(later);
     expect(read.ok).toBe(true);
     assert(read.ok);
-    expect(read.data.contract).toBe("3.3.0");
-    expect(read.data).not.toHaveProperty("added_in_3_3");
+    expect(read.data.contract).toBe("3.4.0");
+    expect(read.data).not.toHaveProperty("added_in_3_4");
   });
 
   it("keeps each key that contract 3.2.0 adds, and reads a record of 3.1.0 with none of them", () => {
@@ -190,6 +206,14 @@ describe("the v3 reader", () => {
     assert(older.ok);
     expect(older.data.plan).not.toHaveProperty("ledgers_used");
     expect(at(older.data.plan.units, 0)).not.toHaveProperty("size");
+  });
+
+  it("keeps the advice of a decision of contract 3.3.0, and reads a record without it", () => {
+    const raw = readJson(path.join(FIXTURES, "delivery-record.advice.valid.json"));
+    const read = parseDeliveryV3Record(raw);
+    assert(read.ok);
+    expect(read.data).toEqual(raw);
+    expect(errorsOf({ ...estimates(), contract: "3.3.0" })).toEqual([]);
   });
 
   it.each(["3.2.0", "3.3.0"])(
@@ -265,11 +289,13 @@ describe("the v3 reader", () => {
   });
 
   it("gives a control the contract of the record, and the newest one for a later minor", () => {
-    expect(["3.0.0", "3.0.4", "3.1.0", "3.2.0"].map(controlContractOf)).toEqual([
+    expect(["3.0.0", "3.0.4", "3.1.0", "3.2.0", "3.3.0", "3.4.1"].map(controlContractOf)).toEqual([
       "3.0.0",
       "3.0.0",
       "3.1.0",
       "3.1.0",
+      "3.3.0",
+      "3.3.0",
     ]);
   });
 

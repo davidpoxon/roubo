@@ -21,7 +21,6 @@ import { v3Layer, urgentV3Record } from "../../../../shared/test/delivery-v3";
 import { v3View, screenTab } from "../../test/delivery-v3";
 import { at } from "../../../../shared/test/items";
 import { server } from "../../test/fake-server";
-import { unexpectedConsole } from "../../../../shared/test/console.js";
 
 vi.mock("../delivery/DeliveryStartup", () => ({
   default: () => <section data-testid="delivery-startup">start-up</section>,
@@ -74,12 +73,6 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
         name: "Merge WU-002 on GitHub, opens in the browser",
       }),
     ).toHaveAttribute("href", "https://github.com/demo/demo/pull/412");
-    // The open decisions, the oldest first.
-    const lines = within(at(items(), 4))
-      .getAllByTestId("needs-you-line")
-      .map((line) => line.textContent ?? "");
-    expect(at(lines, 0)).toContain("WU-005: Where does the bench show the reason");
-    expect(at(lines, 1)).toBe("WU-004: Which name does the strip use?");
   });
 
   it("numbers each item, and gives the first item alone the accent rule and the primary button", async () => {
@@ -89,7 +82,6 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
       <NeedsYouStrip
         view={viewOf({ ...live, host: { ...live.host, run_seen_at: NOW } })}
         onOpenLedger={() => opened.push("ledger")}
-        onOpenDecision={(decision) => opened.push(decision)}
       />,
     );
     expect(items().map((item) => item.getAttribute("data-kind"))).toEqual([
@@ -112,9 +104,7 @@ describe("DCB-TC-014 the strip orders its items by urgency", () => {
     expect(within(strip).getByTestId("merge-button")).toHaveAttribute("data-variant", "secondary");
 
     await userEvent.click(within(strip).getByRole("button", { name: "Review the change" }));
-    // The decision item opens the card of its oldest decision.
-    await userEvent.click(within(strip).getByRole("button", { name: "Answer decision D-1" }));
-    expect(opened).toEqual(["ledger", "D-1"]);
+    expect(opened).toEqual(["ledger"]);
   });
 
   it("dcb_wu_029_gives_the_primary_button_to_the_merge_only_when_it_is_the_first_item", () => {
@@ -210,29 +200,6 @@ describe("the actions of the stopped host and of the permission request", () => 
     await userEvent.click(within(stopped).getByRole("button", { name: "Start the host again" }));
     expect(pressed).toEqual(["terminal", "model", "relaunch"]);
     expect(within(stopped).getByRole("alert")).toHaveTextContent("The host did not start");
-  });
-});
-
-describe("the lines of an item", () => {
-  it("keeps one line for each of two decisions with the same unit and the same question", () => {
-    const record = deliveryV3Record();
-    const first = at(record.decisions, 0);
-    renderWithProviders(
-      <NeedsYouStrip
-        view={viewOf({
-          ...record,
-          host: { ...record.host, run_seen_at: NOW },
-          decisions: [first, { ...first, id: "D-9" }],
-        })}
-        projectId="demo"
-        benchId={4}
-      />,
-    );
-    const decision = items().find((item) => item.getAttribute("data-kind") === "decision");
-    if (decision === undefined) throw new Error("no decision item");
-    expect(within(decision).getAllByTestId("needs-you-line")).toHaveLength(2);
-    // React writes an error for two children with the same key.
-    expect(unexpectedConsole()).toEqual([]);
   });
 });
 

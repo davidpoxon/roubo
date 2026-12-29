@@ -9,9 +9,9 @@
 //                          decision has no option (decision.answer)
 //   raised gate_case       answer Met or Not met. Not met needs a reason. A
 //                          bug that waits for a verdict has no case
-//   taken, by agent        accept the review (review.accept), or overturn it
-//   taken, by judge        overturn it with another option, and a reason
-//                          if the operator gives one (decision.overturn)
+//   taken                  accept it (review.accept), or overturn it with
+//                          another option, and a reason if the operator gives
+//                          one (decision.overturn)
 //   answered, overturned,
 //   withdrawn              nothing: the card shows the answer and its author
 //
@@ -19,8 +19,16 @@
 // (contract 3.2.0). Its card has the file of each image, or the reason for
 // their absence, in each status.
 //
-// A decision is open while it is raised or taken: a taken decision waits for
-// the review of the operator. The rail lists the open ones, the oldest first.
+// A decision is open while it is raised or taken. An open one waits for the
+// operator while it is raised, or while it is a taken Met that holds its gate
+// (see holdsItsGate). The strip shows those, one at a time. The work went on
+// with each other taken decision, so it is in the list "Decided for you", which
+// the operator can accept or overturn (#2196).
+//
+// Beside the question, a decision of contract 3.3.0 has a title, the context, the
+// recommended option with its reason and what each option does. An older one has
+// none of them: its card shows the question as the title, and marks the recorded
+// default as the recommended option.
 //
 // The control of a card. The card shows the last control that the bench sent
 // about its decision as `sent`, `applied` or `refused` (see controlStatus in
@@ -47,7 +55,7 @@ export const DECISION_KIND_LABEL: Record<DeliveryV3Decision["kind"], string> = {
   gate_case: "gate case",
 };
 
-export const DECISION_STATUS_LABEL: Record<DeliveryV3Decision["status"], string> = {
+const DECISION_STATUS_LABEL: Record<DeliveryV3Decision["status"], string> = {
   raised: "open",
   answered: "answered",
   taken: "taken, waits for your review",
@@ -87,17 +95,23 @@ export interface DecisionCardModel {
   // The images of a visual case, or null for each other decision.
   images: CaseImages | null;
   question: string;
+  // The title of the decision: its question when the record gives no other one.
+  title: string;
+  // What the operator must know to answer, or null.
+  context: string | null;
+  // Each option with what it does, the recommended one first.
+  choices: DecisionChoice[];
+  // Why the recommended option is the recommended one, or null.
+  recommendedReason: string | null;
   // The options of the record. A `gate_case` decision with no option of its
   // own has Met and Not met.
   options: string[];
-  defaultOption: string | null;
   evidence: string | null;
   // Whether the evidence names an image file, such as a screenshot.
   evidenceIsImage: boolean;
   rationale: string | null;
   affectedUnits: string[];
   status: DeliveryV3Decision["status"];
-  statusLabel: string;
   answer: string | null;
   // The author of the answer in words (`you`, `the agent`, `the judge`), or
   // null when the decision has no answer yet.
@@ -110,12 +124,20 @@ export interface DecisionCardModel {
   answerMode: DecisionAnswerMode | null;
   // The options that need a reason with the answer: Not met of a gate case.
   reasonRequired: string[];
-  // A taken decision of the agent: the operator can accept the review.
+  // A taken decision: the operator can accept it.
   canAcceptReview: boolean;
   // A taken decision: the operator can overturn it.
   canOverturn: boolean;
   // The options an overturn can take: each option but the answer.
   overturnOptions: string[];
+}
+
+/** An option of a decision as its row shows it. */
+export interface DecisionChoice {
+  option: string;
+  // What the option does, or null when the record does not say.
+  consequence: string | null;
+  recommended: boolean;
 }
 
 const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"];
@@ -139,9 +161,44 @@ export function isImageEvidence(evidence: string): boolean {
   return false;
 }
 
-/** Whether a decision waits for the operator: raised, or taken and not reviewed. */
+/** Whether a decision is open: raised, or taken with no word of the operator yet. */
 export function isOpenDecision(decision: Pick<DeliveryV3Decision, "status">): boolean {
   return decision.status === "raised" || decision.status === "taken";
+}
+
+/** What the record says about the decisions that need the operator. */
+export type DecisionFacts = Pick<DeliveryV3Record, "decisions" | "gates" | "adjustments">;
+
+// A bug of a gate that no answer closed. An answer gives the effect `met` or `accepted`.
+const isOpenBug = (one: DeliveryV3Record["adjustments"][number]) =>
+  one.kind === "bug" && one.effect === "fix_unit";
+
+/**
+ * Whether a taken Met holds its gate until the operator accepts it, by the rule
+ * of the kernel. The Met of a bug, which has no case, holds it while the bug is
+ * open and names this decision as its last one. The last Met of a case holds a
+ * provisional gate, or a gate with an open bug.
+ */
+function holdsItsGate(record: DecisionFacts, decision: DeliveryV3Decision): boolean {
+  if (decision.status !== "taken" || decision.kind !== "gate_case") return false;
+  if (decision.answer !== GATE_CASE_MET) return false;
+  const gate = record.gates.find((one) => one.unit === decision.unit);
+  if (gate === undefined || gate.status === "passed") return false;
+  const bugs = record.adjustments.filter(isOpenBug);
+  if (decision.case === null) return bugs.some((bug) => bug.decision === decision.id);
+  if (gate.status !== "provisional" && !bugs.some((bug) => bug.gate === gate.unit)) return false;
+  return !record.decisions.some(
+    (one) =>
+      one.kind === "gate_case" &&
+      one.unit === decision.unit &&
+      one.case === decision.case &&
+      Date.parse(one.raised_at) > Date.parse(decision.raised_at),
+  );
+}
+
+/** Whether the delivery needs the operator for a decision: it is raised, or it holds its gate. */
+export function waitsForOperator(record: DecisionFacts, decision: DeliveryV3Decision): boolean {
+  return decision.status === "raised" || holdsItsGate(record, decision);
 }
 
 function optionsOf(decision: DeliveryV3Decision): string[] {
@@ -165,8 +222,35 @@ function caseImagesOf(decision: DeliveryV3Decision): CaseImages | null {
   };
 }
 
+function filled(text: string | null | undefined): string | null {
+  return text == null || text.trim() === "" ? null : text;
+}
+
+// Each option with what it does. The recommended one stands first, and the others
+// keep the order of the record.
+function choicesOf(
+  decision: DeliveryV3Decision,
+  options: readonly string[],
+  recommended: string | null,
+): DecisionChoice[] {
+  const effects = new Map(decision.consequences?.map((one) => [one.option, one.text]));
+  return [
+    ...options.filter((option) => option === recommended),
+    ...options.filter((option) => option !== recommended),
+  ].map((option) => ({
+    option,
+    consequence: filled(effects.get(option)),
+    recommended: option === recommended,
+  }));
+}
+
 export function selectDecisionCard(decision: DeliveryV3Decision): DecisionCardModel {
   const options = optionsOf(decision);
+  const known = (option: string | null | undefined) =>
+    option != null && options.includes(option) ? option : null;
+  const recommended = known(
+    decision.recommended === undefined ? decision.default : decision.recommended,
+  );
   const raised = decision.status === "raised";
   const taken = decision.status === "taken";
   const answered = decision.answer !== null && decision.by !== null;
@@ -180,16 +264,18 @@ export function selectDecisionCard(decision: DeliveryV3Decision): DecisionCardMo
     caseId: decision.kind === "gate_case" ? decision.case : null,
     images: caseImagesOf(decision),
     question: decision.question,
+    title: filled(decision.title) ?? decision.question,
+    context: filled(decision.context),
+    choices: choicesOf(decision, options, recommended),
+    recommendedReason:
+      recommended !== null && recommended === decision.recommended ? filled(decision.reason) : null,
     options,
-    defaultOption:
-      decision.default !== null && options.includes(decision.default) ? decision.default : null,
     evidence,
     evidenceIsImage: evidence !== null && isImageEvidence(evidence),
     rationale:
       decision.rationale === null || decision.rationale.trim() === "" ? null : decision.rationale,
     affectedUnits: decision.affected_units,
     status: decision.status,
-    statusLabel: DECISION_STATUS_LABEL[decision.status],
     answer: decision.answer,
     authorText: answered && decision.by !== null ? AUTHOR_TEXT[decision.by] : null,
     note: decision.note,
@@ -197,27 +283,35 @@ export function selectDecisionCard(decision: DeliveryV3Decision): DecisionCardMo
     open: isOpenDecision(decision),
     answerMode: raised ? (options.length > 0 ? "options" : "text") : null,
     reasonRequired: decision.kind === "gate_case" ? [GATE_CASE_NOT_MET] : [],
-    canAcceptReview: taken && decision.by === "agent",
+    canAcceptReview: taken,
     canOverturn: taken,
     overturnOptions: options.filter((option) => option !== decision.answer),
   };
 }
 
-/**
- * The decisions of the record as cards: the open ones first, the oldest
- * first, then the closed ones, the newest first.
- */
-export function selectDecisionCards(record: Pick<DeliveryV3Record, "decisions">): {
-  open: DecisionCardModel[];
+export interface DecisionCards {
+  // The ones that need the operator (see waitsForOperator), the oldest first.
+  waiting: DecisionCardModel[];
+  // The taken ones that hold nothing, the oldest first.
+  decided: DecisionCardModel[];
+  // The answered, the overturned and the withdrawn ones, the newest first.
   closed: DecisionCardModel[];
-} {
+}
+
+/** The decisions of the record as cards, by what the operator does with them. */
+export function selectDecisionCards(record: DecisionFacts): DecisionCards {
   const byRaised = (a: DeliveryV3Decision, b: DeliveryV3Decision) =>
     Date.parse(a.raised_at) - Date.parse(b.raised_at);
   const open = record.decisions.filter(isOpenDecision).sort(byRaised);
   const closed = record.decisions
     .filter((decision) => !isOpenDecision(decision))
     .sort((a, b) => byRaised(b, a));
-  return { open: open.map(selectDecisionCard), closed: closed.map(selectDecisionCard) };
+  const cards = (list: DeliveryV3Decision[]) => list.map(selectDecisionCard);
+  return {
+    waiting: cards(open.filter((decision) => waitsForOperator(record, decision))),
+    decided: cards(open.filter((decision) => !waitsForOperator(record, decision))),
+    closed: cards(closed),
+  };
 }
 
 // ── The words of a card ──
@@ -235,10 +329,14 @@ export function unitListText(units: readonly string[]): string {
   return `${units.slice(0, -1).join(", ")} and ${units.at(-1) ?? ""}`;
 }
 
+/** The most units that a card names on its line. It counts a longer list. */
+export const NAMED_UNITS = 2;
+
 /**
  * The subject of a card: its id, the unit that raised it, then its case for a
  * gate case, or else the units that it affects
- * (`D-2 · WU-005, affects WU-005 and WU-008`).
+ * (`D-2 · WU-005, affects WU-005 and WU-008`). A list of more than NAMED_UNITS
+ * is not in the text: the card counts it, and opens it on demand.
  */
 export function decisionSubjectText(
   card: Pick<DecisionCardModel, "id" | "unit" | "caseId" | "affectedUnits">,
@@ -246,7 +344,7 @@ export function decisionSubjectText(
   const parts: string[] = [];
   if (card.unit !== null) parts.push(card.unit);
   if (card.caseId !== null) parts.push(`case ${card.caseId}`);
-  else if (card.affectedUnits.length > 0) {
+  else if (card.affectedUnits.length > 0 && card.affectedUnits.length <= NAMED_UNITS) {
     parts.push(`affects ${unitListText(card.affectedUnits)}`);
   }
   return parts.length === 0 ? card.id : `${card.id} · ${parts.join(", ")}`;
@@ -402,10 +500,10 @@ export function overturnRequest(
   return { ok: true, request: { kind: "decision.overturn", target: card.id, data: built.data } };
 }
 
-/** The `review.accept` of a decision that the agent took. */
+/** The `review.accept` of a decision that an agent or the judge took. */
 export function reviewAcceptRequest(card: DecisionCardModel): DecisionRequestBuild {
   if (!card.canAcceptReview) {
-    return { ok: false, error: "Only a decision that the agent took waits for a review." };
+    return { ok: false, error: "Only a taken decision can be accepted." };
   }
   return { ok: true, request: { kind: "review.accept", target: card.id, data: {} } };
 }
@@ -442,6 +540,29 @@ export function lastDecisionControl(
   );
   if (last === null) return null;
   return { ...last, ...controlStatus(record, last.seq) };
+}
+
+/**
+ * The decisions whose last control waits for the kernel: `own` holds the ones that
+ * the bench sent, each with its target. The operator is done with them for now.
+ */
+export function sentDecisions(
+  record: Pick<DeliveryV3Record, "controls" | "decisions">,
+  controls: readonly DeliveryV3Control[],
+  own: readonly (SentControl & { target: string | null })[],
+): Set<string> {
+  const ids = record.decisions
+    .filter(isOpenDecision)
+    .map((decision) => decision.id)
+    .filter((id) => {
+      const sent = own.filter(
+        (control) =>
+          control.target === id &&
+          (DECISION_CONTROL_KINDS as readonly string[]).includes(control.kind),
+      );
+      return lastDecisionControl(record, controls, id, sent)?.status === "sent";
+    });
+  return new Set(ids);
 }
 
 /** The words of the state of a control: what the operator reads on the card. */

@@ -163,8 +163,8 @@ function FixtureImages({
   decision: string | null;
 }) {
   if (view.contract !== "v3") return null;
-  const { open, closed } = selectDecisionCards(view.record);
-  const card = [...open, ...closed].find(({ id }) => id === decision);
+  const { waiting, decided, closed } = selectDecisionCards(view.record);
+  const card = [...waiting, ...decided, ...closed].find(({ id }) => id === decision);
   if (card === undefined || card.images === null) return null;
   return (
     <CaseImagesDialog

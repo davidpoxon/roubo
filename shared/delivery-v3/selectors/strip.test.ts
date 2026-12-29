@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { DeliveryV3Record } from "../contract";
 import type { DeliveryV3SessionView } from "../view";
 import { MERGE_NOTE } from "./can-merge";
-import { STRIP_KINDS, selectNothingNote, selectStrip } from "./strip";
+import { STRIP_KINDS, answersSentText, selectNothingNote, selectStrip } from "./strip";
 import { at as nth } from "../../test/items.js";
 import { deliveryV3Record } from "../../test/delivery.js";
 import { urgentV3Record, v3Proposal } from "../../test/delivery-v3.js";
@@ -196,88 +196,45 @@ describe("DCB-TC-088 a paused or a wound-down delivery has an item with its resu
   });
 });
 
-describe("DCB-TC-013 the decision item opens the card of its decision", () => {
-  it("dcb_tc_013_the_decision_item_carries_the_id_of_its_oldest_decision_and_no_other_item_does", () => {
+describe("DCB-TC-013 the decision item holds the decisions that wait", () => {
+  const decisionItem = (record: DeliveryV3Record, sent?: ReadonlySet<string>) =>
+    selectStrip(record, NO_SESSION, NOW, undefined, sent).find(
+      (entry) => entry.kind === "decision",
+    );
+
+  it("dcb_tc_013_the_decision_item_holds_each_card_the_oldest_first_and_no_other_item_does", () => {
     const items = selectStrip(urgentV3Record(), NO_SESSION, NOW);
     const decision = items.find((entry) => entry.kind === "decision");
-    expect(decision?.decision).toBe("D-1");
-    expect(decision?.decisions).toEqual(["D-1", "D-2"]);
+    expect(decision?.decisions.map((card) => card.id)).toEqual(["D-1", "D-2"]);
     expect(decision?.title).toBe("2 decisions wait for you");
     for (const entry of items.filter((other) => other.kind !== "decision")) {
-      expect(entry.decision).toBeNull();
+      expect(entry.decisions).toEqual([]);
     }
   });
-});
 
-describe("an open decision of the strip", () => {
-  it("lists a taken decision that waits for review, and no answered or withdrawn one", () => {
+  it("counts no decision that an agent took, was answered or was withdrawn", () => {
     const base = deliveryV3Record();
     const raised = nth(base.decisions, 0);
-    const record: DeliveryV3Record = {
-      ...base,
-      decisions: [
-        { ...raised, id: "D-2", status: "taken", answer: "On the control", by: "agent" },
-        { ...raised, id: "D-3", status: "answered", answer: "On the control", by: "operator" },
-        { ...raised, id: "D-4", status: "withdrawn" },
-      ],
-    };
-    const decisions = selectStrip(record, NO_SESSION, NOW).filter(
-      (entry) => entry.kind === "decision",
-    );
-    expect(decisions.map((entry) => entry.decisions)).toEqual([["D-2"]]);
-    expect(nth(decisions, 0).title).toBe("1 decision waits for your review");
-    expect(nth(decisions, 0).review).toBe(true);
+    const others: DeliveryV3Record["decisions"] = [
+      { ...raised, id: "D-2", status: "taken", answer: "On the control", by: "agent" },
+      { ...raised, id: "D-3", status: "answered", answer: "On the control", by: "operator" },
+      { ...raised, id: "D-4", status: "withdrawn" },
+    ];
+    expect(decisionItem({ ...base, decisions: others })).toBeUndefined();
+    const item = decisionItem({ ...base, decisions: [...others, raised] });
+    expect(item?.title).toBe("1 decision waits for you");
+    expect(item?.decisions.map((card) => card.id)).toEqual(["D-1"]);
   });
 
-  it("marks a taken decision beside a raised one, and the item still waits for an answer", () => {
-    const base = deliveryV3Record();
-    const raised = nth(base.decisions, 0);
-    const record: DeliveryV3Record = {
-      ...base,
-      decisions: [
-        raised,
-        {
-          ...raised,
-          id: "D-2",
-          status: "taken",
-          answer: "On the control",
-          by: "agent",
-          raised_at: "2026-12-15T09:59:00.000Z",
-        },
-      ],
-    };
-    const decision = selectStrip(record, NO_SESSION, NOW).find(
-      (entry) => entry.kind === "decision",
-    );
-    expect(decision?.review).toBe(false);
-    expect(decision?.title).toBe("2 decisions wait for you");
-    expect(decision?.lines.at(1)).toMatch(/Taken, it waits for your review\.$/);
-  });
-
-  it("opens the oldest raised decision when an older one is taken", () => {
-    const base = deliveryV3Record();
-    const raised = nth(base.decisions, 0);
-    const record: DeliveryV3Record = {
-      ...base,
-      decisions: [
-        {
-          ...raised,
-          id: "D-0",
-          status: "taken",
-          answer: "On the control",
-          by: "agent",
-          raised_at: "2026-12-15T09:00:00.000Z",
-        },
-        { ...raised, id: "D-9", raised_at: "2026-12-15T09:30:00.000Z" },
-      ],
-    };
-    const decision = selectStrip(record, NO_SESSION, NOW).find(
-      (entry) => entry.kind === "decision",
-    );
-    // The button reads "Answer", so it opens the decision that needs one.
-    expect(decision?.review).toBe(false);
-    expect(decision?.decisions).toEqual(["D-0", "D-9"]);
-    expect(decision?.decision).toBe("D-9");
+  it("leaves out a decision whose answer waits for the kernel, and says so", () => {
+    const one = decisionItem(urgentV3Record(), new Set(["D-1"]));
+    expect(one?.title).toBe("1 decision waits for you");
+    expect(one?.decisions.map((card) => card.id)).toEqual(["D-2"]);
+    expect(one?.lines).toEqual([answersSentText(1)]);
+    const both = new Set(["D-1", "D-2"]);
+    expect(decisionItem(urgentV3Record(), both)).toBeUndefined();
+    expect(selectNothingNote(urgentV3Record(), both)).toContain(answersSentText(2));
+    expect(selectNothingNote(urgentV3Record())).not.toContain(answersSentText(2));
   });
 });
 
@@ -313,7 +270,9 @@ describe("DCB-TC-021 each item of the strip has a text that names it", () => {
     for (const item of items) {
       expect(STRIP_KINDS).toContain(item.kind);
       expect(item.title.length, item.kind).toBeGreaterThan(0);
-      expect(item.lines.join("").length, item.kind).toBeGreaterThan(0);
+      // The card of a decision has its text.
+      const text = [...item.lines, ...item.decisions.map((card) => card.title)].join("");
+      expect(text.length, item.kind).toBeGreaterThan(0);
     }
     expect(new Set(items.map((item) => item.title)).size).toBe(items.length);
     expect(new Set(items.map((item) => item.key)).size).toBe(items.length);

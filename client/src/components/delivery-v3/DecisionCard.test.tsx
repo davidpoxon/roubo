@@ -1,8 +1,8 @@
 // The decision cards of the v3 Delivery tab (DCB-WU-010): the card of each
 // decision with its answer, its review and its overturn, the `decisions`
-// screen, and the open action of the strip and the rail (DCB-TC-081,
+// screen, and the queue of the strip and the list of the rail (DCB-TC-081,
 // DCB-TC-082, DCB-TC-083, DCB-TC-084, DCB-TC-085, DCB-TC-136).
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -14,6 +14,7 @@ import {
   selectDecisionCard,
   selectDecisionCards,
 } from "@roubo/shared/delivery-v3/selectors/decisions";
+import { answersSentText } from "@roubo/shared/delivery-v3/selectors/strip";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { region } from "../../test/regions";
 import { renderWithProviders } from "../../test/renderWithProviders";
@@ -22,7 +23,6 @@ import { testbenchPlan } from "../../test/testbench-plan";
 import DecisionCard from "./DecisionCard";
 import V3DecisionsView from "./V3DecisionsView";
 import V3DeliveryTab from "./V3DeliveryTab";
-import V3Rail from "./V3Rail";
 import { pasteInto } from "../../test/fields";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { sentV3Controls, v3View, v3Tab, screenTab } from "../../test/delivery-v3";
@@ -74,7 +74,8 @@ describe("DCB-TC-081: answer a decision card with an option", () => {
     expect(within(article).getByRole("heading")).toHaveTextContent(
       "Which name does the record use for its unit?",
     );
-    // The options are the buttons of the card, and the rest is prose.
+    // The options are the buttons of the card, the recommended one first, and
+    // the rest is prose.
     expect(screen.getAllByTestId("decision-answer-option").map((o) => o.textContent)).toEqual([
       "unit",
       "unit_id",
@@ -90,9 +91,55 @@ describe("DCB-TC-081: answer a decision card with an option", () => {
       "D-7 · WU-005, affects WU-005 and WU-006",
     );
     expect(screen.getByTestId("decision-status")).toHaveTextContent("waits for you");
+    const [first, ...others] = screen.getAllByTestId("decision-option");
+    expect(first).toHaveTextContent("Recommended");
+    for (const other of others) expect(other).not.toHaveTextContent("Recommended");
     // A choice has no badge for its kind, and takes no reason.
     expect(screen.queryByTestId("decision-kind")).toBeNull();
     expect(screen.queryByTestId("decision-reason")).toBeNull();
+  });
+
+  it("shows the title, the question, the context, and what each option does, with the reason of the recommended one", () => {
+    renderWithProviders(
+      card(
+        v3Decision({
+          title: "The name of the unit field",
+          context: "Two records already have the field.",
+          recommended: "unit_id",
+          reason: "The API says unit_id.",
+          consequences: [{ option: "unit_id", text: "Each reader changes one name." }],
+        }),
+      ),
+    );
+    expect(screen.getByRole("heading")).toHaveTextContent("The name of the unit field");
+    expect(screen.getByTestId("decision-question")).toHaveTextContent(
+      "Which name does the record use for its unit?",
+    );
+    expect(screen.getByTestId("decision-context")).toHaveTextContent(
+      "Two records already have the field.",
+    );
+    const options = within(screen.getByRole("list", { name: "Options" })).getAllByRole("button");
+    expect(options.map((option) => option.textContent)).toEqual(["unit_id", "unit", "subject"]);
+    expect(options[0]).toHaveAccessibleDescription(
+      "Recommended Each reader changes one name. The API says unit_id.",
+    );
+    expect(options.map(isPrimary)).toEqual([true, false, false]);
+    expect(options[1]).not.toHaveAccessibleDescription();
+  });
+
+  it("marks no option when the record recommends none", () => {
+    renderWithProviders(card(v3Decision({ default: null })));
+    expect(screen.queryByText("Recommended")).toBeNull();
+    expect(screen.getAllByRole("button").some(isPrimary)).toBe(false);
+  });
+
+  it("counts a long list of affected units, and opens it on demand", async () => {
+    const affected_units = ["WU-005", "WU-006", "WU-007", "WU-008"];
+    renderWithProviders(card(v3Decision({ affected_units })));
+    expect(screen.getByTestId("decision-affected")).toHaveTextContent(/^D-7 · WU-005$/);
+    expect(screen.queryByText(affected_units.join(", "))).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "affects 4 units" }));
+    expect(screen.getByText(affected_units.join(", "))).toBeVisible();
   });
 
   it("test_dcb_tc_081_choosing_the_second_option_sends_decision_answer_with_that_option", async () => {
@@ -207,7 +254,7 @@ describe("DCB-TC-084: overturn a decision that the judge took", () => {
   it("test_dcb_tc_084_the_other_option_with_a_reason_sends_decision_overturn_shown_as_sent_then_applied", async () => {
     server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 4 });
     const { rerender } = renderWithProviders(card(taken));
-    expect(screen.queryByRole("button", { name: "Accept the review" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Accept the review" })).toBeVisible();
     expect(screen.getByTestId("decision-status")).toHaveTextContent("decided by the judge");
     // The choice of the overturn shows once the operator asks for it.
     expect(screen.queryByTestId("decision-overturn-form")).toBeNull();
@@ -602,132 +649,110 @@ describe("DCB-TC-183: answer the fix_rounds decision of a bug", () => {
   });
 });
 
-describe("the decisions in the rail", () => {
-  it("test_dcb_wu_010_the_rail_of_a_record_with_one_open_decision_shows_its_card", () => {
-    const view = screenView("decisions");
-    const open = view.record.decisions.find((entry) => entry.id === "D-1");
-    if (open === undefined) throw new Error("no decision D-1");
-    const record = { ...view.record, decisions: [open] };
-    renderWithProviders(
-      <V3DeliveryTab view={{ ...view, record }} projectId="demo" benchId={4} countOn={false} />,
+describe("DCB-TC-193: the queue of the decisions in the strip", () => {
+  const three = [
+    v3Decision({ id: "D-1", question: "Which name?", raised_at: "2026-12-15T09:10:00Z" }),
+    v3Decision({ id: "D-2", question: "Which order?", raised_at: "2026-12-15T09:20:00Z" }),
+    v3Decision({ id: "D-3", question: "Which color?", raised_at: "2026-12-15T09:30:00Z" }),
+  ];
+  const strip = () => within(screen.getByRole("region", { name: "Needs you" }));
+  const shown = () => strip().getByRole("article");
+  const show = (record: DeliveryV3Record) => renderWithProviders(v3Tab(v3View(record)));
+
+  it("shows one decision in full, and steps through the others", async () => {
+    show(recordWith(three));
+    expect(strip().getAllByRole("article")).toHaveLength(1);
+    expect(shown()).toHaveAccessibleName("Which name?");
+    expect(within(shown()).getAllByRole("button")).toHaveLength(3);
+    const queue = within(strip().getByRole("group", { name: "Decisions" }));
+    expect(queue.getByText("1 of 3")).toBeVisible();
+    expect(queue.getByRole("button", { name: "Previous" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
     );
-    const rail = screen.getByRole("complementary", { name: "Rail" });
-    const items = within(rail).getAllByTestId("v3-rail-decision");
-    expect(items.map((item) => item.getAttribute("data-decision"))).toEqual(["D-1"]);
-    const item = items[0] as HTMLElement;
-    expect(item).toHaveTextContent("waits for you");
-    expect(within(item).getByTestId("v3-rail-decision-question")).toHaveTextContent(open.question);
-    expect(within(item).getByTestId("v3-rail-decision-rationale")).toHaveTextContent(
-      open.rationale ?? "no rationale",
-    );
-    // One small button for each option, and none of them primary.
-    const options = within(item).getAllByTestId("v3-rail-answer-option");
-    expect(options.map((option) => option.textContent)).toEqual([
-      "On the control",
-      "In the talk",
-      "In a notice",
+    await userEvent.click(queue.getByRole("button", { name: "Next" }));
+    expect(shown()).toHaveAccessibleName("Which order?");
+    await userEvent.click(queue.getByRole("button", { name: "Next" }));
+    expect(shown()).toHaveAccessibleName("Which color?");
+    expect(queue.getByText("3 of 3")).toBeVisible();
+    expect(queue.getByRole("button", { name: "Next" })).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(queue.getByRole("button", { name: "Previous" }));
+    expect(shown()).toHaveAccessibleName("Which order?");
+  });
+
+  it("test_dcb_tc_081_an_answer_brings_up_the_next_decision_with_the_focus_on_it", async () => {
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 9 });
+    show(recordWith(three));
+    act(() => within(shown()).getByRole("button", { name: "unit_id" }).focus());
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(shown()).toHaveAccessibleName("Which order?"));
+    expect(sentV3Controls()).toEqual([
+      { kind: "decision.answer", target: "D-1", data: { option: "unit_id" } },
     ]);
-    expect(options.every((option) => !option.className.split(/\s+/).includes("bg-accent"))).toBe(
-      true,
-    );
-    // The evidence and the affected units are on the full card.
-    expect(item).not.toHaveTextContent(open.evidence ?? "no evidence");
-    expect(item).not.toHaveTextContent("WU-005, WU-006");
-    expect(within(rail).getByTestId("v3-rail-decisions-count")).toHaveTextContent(/^1$/);
-    expect(within(rail).getByTestId("v3-open-decisions")).toHaveTextContent("Open each decision");
+    expect(shown()).toHaveFocus();
+    expect(strip().getByText("1 of 2")).toBeVisible();
+    expect(strip().getByText("2 decisions wait for you")).toBeVisible();
   });
 
-  function railOf(record: DeliveryV3Record) {
-    const view = v3View(record);
-    const tab = (rec: DeliveryV3Record) => v3Tab({ ...view, record: rec });
-    return { ...renderWithProviders(tab(record)), tab };
-  }
+  it("keeps a typed reason while the operator reads another decision", async () => {
+    const gate = v3Decision({
+      id: "D-1",
+      kind: "gate_case",
+      options: [],
+      question: "Is it met?",
+      raised_at: "2026-12-15T09:10:00Z",
+    });
+    show(recordWith([gate, ...three.slice(1)]));
+    const reason = () => within(shown()).getByLabelText(/^Reason, needed for/);
+    await userEvent.type(reason(), "No layer");
+    await userEvent.click(strip().getByRole("button", { name: "Next" }));
+    expect(shown()).toHaveAccessibleName("Which order?");
+    await userEvent.click(strip().getByRole("button", { name: "Previous" }));
+    expect(reason()).toHaveValue("No layer");
+  });
 
-  it("test_dcb_tc_081_an_option_of_the_rail_sends_the_answer_and_says_that_it_was_sent", async () => {
+  it("opens each decision on the next one to answer, and does not count one whose answer was sent", async () => {
     server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 9 });
-    railOf(recordWith([v3Decision()]));
-    const item = screen.getByTestId("v3-rail-decision");
-    await userEvent.click(
-      within(item).getByRole("button", { name: /^unit_id: answer of decision D-7$/ }),
+    show(recordWith(three));
+    await userEvent.click(within(shown()).getByRole("button", { name: "unit_id" }));
+    await waitFor(() => expect(shown()).toHaveAccessibleName("Which order?"));
+    await userEvent.click(screen.getByRole("button", { name: "Open each decision" }));
+    expect(openedCards().map((card) => card.dataset.decision)).toEqual(["D-2"]);
+    expect(screen.getByRole("region", { name: "Decisions" })).toHaveTextContent(
+      "Decisions that wait for you: 2",
     );
-    await waitFor(() =>
-      expect(sentV3Controls()).toEqual([
-        { kind: "decision.answer", target: "D-7", data: { option: "unit_id" } },
-      ]),
-    );
-    const control = await within(item).findByTestId("v3-rail-answer-control");
-    expect(control).toHaveAttribute("data-control-status", "sent");
-    expect(control).toHaveTextContent("decision.answer sent");
-    // While the answer waits for the kernel, no second one can go out.
-    for (const option of within(item).getAllByTestId("v3-rail-answer-option")) {
-      expect(option).toHaveAttribute("aria-disabled", "true");
-    }
-    // The rail did not open the decisions screen.
-    expect(screen.queryByTestId("decision-card")).toBeNull();
   });
 
-  it("shows the reason of the kernel for a refused answer of the rail, and takes another one", async () => {
+  it("stays on the decision that shows when an older one arrives", async () => {
+    const { rerender } = show(recordWith(three.slice(1)));
+    expect(shown()).toHaveAccessibleName("Which order?");
+    rerender(v3Tab(v3View(recordWith(three))));
+    expect(shown()).toHaveAccessibleName("Which order?");
+    expect(strip().getByText("2 of 3")).toBeVisible();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("says that the last answer was sent, and brings the decision back when the kernel refuses it", async () => {
     server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 9 });
-    const { rerender, tab } = railOf(recordWith([v3Decision()]));
-    await userEvent.click(screen.getByRole("button", { name: /^unit: answer of decision D-7$/ }));
-    await screen.findByTestId("v3-rail-answer-control");
-    rerender(
-      tab(
-        recordWith([v3Decision()], 9, [
-          {
-            source: "bench",
-            seq: 9,
-            kind: "decision.answer",
-            reason: "The gate of the decision is closed",
-            at: "2026-12-15T09:42:00Z",
-          },
-        ]),
-      ),
-    );
-    const control = screen.getByTestId("v3-rail-answer-control");
-    expect(control).toHaveAttribute("data-control-status", "refused");
-    expect(control).toHaveTextContent("The gate of the decision is closed");
-    for (const option of screen.getAllByTestId("v3-rail-answer-option")) {
-      expect(option).not.toHaveAttribute("aria-disabled");
-    }
-  });
-
-  it("test_dcb_tc_085_a_gate_case_takes_no_answer_from_the_rail_and_its_one_button_opens_the_card", async () => {
-    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 3 });
-    railOf(
-      recordWith([
-        v3Decision({
-          id: "D-5",
-          kind: "gate_case",
-          case: "DCB-TC-013",
-          options: [],
-          default: null,
-          evidence: "screenshots/dcb-tc-013-strip.png",
-        }),
-      ]),
-    );
-    // The rail shows neither the case nor the evidence, so it has no Met and
-    // no Not met.
-    const rail = screen.getByRole("complementary", { name: "Rail" });
-    expect(within(rail).queryByTestId("v3-rail-answer-option")).toBeNull();
-    await userEvent.click(within(rail).getByRole("button", { name: "Answer decision D-5" }));
-    expect(server.requests(SEND_DELIVERY_V3_CONTROL)).toEqual([]);
-    // The card shows the case and the evidence, and takes the answer.
-    const opened = screen.getByTestId("decision-card");
-    expect(opened).toHaveAttribute("data-decision", "D-5");
-    expect(within(opened).getByTestId("decision-case")).toHaveTextContent("DCB-TC-013");
-    expect(within(opened).getByTestId("decision-evidence")).toHaveTextContent(
-      "screenshots/dcb-tc-013-strip.png",
-    );
-    await userEvent.click(within(opened).getByRole("button", { name: "Met" }));
-    await waitFor(() =>
-      expect(sentV3Controls()).toEqual([
-        { kind: "decision.answer", target: "D-5", data: { option: "Met" } },
-      ]),
+    const { rerender } = show(recordWith([v3Decision()]));
+    await userEvent.click(within(shown()).getByRole("button", { name: "unit" }));
+    expect(await strip().findByText(answersSentText(1))).toBeVisible();
+    expect(strip().queryByRole("article")).toBeNull();
+    const refused = {
+      source: "bench" as const,
+      seq: 9,
+      kind: "decision.answer",
+      reason: "The gate of the decision is closed",
+      at: "2026-12-15T09:42:00Z",
+    };
+    rerender(v3Tab(v3View(recordWith([v3Decision()], 9, [refused]))));
+    expect(shown()).toHaveTextContent("The gate of the decision is closed");
+    expect(within(shown()).getByRole("button", { name: "unit" })).not.toHaveAttribute(
+      "aria-disabled",
     );
   });
 
-  it("shows the error of an answer that the bench could not send, and takes another one", async () => {
+  it("keeps the decision, with the error, when the bench could not send the answer", async () => {
     server.answer(
       SEND_DELIVERY_V3_CONTROL,
       refusal(409, {
@@ -736,135 +761,200 @@ describe("the decisions in the rail", () => {
         contract: "old",
       }),
     );
-    railOf(recordWith([v3Decision()]));
-    const item = screen.getByTestId("v3-rail-decision");
-    await userEvent.click(
-      within(item).getByRole("button", { name: /^unit: answer of decision D-7$/ }),
+    show(recordWith(three));
+    await userEvent.click(within(shown()).getByRole("button", { name: "unit" }));
+    expect(
+      await within(shown()).findByText("The delivery of this bench is not of contract 3"),
+    ).toBeVisible();
+    expect(shown()).toHaveAccessibleName("Which name?");
+  });
+});
+
+describe("DCB-TC-194: the decisions that were decided for the operator, in the rail", () => {
+  const taken = ["D-1", "D-2", "D-3", "D-4", "D-5"].map((id, index) =>
+    v3Decision({
+      id,
+      question: `Question ${id}?`,
+      status: "taken",
+      answer: "unit",
+      by: index === 0 ? "judge" : "agent",
+      raised_at: `2026-12-15T09:1${index}:00Z`,
+    }),
+  );
+  const panel = () => within(screen.getByRole("region", { name: /^Decided for you/ }));
+  const show = (record: DeliveryV3Record) => renderWithProviders(v3Tab(v3View(record)));
+
+  it("lists them with the answer and its author, and the strip counts none of them", async () => {
+    show(recordWith(taken));
+    expect(screen.queryByText(/decisions? waits? for you/)).toBeNull();
+    expect(panel().getByRole("heading")).toHaveTextContent("Decided for you 5");
+    expect(panel().getAllByRole("listitem")).toHaveLength(3);
+    expect(panel().getAllByRole("listitem")[0]).toHaveTextContent(
+      "Question D-1?unitReviewWU-005 · the judge",
     );
-    expect(await within(item).findByTestId("v3-rail-answer-error")).toHaveTextContent(
-      "The delivery of this bench is not of contract 3",
-    );
-    expect(within(item).queryByTestId("v3-rail-answer-control")).toBeNull();
-    for (const option of within(item).getAllByTestId("v3-rail-answer-option")) {
-      expect(option).not.toHaveAttribute("aria-disabled");
-    }
+    await userEvent.click(panel().getByRole("button", { name: "Show all 5" }));
+    expect(panel().getAllByRole("listitem")).toHaveLength(5);
   });
 
-  it("test_dcb_tc_136_the_rail_names_what_each_option_does_and_what_a_skip_takes_with_it", async () => {
-    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });
-    const view = screenView("decisions");
-    renderWithProviders(
-      <V3Rail
-        record={view.record}
-        now={view.now}
-        bench={{ controls: [], projectId: "demo", benchId: 4 }}
-      />,
-    );
-    const fix = screen
-      .getAllByTestId("v3-rail-decision")
-      .find((element) => element.getAttribute("data-decision") === "D-2");
-    if (fix === undefined) throw new Error("no decision D-2 in the rail");
-    // One press sends the answer, so the button says what the answer does.
+  it("opens the card of one, where the operator can overturn it", async () => {
+    show(recordWith(taken));
+    await userEvent.click(panel().getByRole("button", { name: "Review decision D-2" }));
+    const opened = openedCards();
+    expect(opened.map((each) => each.dataset.decision)).toEqual(["D-2"]);
     expect(
-      within(fix)
-        .getAllByTestId("v3-rail-answer-option")
-        .map((option) => option.textContent),
-    ).toEqual(["More rounds, 3 more", "Skip WU-005 and WU-008"]);
-    expect(within(fix).getByTestId("v3-rail-answer-note")).toHaveTextContent(
-      "A skip also skips WU-008, which needs WU-005 and has not merged.",
-    );
-    await userEvent.click(
-      within(fix).getByRole("button", {
-        name: "Skip WU-005 and WU-008: answer of decision D-2",
-      }),
-    );
+      within(opened[0] as HTMLElement).getByRole("button", { name: "Overturn" }),
+    ).toBeVisible();
+  });
+
+  it("accepts all of them with one press, one control for each", async () => {
+    let seq = 0;
+    server.answer(SEND_DELIVERY_V3_CONTROL, () => ({ control_seq: ++seq }));
+    show(recordWith(taken));
+    await userEvent.click(panel().getByRole("button", { name: "Accept all" }));
     await waitFor(() =>
-      expect(sentV3Controls()).toEqual([
-        { kind: "decision.answer", target: "D-2", data: { option: "skip" } },
-      ]),
+      expect(sentV3Controls()).toEqual(
+        taken.map(({ id }) => ({ kind: "review.accept", target: id, data: {} })),
+      ),
+    );
+    await waitFor(() => expect(panel().queryByRole("listitem")).toBeNull());
+    expect(panel().queryByRole("button", { name: "Accept all" })).toBeNull();
+    expect(panel().getByText(answersSentText(5))).toBeVisible();
+  });
+
+  it("sends no accept for a Met that holds up its gate, which waits in the strip", async () => {
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });
+    const met = v3Decision({
+      id: "D-8",
+      kind: "gate_case",
+      unit: "WU-007",
+      case: "TC-013",
+      status: "taken",
+      answer: "Met",
+      by: "agent",
+      raised_at: "2026-12-15T09:20:00Z",
+    });
+    const record = recordWith([v3Decision({ id: "D-9" }), ...taken.slice(0, 2), met]);
+    show({
+      ...record,
+      gates: record.gates.map((gate) =>
+        gate.unit === "WU-007" ? { ...gate, status: "provisional" as const } : gate,
+      ),
+    });
+    expect(screen.getByText("2 decisions wait for you")).toBeVisible();
+    expect(panel().getByRole("heading")).toHaveTextContent("Decided for you 2");
+    await userEvent.click(panel().getByRole("button", { name: "Accept all" }));
+    await waitFor(() => expect(panel().queryByRole("listitem")).toBeNull());
+    expect(sentV3Controls()).toEqual(
+      ["D-1", "D-2"].map((target) => ({ kind: "review.accept", target, data: {} })),
     );
   });
 
-  it("with no decisions screen to open, the rail takes the answer of a choice and gives a gate case no button", () => {
-    const record = recordWith([
-      v3Decision(),
-      v3Decision({
-        id: "D-5",
-        kind: "gate_case",
-        case: "DCB-TC-013",
-        options: [],
-        default: null,
-      }),
-    ]);
-    renderWithProviders(
-      <V3Rail
-        record={record}
-        now={record.updated_at}
-        bench={{ controls: [], projectId: "demo", benchId: 4 }}
-      />,
+  it("stops at the first accept that the bench refuses, and keeps the rest", async () => {
+    server.answer(
+      SEND_DELIVERY_V3_CONTROL,
+      refusal(409, { error: "The bench has no delivery", code: "NO_DELIVERY" }),
     );
-    const [choice, gate] = screen.getAllByTestId("v3-rail-decision");
-    if (choice === undefined || gate === undefined) throw new Error("no decision");
-    expect(
-      within(choice)
-        .getAllByTestId("v3-rail-answer-option")
-        .map((option) => option.getAttribute("data-option")),
-    ).toEqual(["unit", "unit_id", "subject"]);
-    // The case and the evidence are on the card only, so the rail has no Met.
-    expect(gate).toHaveAttribute("data-decision", "D-5");
-    expect(within(gate).queryByRole("button")).toBeNull();
-    expect(screen.queryByTestId("v3-open-decisions")).toBeNull();
+    show(recordWith(taken));
+    await userEvent.click(panel().getByRole("button", { name: "Accept all" }));
+    expect(await panel().findByRole("alert")).toHaveTextContent("The bench has no delivery");
+    expect(sentV3Controls()).toHaveLength(1);
+    expect(panel().getByRole("heading")).toHaveTextContent("Decided for you 5");
   });
 
-  it("gives one button that opens the card for a decision with no option, a taken one, and a phase that takes no answer", async () => {
-    const text = v3Decision({ id: "D-3", options: [], default: null });
-    const taken = v3Decision({ id: "D-4", status: "taken", answer: "unit", by: "agent" });
-    const { rerender, tab } = railOf(recordWith([text, taken]));
-    const items = screen.getAllByTestId("v3-rail-decision");
-    expect(items.map((item) => item.getAttribute("data-decision"))).toEqual(["D-3", "D-4"]);
-    expect(screen.queryByTestId("v3-rail-answer-option")).toBeNull();
-    expect(
-      within(items[0] as HTMLElement).getByRole("button", { name: "Answer decision D-3" }),
-    ).toBeInTheDocument();
-    expect(items[1]).toHaveTextContent("taken, waits for your review");
+  it("sends no more accepts once another screen takes the place of the list", async () => {
+    let answer = () => {};
+    const first = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.answer(SEND_DELIVERY_V3_CONTROL, async () => {
+      await first;
+      return { control_seq: 1 };
+    });
+    show(recordWith(taken));
+    await userEvent.click(panel().getByRole("button", { name: "Accept all" }));
+    await userEvent.click(panel().getByRole("button", { name: "Review decision D-2" }));
+    answer();
+    await waitFor(() => expect(screen.getAllByText("sent")).toHaveLength(1));
+    expect(sentV3Controls()).toHaveLength(1);
+  });
+
+  it("leaves out a decision that the operator overturned while the accepts go on", async () => {
+    const answers: (() => void)[] = [];
+    server.answer(SEND_DELIVERY_V3_CONTROL, async () => {
+      const seq = answers.length + 1;
+      await new Promise<void>((resolve) => answers.push(resolve));
+      return { control_seq: seq };
+    });
+    show(recordWith(taken.slice(0, 3)));
+    await userEvent.click(panel().getByRole("button", { name: "Open each decision" }));
+    await userEvent.click(panel().getByRole("button", { name: "Accept all" }));
+    const second = within(
+      panel()
+        .getAllByRole("article")
+        .find((card) => card.dataset.decision === "D-2") as HTMLElement,
+    );
+    await userEvent.click(second.getByRole("button", { name: "Overturn" }));
     await userEvent.click(
-      within(items[1] as HTMLElement).getByRole("button", { name: "Review decision D-4" }),
+      second.getAllByRole("button", { name: /^Overturn to: / })[0] as HTMLElement,
     );
-    expect(
-      screen
-        .getAllByTestId("decision-card")
-        .some((entry) => entry.getAttribute("data-decision") === "D-4"),
-    ).toBe(true);
+    const first = { kind: "review.accept", target: "D-1" };
+    const overturn = { kind: "decision.overturn", target: "D-2" };
+    await waitFor(() => expect(sentV3Controls()).toMatchObject([first, overturn]));
+    // The bench takes the overturn before the accept that was sent first.
+    answers[1]?.();
+    await second.findByText("sent");
+    answers[0]?.();
+    const third = { kind: "review.accept", target: "D-3" };
+    await waitFor(() => expect(sentV3Controls()).toMatchObject([first, overturn, third]));
+  });
+
+  it("gives the primary button of the screen to the next one once an accept is on its way", async () => {
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 9 });
+    show(recordWith(taken.slice(0, 2)));
+    await userEvent.click(panel().getByRole("button", { name: "Open each decision" }));
+    const primaries = () =>
+      panel()
+        .getAllByRole("article")
+        .filter((card) => within(card).queryAllByRole("button").some(isPrimary))
+        .map((card) => card.dataset.decision);
+    expect(primaries()).toEqual(["D-1"]);
+    await userEvent.click(
+      panel().getAllByRole("button", { name: "Accept the review" })[0] as HTMLElement,
+    );
+    await waitFor(() => expect(primaries()).toEqual(["D-2"]));
+  });
+
+  it("says on the entry why the kernel refused its accept", async () => {
+    server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 9 });
+    const one = recordWith(taken.slice(0, 1));
+    const { rerender } = show(one);
+    await userEvent.click(panel().getByRole("button", { name: "Accept all" }));
+    await waitFor(() => expect(panel().queryByRole("listitem")).toBeNull());
+    const refused = {
+      source: "bench" as const,
+      seq: 9,
+      kind: "review.accept",
+      reason: "The text of the case changed",
+      at: "2026-12-15T09:42:00Z",
+    };
+    rerender(v3Tab(v3View(recordWith(taken.slice(0, 1), 9, [refused]))));
+    expect(panel().getByRole("listitem")).toHaveTextContent("The text of the case changed");
+  });
+
+  it("stays beside the summary until the final approval, while one is left to review", async () => {
+    const { rerender } = show({ ...recordWith(taken), phase: "awaiting_approval" });
+    await userEvent.click(panel().getByRole("button", { name: "Review decision D-1" }));
+    expect(openedCards().map((card) => card.dataset.decision)).toEqual(["D-1"]);
     await userEvent.click(screen.getByRole("button", { name: "Back to the board" }));
-    // A wound-down delivery takes no answer.
-    rerender(tab({ ...recordWith([v3Decision()]), phase: "wound_down" }));
-    const rail = screen.getByRole("complementary", { name: "Rail" });
-    expect(within(rail).queryByTestId("v3-rail-answer-option")).toBeNull();
-    expect(within(rail).getByRole("button", { name: "Answer decision D-7" })).toBeInTheDocument();
+    rerender(v3Tab(v3View({ ...recordWith(taken), phase: "complete" })));
+    expect(screen.queryByRole("region", { name: /^Decided for you/ })).toBeNull();
   });
 
-  it("says that no decision waits, and still opens the decisions of the record", async () => {
-    railOf(recordWith([v3Decision({ status: "answered", answer: "unit", by: "operator" })]));
-    const rail = screen.getByRole("complementary", { name: "Rail" });
-    expect(within(rail).getByTestId("v3-rail-decisions-count")).toHaveTextContent(/^0$/);
-    expect(within(rail).getByTestId("v3-rail-no-decision")).toHaveTextContent(
-      "No decision waits for you.",
-    );
-    expect(within(rail).queryByTestId("v3-rail-decision")).toBeNull();
-    await userEvent.click(within(rail).getByTestId("v3-open-decisions"));
+  it("says that none waits, and still opens the decisions of the record", async () => {
+    show(recordWith([v3Decision({ status: "answered", answer: "unit", by: "operator" })]));
+    expect(panel().getByText("No decision of an agent waits for your review.")).toBeVisible();
+    await userEvent.click(panel().getByRole("button", { name: "Open each decision" }));
     expect(screen.getByTestId("decision-card")).toHaveAttribute("data-decision", "D-7");
-  });
-
-  it("shows no rationale part in the rail for a decision whose rationale is null", () => {
-    const view = screenView("decisions");
-    const open = view.record.decisions.find((entry) => entry.id === "D-1");
-    if (open === undefined) throw new Error("no decision D-1");
-    const record = { ...view.record, decisions: [{ ...open, rationale: null }] };
-    renderWithProviders(
-      <V3DeliveryTab view={{ ...view, record }} projectId="demo" benchId={4} countOn={false} />,
-    );
-    const item = screen.getByTestId("v3-rail-decision");
-    expect(within(item).queryByTestId("v3-rail-decision-rationale")).toBeNull();
   });
 });
 
@@ -881,13 +971,13 @@ describe("the two panels of the decisions screen", () => {
       .getAllByRole("article")
       .map((each) => each.dataset.decision);
   const waiting = () => screen.getByRole("region", { name: "Decisions" });
-  const review = () => screen.queryByRole("region", { name: "For your review" });
+  const review = () => screen.queryByRole("region", { name: "Decided for you" });
 
   it("lists and counts what waits for an answer, the oldest first, and keeps what an agent decided for the review", () => {
     show(() => true);
     // D-2 was raised after D-3 and D-5. D-6 has its answer, so it comes last.
     expect(idsIn(waiting())).toEqual(["D-1", "D-3", "D-5", "D-2", "D-6"]);
-    expect(waiting()).toHaveTextContent("Decisions that wait for an answer: 4");
+    expect(waiting()).toHaveTextContent("Decisions that wait for you: 4");
     const taken = review();
     assert(taken !== null);
     expect(idsIn(taken)).toEqual(["D-4"]);
@@ -965,31 +1055,22 @@ describe("the decisions screen and the ways to it", () => {
 
   it("opens each decision on the oldest open card, and no other card holds a primary button", async () => {
     const view = screenView("decisions");
-    const oldest = selectDecisionCards(view.record).open[0];
+    const { waiting } = selectDecisionCards(view.record);
+    const oldest = waiting[0];
     if (oldest === undefined) throw new Error("no open decision");
-    expect(selectDecisionCards(view.record).open.length).toBeGreaterThan(1);
+    expect(waiting.length).toBeGreaterThan(1);
     renderWithProviders(<V3DeliveryTab view={view} projectId="demo" benchId={4} countOn={false} />);
     await userEvent.click(screen.getByTestId("v3-open-decisions"));
     const opened = openedCards();
     expect(opened.map((card) => card.dataset.decision)).toEqual([oldest.id]);
-    // Only the action of the opened card is a primary button (its recorded
-    // default, "Send the answer" or "Accept the review"), so the card of
-    // another decision with a default holds none.
+    // Only the action of the opened card is a primary button (its recommended
+    // option, "Send the answer" or "Accept the review").
     const primaries = within(region("decisions")).getAllByRole("button").filter(isPrimary);
     expect(primaries).toHaveLength(1);
     expect(primaries.every((button) => opened[0]?.contains(button))).toBe(true);
-    const withDefault = selectDecisionCards(view.record).open.find(
-      (card) => card.defaultOption !== null && card.id !== oldest.id,
-    );
-    assert(withDefault !== undefined);
-    const other = screen
-      .getAllByRole("article")
-      .find((card) => card.dataset.decision === withDefault.id);
-    assert(other !== undefined);
-    expect(within(other).queryAllByRole("button").filter(isPrimary)).toHaveLength(0);
   });
 
-  it("opens the card of a decision from the strip and from the rail, and goes back to the board", async () => {
+  it("opens the decisions from the rail, and goes back to the board", async () => {
     const record = deliveryV3Record();
     const view: DeliveryV3View = {
       contract: "v3",
@@ -1000,12 +1081,11 @@ describe("the decisions screen and the ways to it", () => {
       session: { id: null, state: "none", attention: null },
     };
     renderWithProviders(<V3DeliveryTab view={view} projectId="demo" benchId={4} countOn={false} />);
-    await userEvent.click(screen.getByTestId("needs-you-open-decision"));
+    await userEvent.click(screen.getByRole("button", { name: "Open each decision" }));
     expect(screen.getByTestId("decision-card")).toHaveAttribute("data-decision", "D-1");
-    expect(screen.queryByTestId("needs-you-item")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Back to the board" }));
-    await userEvent.click(screen.getByTestId("v3-open-decisions"));
-    expect(screen.getByTestId("decision-card")).toHaveAttribute("data-decision", "D-1");
+    expect(screen.getByRole("region", { name: "Needs you" })).toBeVisible();
   });
 });
 

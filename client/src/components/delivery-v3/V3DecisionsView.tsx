@@ -4,8 +4,11 @@ import {
   type DecisionCardModel,
 } from "@roubo/shared/delivery-v3/selectors/decisions";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
+import { useSentDecisions } from "../../hooks/useSentDecisions";
+import { useV3Control } from "../../hooks/useV3Control";
 import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
+import AcceptAll from "./AcceptAll";
 import DecisionCard from "./DecisionCard";
 import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 
@@ -19,17 +22,16 @@ const COUNT =
 // that goes back to the board, then two columns.
 //
 //   column 1   the panel "Decisions" with the count of the decisions that
-//              wait for an answer, the oldest first. The closed decisions
+//              need the operator, the oldest first. The closed decisions
 //              follow them, the newest first, so a card stays in sight with
 //              its answer and its author once the kernel applies the answer
-//   column 2   the panel "For your review" with each decision that an agent
-//              or the judge took, while one waits
+//   column 2   the panel "Decided for you" with each decision that an agent
+//              or the judge took, while one waits, and "Accept all" (#2196)
 //
-// The decision item of the strip and the decision of the rail open this
-// screen on their decision: its card comes into view and holds the one
-// primary action of the view (its recorded default, "Send the answer" or
-// "Accept the review"). With no decision named, the oldest open card holds
-// it. The panels are as high as their content, and the region scrolls.
+// An entry of the rail opens this screen on its decision: its card comes into
+// view and holds the one primary action of the view (its recommended option,
+// "Send the answer" or "Accept the review"). With no decision named, the oldest
+// open card with no answer on its way holds it. The panels are as high as their content, and the region scrolls.
 
 const ITEMS = "flex min-w-0 flex-col divide-y divide-border";
 const ITEM = "py-3 first:pt-0 last:pb-0";
@@ -51,15 +53,19 @@ export default function V3DecisionsView({
   const { record, controls } = view;
   const cards = selectDecisionCards(record);
   const opened = useRef<HTMLLIElement | null>(null);
-  const focus = decision ?? cards.open[0]?.id ?? null;
+  const { sent } = useV3Control(projectId, benchId);
+  const answered = useSentDecisions(view, sent);
+  // The ones whose answer the kernel has not read need nothing now.
+  const waiting = cards.waiting.filter((card) => !answered.has(card.id));
+  const toReview = cards.decided.filter((card) => !answered.has(card.id));
+  const focus = decision ?? waiting[0]?.id ?? toReview[0]?.id ?? null;
 
   useEffect(() => {
     opened.current?.scrollIntoView?.({ block: "nearest" });
   }, [decision]);
 
-  const raised = cards.open.filter((card) => card.status === "raised");
-  const taken = cards.open.filter((card) => card.status === "taken");
-  const listed = [...raised, ...cards.closed];
+  const taken = cards.decided;
+  const listed = [...cards.waiting, ...cards.closed];
 
   function items(list: DecisionCardModel[], label: string) {
     return (
@@ -108,8 +114,8 @@ export default function V3DecisionsView({
               Decisions
             </h3>
             <span data-testid="v3-decisions-count" className={COUNT}>
-              <span className="sr-only">Decisions that wait for an answer: </span>
-              {raised.length}
+              <span className="sr-only">Decisions that wait for you: </span>
+              {waiting.length}
             </span>
           </header>
           <div className={RAIL_PANEL_BODY}>
@@ -133,11 +139,19 @@ export default function V3DecisionsView({
             >
               <header className={RAIL_PANEL_HEADER}>
                 <h3 id="v3-decisions-review-title" className={EYEBROW}>
-                  For your review
+                  Decided for you
                 </h3>
                 <span className="text-12 text-text-secondary">the work went on</span>
               </header>
-              <div className={RAIL_PANEL_BODY}>{items(taken, "Decisions for your review")}</div>
+              <div className={RAIL_PANEL_BODY}>
+                <AcceptAll
+                  cards={toReview}
+                  record={record}
+                  projectId={projectId}
+                  benchId={benchId}
+                />
+                {items(taken, "Decided for you")}
+              </div>
             </section>
           </div>
         )}

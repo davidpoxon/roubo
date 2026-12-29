@@ -6,7 +6,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "enum": ["3.0.0", "3.1.0"]
+          "enum": ["3.0.0", "3.1.0", "3.3.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -64,6 +64,10 @@
             "mode": {
               "type": "string",
               "enum": ["attended", "auto"]
+            },
+            "permission_mode": {
+              "type": "string",
+              "enum": ["acceptEdits", "auto", "bypassPermissions", "dontAsk", "manual"]
             }
           },
           "required": ["plan_hash", "overrides", "soft_budget_usd", "mode"],
@@ -78,7 +82,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "enum": ["3.0.0", "3.1.0"]
+          "enum": ["3.0.0", "3.1.0", "3.3.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -151,7 +155,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "enum": ["3.0.0", "3.1.0"]
+          "enum": ["3.0.0", "3.1.0", "3.3.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -214,7 +218,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "enum": ["3.0.0", "3.1.0"]
+          "enum": ["3.0.0", "3.1.0", "3.3.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -281,7 +285,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "enum": ["3.0.0", "3.1.0"]
+          "enum": ["3.0.0", "3.1.0", "3.3.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -323,7 +327,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "enum": ["3.0.0", "3.1.0"]
+          "enum": ["3.0.0", "3.1.0", "3.3.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -374,7 +378,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "enum": ["3.0.0", "3.1.0"]
+          "enum": ["3.0.0", "3.1.0", "3.3.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -424,7 +428,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "enum": ["3.0.0", "3.1.0"]
+          "enum": ["3.0.0", "3.1.0", "3.3.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -466,7 +470,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "enum": ["3.0.0", "3.1.0"]
+          "enum": ["3.0.0", "3.1.0", "3.3.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -508,7 +512,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "enum": ["3.0.0", "3.1.0"]
+          "enum": ["3.0.0", "3.1.0", "3.3.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -555,7 +559,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "enum": ["3.0.0", "3.1.0"]
+          "enum": ["3.0.0", "3.1.0", "3.3.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -596,7 +600,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "const": "3.1.0"
+          "enum": ["3.1.0", "3.3.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -651,7 +655,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "const": "3.1.0"
+          "enum": ["3.1.0", "3.3.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -693,7 +697,7 @@
       "properties": {
         "contract": {
           "type": "string",
-          "const": "3.1.0"
+          "enum": ["3.1.0", "3.3.0"]
         },
         "control_seq": {
           "type": "integer",
@@ -731,7 +735,7 @@
       "additionalProperties": false
     }
   ],
-  "$id": "https://roubo.dev/schema/delivery-v3-control/v3.1.0.json",
-  "title": "A control of the operator, contract 3.1.0",
-  "description": "A control that Roubo writes for the kernel. target holds the id of a decision for decision.answer, decision.overturn and review.accept, the id of a decision or null for thread.message, and null for each other kind. fix.add, finding.promote and steering.withdraw have the contract 3.1.0 only."
+  "$id": "https://roubo.dev/schema/delivery-v3-control/v3.3.0.json",
+  "title": "A control of the operator, contract 3.3.0",
+  "description": "A control that Roubo writes for the kernel. target holds the id of a decision for decision.answer, decision.overturn and review.accept, the id of a decision or null for thread.message, and null for each other kind. fix.add, finding.promote and steering.withdraw have the contract 3.1.0 or later. The permission_mode of plan.confirm has the contract 3.3.0."
 }

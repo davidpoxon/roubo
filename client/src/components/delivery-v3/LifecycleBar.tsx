@@ -45,7 +45,7 @@ const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-tex
 
 /** What the mode changes, under its switch. */
 export const MODE_NOTE =
-  "In auto mode the judge decides, and each decision waits for your review. You merge each layer on the forge in both modes.";
+  "In auto mode the judge decides, and you can review each decision. You merge each layer on the forge in both modes.";
 
 /** What the pause and the wind-down do, under their buttons. */
 export const PAUSE_NOTE =

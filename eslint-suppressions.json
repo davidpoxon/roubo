@@ -126,7 +126,7 @@
   },
   "client/src/components/delivery-v3/DecisionCard.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 37
+      "count": 18
     }
   },
   "client/src/components/delivery-v3/DependencyMap.test.tsx": {

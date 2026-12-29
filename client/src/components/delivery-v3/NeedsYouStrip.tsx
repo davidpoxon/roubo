@@ -6,8 +6,10 @@ import {
   canApprove,
   lastControlOf,
 } from "@roubo/shared/delivery-v3/selectors/lifecycle";
+import { selectDecisionCards } from "@roubo/shared/delivery-v3/selectors/decisions";
 import {
   NOTHING_NEEDS_YOU,
+  answersSentText,
   firstMergeWithUrl,
   selectNothingNote,
   selectStrip,
@@ -16,10 +18,12 @@ import {
 import { MERGE_NOTE } from "@roubo/shared/delivery-v3/selectors/can-merge";
 import { AGENT_PARAM_UNDECLARED } from "../../hooks/useHostRelaunch";
 import { useV3Control, useV3ControlEntries } from "../../hooks/useV3Control";
+import { useSentDecisions } from "../../hooks/useSentDecisions";
 import { useViewClock } from "../../hooks/useViewClock";
 import Button from "../ui/Button";
 import { FIELD_ERROR_CLASS, STATUS_DOT_CLASSES } from "../ui/styles";
 import ControlState from "./ControlState";
+import DecisionQueue from "./DecisionQueue";
 import { MergeButton, NoValidPrUrl } from "./MergeOnForge";
 import OpenCapPrompt from "./OpenCapPrompt";
 
@@ -57,9 +61,9 @@ import OpenCapPrompt from "./OpenCapPrompt";
 //   plan        opens the dialog of the plan that is proposed during the run,
 //               where the operator reads and confirms it (DCB-WU-039, see
 //               ProposedPlan)
-//   decision    opens the card of the oldest raised decision, or of the
-//               oldest open one when each waits for the review only
-//               (DCB-WU-010)
+//   decision    the card of one decision under the title, with its options as
+//               buttons, and the way to the others (#2196, see DecisionQueue).
+//               An answered decision leaves the item at once
 //   approval    the final approval (DCB-WU-012, DCB-TC-092): an `approval`
 //               with a target of null, only in the phase awaiting_approval.
 //               It needs the project and the bench to send the control.
@@ -74,7 +78,6 @@ export default function NeedsYouStrip({
   countOn = true,
   projectId,
   benchId,
-  onOpenDecision,
   onOpenLedger,
   onOpenPlan,
   onOpenTerminal,
@@ -88,12 +91,10 @@ export default function NeedsYouStrip({
 }: {
   view: DeliveryV3View;
   countOn?: boolean;
-  // The bench of the view, to send the resume and the final approval; with
-  // none, those items have no action.
+  // The bench of the view, to send the resume, an answer and the final
+  // approval; with none, those items have no action.
   projectId?: string | undefined;
   benchId?: number | undefined;
-  // Opens the card of a decision.
-  onOpenDecision?: ((decision: string) => void) | undefined;
   // Opens the change view of a changed ledger.
   onOpenLedger?: (() => void) | undefined;
   // Opens the dialog of the proposed plan.
@@ -115,14 +116,16 @@ export default function NeedsYouStrip({
   planError?: string | null;
 }) {
   const now = useViewClock(view.now, countOn);
+  const { sent } = useV3Control(projectId ?? "", benchId ?? 0);
+  const answered = useSentDecisions(view, sent);
   const items = useMemo(
-    () => selectStrip(view.record, view.session, now, view.forgeOrigin),
-    [view.record, view.session, now, view.forgeOrigin],
+    () => selectStrip(view.record, view.session, now, view.forgeOrigin, answered),
+    [view.record, view.session, now, view.forgeOrigin, answered],
   );
   const bench = projectId !== undefined && benchId !== undefined ? { projectId, benchId } : null;
 
   if (items.length === 0) {
-    const note = selectNothingNote(view.record);
+    const note = selectNothingNote(view.record, answered);
     return (
       <section
         data-region="needs-you"
@@ -145,6 +148,10 @@ export default function NeedsYouStrip({
     );
   }
 
+  // The decision item says so itself while it is there.
+  const answersSent = items.some((item) => item.kind === "decision")
+    ? 0
+    : selectDecisionCards(view.record).waiting.filter((card) => answered.has(card.id)).length;
   return (
     <section
       data-region="needs-you"
@@ -178,8 +185,8 @@ export default function NeedsYouStrip({
                 </span>
                 {item.lines.map((line, index) => (
                   <span
-                    // Two decisions on one unit can have the same line, so
-                    // the place of the line is part of its key.
+                    // The place of the line is part of its key, so two lines of
+                    // the record with the same words stay apart.
                     key={`${index}:${line}`}
                     // The note to merge one layer at a time keeps its own id
                     // (DCB-TC-125).
@@ -190,25 +197,29 @@ export default function NeedsYouStrip({
                   </span>
                 ))}
               </div>
-              <div
-                data-testid="needs-you-action"
-                className="col-start-2 flex min-w-0 flex-wrap items-center gap-2 sm:col-start-3 sm:justify-end"
-              >
-                <ItemAction
-                  item={item}
-                  first={first}
-                  view={view}
-                  bench={bench}
-                  onOpenDecision={onOpenDecision}
-                  onOpenLedger={onOpenLedger}
-                  onOpenPlan={onOpenPlan}
-                  onOpenTerminal={onOpenTerminal}
-                  onRelaunch={onRelaunch}
-                  onChangeModel={onChangeModel}
-                  onModelRefused={onModelRefused}
-                  isRelaunching={isRelaunching}
-                />
-              </div>
+              {item.kind !== "decision" && (
+                <div
+                  data-testid="needs-you-action"
+                  className="col-start-2 flex min-w-0 flex-wrap items-center gap-2 sm:col-start-3 sm:justify-end"
+                >
+                  <ItemAction
+                    item={item}
+                    first={first}
+                    view={view}
+                    bench={bench}
+                    onOpenLedger={onOpenLedger}
+                    onOpenPlan={onOpenPlan}
+                    onOpenTerminal={onOpenTerminal}
+                    onRelaunch={onRelaunch}
+                    onChangeModel={onChangeModel}
+                    onModelRefused={onModelRefused}
+                    isRelaunching={isRelaunching}
+                  />
+                </div>
+              )}
+              {item.kind === "decision" && bench !== null && (
+                <DecisionQueue cards={item.decisions} view={view} primary={first} {...bench} />
+              )}
               {item.kind === "ledger" && <ItemError text={ledgerError} />}
               {item.kind === "plan" && <ItemError text={planError} />}
               {item.kind === "stopped" && relaunchError !== null && (
@@ -226,13 +237,18 @@ export default function NeedsYouStrip({
           );
         })}
       </ol>
+      {answersSent > 0 && (
+        <p className="border-t border-border px-3 py-2 text-12 text-text-secondary">
+          {answersSentText(answersSent)}
+        </p>
+      )}
     </section>
   );
 }
 
 // A row of an item under its text: the state of a control or an error.
 function ItemRow({ children }: { children: ReactNode }) {
-  return <div className="col-start-2 min-w-0 sm:col-span-2">{children}</div>;
+  return <div className="col-start-2 min-w-0 sm:col-span-2 sm:col-start-2">{children}</div>;
 }
 
 // The error of a request whose dialog closed before the answer came.
@@ -258,7 +274,6 @@ function ItemAction({
   first,
   view,
   bench,
-  onOpenDecision,
   onOpenLedger,
   onOpenPlan,
   onOpenTerminal,
@@ -271,7 +286,6 @@ function ItemAction({
   first: boolean;
   view: DeliveryV3View;
   bench: Bench | null;
-  onOpenDecision: ((decision: string) => void) | undefined;
   onOpenLedger: (() => void) | undefined;
   onOpenPlan: (() => void) | undefined;
   onOpenTerminal: (() => void) | undefined;
@@ -367,22 +381,9 @@ function ItemAction({
           Review the new plan
         </Button>
       );
-    case "decision": {
-      const decision = item.decision;
-      return decision === null || onOpenDecision === undefined ? null : (
-        <Button
-          variant={variant}
-          size={size}
-          // The name starts with the text of the button (WCAG 2.1 SC 2.5.3).
-          aria-label={`${item.review ? "Review" : "Answer"} decision ${decision}`}
-          data-testid="needs-you-open-decision"
-          data-opens={`strip:${decision}`}
-          onPress={() => onOpenDecision(decision)}
-        >
-          {item.review ? "Review" : "Answer"}
-        </Button>
-      );
-    }
+    // The card of the decision has the buttons (see DecisionQueue).
+    case "decision":
+      return null;
     case "approval":
       return bench === null || !canApprove(view.record) ? null : (
         <ApprovalAction view={view} bench={bench} primary={first} />
