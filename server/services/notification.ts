@@ -20,6 +20,38 @@ export const WAITING_NOTIFICATION_TYPES: ReadonlySet<NotificationType> = new Set
   "agent-waiting",
 ]);
 
+/**
+ * What says that a session waits: its own hook or notifier, or a quiet terminal
+ * that the server inferred it from. Every waiting notification carries it as
+ * `metadata.origin`. A record of an earlier version has none, which reads as
+ * `quiescence`.
+ */
+type WaitingOrigin = "hook" | "quiescence";
+
+// The sessions whose hook or notifier raised a waiting notification, with no
+// input since. An agent often repaints its screen after its hook fires: that
+// output drops the notification, and the quiet that follows raises it again for
+// the same wait, so the new one is a hook one too. In memory only, because no
+// session outlives the server.
+const hookSinceInput = new Set<string>();
+
+// The metadata of a waiting notification, with its origin. A caller that names
+// no origin has only a quiet terminal to go by. A repeat keeps the fields it
+// does not carry, and never turns a live hook record into an inferred one.
+function waitingMetadata(
+  metadata: Record<string, unknown> | undefined,
+  existing: BenchNotification | undefined,
+  sessionId: string | undefined,
+): Record<string, unknown> {
+  if (metadata?.origin === "hook" && sessionId !== undefined) hookSinceInput.add(sessionId);
+  const fromHook =
+    metadata?.origin === "hook" ||
+    existing?.metadata?.origin === "hook" ||
+    (sessionId !== undefined && hookSinceInput.has(sessionId));
+  const origin: WaitingOrigin = fromHook ? "hook" : "quiescence";
+  return { ...existing?.metadata, ...metadata, origin };
+}
+
 // Bench-level notification types that survive dismissBenchLevelForBench (AP-NFR-003,
 // TODO: cite tracking issue once filed). A failed auto-launch, and a launch that fell
 // back to an agent other than the configured default, have to stay visible until the
@@ -79,6 +111,9 @@ export function createNotification(
   const existing = bench.notifications.find(
     (n) => n.type === type && n.sourceSessionId === sourceSessionId,
   );
+  if (WAITING_NOTIFICATION_TYPES.has(type)) {
+    metadata = waitingMetadata(metadata, existing, sourceSessionId);
+  }
   if (existing) {
     // A repeat that carries a payload replaces the whole payload, so a later
     // failure with only a message does not keep showing an earlier failure's
@@ -158,7 +193,10 @@ export function dismissOne(bench: Bench, notificationId: string): void {
   }
 }
 
+// Dismiss every notification of a session, because the user typed in it. The
+// input also ends the wait that its hook reported.
 export function dismissBySession(bench: Bench, sessionId: string): void {
+  hookSinceInput.delete(sessionId);
   const before = bench.notifications.length;
   bench.notifications = bench.notifications.filter((n) => n.sourceSessionId !== sessionId);
   if (bench.notifications.length !== before) {

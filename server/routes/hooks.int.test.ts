@@ -74,7 +74,9 @@ describe.each(WAYS)("POST $route", ({ route, notification, bodyOf, refusal, unkn
 
   it("raises one alert for the session, which a restart keeps, and a repeat adds none", async () => {
     const { session } = await launch();
-    const expected = [{ type: "agent-waiting", sourceSessionId: session.id }];
+    const expected = [
+      { type: "agent-waiting", sourceSessionId: session.id, metadata: { origin: "hook" } },
+    ];
     for (const time of ["first", "second"]) {
       const res = await post(bodyOf(session.id)).expect(200);
       expect(res.body, time).toEqual({ status: "ok" });

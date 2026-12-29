@@ -447,6 +447,57 @@ describe("createNotification", () => {
   });
 });
 
+describe("the origin of a waiting notification", () => {
+  const hook = { origin: "hook" };
+  const quiet = { label: "Agent" };
+
+  it("is quiescence when no hook reported the wait", () => {
+    const bench = makeBench();
+    createNotification(bench, "agent-waiting", "origin-quiet", quiet);
+    createNotification(bench, "terminal-waiting", "origin-shell", { label: "Shell" });
+    expect(bench.notifications.map((n) => n.metadata)).toEqual([
+      { label: "Agent", origin: "quiescence" },
+      { label: "Shell", origin: "quiescence" },
+    ]);
+  });
+
+  it("stays hook when the terminal then goes quiet", () => {
+    const bench = makeBench();
+    const raised = createNotification(bench, "agent-waiting", "origin-live", hook);
+    createNotification(bench, "agent-waiting", "origin-live", quiet);
+    expect(bench.notifications).toEqual([raised]);
+    expect(raised.metadata).toEqual({ label: "Agent", origin: "hook" });
+  });
+
+  it("becomes hook when a hook reports a wait that was inferred", () => {
+    const bench = makeBench();
+    const raised = createNotification(bench, "agent-waiting", "origin-late", quiet);
+    createNotification(bench, "agent-waiting", "origin-late", hook);
+    expect(raised.metadata).toEqual({ label: "Agent", origin: "hook" });
+  });
+
+  it("is hook for a raise after the agent repainted, until the user types", () => {
+    const bench = makeBench();
+    const origin = () => bench.notifications[0]?.metadata?.origin;
+    createNotification(bench, "agent-waiting", "origin-repaint", hook);
+
+    dismissWaitingForSession(bench, "origin-repaint");
+    createNotification(bench, "agent-waiting", "origin-repaint", quiet);
+    expect(origin()).toBe("hook");
+
+    dismissBySession(bench, "origin-repaint");
+    createNotification(bench, "agent-waiting", "origin-repaint", quiet);
+    expect(origin()).toBe("quiescence");
+  });
+
+  it("is not hook for another session of the bench", () => {
+    const bench = makeBench();
+    createNotification(bench, "agent-waiting", "origin-one", hook);
+    const other = createNotification(bench, "agent-waiting", "origin-two", quiet);
+    expect(other.metadata?.origin).toBe("quiescence");
+  });
+});
+
 describe("dismissBenchLevelForBench", () => {
   it("removes bench-level notifications and keeps session-scoped ones", () => {
     const bench = makeBench();
