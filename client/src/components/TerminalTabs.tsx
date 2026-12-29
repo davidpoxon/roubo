@@ -117,17 +117,22 @@ interface SessionPlace {
 }
 
 /**
- * The split with `newSessionId` in its place. A `sessionId` that is not in the split starts
- * a new one.
+ * The split with `newSessionId` in its place. A `sessionId` that is not in the split first
+ * gets a pane there, on the right of `focusedPane`. With no split on the page, `focusedPane`
+ * is null, and the two sessions start a new one.
  */
 function placeSession(
   tree: SplitTree | null,
   { sessionId, side }: SessionPlace,
   newSessionId: string,
+  focusedPane: string | null,
 ): SplitTree | null {
   if (!side) return tree && { ...tree, root: replacePane(tree.root, sessionId, newSessionId) };
-  const root: SplitNode =
-    tree && hasPane(tree.root, sessionId) ? tree.root : { type: "pane", sessionId };
+  let root: SplitNode = { type: "pane", sessionId };
+  if (tree && hasPane(tree.root, sessionId)) root = tree.root;
+  else if (tree && focusedPane !== null) {
+    root = splitPane(tree.root, focusedPane, "right", sessionId);
+  }
   return { version: 1, root: splitPane(root, sessionId, side, newSessionId) };
 }
 
@@ -220,12 +225,15 @@ export default function TerminalTabs({
     return { type: "pane", sessionId: activeTab };
   }, [splitRoot, activeTab]);
 
-  // The pane of the split that was in use last. A session that shows alone does not change it.
+  // The pane of the split that was in use last, or null with no split. A session that shows
+  // alone does not change it. When that pane goes, the first one takes its place.
   const focusedPaneRef = useRef<string | null>(null);
   useEffect(() => {
-    if (activeTab !== null && splitRoot && hasPane(splitRoot, activeTab)) {
-      focusedPaneRef.current = activeTab;
-    }
+    const panes = splitRoot ? paneSessions(splitRoot) : [];
+    focusedPaneRef.current =
+      [activeTab, focusedPaneRef.current].find((id) => id !== null && panes.includes(id)) ??
+      panes[0] ??
+      null;
   }, [activeTab, splitRoot]);
 
   // The session whose terminal gets the focus as soon as it is on the page.
@@ -340,7 +348,8 @@ export default function TerminalTabs({
     setJustCreated(sessionId);
     setUserSelectedTab(sessionId);
     if (!place) return;
-    setSplitTree((tree) => placeSession(tree, place, sessionId));
+    const focusedPane = focusedPaneRef.current;
+    setSplitTree((tree) => placeSession(tree, place, sessionId, focusedPane));
     if (place.side) focusNextRef.current = sessionId;
   }, []);
 
@@ -622,10 +631,10 @@ export default function TerminalTabs({
   const handleSelectTab = (sessionId: string) => {
     setUserSelectedTab(sessionId);
     if (!splitRoot) return;
-    if (!hasPane(splitRoot, sessionId)) {
-      const panes = paneSessions(splitRoot);
-      const beside = panes.find((id) => id === focusedPaneRef.current) ?? panes[0];
-      setSplitTree((tree) => placeSession(tree, { sessionId: beside, side: "right" }, sessionId));
+    const beside = focusedPaneRef.current;
+    if (!hasPane(splitRoot, sessionId) && beside !== null) {
+      const place: SessionPlace = { sessionId: beside, side: "right" };
+      setSplitTree((tree) => placeSession(tree, place, sessionId, beside));
     } else if (sessionId === activeTab) {
       // Nothing changes on the page, so no render gives the focus.
       terminalInput(sessionId)?.focus();

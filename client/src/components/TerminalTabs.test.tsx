@@ -2041,6 +2041,20 @@ describe("TerminalTabs: split panes", () => {
     expect(panes()).toEqual(["Terminal 1", "Terminal 3", "Terminal 2"]);
   });
 
+  it("keeps the split when the user splits a session that shows alone beside it", async () => {
+    renderTabs();
+    await choose(1, "Split right");
+    await userEvent.click(input(1));
+    await userEvent.click(screen.getByRole("button", { name: "New terminal" }));
+    expect(panes()).toEqual(["Terminal 3"]);
+
+    // The session goes beside the pane that was in use last, and its own split is there.
+    await choose(3, "Split down");
+    expect(panes()).toEqual(["Terminal 1", "Terminal 3", "Terminal 4", "Terminal 2"]);
+    expect(pane(3)).toHaveStyle({ left: "25%", width: "25%", height: "50%" });
+    expect(input(4)).toHaveFocus();
+  });
+
   it("keeps the split when the user closes a tab that is not in it", async () => {
     renderTabs(2);
     await choose(1, "Split right");
