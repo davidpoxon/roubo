@@ -204,17 +204,6 @@ export default function TerminalTabs({
     setJustCreated(null);
   }
 
-  // Derive activeTab: prefer user selection if valid, fall back to first session
-  const activeTab = useMemo(() => {
-    if (userSelectedTab && currentSessions.some((s) => s.id === userSelectedTab)) {
-      return userSelectedTab;
-    }
-    if (userSelectedTab && userSelectedTab === justCreated) {
-      return userSelectedTab;
-    }
-    return currentSessions.length > 0 ? currentSessions[0].id : null;
-  }, [userSelectedTab, justCreated, currentSessions]);
-
   // The split of this bench, or null with no split. A session that is gone keeps its
   // place in it, where Retry puts the new session, until the user moves a separator.
   const { tree: splitTree, changeTree: changeSplitTree } = useLayoutHydrator(projectId, benchId);
@@ -227,6 +216,21 @@ export default function TerminalTabs({
       );
     return root?.type === "split" ? root : null;
   }, [splitTree, justCreated, currentSessions]);
+  // Derive activeTab: prefer user selection if valid. Else fall back to the first pane of the
+  // split, so that the split shows, or to the first session with no split. Until the split is
+  // known there is no fallback: an active tab counts as seen, and it would be the wrong one.
+  const activeTab = useMemo(() => {
+    if (userSelectedTab && currentSessions.some((s) => s.id === userSelectedTab)) {
+      return userSelectedTab;
+    }
+    if (userSelectedTab && userSelectedTab === justCreated) {
+      return userSelectedTab;
+    }
+    if (splitTree === undefined) return null;
+    if (splitRoot) return paneSessions(splitRoot)[0];
+    return currentSessions.length > 0 ? currentSessions[0].id : null;
+  }, [userSelectedTab, justCreated, currentSessions, splitTree, splitRoot]);
+
   // An active session that is in no pane of the split, such as a new one, shows alone. A
   // click on a tab brings the split back.
   const shownRoot = useMemo<SplitNode | null>(() => {

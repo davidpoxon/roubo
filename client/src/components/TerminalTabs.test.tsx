@@ -2171,6 +2171,22 @@ describe("TerminalTabs: split panes", () => {
     expect(Number.parseFloat(pane(2).style.width)).toBeCloseTo((0.2 / 0.7) * 100);
   });
 
+  it("shows the saved split to a window that has no chosen tab, also when the first session is in no pane", async () => {
+    renderTabs(3).unmount();
+    // The desktop app has a new port after a relaunch, so its page starts with no storage.
+    localStorage.clear();
+    const children = [2, 3].map((n) => ({ type: "pane", sessionId: `session-${n}` }));
+    const root = { type: "split", dir: "row", sizes: [0.4, 0.6], children };
+    vi.stubGlobal("roubo", {
+      layout: { get: () => Promise.resolve({ "proj:1": { version: 1, root } }) },
+      onLayoutChanged: () => () => {},
+    });
+    renderWithProviders(tabs());
+
+    expect(await screen.findByRole("separator", { name: "Resize panes" })).toBeInTheDocument();
+    expect(panes()).toEqual(["Terminal 2", "Terminal 3"]);
+  });
+
   it("shows a split of the main window in the window of the bench (MBI-TC-028)", async () => {
     // The desktop app has one store, and tells each window but the one that sent a tree.
     let splits: Record<string, unknown> = {};
