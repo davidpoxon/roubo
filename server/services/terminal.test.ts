@@ -43,9 +43,11 @@ vi.mock("./notification.js", () => ({
 }));
 
 const mockGetBench = vi.fn();
+const mockGetBenches = vi.fn();
 
 vi.mock("./bench-manager.js", () => ({
   getBench: (...args: unknown[]) => mockGetBench(...args),
+  getBenches: () => mockGetBenches(),
 }));
 
 vi.mock("./env.js", () => ({
@@ -128,6 +130,7 @@ beforeEach(() => {
   mockCreateNotification.mockReset();
   mockDismissWaitingForSession.mockReset().mockReturnValue(false);
   mockGetBench.mockReset().mockReturnValue({ id: 1, projectId: "project1", notifications: [] });
+  mockGetBenches.mockReset().mockReturnValue([]);
   mockWithSpawnHelperDiagnosis.mockReset().mockImplementation((detail: string) => detail);
 });
 
@@ -1060,6 +1063,25 @@ describe("auto-clear agent-waiting notifications on input", () => {
     );
   });
 
+  it("calls dismissBySession for input that core writes", async () => {
+    const pty = createMockPty();
+    spawnMock.mockReturnValue(pty);
+    const { createSession, writeToSession } = await loadModule();
+    const session = createSession("project1", 1, "/workspace", "My Project");
+    pty._emit("data", "prompt: ");
+
+    writeToSession(session.id, "the jig");
+    vi.advanceTimersByTime(2000);
+
+    // The input answers the prompt, so its quiet raises nothing.
+    expect(mockCreateNotification).not.toHaveBeenCalled();
+
+    expect(mockDismissBySession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ projectId: "project1" }),
+      session.id,
+    );
+  });
+
   it("does not break terminal input when dismissBySession throws", async () => {
     const pty = createMockPty();
     spawnMock.mockReturnValue(pty);
@@ -1177,7 +1199,30 @@ describe("terminal-waiting quiescence detection", () => {
     );
   });
 
-  it("re-arms the quiescence timer when the WebSocket reconnects on an idle session", async () => {
+  it("MBI-TC-038 raises for a session that is quiet already when its last view closes", async () => {
+    const pty = createMockPty();
+    spawnMock.mockReturnValue(pty);
+    const { createSession, handleWebSocket } = await loadModule();
+    const session = createSession("project1", 1, "/workspace", "My Project");
+    const views = [createMockWs(), createMockWs()];
+    for (const ws of views) handleWebSocket(session.id, ws);
+
+    pty._emit("data", "prompt: ");
+    vi.advanceTimersByTime(1000);
+    for (const ws of views) ws._trigger("close");
+
+    vi.advanceTimersByTime(999);
+    expect(mockCreateNotification).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(mockCreateNotification).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ projectId: "project1" }),
+      "terminal-waiting",
+      session.id,
+      { label: session.label },
+    );
+  });
+
+  it("keeps the quiescence timer of an idle session when the WebSocket reconnects", async () => {
     const pty = createMockPty();
     spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
@@ -1189,16 +1234,15 @@ describe("terminal-waiting quiescence detection", () => {
     // Terminal emits output then goes idle
     pty._emit("data", "prompt: ");
 
-    // User navigates away before quiescence timer fires: first WS disconnects
-    // and a new WS connects (handleWebSocket cancels timers then re-arms)
+    // User navigates away before quiescence timer fires, and a new WS connects
     vi.advanceTimersByTime(1000);
     expect(mockCreateNotification).not.toHaveBeenCalled();
 
     const ws2 = createMockWs();
     handleWebSocket(session.id, ws2);
 
-    // Quiescence timer was re-armed; it fires 2s after reconnect
-    vi.advanceTimersByTime(2000);
+    // The timer still fires 2s after the last output, not after the reconnect
+    vi.advanceTimersByTime(1000);
     expect(mockCreateNotification).toHaveBeenCalledWith(
       expect.objectContaining({ projectId: "project1" }),
       "terminal-waiting",
@@ -1305,7 +1349,42 @@ describe("terminal-waiting quiescence detection", () => {
     expect(mockDismissWaitingForSession).toHaveBeenCalledWith(
       expect.objectContaining({ projectId: "project1" }),
       session.id,
+      "output",
     );
+  });
+
+  it("dismisses waiting notifications when the process exits", async () => {
+    const pty = createMockPty();
+    spawnMock.mockReturnValue(pty);
+    const { createSession } = await loadModule();
+    const session = createSession("project1", 1, "/workspace", "My Project");
+
+    pty._emit("exit", { exitCode: 0 });
+
+    expect(mockDismissWaitingForSession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ projectId: "project1" }),
+      session.id,
+      "exit",
+    );
+  });
+
+  it("dismisses the waiting notifications that the state file kept over a restart", async () => {
+    const bench = {
+      id: 1,
+      projectId: "project1",
+      notifications: [
+        { id: "n1", type: "agent-waiting", sourceSessionId: "gone" },
+        { id: "n2", type: "agent-exited", sourceSessionId: "ended" },
+        { id: "n3", type: "component-error" },
+      ],
+    };
+    mockGetBenches.mockReturnValue([bench]);
+    const { loadPersistedSessions } = await loadModule();
+
+    // No session file is there, so the drop does not depend on one.
+    loadPersistedSessions();
+
+    expect(mockDismissWaitingForSession).toHaveBeenCalledExactlyOnceWith(bench, "gone", "restart");
   });
 
   it("skips the dismiss path when the bench has no waiting notifications", async () => {

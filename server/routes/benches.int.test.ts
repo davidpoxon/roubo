@@ -1653,8 +1653,10 @@ describe("the notifications of a bench", () => {
   });
 
   it("go one at a time, and a second time changes nothing", async () => {
+    const drops = expectConsole("info", /stack-drop .* session=s1 reason=dismissed$/);
     expect((await dismiss("/n2")).body).toEqual([ofBench]);
     expect((await dismiss("/n2")).body).toEqual([ofBench]);
+    expect(drops).toHaveLength(1);
     expect(live.persisted("p1", 1)?.notifications).toEqual([ofBench]);
   });
 });

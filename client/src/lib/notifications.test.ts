@@ -4,6 +4,7 @@ import {
   hasActionNeeded,
   collectActionNeeded,
   formatNotification,
+  getNotificationOrigin,
 } from "./notifications";
 import type { NotificationType, NotificationPriority } from "@roubo/shared";
 import { makeNotification } from "../../../shared/test/notifications";
@@ -77,6 +78,17 @@ describe("collectActionNeeded", () => {
 
   it("returns empty array for empty benches list", () => {
     expect(collectActionNeeded([])).toEqual([]);
+  });
+});
+
+describe("getNotificationOrigin", () => {
+  it.each([
+    [{ origin: "hook" }, "hook"],
+    [{ label: "Agent", origin: "quiescence" }, "quiescence"],
+    [{ label: "Agent" }, "quiescence"],
+    [undefined, "quiescence"],
+  ])("reads %j as %s", (metadata, origin) => {
+    expect(getNotificationOrigin({ ...makeNotification("action-needed"), metadata })).toBe(origin);
   });
 });
 

@@ -15,7 +15,7 @@ import {
 } from "../test/live-agents.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { whileWriteFails } from "../test/write-fails.js";
-import { expectConsole } from "../../shared/test/console.js";
+import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
 const live = useLiveProjects();
 const agent = useScriptedAgent({ id: "acme-agent", name: "Acme" });
@@ -61,6 +61,8 @@ const WAYS: Way[] = [
 ];
 
 beforeEach(() => {
+  // The routine lines of each raise and drop of a waiting notification.
+  allowConsole("info", /^\[notifications\] stack-(raise|drop) /);
   live.addProject("project-1");
   bench = live.addBench({ id: 1, projectId: "project-1", workspacePath: live.dir });
 });
@@ -72,9 +74,11 @@ describe.each(WAYS)("POST $route", ({ route, notification, bodyOf, refusal, unkn
     return openAgentSession(bench, agent.id);
   };
 
-  it("raises one alert for the session, which a restart keeps, and a repeat adds none", async () => {
+  it("raises one alert for the session, which the state file keeps, and a repeat adds none", async () => {
     const { session } = await launch();
-    const expected = [{ type: "agent-waiting", sourceSessionId: session.id }];
+    const expected = [
+      { type: "agent-waiting", sourceSessionId: session.id, metadata: { origin: "hook" } },
+    ];
     for (const time of ["first", "second"]) {
       const res = await post(bodyOf(session.id)).expect(200);
       expect(res.body, time).toEqual({ status: "ok" });
@@ -128,6 +132,26 @@ describe.each(WAYS)("POST $route", ({ route, notification, bodyOf, refusal, unkn
 });
 
 describe("POST /claude-notification", () => {
+  it("MBI-TC-040 logs one stack raise with the origin and one stack drop with the reason", async () => {
+    agent.launchWith({ capabilities: { notification: HTTP_HOOK } });
+    const { session, pty } = await openAgentSession(bench, agent.id);
+    const lines = expectConsole("info", "[notifications] stack-");
+    const post = () =>
+      request(app).post("/claude-notification").send({ session_id: session.id }).expect(200);
+
+    await post();
+    await post();
+    pty._emit("data", "working");
+    pty._emit("data", "still working");
+
+    const entry = `type=agent-waiting bench=project-1:1 session=${session.id}`;
+    expect(lines).toEqual([
+      `[notifications] stack-raise ${entry} origin=hook`,
+      `[notifications] stack-drop ${entry} reason=output`,
+    ]);
+    expect(bench.notifications).toEqual([]);
+  });
+
   it("AP-TC-069 returns 400 and logs for a session with no hook", async () => {
     const lines = expectConsole("warn", "not a live hook-wired agent session");
     const terminal = openSession(bench);

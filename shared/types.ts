@@ -1981,6 +1981,14 @@ export type NotificationType =
 
 export type NotificationPriority = "info" | "action-needed";
 
+/**
+ * What says that a session waits: its own hook or notifier, or a quiet terminal
+ * that the server inferred it from. A waiting notification (`agent-waiting`,
+ * `terminal-waiting`) carries it as `metadata.origin`. A record of an earlier
+ * version has none, which reads as `quiescence`.
+ */
+export type NotificationOrigin = "hook" | "quiescence";
+
 export interface BenchNotification {
   id: string;
   type: NotificationType;

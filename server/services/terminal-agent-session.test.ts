@@ -80,6 +80,8 @@ vi.mock("./agent-launch-pipeline.js", async (importOriginal) => {
   return { ...actual, prepareAgentLaunch: pipelineMocks.prepareAgentLaunch };
 });
 
+import { makeBench } from "../test/fixtures.js";
+import { createMockWs } from "../test/terminal.js";
 import { lastPty, spawnMock } from "../test/fake-pty.js";
 import {
   createAgentSession,
@@ -90,6 +92,7 @@ import {
   handleWebSocket,
   isHookNotificationEligible,
   isNotifierNotificationEligible,
+  noteWaitingNotification,
   resolveNotifierSession,
 } from "./terminal.js";
 import { getNotifierDir, getNotifierPath } from "./agent-notifier.js";
@@ -1277,6 +1280,48 @@ describe("per-agent quiescence debounce (AP-TC-065)", () => {
       { label: session.label },
     );
   });
+
+  it("keeps the fallback of a hook-driven agent running when a viewer comes and goes", async () => {
+    prepare({ capabilities: { notification: HTTP_HOOK_NOTIFICATION } });
+    const session = await launch();
+    vi.useFakeTimers();
+    lastPty()._emit("data", "a question that no hook reports");
+
+    vi.advanceTimersByTime(4000);
+    const ws = createMockWs();
+    handleWebSocket(session.id, ws as never);
+    ws._trigger("close");
+
+    vi.advanceTimersByTime(3999);
+    expect(notificationService.createNotification).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(notificationService.createNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["hook", HTTP_HOOK_NOTIFICATION],
+    ["notifier", spawnedNotifier()],
+  ])(
+    "raises no second alert for a wait that the %s reported, until new output",
+    async (_way, notification) => {
+      prepare({ capabilities: { notification } });
+      const session = await launch();
+      const bench = makeBench({ id: 2, projectId: "roubo" });
+      vi.useFakeTimers();
+      lastPty()._emit("data", "a question");
+      expect(noteWaitingNotification(bench, session.id, "permission_prompt")).toBe(true);
+
+      // The user dismisses the alert, and opens the terminal later.
+      vi.advanceTimersByTime(8000);
+      handleWebSocket(session.id, createMockWs() as never);
+      vi.advanceTimersByTime(8000);
+      expect(notificationService.createNotification).not.toHaveBeenCalled();
+
+      lastPty()._emit("data", "a repaint");
+      vi.advanceTimersByTime(8000);
+      expect(notificationService.createNotification).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("falls back to 8000ms for a hook-driven agent that declares no fallback", async () => {
     prepare({

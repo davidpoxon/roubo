@@ -200,7 +200,7 @@ import {
   resolveWriteTemplates,
   validateDescriptor,
 } from "./services/agent-launch-executor.js";
-import { expectConsole } from "../shared/test/console.js";
+import { allowConsole, expectConsole } from "../shared/test/console.js";
 
 // The app under test mounts the REAL routers exactly as server/index.ts does.
 const app = express();
@@ -385,6 +385,8 @@ async function setProjectRules(
 }
 
 beforeEach(() => {
+  // The routine lines of each raise and drop of a waiting notification.
+  allowConsole("info", /^\[notifications\] stack-(raise|drop) /);
   spawnMock.mockClear();
   execState.calls.length = 0;
   execState.script.length = 0;
@@ -680,6 +682,7 @@ describe("hook endpoint correlation (CC-HOOK)", () => {
     const waiting = notificationsOfType(bench, "agent-waiting");
     expect(waiting).toHaveLength(1);
     expect(waiting[0].sourceSessionId).toBe(sessionId);
+    expect(waiting[0].metadata).toEqual({ origin: "hook" });
   });
 
   it("CC-HOOK-02: a missing or non-string session_id returns 400", async () => {
@@ -784,7 +787,7 @@ describe("hook endpoint correlation (CC-HOOK)", () => {
 // ── Area 4: quiescence debounce and waiting/exited notifications ──
 
 describe("quiescence and lifecycle notifications (CC-QUI)", () => {
-  it("CC-QUI-01: a hook-wired agent session notifies agent-waiting after exactly 8000ms of PTY silence, with the session label as metadata", async () => {
+  it("CC-QUI-01: a hook-wired agent session notifies agent-waiting after exactly 8000ms of PTY silence, with the session label and the origin as metadata", async () => {
     vi.useFakeTimers();
     const { bench, benchId } = seedBench();
     const created = await createAgentTerminal(benchId, {
@@ -802,7 +805,7 @@ describe("quiescence and lifecycle notifications (CC-QUI)", () => {
     const waiting = notificationsOfType(bench, "agent-waiting");
     expect(waiting).toHaveLength(1);
     expect(waiting[0].sourceSessionId).toBe(sessionId);
-    expect(waiting[0].metadata).toEqual({ label: created.body.label });
+    expect(waiting[0].metadata).toEqual({ label: created.body.label, origin: "quiescence" });
   });
 
   it("CC-QUI-02: a plain shell session notifies terminal-waiting after 2000ms of PTY silence", async () => {
@@ -950,7 +953,7 @@ describe("descriptor-driven notification parity (CC-NOTIFY-PARITY)", () => {
     const waiting = notificationsOfType(bench, "agent-waiting");
     expect(waiting).toHaveLength(1);
     expect(waiting[0].sourceSessionId).toBe(created.body.sessionId);
-    expect(waiting[0].metadata).toEqual({ label: created.body.label });
+    expect(waiting[0].metadata).toEqual({ label: created.body.label, origin: "quiescence" });
   });
 
   it("CC-NOTIFY-PARITY-04: fresh output dismisses a descriptor-driven waiting record", async () => {

@@ -3,6 +3,7 @@ import type {
   AgentLaunchFailure,
   Bench,
   BenchNotification,
+  NotificationOrigin,
   NotificationPriority,
   NotificationType,
   SessionUnexpectedExit,
@@ -19,6 +20,57 @@ export const WAITING_NOTIFICATION_TYPES: ReadonlySet<NotificationType> = new Set
   "terminal-waiting",
   "agent-waiting",
 ]);
+
+// The sessions whose hook or notifier reported a wait, with no input since. An
+// agent often repaints its screen after its hook fires: that output drops the
+// notification, and the quiet that follows raises it again for the same wait, so
+// the new one is a hook one too. In memory only, because no session outlives the
+// server.
+const hookSinceInput = new Set<string>();
+
+/**
+ * Notes a report of a hook or a notifier that raises no notification. A later
+ * quiescence raise of the session then has the origin `hook`, as after a report
+ * that does raise one.
+ */
+export function noteHookReport(sessionId: string): void {
+  hookSinceInput.add(sessionId);
+}
+
+/** Why a waiting notification left the stack, as the log line gives it. */
+export type WaitingDropReason = "output" | "input" | "exit" | "dismissed" | "restart";
+
+// One line for each waiting notification among the dropped ones (MBI-NFR-006).
+function logDrops(bench: Bench, dropped: BenchNotification[], reason: WaitingDropReason): void {
+  for (const { type, sourceSessionId } of dropped) {
+    if (!WAITING_NOTIFICATION_TYPES.has(type)) continue;
+    console.info(
+      "[notifications] stack-drop type=%s bench=%s:%d session=%s reason=%s",
+      type,
+      bench.projectId,
+      bench.id,
+      sourceSessionId,
+      reason,
+    );
+  }
+}
+
+// The metadata of a waiting notification, with its origin. A caller that names
+// no origin has only a quiet terminal to go by. A repeat keeps the fields it
+// does not carry, and never turns a live hook record into an inferred one.
+function waitingMetadata(
+  metadata: Record<string, unknown> | undefined,
+  existing: BenchNotification | undefined,
+  sessionId: string | undefined,
+): Record<string, unknown> {
+  if (metadata?.origin === "hook" && sessionId !== undefined) noteHookReport(sessionId);
+  const fromHook =
+    metadata?.origin === "hook" ||
+    existing?.metadata?.origin === "hook" ||
+    (sessionId !== undefined && hookSinceInput.has(sessionId));
+  const origin: NotificationOrigin = fromHook ? "hook" : "quiescence";
+  return { ...existing?.metadata, ...metadata, origin };
+}
 
 // Bench-level notification types that survive dismissBenchLevelForBench (AP-NFR-003,
 // TODO: cite tracking issue once filed). A failed auto-launch, and a launch that fell
@@ -79,6 +131,8 @@ export function createNotification(
   const existing = bench.notifications.find(
     (n) => n.type === type && n.sourceSessionId === sourceSessionId,
   );
+  const waiting = WAITING_NOTIFICATION_TYPES.has(type);
+  if (waiting) metadata = waitingMetadata(metadata, existing, sourceSessionId);
   if (existing) {
     // A repeat that carries a payload replaces the whole payload, so a later
     // failure with only a message does not keep showing an earlier failure's
@@ -118,6 +172,16 @@ export function createNotification(
     unexpectedExit,
   };
   bench.notifications.push(notification);
+  if (waiting) {
+    console.info(
+      "[notifications] stack-raise type=%s bench=%s:%d session=%s origin=%s",
+      type,
+      bench.projectId,
+      bench.id,
+      sourceSessionId,
+      metadata?.origin,
+    );
+  }
   persistBench(bench);
   sseService.broadcast({
     type: "notifications",
@@ -145,9 +209,10 @@ export function dismissBenchLevelForBench(bench: Bench): void {
 }
 
 export function dismissOne(bench: Bench, notificationId: string): void {
-  const before = bench.notifications.length;
+  const dropped = bench.notifications.filter((n) => n.id === notificationId);
   bench.notifications = bench.notifications.filter((n) => n.id !== notificationId);
-  if (bench.notifications.length !== before) {
+  if (dropped.length > 0) {
+    logDrops(bench, dropped, "dismissed");
     persistBench(bench);
     sseService.broadcast({
       type: "notifications",
@@ -158,10 +223,14 @@ export function dismissOne(bench: Bench, notificationId: string): void {
   }
 }
 
+// Dismiss every notification of a session, because input was written into it.
+// The input also ends the wait that its hook reported.
 export function dismissBySession(bench: Bench, sessionId: string): void {
-  const before = bench.notifications.length;
+  hookSinceInput.delete(sessionId);
+  const dropped = bench.notifications.filter((n) => n.sourceSessionId === sessionId);
   bench.notifications = bench.notifications.filter((n) => n.sourceSessionId !== sessionId);
-  if (bench.notifications.length !== before) {
+  if (dropped.length > 0) {
+    logDrops(bench, dropped, "input");
     persistBench(bench);
     sseService.broadcast({
       type: "notifications",
@@ -173,17 +242,25 @@ export function dismissBySession(bench: Bench, sessionId: string): void {
 }
 
 // Dismiss only the "waiting for input" notifications for a session: used when
-// fresh PTY output proves the session is no longer idle. Narrower than
+// fresh PTY output proves the session is no longer idle, when its process exits
+// and when a restart of the server ended it. Narrower than
 // dismissBySession so we don't silently clear sticky session-scoped notifs
 // like agent-exited. Safe to call when there's no match (returns false
 // without persisting or broadcasting); callers may pre-check to skip the
 // filter allocation on the hot path.
-export function dismissWaitingForSession(bench: Bench, sessionId: string): boolean {
-  const before = bench.notifications.length;
-  bench.notifications = bench.notifications.filter(
-    (n) => !(n.sourceSessionId === sessionId && WAITING_NOTIFICATION_TYPES.has(n.type)),
+export function dismissWaitingForSession(
+  bench: Bench,
+  sessionId: string,
+  reason: Extract<WaitingDropReason, "output" | "exit" | "restart">,
+): boolean {
+  // An ended session waits for nothing, so its hook report is spent.
+  if (reason !== "output") hookSinceInput.delete(sessionId);
+  const dropped = bench.notifications.filter(
+    (n) => n.sourceSessionId === sessionId && WAITING_NOTIFICATION_TYPES.has(n.type),
   );
-  if (bench.notifications.length === before) return false;
+  if (dropped.length === 0) return false;
+  bench.notifications = bench.notifications.filter((n) => !dropped.includes(n));
+  logDrops(bench, dropped, reason);
   persistBench(bench);
   sseService.broadcast({
     type: "notifications",

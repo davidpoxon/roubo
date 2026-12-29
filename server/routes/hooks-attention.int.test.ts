@@ -5,12 +5,14 @@
  * the Delivery tab shows the attention of the session.
  */
 import { openAgentSession, useLiveTerminal } from "../test/live-terminal.js";
+import { lastPty } from "../test/fake-pty.js";
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench } from "@roubo/shared";
 import type { NotificationWiring } from "@roubo/shared/agent-launch-descriptor-schema";
+import { allowConsole } from "../../shared/test/console.js";
 import { deliveryV3Record as v3Record, retiredDeliveryRecord } from "../../shared/test/delivery.js";
 import router from "./hooks.js";
 import {
@@ -29,7 +31,6 @@ import {
 } from "../test/live-agents.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { createMockWs } from "../test/terminal.js";
-import { allowConsole } from "../../shared/test/console.js";
 
 const live = useLiveProjects();
 const agent = useScriptedAgent({ id: "acme-agent", name: "Acme" });
@@ -86,6 +87,8 @@ const alerts = () =>
 
 beforeEach(() => {
   allowConsole("info", /^\{"event":"terminal\.socket-(attached|detached)"/);
+  // The routine lines of each raise and drop of a waiting notification.
+  allowConsole("info", /^\[notifications\] stack-(raise|drop) /);
   live.addProject("demo");
   specFolder = path.join(live.dir, ".specifications", "demo-spec");
   fs.mkdirSync(specFolder, { recursive: true });
@@ -101,6 +104,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   setLiveDeliveryHostCheck(null);
   _resetRecordServiceForTest();
 });
@@ -138,6 +142,22 @@ describe("DCB-TC-101 tell a permission request from an idle session", () => {
     await notifyWithPayload(sessionId, '{"notification_type":"agent_completed"}');
     expect(attentionInView()?.kind).toBe("idle");
     expect(alerts()).toEqual([]);
+  });
+});
+
+describe("the origin of an alert after a report that raised none", () => {
+  it("is hook when the terminal then goes quiet", async () => {
+    writeDeliveryRecord(specFolder, v3Record());
+    const sessionId = await launchHost(SPAWNED_NOTIFIER);
+    await notifyWithPayload(sessionId, '{"notification_type":"agent_completed"}');
+    expect(alerts()).toEqual([]);
+
+    vi.useFakeTimers();
+    lastPty()._emit("data", "a repaint");
+    vi.advanceTimersByTime(8_000);
+    expect(bench.notifications).toMatchObject([
+      { sourceSessionId: sessionId, metadata: { origin: "hook" } },
+    ]);
   });
 });
 

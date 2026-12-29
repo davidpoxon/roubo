@@ -17,9 +17,11 @@ const benchManagerMocks = vi.hoisted(() => ({
 }));
 vi.mock("./bench-manager.js", () => benchManagerMocks);
 
+import type { Bench } from "@roubo/shared";
 import * as stateService from "./state.js";
 import * as sseService from "./sse.js";
 import { makeBench } from "../test/fixtures.js";
+import { allowConsole, expectConsole } from "../../shared/test/console.js";
 import {
   createNotification,
   dismissBenchLevelForBench,
@@ -27,6 +29,7 @@ import {
   dismissOne,
   dismissWaitingForSession,
   getNotifications,
+  noteHookReport,
 } from "./notification.js";
 
 const mockUpdateBench = vi.mocked(stateService.updateBench);
@@ -35,6 +38,8 @@ const mockBroadcast = vi.mocked(sseService.broadcast);
 beforeEach(() => {
   vi.clearAllMocks();
   benchManagerMocks.isBenchLive.mockReturnValue(true);
+  // The routine lines of each raise and drop of a waiting notification.
+  allowConsole("info", /^\[notifications\] stack-(raise|drop) /);
 });
 
 describe("createNotification", () => {
@@ -447,6 +452,112 @@ describe("createNotification", () => {
   });
 });
 
+describe("the origin of a waiting notification", () => {
+  const hook = { origin: "hook" };
+  const quiet = { label: "Agent" };
+
+  it("is quiescence when no hook reported the wait", () => {
+    const bench = makeBench();
+    createNotification(bench, "agent-waiting", "origin-quiet", quiet);
+    createNotification(bench, "terminal-waiting", "origin-shell", { label: "Shell" });
+    expect(bench.notifications.map((n) => n.metadata)).toEqual([
+      { label: "Agent", origin: "quiescence" },
+      { label: "Shell", origin: "quiescence" },
+    ]);
+  });
+
+  it("stays hook when the terminal then goes quiet", () => {
+    const bench = makeBench();
+    const raised = createNotification(bench, "agent-waiting", "origin-live", hook);
+    createNotification(bench, "agent-waiting", "origin-live", quiet);
+    expect(bench.notifications).toEqual([raised]);
+    expect(raised.metadata).toEqual({ label: "Agent", origin: "hook" });
+  });
+
+  it("becomes hook when a hook reports a wait that was inferred", () => {
+    const bench = makeBench();
+    const raised = createNotification(bench, "agent-waiting", "origin-late", quiet);
+    createNotification(bench, "agent-waiting", "origin-late", hook);
+    expect(raised.metadata).toEqual({ label: "Agent", origin: "hook" });
+  });
+
+  it("is hook for a raise after the agent repainted, until the user types", () => {
+    const bench = makeBench();
+    const origin = () => bench.notifications[0]?.metadata?.origin;
+    createNotification(bench, "agent-waiting", "origin-repaint", hook);
+
+    dismissWaitingForSession(bench, "origin-repaint", "output");
+    createNotification(bench, "agent-waiting", "origin-repaint", quiet);
+    expect(origin()).toBe("hook");
+
+    dismissBySession(bench, "origin-repaint");
+    createNotification(bench, "agent-waiting", "origin-repaint", quiet);
+    expect(origin()).toBe("quiescence");
+  });
+
+  it("is hook after a report of the hook that raised nothing", () => {
+    const bench = makeBench();
+    noteHookReport("origin-silent");
+    const raised = createNotification(bench, "agent-waiting", "origin-silent", quiet);
+    expect(raised.metadata?.origin).toBe("hook");
+  });
+
+  it("is not hook for another session of the bench", () => {
+    const bench = makeBench();
+    createNotification(bench, "agent-waiting", "origin-one", hook);
+    const other = createNotification(bench, "agent-waiting", "origin-two", quiet);
+    expect(other.metadata?.origin).toBe("quiescence");
+  });
+});
+
+describe("the stack lines of the log", () => {
+  const stackLines = () => expectConsole("info", "[notifications] stack-");
+
+  it("has one raise line with the origin, and none for a repeat", () => {
+    const lines = stackLines();
+    const bench = makeBench();
+    createNotification(bench, "agent-waiting", "log-raise", { origin: "hook" });
+    createNotification(bench, "agent-waiting", "log-raise", { label: "Agent" });
+    createNotification(bench, "terminal-waiting", "log-shell", { label: "Shell" });
+    expect(lines).toEqual([
+      "[notifications] stack-raise type=agent-waiting bench=test-project:1 session=log-raise origin=hook",
+      "[notifications] stack-raise type=terminal-waiting bench=test-project:1 session=log-shell origin=quiescence",
+    ]);
+  });
+
+  it.each([
+    ["output", (bench: Bench) => dismissWaitingForSession(bench, "log-drop", "output")],
+    ["exit", (bench: Bench) => dismissWaitingForSession(bench, "log-drop", "exit")],
+    ["restart", (bench: Bench) => dismissWaitingForSession(bench, "log-drop", "restart")],
+    ["input", (bench: Bench) => dismissBySession(bench, "log-drop")],
+    ["dismissed", (bench: Bench) => dismissOne(bench, bench.notifications[0].id)],
+  ])("has one drop line with the reason %s, and none when nothing is left", (reason, drop) => {
+    const bench = makeBench();
+    createNotification(bench, "agent-waiting", "log-drop");
+    const other = createNotification(bench, "agent-waiting", "log-other");
+    const lines = stackLines();
+    drop(bench);
+    dismissBySession(bench, "log-drop");
+    expect(lines).toEqual([
+      `[notifications] stack-drop type=agent-waiting bench=test-project:1 session=log-drop reason=${reason}`,
+    ]);
+    expect(bench.notifications).toEqual([other]);
+  });
+
+  it("has no line for a notification of another type", () => {
+    const lines = stackLines();
+    const bench = makeBench();
+    createNotification(bench, "agent-exited", "log-exited");
+    createNotification(bench, "agent-waiting", "log-exited");
+    dismissBySession(bench, "log-exited");
+    expect(bench.notifications).toEqual([]);
+    expect(lines.map((line) => line.split(" ").slice(1, 3))).toEqual([
+      ["stack-raise", "type=agent-waiting"],
+      ["stack-drop", "type=agent-waiting"],
+    ]);
+  });
+});
+
 describe("dismissBenchLevelForBench", () => {
   it("removes bench-level notifications and keeps session-scoped ones", () => {
     const bench = makeBench();
@@ -700,7 +811,7 @@ describe("dismissWaitingForSession", () => {
       { id: "n4", type: "bench-ready", priority: "info", createdAt: "2026-01-01T00:00:00.000Z" },
     ];
 
-    const result = dismissWaitingForSession(bench, "session-1");
+    const result = dismissWaitingForSession(bench, "session-1", "output");
 
     expect(result).toBe(true);
     expect(bench.notifications.map((n) => n.id)).toEqual(["n3", "n4"]);
@@ -732,7 +843,7 @@ describe("dismissWaitingForSession", () => {
       },
     ];
 
-    const result = dismissWaitingForSession(bench, "session-1");
+    const result = dismissWaitingForSession(bench, "session-1", "output");
 
     expect(result).toBe(true);
     expect(bench.notifications).toHaveLength(1);
@@ -751,7 +862,7 @@ describe("dismissWaitingForSession", () => {
       },
     ];
 
-    const result = dismissWaitingForSession(bench, "session-1");
+    const result = dismissWaitingForSession(bench, "session-1", "output");
 
     expect(result).toBe(false);
     expect(bench.notifications).toHaveLength(1);

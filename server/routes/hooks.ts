@@ -81,7 +81,11 @@ router.post("/claude-notification", (req, res) => {
 
   try {
     if (terminalService.noteWaitingNotification(bench, session_id, notification_type)) {
-      notificationService.createNotification(bench, "agent-waiting", session_id);
+      notificationService.createNotification(bench, "agent-waiting", session_id, {
+        origin: "hook",
+      });
+    } else {
+      notificationService.noteHookReport(session_id);
     }
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
@@ -148,7 +152,11 @@ router.post("/agent-notification", (req, res) => {
     // user-facing state a waiting hook reports, so it reuses that notification
     // type rather than minting one the client has no rendering for.
     if (terminalService.noteWaitingNotification(bench, session.id, payloadType(payload))) {
-      notificationService.createNotification(bench, "agent-waiting", session.id);
+      notificationService.createNotification(bench, "agent-waiting", session.id, {
+        origin: "hook",
+      });
+    } else {
+      notificationService.noteHookReport(session.id);
     }
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
