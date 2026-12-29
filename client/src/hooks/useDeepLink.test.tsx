@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { renderHook, act } from "@testing-library/react";
+import { renderHook, act, waitFor } from "@testing-library/react";
+import { onShowBench } from "../lib/window-mode";
 import { useDeepLink } from "./useDeepLink";
 
 const mockNavigate = vi.fn();
@@ -45,6 +46,19 @@ describe("useDeepLink", () => {
     renderHook(() => useDeepLink());
     act(() => fireDeepLink("roubo://project/my.shop/bench/2"));
     expect(mockNavigate).toHaveBeenCalledWith("/projects/my.shop/benches/2");
+  });
+
+  it("asks the window of the bench to show it as a new visit, and no other window", async () => {
+    const openBenchWindow = vi.fn().mockResolvedValue({ status: "focused", open: 2, cap: 8 });
+    Object.assign(window.roubo ?? {}, { windowKey: "bench:proj-1:2", openBenchWindow });
+    const show = vi.fn();
+    const stop = onShowBench(show);
+    renderHook(() => useDeepLink());
+    act(() => fireDeepLink("roubo://project/proj-1/bench/3"));
+    act(() => fireDeepLink("roubo://project/proj-1/bench/2"));
+    await waitFor(() => expect(show).toHaveBeenCalledTimes(1));
+    expect(openBenchWindow.mock.calls).toEqual([["proj-1", 2]]);
+    stop();
   });
 
   it("ignores a bench link with an unknown trailing segment", () => {
