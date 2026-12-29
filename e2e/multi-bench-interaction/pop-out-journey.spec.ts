@@ -189,8 +189,9 @@ test.afterEach(async () => {
 test("MBI-TC-001 a bench pops out into its own window, and closing it stops nothing", async ({
   playwright,
 }) => {
+  // CI must run this, so without a display it fails there and does not skip.
   test.skip(
-    process.platform === "linux" && !process.env.DISPLAY,
+    process.platform === "linux" && !process.env.DISPLAY && !process.env.CI,
     "The desktop app needs a display: run this file under `xvfb-run`",
   );
   writeHome(home);
