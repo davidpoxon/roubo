@@ -14,6 +14,7 @@ import {
   planOverrides,
   planOverridesText,
   plannedParams,
+  permissionModeChoices,
   selectPermissionMode,
   selectPlan,
   selectPlanRefusal,
@@ -676,5 +677,44 @@ describe("the estimates of a plan of contract 3.2.0", () => {
       title: "2 models have no price",
       text: "The price file has no entry for model-c and model-d. The cost range leaves out the 2 units of those models. It does not count this work as USD 0.",
     });
+  });
+});
+
+describe("the choice of the permission mode (#2198)", () => {
+  const withMode = (mode: string | null, contract = "3.3.0") => {
+    const base = record();
+    return { ...base, contract, host: { ...base.host, permission_mode: mode } };
+  };
+
+  it("offers each mode but the one that checks no call", () => {
+    expect(permissionModeChoices(withMode("auto"))).toEqual([
+      "acceptEdits",
+      "auto",
+      "dontAsk",
+      "manual",
+    ]);
+  });
+
+  it("offers bypassPermissions only while the record has it", () => {
+    expect(permissionModeChoices(withMode("bypassPermissions"))).toContain("bypassPermissions");
+  });
+
+  it.each([
+    ["a record before contract 3.3.0", withMode("auto", "3.2.0")],
+    ["a record that names no mode", withMode(null)],
+    ["a mode that Roubo does not know", withMode("later")],
+  ])("gives no choice for %s", (_name, found) => {
+    expect(permissionModeChoices(found)).toBeNull();
+  });
+
+  it("shows the mode that the operator chose as their change, with its warning", () => {
+    const { host } = withMode("auto");
+    expect(selectPermissionMode(host, "manual", true)).toMatchObject({
+      mode: "manual",
+      sourceText: "your change",
+      warningNote:
+        "In manual mode no one can approve a call, so an agent that needs one stops. Choose another mode if the agents need approvals.",
+    });
+    expect(selectPermissionMode(host, "auto", true).sourceText).toBeNull();
   });
 });

@@ -103,6 +103,11 @@ export function controlContractOf(version: string): DeliveryV3Contract {
   return isFromMinor(version, 3) ? DELIVERY_V3_CONTRACT : "3.1.0";
 }
 
+/** Whether the kernel of a record of `version` takes the permission mode of the agents with the plan. */
+export function takesPermissionMode(version: string): boolean {
+  return isFromMinor(version, 3);
+}
+
 // Any version of major 3, so a record of a later minor reads.
 const ReadContractSchema = z
   .string()

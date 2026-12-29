@@ -4,16 +4,18 @@
 // Base: /api/projects/:projectId/benches/:id/delivery
 //
 //   POST /v3/plan-confirm
-//     body {plan_hash, overrides, soft_budget_usd, mode}: the hash of the plan
+//     body {plan_hash, overrides, soft_budget_usd, mode, permission_mode?}: the hash of the plan
 //            that the operator saw, the model and the effort of each unit that
 //            the operator changed ([{unit, model, effort}], empty for none),
 //            the soft budget in USD (null for none) and the mode of the run
-//            (attended or auto)
+//            (attended or auto). permission_mode is the permission mode of the
+//            agents, for a record from contract 3.3.0 only (#2198)
 //     -> 201 {control_seq}: the v3 control store wrote one plan.confirm for
 //            the delivery of the record. A null soft budget goes to the kernel
 //            as 0, which contract 3.0.0 reads as no soft budget
-//        400 INVALID_BODY + field: the body is not of that shape, or an
-//            override names a unit that the plan does not hold
+//        400 INVALID_BODY + field: the body is not of that shape, an
+//            override names a unit that the plan does not hold, or the record
+//            does not offer the permission mode (see permissionModeChoices)
 //        409 PLAN_CHANGED + plan_hash: the plan of the record no longer has
 //            the hash that the body names; `plan_hash` is the hash of the
 //            record. The store writes nothing (DCB-TC-043)
@@ -24,8 +26,9 @@
 // In the phases running and paused, the route confirms the open proposal of the
 // record (see selectors/proposal.ts), and `plan_hash` is the hash of the
 // proposal. Such a confirmation changes the plan only: the control takes the
-// soft budget and the mode of the record, whatever the body names, so a view
-// that is behind the record sets neither back. The answers differ in:
+// soft budget and the mode of the record, and no permission mode, whatever the
+// body names, so a view that is behind the record sets none of them back. The
+// answers differ in:
 //
 //        400 INVALID_BODY + field `overrides`: the body has an override
 //        409 PLAN_CHANGED + plan_hash: the hash of the open proposal is another
@@ -42,7 +45,11 @@
 import { Router, type Response } from "express";
 import type { Bench } from "@roubo/shared";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import type { PlanConfirmRequest } from "@roubo/shared/delivery-v3/selectors/plan";
+import { V3_PERMISSION_MODES } from "@roubo/shared/delivery-v3/contract";
+import {
+  permissionModeChoices,
+  type PlanConfirmRequest,
+} from "@roubo/shared/delivery-v3/selectors/plan";
 import {
   PROPOSAL_MODE_WAITS_TEXT,
   PROPOSAL_UNREAD_TEXT,
@@ -61,7 +68,7 @@ import { specBenchOf } from "./delivery-v3.js";
 
 const router = Router();
 
-const BODY_KEYS = ["plan_hash", "overrides", "soft_budget_usd", "mode"];
+const BODY_KEYS = ["plan_hash", "overrides", "soft_budget_usd", "mode", "permission_mode"];
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -82,12 +89,12 @@ function confirmationOf(body: unknown, res: Response): PlanConfirmRequest | unde
     return invalidBody(
       res,
       "body",
-      "The body is an object {plan_hash, overrides, soft_budget_usd, mode}",
+      "The body is an object {plan_hash, overrides, soft_budget_usd, mode, permission_mode?}",
     );
   }
   const extra = Object.keys(body).find((key) => !BODY_KEYS.includes(key));
   if (extra !== undefined) return invalidBody(res, extra, `The body has no key ${extra}`);
-  const { plan_hash, overrides, soft_budget_usd, mode } = body;
+  const { plan_hash, overrides, soft_budget_usd, mode, permission_mode } = body;
   if (!isId(plan_hash)) return invalidBody(res, "plan_hash", "plan_hash is the hash of the plan");
   if (!Array.isArray(overrides)) {
     return invalidBody(res, "overrides", "overrides is a list of {unit, model, effort}");
@@ -124,7 +131,21 @@ function confirmationOf(body: unknown, res: Response): PlanConfirmRequest | unde
   if (mode !== "attended" && mode !== "auto") {
     return invalidBody(res, "mode", "mode is attended or auto");
   }
-  return { plan_hash, overrides: checked, soft_budget_usd, mode };
+  const permission = V3_PERMISSION_MODES.find((known) => known === permission_mode);
+  if (permission_mode !== undefined && permission === undefined) {
+    return invalidBody(
+      res,
+      "permission_mode",
+      `permission_mode is one of ${V3_PERMISSION_MODES.join(", ")}`,
+    );
+  }
+  return {
+    plan_hash,
+    overrides: checked,
+    soft_budget_usd,
+    mode,
+    ...(permission !== undefined && { permission_mode: permission }),
+  };
 }
 
 function planChanged(res: Response, hash: string | null): undefined {
@@ -152,6 +173,14 @@ function firstConfirmation(
       res,
       `overrides.${unknown}.unit`,
       `The plan holds no unit ${String(confirmation.overrides[unknown]?.unit)}`,
+    );
+  }
+  const permission = confirmation.permission_mode;
+  if (permission !== undefined && permissionModeChoices(record)?.includes(permission) !== true) {
+    return invalidBody(
+      res,
+      "permission_mode",
+      `The delivery does not take the permission mode ${permission} with its plan`,
     );
   }
   return confirmation;
@@ -226,6 +255,9 @@ router.post(
           overrides: confirmation.overrides,
           soft_budget_usd: confirmation.soft_budget_usd ?? 0,
           mode: confirmation.mode,
+          ...(confirmation.permission_mode !== undefined && {
+            permission_mode: confirmation.permission_mode,
+          }),
         },
       },
       author,

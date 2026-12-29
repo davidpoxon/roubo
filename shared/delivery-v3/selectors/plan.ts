@@ -20,13 +20,16 @@
 //
 // A plan that a change of the spec proposes during the run is in ./proposal.
 
-import type {
-  DeliveryV3Control,
-  DeliveryV3Mode,
-  DeliveryV3Plan,
-  DeliveryV3PlanUnit,
-  DeliveryV3Record,
-  DeliveryV3Settings,
+import {
+  V3_PERMISSION_MODES,
+  takesPermissionMode,
+  type DeliveryV3Control,
+  type DeliveryV3Mode,
+  type DeliveryV3PermissionMode,
+  type DeliveryV3Plan,
+  type DeliveryV3PlanUnit,
+  type DeliveryV3Record,
+  type DeliveryV3Settings,
 } from "../contract";
 import { usdText } from "./cost-time";
 import { planCostRange, planRunTimeRange } from "./forecast";
@@ -451,11 +454,44 @@ export const PERMISSION_DENIAL_TEXT = "Each call that needs an approval is denie
 const PERMISSION_SOURCE_TEXT: Readonly<Record<string, string>> = {
   option: "from the option of init",
   transcript: "from the transcript of the session",
+  confirmation: "from the confirmation of a plan",
 };
 
+/** The source of a mode that the operator chose and has not confirmed yet. */
+export const PERMISSION_SOURCE_YOU = "your change";
+
+/** What each permission mode does, as the choice of the mode names it. */
+export const PERMISSION_MODE_TEXT: Readonly<Record<DeliveryV3PermissionMode, string>> = {
+  acceptEdits: "acceptEdits: file edits need no approval",
+  auto: "auto: a safety check judges each call",
+  bypassPermissions: "bypassPermissions: no call is checked",
+  dontAsk: "dontAsk: only allowed tools run",
+  manual: "manual: only allowed tools run",
+};
+
+function isPermissionMode(mode: string | null): mode is DeliveryV3PermissionMode {
+  return V3_PERMISSION_MODES.some((known) => known === mode);
+}
+
+/**
+ * The permission modes that the operator can confirm with the plan, or null when
+ * the mode is read-only: the kernel of a record before contract 3.3.0 takes no
+ * mode with the plan, and a record that names no mode has no agent that needs
+ * one. The kernel takes `bypassPermissions` from no control, so it is a choice
+ * only while the record has it.
+ */
+export function permissionModeChoices(
+  record: Pick<DeliveryV3Record, "contract" | "host">,
+): DeliveryV3PermissionMode[] | null {
+  const mode = record.host.permission_mode;
+  if (!takesPermissionMode(record.contract) || !isPermissionMode(mode)) return null;
+  return V3_PERMISSION_MODES.filter((known) => known !== "bypassPermissions" || mode === known);
+}
+
 /** What the warning of a denying mode says under its title. */
-export function permissionDenialNote(mode: string): string {
-  return `In ${mode} mode no one can approve a call, so an agent that needs one stops. Start the delivery again with another mode if the agents need approvals.`;
+export function permissionDenialNote(mode: string, canChange = false): string {
+  const remedy = canChange ? "Choose another mode" : "Start the delivery again with another mode";
+  return `In ${mode} mode no one can approve a call, so an agent that needs one stops. ${remedy} if the agents need approvals.`;
 }
 
 /** The modes of a delivery, as the confirmation names them. */
@@ -475,15 +511,28 @@ export interface PermissionModeModel {
   warningNote: string | null;
 }
 
-export function selectPermissionMode(host: DeliveryV3Record["host"]): PermissionModeModel {
-  const mode = host.permission_mode;
+/**
+ * The permission mode of the record, or the one that the operator chose in its
+ * place. `canChange` says whether the operator can choose another one.
+ */
+export function selectPermissionMode(
+  host: DeliveryV3Record["host"],
+  chosen: DeliveryV3PermissionMode | null = null,
+  canChange = false,
+): PermissionModeModel {
+  const mode = chosen ?? host.permission_mode;
   const source = host.permission_mode_source ?? null;
+  const own = mode !== host.permission_mode;
   const denies = mode !== null && DENYING_PERMISSION_MODES.includes(mode);
   return {
     mode,
-    sourceText: source === null ? null : (PERMISSION_SOURCE_TEXT[source] ?? `from ${source}`),
+    sourceText: own
+      ? PERMISSION_SOURCE_YOU
+      : source === null
+        ? null
+        : (PERMISSION_SOURCE_TEXT[source] ?? `from ${source}`),
     warning: denies ? PERMISSION_DENIAL_TEXT : null,
-    warningNote: denies ? permissionDenialNote(mode) : null,
+    warningNote: denies ? permissionDenialNote(mode, canChange) : null,
   };
 }
 
@@ -917,6 +966,9 @@ export interface PlanConfirmRequest {
   // reads as no soft budget.
   soft_budget_usd: number | null;
   mode: DeliveryV3Mode;
+  // The permission mode of the agents, for a record that takes it with the plan
+  // (see permissionModeChoices).
+  permission_mode?: DeliveryV3PermissionMode;
 }
 
 /** The body of POST .../delivery/v3/controls. */

@@ -741,3 +741,45 @@ describe("DCP-TC-023: no past delivery, and a model with no price", () => {
     expect(within(unitRow("WU-001")).getByTestId("plan-unit-cost")).toHaveTextContent("not known");
   });
 });
+
+describe("DCB-TC-196: the permission mode with the plan (#2198)", () => {
+  const withMode = (mode: string, contract = "3.3.0") =>
+    v3View(record({ contract, host: { ...record().host, permission_mode: mode } }));
+  const sentMode = async () => {
+    await userEvent.click(confirmButton());
+    await waitFor(() => expect(server.requests(CONFIRM_DELIVERY_V3_PLAN)).toHaveLength(1));
+    return server.requests(CONFIRM_DELIVERY_V3_PLAN).map(({ body }) => body);
+  };
+
+  it("starts with the mode of the record and sends it with the plan", async () => {
+    renderWithProviders(plan(withMode("auto")));
+    expect(screen.getByLabelText("Each agent")).toHaveValue("auto");
+    expect(await sentMode()).toEqual([expect.objectContaining({ permission_mode: "auto" })]);
+  });
+
+  it("sends the mode that the operator chose, and warns about one that denies calls", async () => {
+    renderWithProviders(plan(withMode("auto")));
+    await userEvent.selectOptions(screen.getByLabelText("Each agent"), "manual");
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose another mode");
+    await userEvent.selectOptions(screen.getByLabelText("Each agent"), "acceptEdits");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(await sentMode()).toEqual([expect.objectContaining({ permission_mode: "acceptEdits" })]);
+  });
+
+  it("drops a chosen bypassPermissions once the record no longer has it", async () => {
+    const { rerender } = renderWithProviders(plan(withMode("bypassPermissions")));
+    await userEvent.selectOptions(screen.getByLabelText("Each agent"), "auto");
+    await userEvent.selectOptions(screen.getByLabelText("Each agent"), "bypassPermissions");
+    rerender(plan(withMode("auto")));
+    expect(screen.getByLabelText("Each agent")).toHaveValue("auto");
+    expect(await sentMode()).toEqual([expect.objectContaining({ permission_mode: "auto" })]);
+  });
+
+  it("DCB-TC-197: has no choice and sends no mode for a record before contract 3.3.0", async () => {
+    renderWithProviders(plan(withMode("auto", "3.2.0")));
+    expect(screen.queryByLabelText("Each agent")).not.toBeInTheDocument();
+    expect(await sentMode()).toEqual([
+      { plan_hash: "plan-A", overrides: [], soft_budget_usd: null, mode: "attended" },
+    ]);
+  });
+});

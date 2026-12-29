@@ -11,7 +11,12 @@ import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 
 import deliveryV3PlanRouter from "./delivery-v3-plan.js";
 import { deliveryV3Record } from "../../shared/test/delivery.js";
-import { planHash, v3Proposal, v3RecordOfProposals } from "../../shared/test/delivery-v3.js";
+import {
+  planHash,
+  screenView,
+  v3Proposal,
+  v3RecordOfProposals,
+} from "../../shared/test/delivery-v3.js";
 
 const v3 = useV3Bench(deliveryV3PlanRouter);
 const { writeRecord, postControl, kernelRead, storedCount } = v3;
@@ -202,6 +207,44 @@ describe("DCB-TC-040: the plan.edit of a role", () => {
   });
 });
 
+describe("DCB-TC-196: the permission mode of the agents with the plan (#2198)", () => {
+  const confirmWith = (permission_mode: unknown) =>
+    postConfirm({
+      plan_hash: "plan-A",
+      overrides: [],
+      soft_budget_usd: null,
+      mode: "attended",
+      permission_mode,
+    });
+  // The record of the `plan` screen has the figures of a plan that contract 3.2.0 adds.
+  const recordOf = (contract: string): DeliveryV3Record => {
+    const { record } = screenView("plan");
+    return { ...record, contract, plan: { ...record.plan, hash: "plan-A" } };
+  };
+
+  it("goes to the kernel in a control of contract 3.3.0", async () => {
+    writeRecord(recordOf("3.3.0"));
+    expect((await confirmWith("acceptEdits")).status).toBe(201);
+    const read = await kernelRead(0);
+    expect(read.body.controls[0]).toMatchObject({
+      contract: "3.3.0",
+      data: { plan_hash: "plan-A", permission_mode: "acceptEdits" },
+    });
+  });
+
+  it.each([
+    ["a mode that no agent has", recordOf("3.3.0"), "plan"],
+    ["a mode for a record before contract 3.3.0", recordOf("3.2.0"), "auto"],
+    ["bypassPermissions that the record does not have", recordOf("3.3.0"), "bypassPermissions"],
+  ])("refuses %s and writes no control", async (_name, record, mode) => {
+    writeRecord(record);
+    const res = await confirmWith(mode);
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: "INVALID_BODY", field: "permission_mode" });
+    expect(storedCount()).toBe(0);
+  });
+});
+
 describe("the confirmation of a plan that is proposed during a run", () => {
   const H1 = planHash("a");
   const H2 = planHash("b");
@@ -244,12 +287,21 @@ describe("the confirmation of a plan that is proposed during a run", () => {
     },
   );
 
-  it("dcb_wu_039_a_view_behind_the_record_sets_back_neither_the_budget_nor_the_mode", async () => {
+  it("dcb_wu_039_a_view_behind_the_record_changes_neither_the_budget_nor_a_mode", async () => {
     writeRecord(proposing());
-    const res = await confirmOf(H2, { soft_budget_usd: null, mode: "attended" });
+    const res = await confirmOf(H2, {
+      soft_budget_usd: null,
+      mode: "attended",
+      permission_mode: "manual",
+    });
     expect(res.status).toBe(201);
     const read = await kernelRead(0);
-    expect(read.body.controls[0].data).toMatchObject({ soft_budget_usd: 60, mode: "auto" });
+    expect(read.body.controls[0].data).toEqual({
+      plan_hash: H2,
+      overrides: [],
+      soft_budget_usd: 60,
+      mode: "auto",
+    });
   });
 
   it("dcb_wu_039_a_mode_switch_that_the_kernel_has_not_handled_holds_the_confirmation", async () => {
