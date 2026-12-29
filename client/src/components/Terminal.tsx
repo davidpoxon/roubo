@@ -5,8 +5,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 import {
   REDRAW_WINDOW_MS,
-  isFocusReport,
-  isTerminalReply,
+  createTerminalDataReader,
   type AgentLaunchFailure,
   type SessionUnexpectedExit,
 } from "@roubo/shared";
@@ -167,7 +166,7 @@ export default function Terminal({
     setLastWaitingId(waitingNotificationId);
     if (waitingNotificationId !== undefined) setWaitingLatched(true);
   }
-  // When this terminal last sent or got a size, or reported its focus. The program
+  // When this terminal last sent or got a size, or reported a look. The program
   // can answer with a redraw, which does not end the wait. The server then keeps
   // the notification, so no fresh id would arm the strip again. The server leaves
   // out a size that the PTY had already, which this terminal does not always know.
@@ -553,12 +552,14 @@ export default function Terminal({
     const term = termRef.current;
     if (!term) return;
 
+    const readData = createTerminalDataReader();
     const inputDisposable = term.onData((data) => {
       // The user replying is the other end of "waiting for your input". A report
-      // that xterm sends by itself, such as that it gained focus, is not. The
-      // server tells the two apart in the same way.
-      if (!isTerminalReply(data)) setWaitingLatched(false);
-      else if (isFocusReport(data)) redrawAskedAtRef.current = Date.now();
+      // of a look, such as that xterm gained focus or that the mouse moved over
+      // it, is not. The server tells them apart in the same way.
+      const kind = readData(data);
+      if (kind === "input") setWaitingLatched(false);
+      else if (kind === "look") redrawAskedAtRef.current = Date.now();
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "input", data }));

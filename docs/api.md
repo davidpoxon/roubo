@@ -629,7 +629,7 @@ Returns `{ "status": "ok" }`. Repeat calls for one session are safe: they collap
 | `400`  | `session_id` missing or not a string; or the session is not live hook-wired |
 | `404`  | No such session, or its bench no longer exists                              |
 
-Waiting notifications clear themselves when the session produces fresh output or receives input, so there is no matching "no longer waiting" call. What the terminal sends by itself, such as a focus report, is no input, and the redraw that follows a resize or a focus report is no fresh output.
+Waiting notifications clear themselves when the session produces fresh output or receives input, so there is no matching "no longer waiting" call. A look at the terminal is no input: a focus report, and a report that the mouse moved, scrolled or let a button go. A click is input, except the one that gives the terminal the focus when the agent asks for focus reports. A reply of the terminal to a query is no input either. The redraw that follows a resize or a look is no fresh output.
 
 ### Report a turn complete (agent notifier)
 
