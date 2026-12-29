@@ -1,4 +1,9 @@
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { LAYOUT_FILENAME, LAYOUT_WRITE_DELAY_MS } from "./layout-file-store.js";
 
 let mockNotificationClickHandler: (() => void) | null = null;
 const mockNotificationShow = vi.fn();
@@ -19,6 +24,8 @@ vi.mock("electron", () => ({
     setAsDefaultProtocolClient: vi.fn(),
     getVersion: vi.fn().mockReturnValue("0.0.0-test"),
     dock: { setBadge: vi.fn() },
+    getPath: vi.fn(),
+    setPath: vi.fn(),
   },
   BrowserWindow: vi.fn().mockImplementation(() => ({
     webContents: {
@@ -426,5 +433,127 @@ describe("handleShowNotification", () => {
     handleShowNotification({ title: "only title" });
     handleShowNotification({ body: "only body" });
     expect(MockNotification).not.toHaveBeenCalled();
+  });
+});
+
+describe("handleShowNotification with an id", () => {
+  const originalPlatform = process.platform;
+  const setPlatform = (value: NodeJS.Platform) =>
+    Object.defineProperty(process, "platform", { configurable: true, value });
+
+  afterEach(() => {
+    setPlatform(originalPlatform);
+    setWin(null);
+  });
+
+  it("flashes the main window one time on Linux, however many windows send the id", () => {
+    setPlatform("linux");
+    vi.mocked(Notification).mockClear();
+    const win = { isFocused: () => false, flashFrame: vi.fn() };
+    setWin(win as unknown as import("electron").BrowserWindow);
+    handleShowNotification({ id: "linux-1", title: "Ready", body: "Body" });
+    handleShowNotification({ id: "linux-1", title: "Ready", body: "Body" });
+    expect(Notification).toHaveBeenCalledTimes(1);
+    expect(win.flashFrame.mock.calls).toEqual([[true]]);
+  });
+
+  it("puts the mark on the dock icon one time on macOS", () => {
+    setPlatform("darwin");
+    const { setBadge } = (app as unknown as { dock: { setBadge: ReturnType<typeof vi.fn> } }).dock;
+    setBadge.mockClear();
+    handleShowNotification({ id: "mac-1", title: "Ready", body: "Body" });
+    handleShowNotification({ id: "mac-1", title: "Ready", body: "Body" });
+    expect(setBadge.mock.calls).toEqual([["•"]]);
+  });
+});
+
+describe("the layout and the folder of the app", () => {
+  let folder: string;
+
+  /** A fresh main process, whose `userData` folder is `folder`. */
+  async function loadMain() {
+    vi.resetModules();
+    vi.mocked(app.getPath).mockImplementation(() => folder);
+    vi.mocked(app.on).mockClear();
+    return import("./main.js");
+  }
+
+  function openWindow(x: number) {
+    const bounds = { x, y: 0, width: 800, height: 600 };
+    const win = Object.assign(new EventEmitter(), { getNormalBounds: () => bounds });
+    return win as typeof win & import("electron").BrowserWindow;
+  }
+
+  const savedKeys = () => {
+    const layout = JSON.parse(fs.readFileSync(path.join(folder, LAYOUT_FILENAME), "utf-8"));
+    return (layout as { windows: Array<{ key: string }> }).windows.map(({ key }) => key);
+  };
+
+  beforeEach(() => {
+    folder = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-user-data-"));
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+
+  it("saves the bounds of a window that moves, and drops a window that the user closes", async () => {
+    const { trackWindow } = await loadMain();
+    const [main, other] = [openWindow(1), openWindow(2)];
+    trackWindow("main", main);
+    trackWindow("other", other);
+    main.emit("move");
+    other.emit("resize");
+    vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
+    expect(savedKeys()).toEqual(["main", "other"]);
+    other.emit("closed");
+    vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
+    expect(savedKeys()).toEqual(["main"]);
+  });
+
+  it("leaves the layout as it is when the app quits", async () => {
+    const { trackWindow } = await loadMain();
+    const windows = [openWindow(1), openWindow(2)];
+    trackWindow("main", windows[0]);
+    trackWindow("other", windows[1]);
+    for (const win of windows) win.emit("move");
+    vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
+    const beforeQuit = vi.mocked(app.on).mock.calls.find(([event]) => `${event}` === "before-quit");
+    (beforeQuit?.[1] as () => void)();
+    for (const win of windows) win.emit("closed");
+    vi.advanceTimersByTime(10 * LAYOUT_WRITE_DELAY_MS);
+    expect(savedKeys()).toEqual(["main", "other"]);
+  });
+
+  it("leaves the layout as it is when the last window closes, which ends the app", async () => {
+    const { trackWindow } = await loadMain();
+    const main = openWindow(1);
+    trackWindow("main", main);
+    main.emit("move");
+    vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
+    main.emit("closed");
+    vi.advanceTimersByTime(10 * LAYOUT_WRITE_DELAY_MS);
+    expect(savedKeys()).toEqual(["main"]);
+  });
+
+  it("gives a development run its own folder before it asks for the lock", async () => {
+    vi.stubEnv("ROUBO_DEV", "1");
+    vi.mocked(app.setPath).mockClear();
+    vi.mocked(app.requestSingleInstanceLock).mockClear();
+    await loadMain();
+    expect(vi.mocked(app.setPath).mock.calls).toEqual([["userData", `${folder}-dev`]]);
+    const [moved] = vi.mocked(app.setPath).mock.invocationCallOrder;
+    const [locked] = vi.mocked(app.requestSingleInstanceLock).mock.invocationCallOrder;
+    expect(moved).toBeLessThan(locked);
+  });
+
+  it("leaves the folder of an installed Roubo as it is", async () => {
+    vi.stubEnv("ROUBO_DEV", undefined);
+    vi.mocked(app.setPath).mockClear();
+    await loadMain();
+    expect(app.setPath).not.toHaveBeenCalled();
   });
 });

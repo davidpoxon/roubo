@@ -1,0 +1,123 @@
+import type { BrowserWindow } from "electron";
+import { describe, expect, it, vi } from "vitest";
+import { benchWindowUrl, MAIN_WINDOW_KEY, WindowRegistry } from "./window-registry.js";
+
+function fakeWindow({ focused = false } = {}) {
+  const win = {
+    webContents: {},
+    restore: vi.fn(),
+    focus: vi.fn(),
+    flashFrame: vi.fn(),
+    isFocused: () => focused,
+  };
+  return win as typeof win & BrowserWindow;
+}
+
+describe("WindowRegistry", () => {
+  it("gives each window under its own key, and the main one", () => {
+    const registry = new WindowRegistry();
+    const main = fakeWindow();
+    const other = fakeWindow();
+    registry.add(MAIN_WINDOW_KEY, main);
+    registry.add("other", other);
+    expect(registry.keys()).toEqual([MAIN_WINDOW_KEY, "other"]);
+    expect(registry.main()).toBe(main);
+    expect(registry.keyOf(other.webContents)).toBe("other");
+    expect(registry.keyOf(fakeWindow().webContents)).toBeNull();
+  });
+
+  it("keeps the window that took a key when the one before it closes late", () => {
+    const registry = new WindowRegistry();
+    const before = fakeWindow();
+    const after = fakeWindow();
+    registry.add(MAIN_WINDOW_KEY, before);
+    registry.add(MAIN_WINDOW_KEY, after);
+    registry.remove(MAIN_WINDOW_KEY, before);
+    expect(registry.main()).toBe(after);
+    registry.remove(MAIN_WINDOW_KEY, after);
+    expect(registry.main()).toBeNull();
+  });
+
+  it("reports a change only when the windows changed", () => {
+    const changed = vi.fn();
+    const registry = new WindowRegistry(changed);
+    const main = fakeWindow();
+    registry.add(MAIN_WINDOW_KEY, main);
+    registry.add(MAIN_WINDOW_KEY, main);
+    registry.remove("other");
+    expect(changed).toHaveBeenCalledTimes(1);
+    registry.remove(MAIN_WINDOW_KEY);
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  it("brings only the window of the key to the front", () => {
+    const registry = new WindowRegistry();
+    const main = fakeWindow();
+    const other = fakeWindow();
+    registry.add(MAIN_WINDOW_KEY, main);
+    registry.add("other", other);
+    expect(registry.reveal("other")).toBe(true);
+    expect(other.restore).toHaveBeenCalled();
+    expect(other.focus).toHaveBeenCalled();
+    expect(main.focus).not.toHaveBeenCalled();
+    expect(registry.reveal("gone")).toBe(false);
+  });
+
+  it("knows that a window has the focus, whichever one it is", () => {
+    const registry = new WindowRegistry();
+    registry.add(MAIN_WINDOW_KEY, fakeWindow());
+    expect(registry.isAnyFocused()).toBe(false);
+    registry.add("other", fakeWindow({ focused: true }));
+    expect(registry.isAnyFocused()).toBe(true);
+  });
+});
+
+describe("benchWindowUrl", () => {
+  const SERVER = "http://127.0.0.1:4711";
+  const ROUTE = "/projects/my.shop/benches/7";
+
+  it("gives the address of the bench, for a path and for a whole address", () => {
+    expect(benchWindowUrl(SERVER, "my.shop", 7, `${ROUTE}?view=diff#top`)).toBe(
+      `${SERVER}${ROUTE}?view=diff#top`,
+    );
+    expect(benchWindowUrl(SERVER, "my.shop", 7, SERVER + ROUTE)).toBe(SERVER + ROUTE);
+  });
+
+  it.each([
+    ["..", 7],
+    ["a/b", 7],
+    ["", 7],
+    [null, 7],
+    ["my.shop", -1],
+    ["my.shop", 1.5],
+    ["my.shop", Number.NaN],
+    ["my.shop", "7"],
+    ["my.shop", "7/../../../settings"],
+  ])("refuses the project id %j with the bench id %j", (projectId, benchId) => {
+    const route = `/projects/${projectId}/benches/${benchId}`;
+    expect(benchWindowUrl(SERVER, projectId, benchId, route)).toBeNull();
+  });
+
+  it.each([
+    "/settings",
+    "/projects/my.shop/benches/8",
+    `${ROUTE}/../../../../settings`,
+    `${ROUTE}/%2e%2e/8`,
+    "/api/projects",
+    `https://example.com${ROUTE}`,
+    `//example.com${ROUTE}`,
+    `\\\\example.com${ROUTE}`,
+    `http://127.0.0.1:9999${ROUTE}`,
+    `http://user@127.0.0.1:4711${ROUTE}`,
+    "file:///etc/passwd",
+    "javascript:alert(1)",
+    "http://[",
+    undefined,
+  ])("refuses the route %s", (route) => {
+    expect(benchWindowUrl(SERVER, "my.shop", 7, route)).toBeNull();
+  });
+
+  it("refuses each route of a server that is not on 127.0.0.1", () => {
+    expect(benchWindowUrl("http://example.com", "my.shop", 7, ROUTE)).toBeNull();
+  });
+});

@@ -2,9 +2,12 @@ import { app, BrowserWindow, clipboard, ipcMain, Notification, shell } from "ele
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { updateElectronApp } from "update-electron-app";
+import { AttentionGate, type AttentionRequest } from "./attention-gate.js";
 import { resolveBootstrap, type ServerHandleLike } from "./bootstrap.js";
+import { LayoutFileStore } from "./layout-file-store.js";
 import { installApplicationMenu } from "./menu.js";
 import { shutdownWithTimeout } from "./shutdown.js";
+import { MAIN_WINDOW_KEY, WindowRegistry } from "./window-registry.js";
 
 export function windowOpenHandler({ url }: { url: string }): {
   action: "deny";
@@ -35,19 +38,62 @@ if (app.isPackaged) {
   updateElectronApp({ repo: "davidpoxon/roubo", updateInterval: "1 hour", notifyUser: true });
 }
 
+// A development run keeps its own folder, so it shares no layout, no storage and no
+// single-instance lock with an installed Roubo. Do this before the lock is asked for.
+if (process.env.ROUBO_DEV === "1") {
+  app.setPath("userData", `${app.getPath("userData")}-dev`);
+}
+
 let serverHandle: ServerHandleLike | null = null;
 let currentUrl: string | null = null;
-let win: BrowserWindow | null = null;
+const registry = new WindowRegistry();
+const layoutStore = new LayoutFileStore(() => app.getPath("userData"));
 // Only the most recent deep link from before the page listens is kept; earlier
 // ones are superseded.
 let pendingDeepLinkUrl: string | null = null;
-// True once the page listens for deep links. Electron keeps no message for a page
-// that does not listen yet, so a link that is sent before that is lost (#1981).
+// True once the page of the main window listens for deep links. Electron keeps no
+// message for a page that does not listen yet, so a link that is sent before that is
+// lost (#1981).
 let isReady = false;
 
+/** Make `w` the main window. */
 export function setWin(w: BrowserWindow | null): void {
-  win = w;
+  if (w) registry.add(MAIN_WINDOW_KEY, w);
+  else registry.remove(MAIN_WINDOW_KEY);
 }
+
+/** Hold an open window under `key`, and keep its bounds in the layout file. */
+export function trackWindow(key: string, w: BrowserWindow): void {
+  registry.add(key, w);
+  // The normal bounds: a window that is maximized or minimized keeps the ones before it.
+  const keepBounds = (): void => layoutStore.setBounds(key, w.getNormalBounds());
+  w.on("move", keepBounds);
+  w.on("resize", keepBounds);
+  w.on("closed", () => {
+    registry.remove(key, w);
+    // Roubo quits after its last window, and a quit leaves the layout as it is.
+    if (registry.keys().length === 0) layoutStore.close();
+    else layoutStore.removeWindow(key);
+  });
+}
+
+const attentionGate = new AttentionGate({
+  isFocused: () => registry.isAnyFocused(),
+  notify: ({ title, body, routeTo }) => {
+    const notification = new Notification({ title, body });
+    notification.on("click", () => {
+      registry.reveal(MAIN_WINDOW_KEY);
+      if (routeTo) dispatchDeepLink(routeTo);
+    });
+    notification.show();
+  },
+  badge: () => {
+    if (process.platform === "darwin") app.dock?.setBadge("•");
+  },
+  requestAttention: () => {
+    if (process.platform === "linux") registry.flashFrame(MAIN_WINDOW_KEY, true);
+  },
+});
 
 export function setIsReady(ready: boolean): void {
   isReady = ready;
@@ -61,19 +107,8 @@ export function handleShowNotification(req: unknown): void {
     typeof (req as Record<string, unknown>).body !== "string"
   )
     return;
-  if (win?.isFocused()) return;
-  const { title, body, routeTo } = req as {
-    title: string;
-    body: string;
-    routeTo?: string;
-  };
-  const notification = new Notification({ title, body });
-  notification.on("click", () => {
-    win?.restore();
-    win?.focus();
-    if (routeTo) dispatchDeepLink(routeTo);
-  });
-  notification.show();
+  const { id, title, body, routeTo } = req as AttentionRequest;
+  attentionGate.request({ id: typeof id === "string" ? id : undefined, title, body, routeTo });
 }
 
 /**
@@ -97,9 +132,9 @@ export function handleSetBadgeCount(count: unknown): void {
   if (process.platform === "darwin") {
     app.dock?.setBadge(n > 0 ? "•" : "");
   } else if (process.platform === "linux") {
-    win?.flashFrame(n > 0);
+    registry.flashFrame(MAIN_WINDOW_KEY, n > 0);
   }
-  // TODO: Windows — use win.setOverlayIcon() for taskbar badge
+  // TODO: Windows — use setOverlayIcon() of the main window for taskbar badge
 }
 
 // GitHub sign-in uses the device flow, so no OAuth callback arrives here; any
@@ -110,11 +145,7 @@ export function handleDeepLink(url: string): void {
     if (parsed.protocol !== "roubo:") return;
 
     if (parsed.hostname === "project") {
-      if (win) {
-        win.restore();
-        win.focus();
-        win.webContents.send("deep-link", url);
-      }
+      if (registry.reveal(MAIN_WINDOW_KEY)) registry.main()?.webContents.send("deep-link", url);
     }
   } catch {
     // Silently ignore an invalid URL
@@ -142,10 +173,9 @@ if (!app.requestSingleInstanceLock()) {
     const url = argv.find((arg) => arg.startsWith("roubo://"));
     if (url) {
       dispatchDeepLink(url);
-    } else if (win) {
+    } else {
       // Plain re-launch (no deep link): bring the existing window to the front.
-      win.restore();
-      win.focus();
+      registry.reveal(MAIN_WINDOW_KEY);
     }
   });
 
@@ -174,9 +204,11 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle("app-version", () => app.getVersion());
 
   ipcMain.on("set-title-bar-overlay-theme", (_event, theme: "light" | "dark") => {
-    if (!win || process.platform === "darwin") return;
+    if (process.platform === "darwin") return;
     if (!(theme in overlayTheme)) return;
-    win.setTitleBarOverlay({ ...overlayTheme[theme], height: 40 });
+    for (const win of registry.windows()) {
+      win.setTitleBarOverlay({ ...overlayTheme[theme], height: 40 });
+    }
   });
 
   ipcMain.on("set-badge-count", (_event, count: unknown) => {
@@ -202,9 +234,8 @@ if (!app.requestSingleInstanceLock()) {
         preload: path.join(__dirname, PRELOAD_FILENAME),
       },
     });
-    win = newWin;
+    trackWindow(MAIN_WINDOW_KEY, newWin);
     newWin.on("closed", () => {
-      win = null;
       isReady = false;
     });
     // A new page, also the same one loaded again, does not listen yet.
@@ -238,12 +269,16 @@ if (!app.requestSingleInstanceLock()) {
       currentUrl = result.url;
       console.log("[roubo] loading", currentUrl);
       createWindow(currentUrl, serverHandle === null);
-      if (win) installApplicationMenu(win);
+      const mainWindow = registry.main();
+      if (mainWindow) installApplicationMenu(mainWindow);
     })
     .catch((err: unknown) => {
       console.error("[roubo] bootstrap failed:", err);
       app.quit();
     });
+
+  // Before the windows close, so that none of them leaves the layout file.
+  app.on("before-quit", () => layoutStore.close());
 
   app.on("window-all-closed", () => {
     void shutdownWithTimeout({ handle: serverHandle, timeoutMs: 5000 })
