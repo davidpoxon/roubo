@@ -5,6 +5,7 @@ import type { DeliveryStreamFrame } from "@roubo/shared/delivery-bench";
 import { formatNotification } from "../lib/notifications";
 import { inputChangedQueryKeys, publishInputChanged } from "../lib/input-changed";
 import { refreshQueries } from "../lib/issue-source-queries";
+import { openNotificationStream } from "../lib/notification-stream";
 import { deliveryQueryKey } from "./useDelivery";
 
 interface NotificationsEvent {
@@ -22,11 +23,6 @@ interface BenchStatusEvent {
 }
 
 type SseEvent = NotificationsEvent | BenchStatusEvent | InputChangedEvent | DeliveryStreamFrame;
-
-// How long the hook waits before it opens the stream again when the browser
-// gave the connection up (readyState CLOSED). A connection that only dropped is
-// reopened by the EventSource itself, after the retry delay the server sends.
-export const SSE_RECONNECT_MS = 2_000;
 
 // A delivery frame (SB-FR-008) says that the bench accepted events, or that its
 // record file changed (DCB-FR-003). It carries neither, so each read of the
@@ -61,16 +57,10 @@ export function useNotificationStream(): void {
   const firedIds = useRef(new Set<string>());
 
   useEffect(() => {
-    let source: EventSource | undefined;
-    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-    let disposed = false;
-    // Set once the connection errors; the next open is a reconnect.
-    let interrupted = false;
-
-    const onMessage = (event: MessageEvent<string>) => {
+    const onFrame = (frame: string) => {
       let data: SseEvent;
       try {
-        data = JSON.parse(event.data) as SseEvent;
+        data = JSON.parse(frame) as SseEvent;
       } catch {
         return;
       }
@@ -113,37 +103,10 @@ export function useNotificationStream(): void {
       }
     };
 
-    const connect = () => {
-      const next = new EventSource("/api/notifications/stream");
-      source = next;
-      next.onmessage = onMessage;
-      next.onopen = () => {
-        if (!interrupted) return;
-        interrupted = false;
-        // Every delivery frame sent while the stream was down is lost, so each
-        // delivery read runs again (SB-TC-054).
-        void queryClient.invalidateQueries({ queryKey: ["delivery"] });
-      };
-      next.onerror = (e) => {
-        console.error("[useNotificationStream] SSE error:", e);
-        interrupted = true;
-        // CLOSED means the browser will not try again on its own.
-        if (next.readyState === 2 && !disposed && reconnectTimer === undefined) {
-          next.close();
-          reconnectTimer = setTimeout(() => {
-            reconnectTimer = undefined;
-            if (!disposed) connect();
-          }, SSE_RECONNECT_MS);
-        }
-      };
-    };
+    // Each kind of frame can be among the lost ones, so each read runs again
+    // (SB-TC-054).
+    const onResume = () => void queryClient.invalidateQueries();
 
-    connect();
-
-    return () => {
-      disposed = true;
-      if (reconnectTimer !== undefined) clearTimeout(reconnectTimer);
-      source?.close();
-    };
+    return openNotificationStream({ onFrame, onResume });
   }, [queryClient]);
 }

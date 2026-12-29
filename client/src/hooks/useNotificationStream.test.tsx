@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 import { renderHookWithProviders, makeQueryClient } from "../test/renderWithProviders";
 import { passTime, useFakeClock } from "../test/fake-clock";
-import { SSE_RECONNECT_MS, useNotificationStream } from "./useNotificationStream";
+import { SSE_RECONNECT_MS } from "../lib/notification-stream";
+import { useNotificationStream } from "./useNotificationStream";
 import { deliveryQueryKey } from "./useDelivery";
 import { useDeliveryView } from "./useDeliveryView";
 import {
@@ -427,6 +428,17 @@ describe("useNotificationStream", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("marks every read as stale after a reconnect, because any frame can be lost", () => {
+      expectConsole("error", "[useNotificationStream] SSE error");
+      const queryClient = makeQueryClient();
+      const reads = [["settings"], ["benches"], ["delivery", "p1", 1]];
+      for (const key of reads) queryClient.setQueryData(key, {});
+      renderHookWithProviders(() => useNotificationStream(), { queryClient });
+      mockSource._fireError();
+      mockSource._open();
+      for (const key of reads) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
     });
 
     it("stops reconnecting once unmounted", async () => {
