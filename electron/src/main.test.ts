@@ -568,14 +568,31 @@ describe("the windows of the app", () => {
       await page.openBenchWindow("shop", 7),
       await page.openBenchWindow("shop", 7),
     ];
-    expect(opened).toEqual({ status: "opened", open: 2, cap: 8 });
-    expect(focused).toEqual({ status: "focused", open: 2, cap: 8 });
+    expect(opened).toEqual({ status: "opened", open: 1, cap: 8 });
+    expect(focused).toEqual({ status: "focused", open: 1, cap: 8 });
     expect(windows[1].focus).toHaveBeenCalledTimes(1);
     await page.tearOffTerminal("shop", 7, SESSION);
     const keys = [];
     for (const win of windows) keys.push((await pageOf(win)).windowKey);
     expect(keys).toEqual(["main", "bench:shop:7", FACET_KEY]);
     expect(await page.listWindows()).toEqual({ keys });
+  });
+
+  it("MBI-TC-004 opens the fourth window with a warning, and no ninth one", async () => {
+    const page = await pageOf(await startApp());
+    for (const benchId of [1, 2, 3]) await page.openBenchWindow("shop", benchId);
+    expect(await page.openBenchWindow("shop", 4)).toEqual({ status: "warned", open: 4, cap: 8 });
+    expect(windows).toHaveLength(5);
+    for (const benchId of [5, 6, 7]) await page.openBenchWindow("shop", benchId);
+    await page.tearOffTerminal("shop", 7, SESSION);
+    const refused = { status: "refused", open: 8, cap: 8 };
+    expect(await page.openBenchWindow("shop", 8)).toEqual(refused);
+    expect(await page.tearOffTerminal("shop", 6, SESSION)).toEqual(refused);
+    expect(windows).toHaveLength(9);
+    // A window that is open already still comes to the front, and a closed one makes room.
+    expect(await page.openBenchWindow("shop", 1)).toMatchObject({ status: "focused", open: 8 });
+    await page.closeWindow(FACET_KEY);
+    expect(await page.openBenchWindow("shop", 8)).toMatchObject({ status: "opened", open: 8 });
   });
 
   it("tells the other windows when one opens or closes", async () => {

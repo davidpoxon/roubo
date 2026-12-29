@@ -16,9 +16,18 @@ export function ownBench(): { projectId: string; benchId: string; path: string }
 // app have the same origin, so they share the channel.
 const SHOW_BENCH_CHANNEL = "roubo-show-bench";
 
+const answerListeners = new Set<(answer: RouboWindowOpened) => unknown>();
+
+/** Call `callback` with the answer to each window that this page asks for. */
+export function onWindowAnswer(callback: (answer: RouboWindowOpened) => unknown): () => void {
+  answerListeners.add(callback);
+  return () => void answerListeners.delete(callback);
+}
+
 /** Open the window of a bench. One that is open already comes to the front, on its bench. */
 export async function showBenchWindow(projectId: string, benchId: number): Promise<void> {
-  await window.roubo?.openBenchWindow(projectId, benchId);
+  const answer = await window.roubo?.openBenchWindow(projectId, benchId);
+  if (answer) for (const listener of answerListeners) listener(answer);
   const channel = new BroadcastChannel(SHOW_BENCH_CHANNEL);
   channel.postMessage(benchWindowKey(projectId, benchId));
   channel.close();

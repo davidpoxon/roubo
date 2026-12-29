@@ -4,12 +4,11 @@ type RouboWindowKey = "main" | `bench:${string}:${number}` | `facet:${string}:${
 /** The answer to a call that opens a window. */
 interface RouboWindowOpened {
   /**
-   * `focused`: the window was open already. `warned`: it opened, and the app has many
-   * windows now. `refused`: it did not open, because the app has `cap` windows. Nothing
-   * applies the cap, so no call gives `warned` or `refused`.
+   * `focused`: the window was open already. `warned`: it opened, and is the
+   * fourth one. `refused`: it did not open, because `cap` windows are open.
    */
   status: "opened" | "focused" | "warned" | "refused";
-  /** How many windows are open after the call. */
+  /** How many windows are open after the call, without the main window. */
   open: number;
   cap: number;
 }

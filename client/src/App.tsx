@@ -25,6 +25,7 @@ import ProjectDeclaredSourceOffer from "./components/marketplace/ProjectDeclared
 import MigrationBanner from "./components/MigrationBanner";
 import SystemStatusBanner from "./components/SystemStatusBanner";
 import InputChangeNotices from "./components/InputChangeNotices";
+import WindowCapNotice from "./components/WindowCapNotice";
 import { fetchAllBenches } from "./lib/api";
 import { closeUnlessLast, onShowBench, ownBench } from "./lib/window-mode";
 
@@ -127,6 +128,7 @@ export default function App() {
             </main>
           </div>
           <InputChangeNotices />
+          <WindowCapNotice />
         </div>
       </RegisterProjectModalProvider>
     </DeclinedSourceOffersProvider>

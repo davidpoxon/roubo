@@ -27,7 +27,7 @@ async function runInDesktopApp(page: Page, windowKey: string) {
         platform: "darwin",
         openBenchWindow: async (projectId: string, benchId: number) => {
           await askForWindow(projectId, benchId);
-          return { status: "opened", open: 2, cap: 8 };
+          return { status: "opened", open: 1, cap: 8 };
         },
         listWindows: async () => ({ keys: ["main"] }),
         onWindowsChanged: stop,

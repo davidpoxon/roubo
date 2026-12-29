@@ -5,7 +5,7 @@ import { loadAppShell, resetWithScenario } from "./_support/scenario.js";
 // the app together. An event stream holds one for as long as its window is open, so
 // only a browser shows that the requests of the app still get a connection.
 
-// The number of windows that Roubo is for (`WINDOW_CAP` of electron/src/main.ts).
+// The number of windows that Roubo is for (`WINDOW_CAP` of electron/src/window-cap.ts).
 const WINDOWS = 8;
 
 test.beforeEach(({ request }) =>
