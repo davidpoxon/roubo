@@ -30,9 +30,9 @@ const observe045 = makeObserve("HR-TC-045");
 const PROJECT_ID = "lantern";
 const NOTICE_TEXT = "Project lantern: roubo.yaml applied.";
 const BUDGET_MS = 2_000;
-// Far from the fixture's default app port base (39100), so the new range
+// Far from the fixture's default app port base (29100), so the new range
 // cannot overlap it.
-const WORKER_PORT_BASE = 39600;
+const WORKER_PORT_BASE = 29600;
 
 // The slices of this journey, named by title: they are filed in a tracker this
 // public repository does not link to (see step-runner.ts).

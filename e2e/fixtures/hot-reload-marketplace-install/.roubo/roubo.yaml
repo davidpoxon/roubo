@@ -17,6 +17,6 @@ components:
 ports:
   database:
     # A range of its own: the other worker can hold the range of another journey.
-    base: 39800
+    base: 29800
 benches:
   max: 1
