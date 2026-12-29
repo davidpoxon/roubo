@@ -41,10 +41,3 @@ export function onShowBench(callback: () => void): () => void {
   };
   return () => channel.close();
 }
-
-/** Close this window, unless it is the last one: Roubo quits without a window. */
-export async function closeUnlessLast(): Promise<void> {
-  if (!window.roubo) return;
-  const { keys } = await window.roubo.listWindows();
-  if (keys.length > 1) await window.roubo.closeWindow();
-}

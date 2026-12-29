@@ -75,6 +75,8 @@ const registry = new WindowRegistry((changed) => {
   broadcast("windows-changed", { keys: registry.keys() }, changed);
 });
 const layoutStore = new LayoutFileStore(() => app.getPath("userData"));
+// The windows that are about to close. Each stays in the registry until its page has unloaded.
+const closingWindows = new WeakSet<BrowserWindow>();
 // The windows whose page listens for deep links. Electron keeps no message for a page that
 // does not listen yet, so a link that is sent before that is lost (#1981).
 const linkListeners = new Set<WindowKey>();
@@ -116,6 +118,7 @@ export function trackWindow(key: WindowKey, w: BrowserWindow): void {
   };
   w.on("focus", endFlash);
   w.on("blur", endFlash);
+  w.on("close", () => closingWindows.add(w));
   w.on("closed", () => {
     registry.remove(key, w);
     // Roubo quits after its last window, and a quit leaves the layout as it is.
@@ -165,7 +168,10 @@ function createWindow(key: WindowKey, url: string): void {
   // A new page, also the same one loaded again, does not listen yet.
   newWin.webContents.on("did-navigate", () => forgetListeners(key));
   // A page with an unsaved form keeps its window open, and that ends a quit.
-  newWin.webContents.on("will-prevent-unload", () => layoutStore.resume());
+  newWin.webContents.on("will-prevent-unload", () => {
+    closingWindows.delete(newWin);
+    layoutStore.resume();
+  });
   newWin.webContents.setWindowOpenHandler(windowOpenHandler);
   if (serverHandle === null) {
     // Dev mode: Vite dev server may not be ready yet — poll until it responds.
@@ -191,9 +197,14 @@ function reopenWindow(key: WindowKey, url: string): void {
   registry.main()?.focus();
 }
 
-/** Bring the main window to the front, and open it again when the user closed it. */
+/**
+ * Bring the main window to the front, and open it again when the user closed it. During a
+ * quit it stays closed: Electron does not send `window-all-closed` for each quit, so the
+ * address of the page can still be there.
+ */
 function showMainWindow(): void {
-  if (!registry.reveal(MAIN_WINDOW_KEY) && currentUrl) createWindow(MAIN_WINDOW_KEY, currentUrl);
+  if (registry.reveal(MAIN_WINDOW_KEY) || !currentUrl || layoutStore.paused) return;
+  createWindow(MAIN_WINDOW_KEY, currentUrl);
 }
 
 /**
@@ -214,6 +225,7 @@ function openWindow(key: WindowKey | null, url: string | null): RouboWindowOpene
   if (registry.reveal(key)) {
     return { status: "focused", open: countForCap(registry.keys()), cap: WINDOW_CAP };
   }
+  if (layoutStore.paused) throw new Error("Roubo quits, so it opens no window");
   const answer = admitWindow(registry.keys());
   if (answer.status !== "refused") createWindow(key, url);
   return answer;
@@ -421,7 +433,12 @@ if (!app.requestSingleInstanceLock()) {
 
   ipcMain.handle("close-window", (event, key: unknown) => {
     const target = key === undefined ? registry.keyOf(event.sender) : (key as WindowKey);
-    if (target) registry.get(target)?.close();
+    const win = target && registry.get(target);
+    if (!win) return;
+    // Roubo quits without a window, so the last one stays. The pages of two windows can ask
+    // in the same moment, so a window that is about to close does not count.
+    const stays = (other: BrowserWindow): boolean => other !== win && !closingWindows.has(other);
+    if (registry.windows().some(stays)) win.close();
   });
 
   ipcMain.handle("focus-session", (_event, projectId: unknown, benchId: unknown, id: unknown) =>

@@ -27,7 +27,7 @@ import SystemStatusBanner from "./components/SystemStatusBanner";
 import InputChangeNotices from "./components/InputChangeNotices";
 import WindowCapNotice from "./components/WindowCapNotice";
 import { fetchAllBenches } from "./lib/api";
-import { closeUnlessLast, onShowBench, ownBench } from "./lib/window-mode";
+import { onShowBench, ownBench } from "./lib/window-mode";
 
 export default function App() {
   useThemeSync();
@@ -75,7 +75,7 @@ export default function App() {
     !benches.some((b) => b.projectId === bench.projectId && String(b.id) === bench.benchId);
   useEffect(() => {
     // A window that cannot close stays, as the last one does.
-    if (isCleared) closeUnlessLast().catch(() => undefined);
+    if (isCleared) window.roubo?.closeWindow().catch(() => undefined);
   }, [isCleared]);
   const projectOfCleared = isCleared && isBenchWindow ? bench.projectId : undefined;
   useEffect(() => {
