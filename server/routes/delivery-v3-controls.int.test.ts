@@ -124,6 +124,14 @@ describe("POST /v3/controls", () => {
     },
   );
 
+  it("refuses thread.message with 400, because the operator talks in the terminal", async () => {
+    writeRecord(v3Record());
+    const res = await postControl({ kind: "thread.message", ...SAMPLE["thread.message"] });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: "NOT_OFFERED", kind: "thread.message" });
+    expect(storedCount()).toBe(0);
+  });
+
   it.each(["merge.request", "merge.cancel", "policy.accept", "no.such"])(
     "dcb_wu_009_refuses_%s_with_400_because_the_contract_has_no_such_kind",
     async (kind) => {
@@ -177,7 +185,8 @@ describe("DCB-TC-091: refuse a control in a phase that does not permit it", () =
   // whole table is in shared/delivery-v3/selectors/controls.test.ts; the
   // route holds the operator to the rate limit of its presses.
   it("test_dcb_tc_091_each_phase_permits_its_kinds_and_refuses_another_with_409", async () => {
-    const own = new Set<string>(["plan.confirm", "ledger.accept"]);
+    // The kinds that this route refuses in each phase.
+    const own = new Set<string>(["plan.confirm", "ledger.accept", "thread.message"]);
     const tried = { permitted: 0, refused: 0 };
     for (const phase of V3_PHASES) {
       writeRecord(v3Record({ phase }));
@@ -327,7 +336,7 @@ describe("the control read of the delivery hooks", () => {
   it("dcb_wu_009_the_view_lists_the_controls_the_kernel_has_not_handled", async () => {
     writeRecord(v3Record());
     await postControl({ kind: "pause", target: null, data: {} });
-    await postControl({ kind: "thread.message", target: null, data: { text: "Hi" } });
+    await sendNote("Hi");
     let view = await request(v3.app).get(`${BASE}/view`);
     expect(view.body.controls.map((c: { control_seq: number }) => c.control_seq)).toEqual([1, 2]);
     writeRecord(v3Record({ controls: { handled_seq: 1, refused: [] } }));
@@ -341,8 +350,7 @@ describe("DCB-TC-094: each control one time and in order over a restart", () => 
     writeRecord(v3Record());
     // 1. Write three controls, and stop the server before the kernel reads them.
     for (const text of ["one", "two", "three"]) {
-      const res = await postControl({ kind: "thread.message", target: null, data: { text } });
-      expect(res.status).toBe(201);
+      await sendNote(text);
     }
     // The restart: the memory goes, and the bench comes back from state.json.
     v3.restart();
@@ -352,7 +360,7 @@ describe("DCB-TC-094: each control one time and in order over a restart", () => 
     expect(first.body.controls.map((c: { control_seq: number }) => c.control_seq)).toEqual([
       1, 2, 3,
     ]);
-    expect(first.body.controls.map((c: { data: { text: string } }) => c.data.text)).toEqual([
+    expect(first.body.controls.map((c: { data: { note: string } }) => c.data.note)).toEqual([
       "one",
       "two",
       "three",
@@ -362,7 +370,7 @@ describe("DCB-TC-094: each control one time and in order over a restart", () => 
     expect(second.body.controls.map((c: { control_seq: number }) => c.control_seq)).toEqual([2, 3]);
     // 4. Write handled_seq 3 and send one more control.
     writeRecord(v3Record({ controls: { handled_seq: 3, refused: [] } }));
-    const next = await postControl({ kind: "thread.message", target: null, data: { text: "4" } });
+    const next = await postControl({ kind: "pause", target: null, data: {} });
     expect(next.body).toEqual({ control_seq: 4 });
     const last = await kernelRead(3);
     expect(last.body).toMatchObject({ latestSeq: 4 });
@@ -382,8 +390,8 @@ async function holdRead(after: number, wait = 5_000): Promise<{ reply: Promise<R
   return { reply };
 }
 
-async function sendMessage(text: string): Promise<void> {
-  const res = await postControl({ kind: "thread.message", target: null, data: { text } });
+async function sendNote(note: string): Promise<void> {
+  const res = await postControl({ kind: "steering.note", target: null, data: { note, units: [] } });
   expect(res.status).toBe(201);
 }
 
@@ -394,7 +402,7 @@ function seqsOf(reply: Reply): number[] {
 describe("SB-TC-100: a control read can wait", () => {
   it("SB-TC-100 a held read with no new control ends after its wait with an empty list and the last seq", async () => {
     writeRecord(v3Record());
-    await sendMessage("one");
+    await sendNote("one");
     // The wait passes on a fake clock. Only `setTimeout` and `clearTimeout` are fake, so the sockets of the request go on.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
@@ -415,7 +423,7 @@ describe("SB-TC-100: a control read can wait", () => {
 
   it("SB-TC-100 a second held read ends the first with an empty list and waits in its place", async () => {
     writeRecord(v3Record());
-    await sendMessage("one");
+    await sendNote("one");
     const first = await holdRead(1, 25_000);
     const heldAt = performance.now();
     const second = kernelRead(1, 25_000).then((res): Reply => res);
@@ -425,7 +433,7 @@ describe("SB-TC-100: a control read can wait", () => {
     expect(ended.status).toBe(200);
     expect(ended.body).toEqual({ controls: [], latestSeq: 1 });
     expect(hasDeliveryControlWaiter(v3.bench)).toBe(true);
-    await sendMessage("two");
+    await sendNote("two");
     expect(seqsOf(await second)).toEqual([2]);
   });
 
@@ -443,7 +451,7 @@ describe("SB-TC-100: a control read can wait", () => {
 
   it("SB-TC-100 holds a read with the longest wait, and a shutdown ends it with an empty list", async () => {
     writeRecord(v3Record());
-    await sendMessage("one");
+    await sendNote("one");
     const held = await holdRead(1, 25_000);
     releaseDeliveryControlWaiters();
     // The reply of a wait that passed is the same, so this tells that the shutdown ended the hold.
@@ -492,7 +500,7 @@ describe("SB-TC-100: a control read can wait", () => {
 
   it("SB-TC-100 a read with no wait, or with a control above its cursor, answers at once with each control in order", async () => {
     writeRecord(v3Record());
-    await sendMessage("one");
+    await sendNote("one");
     await postControl({ kind: "pause", target: null, data: {} });
     for (const wait of [0, 25_000]) {
       const startedAt = performance.now();
@@ -501,7 +509,7 @@ describe("SB-TC-100: a control read can wait", () => {
       expect(performance.now() - startedAt).toBeLessThan(10_000);
       expect(read.body.latestSeq).toBe(2);
       expect(read.body.controls.map((c: { kind: string }) => c.kind)).toEqual([
-        "thread.message",
+        "steering.note",
         "pause",
       ]);
       expect(hasDeliveryControlWaiter(v3.bench)).toBe(false);
@@ -545,7 +553,7 @@ describe("SB-TC-101: a control reaches a held read", () => {
       const held = await holdRead(seq - 1);
       const sentAt = performance.now();
       const arrival = held.reply.then((reply) => ({ reply, ms: performance.now() - sentAt }));
-      await sendMessage(`Message ${seq}`);
+      await sendNote(`Message ${seq}`);
       const { reply, ms } = await arrival;
       expect(seqsOf(reply)).toEqual([seq]);
       expect(reply.body.latestSeq).toBe(seq);

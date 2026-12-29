@@ -96,7 +96,7 @@ test("DCB-TC-013 dcb_tc_013 find what needs the operator and act on it from the 
     }),
   );
 
-  await test.step("1. open the Delivery tab: header, main session, strip and board in order; the rail has the decisions, the talk and the cost and time; the strip has the layer first and the decision second", async () => {
+  await test.step("1. open the Delivery tab: header, main session, strip and board in order; the rail has the decisions and the cost and time; the strip has the layer first and the decision second", async () => {
     await openDeliveryTab(page, bench);
     const order = (await regionOrder(page)).filter((region) =>
       ["header", "main-session", "needs-you", "stack-board"].includes(region ?? ""),
@@ -104,7 +104,6 @@ test("DCB-TC-013 dcb_tc_013 find what needs the operator and act on it from the 
     expect(order, STRIP).toEqual(["header", "main-session", "needs-you", "stack-board"]);
     const rail = page.locator('[data-region="rail"]');
     await expect(rail.getByTestId("v3-rail-decisions"), RAIL).toContainText("Decisions 1");
-    await expect(rail.getByTestId("v3-talk"), RAIL).toBeVisible();
     await expect(rail.getByTestId("v3-cost-time"), RAIL).toBeVisible();
     const items = page.getByTestId("needs-you-item");
     await expect(items, STRIP).toHaveCount(2);

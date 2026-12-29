@@ -316,9 +316,7 @@ describe("DCB-TC-092: give the final approval only in its phase", () => {
     const summary = document.querySelector('[data-region="summary"]');
     expect(summary).toHaveAttribute("data-phase", "complete");
     expect(summary).toHaveTextContent("What the delivery made");
-    // A complete delivery takes no message: the summary is beside the cost and
-    // the time only.
-    expect(screen.queryByTestId("v3-talk")).toBeNull();
+    // The summary is beside the cost and the time only.
     expect(screen.queryByTestId("v3-rail-decisions")).toBeNull();
     expect(screen.getByTestId("v3-cost-time")).toBeInTheDocument();
     expect(document.querySelector('[data-region="needs-you"]')).toBeNull();
@@ -332,8 +330,6 @@ describe("DCB-TC-092: give the final approval only in its phase", () => {
         v3Control,
       ).toBe(false);
     }
-    // The complete screen has no talk, so it has no message field.
-    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
   });
 });
 

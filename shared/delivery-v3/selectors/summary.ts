@@ -6,7 +6,7 @@
 // applied it. The summary says what the delivery made: the units that
 // merged, the cases of each gate, who took the decisions, and the changes of
 // the spec. The strip says what the operator does next, and the rail holds
-// the cost and the run time. Before the approval the rail also holds the talk.
+// the cost and the run time.
 //
 // A complete delivery of contract 3.2.0 also has its actual values beside the
 // forecast at two thirds of the units and the range of the confirmation

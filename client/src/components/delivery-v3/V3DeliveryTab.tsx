@@ -51,11 +51,10 @@ import V3Summary from "./V3Summary";
 // the digest scroll inside their own panels.
 //
 // The decision item of the strip and each open decision of the rail open the
-// `decisions` screen on the card of that decision (DCB-WU-010): the cards and
-// the talk take the place of the strip, the board and the rail. The rail has
-// the talk with the agent too. The tab keeps each control that a card or a
-// talk sent (V3SentControlsProvider), so a refusal of the kernel still shows
-// after the screen changes and the card or the talk mounts again. The list is
+// `decisions` screen on the card of that decision (DCB-WU-010): the cards take
+// the place of the strip, the board and the rail. The tab keeps each control
+// that a card sent (V3SentControlsProvider), so a refusal of the kernel still
+// shows after the screen changes and the card mounts again. The list is
 // keyed by the delivery: a new delivery on the bench starts with none.
 //
 // A layer that can merge opens the merge view in the same way (DCB-WU-029, the
@@ -106,10 +105,10 @@ import V3Summary from "./V3Summary";
 // each as the phase permits it. The header has the link only while the screen
 // has something for the phase. The strip offers the resume of a paused or a
 // wound-down delivery too. In the phase `awaiting_approval` the summary of the
-// delivery takes the place of the board, the rail holds the talk and the cost
-// and the time, and the item of the final approval in the strip gives the
-// approval. In the phase `complete` the summary stays, the strip and the talk
-// go: nothing needs the operator, and the bench offers no control.
+// delivery takes the place of the board, the rail holds the cost and
+// the time, and the item of the final approval in the strip gives the
+// approval. In the phase `complete` the summary stays, and the strip
+// goes: nothing needs the operator, and the bench offers no control.
 //
 // The host session (DCB-WU-011): the line "Main session" and the item of a
 // stopped host in the strip offer the relaunch (see selectors/host.ts). The

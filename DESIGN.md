@@ -126,7 +126,6 @@ Thirty-five components. Each spec is the contract; none is anchored to a source 
 - **Generation seam.** A hairline rule with a mono label across the timeline where a fresh session or a compaction took over; its time reads like a Timeline event's. Events above and below it did not share a context.
 - **Decision item.** One question from the delivery session, piled like the needs-response pile: the oldest pending decision is the live top card under the 2px accent rule, with its state badge, a mono origin line naming where it was raised and what it holds, the question, and the options as buttons with the recorded default as the primary. A lower card shows only its title bar (badge and origin) and raises on click or Enter. A new decision arrives with `motion.slide-under`; an answered one leaves with `motion.drop-away` and the next card rises. A default in force is a card too, marked in its badge, and stays until overturned or applied.
 - **Review card.** One decision the agent made in auto mode, on the same pile as the decision items. The oldest unreviewed card is the live top card under the 2px accent rule, with its state badge, a mono origin line naming where it was decided and what it affects, the question, the choice, the rationale, and its actions: Accept as the primary, one Overturn for each other option, and Discuss. A lower card shows only its title bar. An action taken during a run, or with no live session, shows as a queued badge until the session applies it, and the actions keep their full colour, because another action can still replace it. A reviewed card leaves with `motion.drop-away` and the next card rises.
-- **Discussion thread.** The conversation about one review card, shown on that card once Discuss is pressed. The operator's messages sit on the card ground; the session's replies sit on the inset `bg-base` ground, as plain text only. Each message carries a mono author and a time to the minute, with the day in front of it as on a Timeline event. While the session answers, a waiting line shows the `status-preparing` dot with its label. The composer is a multi-line field and a Send button. Outside a review, or with no live session, the composer dims and a notice names the reason. After the outcome the messages go and the summary stays.
 - **Steering note.** One queued operator note: a state badge (queued, read back, applied), a mono line naming the boundary it lands at, the note, and the session's read-back once it exists. A queued note opens for edit on Enter; the text of an applied note steps down to `text-secondary`, and the note keeps its read-back.
 - **Mode switch.** Chooses who decides in a delivery: two segments, Attended and Auto, in one group. The selected segment sits on `accent-muted` in `accent-text`, as a selected nav item does. A note below states what the selected mode does. It appears in the set-up dialog, where Attended is selected by default. A running delivery changes its mode with a button of the steer screen, and the header of the Delivery tab names the current mode. A bench card in auto mode adds it to its variant badge.
 - **Role matrix row.** One role in the delivery: the mono role name, its model and effort as two menus on the field ground, its spend so far, and an `accent-text` on `accent-muted` badge while a change waits for the next unit boundary. Changing a value writes a control; the badge clears on the session's read-back.
@@ -1008,44 +1007,6 @@ One token layer, one platform. Roubo ships as an Electron desktop app, so `platf
             {"name": "discuss", "archetype": "control", "label": "Discuss", "bindings": {"background": "color.bg-surface", "color": "color.text-body", "border": "color.border-strong", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.3"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "active": {"background": "color.bg-pressed"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1", "ring_offset": "space.1"}}}
           ]},
           {"name": "queued", "archetype": "badge", "label": "accept queued · next boundary", "bindings": {"background": "color.accent-muted", "color": "color.accent-text", "radius": "radius.0", "padding": "space.2"}}
-        ]}
-      ]
-    },
-    {
-      "name": "Discussion thread",
-      "role": "the conversation about one review card, shown on that card once Discuss is pressed: the operator's messages, the session's replies as plain text on an inset ground, a waiting line, and a composer; after the outcome only the summary stays",
-      "states": {"focus": "the message field takes the focus hue on its border and a tight two-pixel ring; Send takes its own ring", "hover": "Send moves to the bg-hover ground; messages do not react to the pointer", "active": "Send takes the bg-pressed ground while the message is sent", "disabled": "outside a review, or with no live session, the composer drops to the disabled opacity and a notice names the reason"},
-      "motion_refs": ["motion.rise-in", "motion.status-pulse", "motion.colors"],
-      "parts": [
-        {"name": "frame", "archetype": "container", "arrangement": {"kind": "column", "gap": "space.4", "align": "stretch"}, "children": [
-          {"name": "rule", "archetype": "divider", "bindings": {"color": "color.border", "thickness": "border_width.hairline"}},
-          {"name": "message", "archetype": "container", "arrangement": {"kind": "column", "gap": "space.2", "align": "stretch"}, "children": [
-            {"name": "head", "archetype": "container", "arrangement": {"kind": "row", "gap": "space.4", "align": "center"}, "children": [
-              {"name": "author", "archetype": "text", "sample": "you", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.1", "font_family": "type.fonts.mono"}},
-              {"name": "time", "archetype": "text", "sample": "08:41", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}}
-            ]},
-            {"name": "text", "archetype": "text", "sample": "Why not keep the refine and fix the fixture?", "bindings": {"color": "color.text-body", "font_size": "type.scale.2", "font_weight": "type.weights.0"}}
-          ]},
-          {"name": "reply", "archetype": "container", "bindings": {"background": "color.bg-base", "radius": "radius.0", "padding": "space.4"}, "arrangement": {"kind": "column", "gap": "space.2", "align": "stretch"}, "children": [
-            {"name": "head", "archetype": "container", "arrangement": {"kind": "row", "gap": "space.4", "align": "center"}, "children": [
-              {"name": "author", "archetype": "text", "sample": "session", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.1", "font_family": "type.fonts.mono"}},
-              {"name": "time", "archetype": "text", "sample": "08:41", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}}
-            ]},
-            {"name": "text", "archetype": "text", "sample": "The fixture is legal by the contract. The refine rejected it because it ran before the ids were normalised.", "bindings": {"color": "color.text-body", "font_size": "type.scale.2", "font_weight": "type.weights.0"}}
-          ]},
-          {"name": "waiting", "archetype": "container", "arrangement": {"kind": "row", "gap": "space.3", "align": "center"}, "children": [
-            {"name": "dot", "archetype": "custom", "label": "replying", "bindings": {"background": "color.status-preparing", "radius": "radius.3"}},
-            {"name": "label", "archetype": "text", "sample": "session is replying", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.1"}}
-          ]},
-          {"name": "composer", "archetype": "container", "arrangement": {"kind": "row", "gap": "space.3", "align": "end"}, "state_deltas": {"disabled": {"opacity": "opacity.disabled"}}, "children": [
-            {"name": "textarea", "archetype": "control", "label": "Ask about this decision", "bindings": {"background": "color.bg-field", "color": "color.text-primary", "border": "color.border-control", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.4"}, "state_deltas": {"focus": {"ring_color": "color.focus-ring", "ring_width": "space.1", "border": "color.focus-ring"}}},
-            {"name": "send", "archetype": "control", "label": "Send", "bindings": {"background": "color.bg-surface", "color": "color.text-body", "border": "color.border-strong", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.3"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "active": {"background": "color.bg-pressed"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1", "ring_offset": "space.1"}}}
-          ]},
-          {"name": "notice", "archetype": "text", "sample": "Discussion opens at a review, with a live session.", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.0"}},
-          {"name": "summary", "archetype": "container", "arrangement": {"kind": "column", "gap": "space.2", "align": "stretch"}, "children": [
-            {"name": "eyebrow", "archetype": "text", "sample": "discussion summary", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.1", "font_family": "type.fonts.mono"}},
-            {"name": "text", "archetype": "text", "sample": "The operator asked why the refine was dropped. The session kept the choice: the runtime validator covers the same rule.", "bindings": {"color": "color.text-body", "font_size": "type.scale.2", "font_weight": "type.weights.0"}}
-          ]}
         ]}
       ]
     },

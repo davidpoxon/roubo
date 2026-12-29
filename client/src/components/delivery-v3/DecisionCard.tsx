@@ -54,9 +54,7 @@ import CaseImages from "./CaseImage";
 // An empty answer or a Not met with no reason sends no control. The last
 // control of the card shows as sent, then as applied or refused with the
 // reason of the kernel; a refused control leaves the answer of the record as
-// it was. "Ask about this decision" points the talk at the decision. It
-// stands on a decision with options and on a decision for review; a gate
-// case and a decision with no option have none.
+// it was.
 
 // DESIGN.md Count badge colours, for the mark of a decision that waits.
 const MARK =
@@ -74,7 +72,6 @@ export default function DecisionCard({
   projectId,
   benchId,
   primary = false,
-  onAsk,
 }: {
   card: DecisionCardModel;
   record: Pick<DeliveryV3Record, "delivery_id" | "phase" | "controls" | "settings">;
@@ -83,8 +80,6 @@ export default function DecisionCard({
   benchId: number;
   // The card holds the one primary action of the view.
   primary?: boolean;
-  // Asks the talk about this decision.
-  onAsk?: ((decision: string) => void) | undefined;
 }) {
   const titleId = useId();
   const reasonId = useId();
@@ -142,11 +137,6 @@ export default function DecisionCard({
   const needsReason = card.answerMode === "options" && card.reasonRequired.length > 0;
   const skipNote = card.answerMode === "options" ? fixRoundsNote(card) : null;
   const describedBy = error !== null ? errorId : undefined;
-  // The talk takes a question about a decision with options and about a
-  // decision for review.
-  const asks =
-    card.status === "taken" ||
-    (card.answerMode === "options" && card.kind !== "gate_case" && card.options.length > 0);
   // The options of an overturn that need a reason. The answer of now is no
   // option of an overturn, so a case answered Not met names none.
   const overturnNeedsReason = card.reasonRequired.filter((option) =>
@@ -406,12 +396,6 @@ export default function DecisionCard({
             )}
           </div>
         </div>
-      )}
-
-      {onAsk !== undefined && asks && (
-        <Button size="sm" data-testid="decision-ask" onPress={() => onAsk(card.id)}>
-          Ask about this decision
-        </Button>
       )}
 
       {blockedReason !== null && (card.answerMode !== null || card.canOverturn) && (

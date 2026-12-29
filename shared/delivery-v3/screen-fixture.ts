@@ -118,7 +118,7 @@ export const SCREEN_FIXTURE_OPENS: ReadonlyArray<
   // The `setup` screen: the Set up Spec Bench dialog of a bench with no
   // delivery, with the kernel, the model and the effort (DCB-WU-008).
   { kind: "dialog", name: "setup", needsSubject: false },
-  // The `decisions` screen: the card of each decision and the talk
+  // The `decisions` screen: the card of each decision
   // (DCB-WU-010). The subject is the decision it opens on, or null.
   { kind: "view", name: "decisions", needsSubject: false },
   // The `decision-image-open` screen: the two images of a visual case at full

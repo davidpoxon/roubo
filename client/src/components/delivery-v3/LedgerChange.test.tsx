@@ -403,7 +403,7 @@ describe("DCB-TC-096: show the text of an agent as text", () => {
     expect(alert).not.toHaveBeenCalled();
   });
 
-  it("test_dcb_tc_096_a_reply_in_the_talk_and_a_decision_show_their_characters_as_text_and_run_no_script", () => {
+  it("test_dcb_tc_096_a_decision_shows_its_characters_as_text_and_run_no_script", () => {
     const alert = vi.fn();
     vi.stubGlobal("alert", alert);
     const base = recordOf(null);
@@ -412,7 +412,6 @@ describe("DCB-TC-096: show the text of an agent as text", () => {
     const record: DeliveryV3Record = {
       ...base,
       decisions: [{ ...decision, question: TEXT, options: [TEXT, "On the control"] }],
-      thread: [{ id: "t-9", decision: null, from: "agent", text: TEXT, at: NOW }],
     };
     renderWithProviders(
       <V3DeliveryTab
@@ -425,10 +424,6 @@ describe("DCB-TC-096: show the text of an agent as text", () => {
     );
     const card = screen.getByTestId("decision-card");
     expect(card.textContent).toContain(TEXT);
-    const reply = screen
-      .getAllByTestId("talk-entry")
-      .find((entry) => entry.textContent?.includes(XSS));
-    expect(reply?.textContent).toContain(TEXT);
     expect(document.querySelector("img")).toBeNull();
     expect(alert).not.toHaveBeenCalled();
   });
