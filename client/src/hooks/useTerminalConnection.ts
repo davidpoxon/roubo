@@ -31,6 +31,13 @@ export interface TerminalSocketMessage {
    * absent when a viewer resized the PTY.
    */
   restored?: boolean;
+  /**
+   * True on an `output` frame that does not end the wait of the session, because
+   * it comes within a second of a new size or of a look at a terminal. Absent when
+   * the wait was over already, and when the session had only this viewer since then,
+   * which knows itself what it sent.
+   */
+  redraw?: boolean;
   launchFailure?: AgentLaunchFailure;
   unexpectedExit?: SessionUnexpectedExit;
 }

@@ -598,6 +598,10 @@ describe("handleWebSocket", () => {
     const ws = createMockWs();
     handleWebSocket(session.id, ws);
     ws._trigger("message", Buffer.from(JSON.stringify({ type: "resize", cols: 120, rows: 40 })));
+    // The session waits, and the output after a look is its redraw.
+    vi.advanceTimersByTime(10_000);
+    expect(mockCreateNotification).toHaveBeenCalledOnce();
+    ws._trigger("message", Buffer.from(JSON.stringify({ type: "input", data: "\x1b[I" })));
     pty._emit("data", "live\r\n");
     vi.advanceTimersByTime(30_000);
     pty._emit("exit", { exitCode: 0 });
@@ -1654,9 +1658,13 @@ describe("the redraw that a resize or a look causes", () => {
     spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
     const session = createSession("project1", 1, "/workspace", "My Project");
-    const wide = createMockWs();
-    const narrow = createMockWs();
-    for (const ws of [wide, narrow]) handleWebSocket(session.id, ws);
+    const attach = () => {
+      const ws = createMockWs();
+      handleWebSocket(session.id, ws);
+      return ws;
+    };
+    const wide = attach();
+    const narrow = attach();
     resize(wide, 120, 40);
     resize(narrow, 80, 24, 1);
     vi.advanceTimersByTime(60_000);
@@ -1666,7 +1674,7 @@ describe("the redraw that a resize or a look causes", () => {
       notifications: [{ id: "n1", type: "agent-waiting", sourceSessionId: session.id }],
     });
     const dropped = (reason: string) => [expect.anything(), session.id, reason];
-    return { pty, wide, narrow, sessionId: session.id, dropped };
+    return { pty, wide, narrow, attach, sessionId: session.id, dropped };
   }
 
   it.each<[string, (views: { wide: Ws; narrow: Ws }) => void]>([
@@ -1693,6 +1701,39 @@ describe("the redraw that a resize or a look causes", () => {
     vi.advanceTimersByTime(1);
     pty._emit("data", "the next step");
     expect(mockDismissWaitingForSession.mock.calls).toEqual([dropped("output")]);
+  });
+
+  it.each<[string, (narrow: Ws) => void]>([
+    ["output goes on", () => vi.advanceTimersByTime(1000)],
+    ["a view answers", (narrow) => input(narrow, "y")],
+  ])("marks the redraw for each view, until %s", async (_, endWait) => {
+    const { pty, wide, narrow } = await waitingSession();
+    const output = (data: string) => {
+      wide._sent.length = 0;
+      pty._emit("data", data);
+      expect(narrow._sent.at(-1)).toBe(wide._sent[0]);
+      return JSON.parse(wide._sent[0]);
+    };
+
+    input(narrow, "\x1b[I");
+    expect(output("the screen")).toEqual({ type: "output", data: "the screen", redraw: true });
+    endWait(narrow);
+    expect(output("the next step")).toEqual({ type: "output", data: "the next step" });
+  });
+
+  it("marks the redraw also for a view that is alone since, or that came since", async () => {
+    const { pty, wide, narrow, attach } = await waitingSession();
+    const redraw = { type: "output", data: "the screen", redraw: true };
+
+    input(narrow, "\x1b[O");
+    narrow._trigger("close");
+    pty._emit("data", "the screen");
+    expect(JSON.parse(wide._sent.at(-1))).toEqual(redraw);
+
+    input(wide, "\x1b[O");
+    const late = attach();
+    pty._emit("data", "the screen");
+    expect(JSON.parse(late._sent.at(-1))).toEqual(redraw);
   });
 
   it("still drops the notification for input and for the exit", async () => {

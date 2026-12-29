@@ -193,6 +193,9 @@ interface InternalSession {
   // report or a scroll of the mouse. It can answer each one with a redraw, and that
   // output does not end a wait (isRedraw).
   redrawAskedAt: number | null;
+  // Whether several viewers were attached at that time. One of them can be gone
+  // when the redraw comes (isRedrawToMark).
+  redrawShared: boolean;
   // Notification wiring resolved once at launch from the agent's declared
   // capabilities (AP-FR-013). Core reads these instead of sniffing the command
   // name, so a hook POST correlates on live session identity and the quiescence
@@ -369,6 +372,21 @@ function cancelBufferFlush(id: string): void {
 // permission request nothing raises again.
 function isRedraw({ redrawAskedAt }: InternalSession): boolean {
   return redrawAskedAt !== null && Date.now() - redrawAskedAt < REDRAW_WINDOW_MS;
+}
+
+function noteRedrawAsked(internal: InternalSession): void {
+  internal.redrawAskedAt = Date.now();
+  internal.redrawShared = internal.viewers.size > 1;
+}
+
+// Whether a viewer must be told that output which arrives now is a redraw, so that
+// it keeps its "Waiting for your input" strip as the server keeps the notification.
+// Only the viewer that sent a look knows of it. It is not told once the user has
+// answered, because the wait is then over. A session that had one viewer all the
+// time gets no such mark.
+function isRedrawToMark(internal: InternalSession): boolean {
+  const shared = internal.redrawShared || internal.viewers.size > 1;
+  return shared && internal.lastNotifiedAt !== null && isRedraw(internal);
 }
 
 // Best-effort dismissal of session-scoped waiting notifications. Called from
@@ -866,6 +884,7 @@ function registerSession(
     lastOutputAt: null,
     lastNotifiedAt: null,
     redrawAskedAt: null,
+    redrawShared: false,
     hookNotification: opts.hookNotification === true,
     ...(notifierCorrelation !== undefined && { notifierCorrelation }),
     ...(opts.waitingDetection !== undefined && { waitingDetection: opts.waitingDetection }),
@@ -1526,6 +1545,7 @@ export function loadPersistedSessions(): void {
         lastOutputAt: null,
         lastNotifiedAt: null,
         redrawAskedAt: null,
+        redrawShared: false,
         // A restored session has no PTY and no live agent behind it, so its
         // correlation token is spent: a hook POST quoting it is rejected
         // (AP-TC-084). Nothing is re-derived from the descriptor here because
@@ -1562,7 +1582,7 @@ function applySize(
   // causes no redraw.
   const changed = internal.pty.cols !== cols || internal.pty.rows !== rows;
   internal.pty.resize(cols, rows);
-  if (changed) internal.redrawAskedAt = Date.now();
+  if (changed) noteRedrawAsked(internal);
   const frame = JSON.stringify({ type: "resize-applied", cols, rows, restored });
   for (const [socket, viewer] of internal.viewers) {
     if (socket === informed || socket.readyState !== socket.OPEN) continue;
@@ -1696,7 +1716,8 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
   // Send live pty output to WebSocket
   const dataHandler = internal.pty.onData((data) => {
     if (ws.readyState === ws.OPEN) {
-      ws.send(JSON.stringify({ type: "output", data }));
+      const redraw = isRedrawToMark(internal) || undefined;
+      ws.send(JSON.stringify({ type: "output", data, redraw }));
     }
   });
 
@@ -1738,7 +1759,7 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
         // they are no answer of the user and no input.
         const kind = viewer.readData(msg.data);
         if (kind !== "input") {
-          if (kind === "look") internal.redrawAskedAt = Date.now();
+          if (kind === "look") noteRedrawAsked(internal);
           internal.pty?.write(msg.data);
           return;
         }
