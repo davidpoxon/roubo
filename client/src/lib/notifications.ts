@@ -1,6 +1,7 @@
 import type {
   Bench,
   BenchNotification,
+  NotificationOrigin,
   NotificationType,
   NotificationPriority,
 } from "@roubo/shared";
@@ -20,6 +21,15 @@ export function hasActionNeeded(notifications: BenchNotification[]): boolean {
 
 export function collectActionNeeded(benches: Bench[]): BenchNotification[] {
   return benches.flatMap((b) => b.notifications.filter((n) => n.priority === "action-needed"));
+}
+
+/**
+ * What says that the session waits. For a waiting notification only
+ * (`agent-waiting`, `terminal-waiting`): the origin of each other type has no
+ * meaning. A record with no origin reads as inferred from a quiet terminal.
+ */
+export function getNotificationOrigin(notification: BenchNotification): NotificationOrigin {
+  return notification.metadata?.origin === "hook" ? "hook" : "quiescence";
 }
 
 // Every entry names no specific product (see docs/brand.md): any agent plugin's

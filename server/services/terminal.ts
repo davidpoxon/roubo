@@ -340,16 +340,22 @@ function cancelBufferFlush(id: string): void {
 // Best-effort dismissal of session-scoped waiting notifications. Called from
 // onData whenever fresh PTY output arrives so an agent tab indicator clears
 // the moment the agent resumes work, and an idle shell's indicator clears the
-// moment output starts flowing again.
-function dismissWaitingNotificationsForSession(internal: InternalSession): void {
+// moment output starts flowing again. Called once more when the process exits,
+// because an ended session waits for nothing.
+function dismissWaitingNotificationsForSession(
+  internal: InternalSession,
+  reason: "output" | "exit",
+): void {
   const parsed = parseBenchKey(internal.session.benchKey);
   if (!parsed) return;
   try {
     const bench = benchManager.getBench(parsed.projectId, parsed.benchId);
     if (!bench) return;
     // Cheap pre-check so the hot output path doesn't allocate a filtered array
-    // when there's nothing to dismiss.
+    // when there's nothing to dismiss. An exit goes on, because it also ends
+    // what the notification service keeps for the session.
     if (
+      reason === "output" &&
       !bench.notifications.some(
         (n) =>
           n.sourceSessionId === internal.session.id &&
@@ -358,13 +364,33 @@ function dismissWaitingNotificationsForSession(internal: InternalSession): void 
     ) {
       return;
     }
-    if (notificationService.dismissWaitingForSession(bench, internal.session.id)) {
+    if (notificationService.dismissWaitingForSession(bench, internal.session.id, reason)) {
       // The notification cycle has been reset; allow the next idle window to
       // re-notify even though the WS may rearm without further output changes.
       internal.lastNotifiedAt = null;
     }
   } catch {
     // Best-effort: don't break terminal output on notification errors
+  }
+}
+
+// Best-effort dismissal of the notifications of a session that got input, from a
+// viewer or from core: the wait that they report is answered.
+function dismissNotificationsOnInput(internal: InternalSession): void {
+  // Reset the notify-gate so the next idle window can fire a fresh notification
+  // instead of being suppressed by the reconnect/quiescence guards.
+  internal.lastNotifiedAt = null;
+  // Only a live process can be "engaged with". The socket stays open after the
+  // PTY exits, so a keystroke into a dead terminal would otherwise clear the
+  // notices that record how it died, including an unexpected exit that is
+  // meant to stay until dismissed from the bench view.
+  const parsed = internal.exitCode === null ? parseBenchKey(internal.session.benchKey) : null;
+  if (!parsed) return;
+  try {
+    const bench = benchManager.getBench(parsed.projectId, parsed.benchId);
+    if (bench) notificationService.dismissBySession(bench, internal.session.id);
+  } catch {
+    // Best-effort: don't break terminal input on notification errors
   }
 }
 
@@ -834,7 +860,7 @@ function registerSession(
     // Fresh output means this session is not currently waiting on the user.
     // Clear any pending agent-waiting/terminal-waiting notification so the tab
     // indicator (and any OS notification state) tracks the live session state.
-    dismissWaitingNotificationsForSession(internal);
+    dismissWaitingNotificationsForSession(internal, "output");
     // Schedule a quiescence check: if no further output arrives within the
     // debounce window the session is likely waiting for input. Agent sessions
     // use a longer window as a fallback for waiting events the hook misses;
@@ -850,6 +876,7 @@ function registerSession(
     cancelQuiescenceCheck(internal);
     // An ended session asks nothing.
     setAttention(internal, null);
+    dismissWaitingNotificationsForSession(internal, "exit");
     // Classified before persistence and before the caller's onExit hook, so
     // whatever runs next already sees the verdict. This registration is made at
     // session creation, ahead of handleWebSocket's own onExit listener, and
@@ -1402,7 +1429,25 @@ export function destroyAllSessions(): void {
   notifierTokens.clear();
 }
 
+// Drops each waiting notification that the state file kept: no session outlives
+// the server, so none of them waits any more. It goes by the benches and not by
+// the session files, because a file can be missing or corrupt.
+function dropWaitingAfterRestart(): void {
+  try {
+    for (const bench of benchManager.getBenches()) {
+      for (const { type, sourceSessionId } of [...bench.notifications]) {
+        if (sourceSessionId === undefined) continue;
+        if (!notificationService.WAITING_NOTIFICATION_TYPES.has(type)) continue;
+        notificationService.dismissWaitingForSession(bench, sourceSessionId, "restart");
+      }
+    }
+  } catch {
+    // Best-effort: don't stop the start of the server on notification errors
+  }
+}
+
 export function loadPersistedSessions(): void {
+  dropWaitingAfterRestart();
   ensureSessionsDir();
 
   let files: string[];
@@ -1461,10 +1506,8 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
 
   // A live session takes the socket as one more viewer; a viewer already
   // attached stays open, keeps its own heartbeat and keeps its output. The
-  // session's pending quiescence check is cancelled here, and the arm below
-  // re-arms it for the session when the session is live and its waiting state
-  // is not hook-driven.
-  cancelQuiescenceCheck(internal);
+  // session's pending quiescence check goes on: it belongs to the session, and
+  // no viewer that comes or goes changes when the session went quiet.
   const viewer: Viewer = { pingTimer: null, pongDeadline: null, resizesSent: 0 };
 
   // Send buffered output replay
@@ -1495,21 +1538,20 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
   internal.viewers.set(ws, viewer);
   logViewerChange("terminal.socket-attached", internal);
 
-  // Arm (or re-arm when a viewer attaches) the session's quiescence timer for
-  // sessions whose waiting state is not hook-driven. The pending quiescence
-  // check was cancelled above when this viewer attached; the session keeps one
-  // timer, shared by all its viewers, so this re-arms it for the session. If
-  // the shell is already idle at a prompt no new PTY output will arrive, so
-  // the onData handler won't reschedule: we do it here to ensure a waiting
-  // terminal still notifies. A hook-wired agent is skipped because its hook,
-  // not the attach, is what says it is waiting.
+  // Arm the session's quiescence timer when none is pending, for sessions whose
+  // waiting state is not hook-driven. The session keeps one timer, shared by all
+  // its viewers. If the shell is already idle at a prompt no new PTY output will
+  // arrive, so the onData handler won't reschedule: we do it here to ensure a
+  // waiting terminal still notifies. A hook-wired agent is skipped because its
+  // hook, not the attach, is what says it is waiting.
   //
-  // Skip the rearm when we have already notified for the current idle window
+  // Skip the arm when we have already notified for the current idle window
   // (no fresh output since lastNotifiedAt). Without this, each attach after a
   // user dismissal would fire a fresh notification for the same unchanged idle
   // state. scheduleQuiescenceCheck applies the same guard inside the timer
   // callback as a second line of defence.
   if (
+    internal.quiescenceTimer === null &&
     !internal.hookNotification &&
     (internal.lastNotifiedAt === null || (internal.lastOutputAt ?? 0) > internal.lastNotifiedAt)
   ) {
@@ -1559,26 +1601,10 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
         writeInput(internal, msg.data);
         // Cancel the quiescence timer so active typing doesn't trigger a notification
         cancelQuiescenceCheck(internal);
-        // User has engaged: reset the notify-gate so the next idle window can
-        // fire a fresh notification instead of being suppressed by the
-        // reconnect/quiescence guards.
-        internal.lastNotifiedAt = null;
         // The operator answered in the terminal, so the session no longer asks
         // (DCB-TC-101), and no longer sits idle.
         if (internal.exitCode === null) setAttention(internal, null);
-        // Only a live process can be "engaged with". The socket stays open after the
-        // PTY exits, so a keystroke into a dead terminal would otherwise clear the
-        // notices that record how it died, including an unexpected exit that is
-        // meant to stay until dismissed from the bench view.
-        const parsed = internal.exitCode === null ? parseBenchKey(internal.session.benchKey) : null;
-        if (parsed) {
-          try {
-            const bench = benchManager.getBench(parsed.projectId, parsed.benchId);
-            if (bench) notificationService.dismissBySession(bench, internal.session.id);
-          } catch {
-            // Best-effort: don't break terminal input on notification errors
-          }
-        }
+        dismissNotificationsOnInput(internal);
       } else if (
         msg.type === "resize" &&
         typeof msg.cols === "number" &&
@@ -1621,18 +1647,17 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
     }
   });
 
-  // A viewer leaving ends neither the session nor another viewer. The
-  // quiescence check is cancelled only when the last viewer leaves, as it was
-  // when a session had one socket.
+  // A viewer leaving ends neither the session nor another viewer. The pending
+  // quiescence check goes on, also when the last viewer leaves: a session that
+  // nobody looks at is the one whose wait must be raised (MBI-FR-022).
   ws.on("close", () => {
     dataHandler.dispose();
     exitHandler.dispose();
     clearViewerTimers(viewer);
-    const wasAttached = internal.viewers.delete(ws);
+    internal.viewers.delete(ws);
     // Logged also when the session was destroyed, which empties `viewers`
     // before its sockets close: each attach line has its detach line.
     logViewerChange("terminal.socket-detached", internal);
-    if (wasAttached && internal.viewers.size === 0) cancelQuiescenceCheck(internal);
   });
 }
 
@@ -1644,5 +1669,6 @@ export function writeToSession(sessionId: string, data: string): boolean {
   const internal = sessions.get(sessionId);
   if (!internal?.pty) return false;
   writeInput(internal, data);
+  dismissNotificationsOnInput(internal);
   return true;
 }

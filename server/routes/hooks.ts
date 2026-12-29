@@ -84,6 +84,8 @@ router.post("/claude-notification", (req, res) => {
       notificationService.createNotification(bench, "agent-waiting", session_id, {
         origin: "hook",
       });
+    } else {
+      notificationService.noteHookReport(session_id);
     }
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
@@ -153,6 +155,8 @@ router.post("/agent-notification", (req, res) => {
       notificationService.createNotification(bench, "agent-waiting", session.id, {
         origin: "hook",
       });
+    } else {
+      notificationService.noteHookReport(session.id);
     }
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : String(err) });

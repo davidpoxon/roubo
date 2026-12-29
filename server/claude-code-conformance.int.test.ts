@@ -200,7 +200,7 @@ import {
   resolveWriteTemplates,
   validateDescriptor,
 } from "./services/agent-launch-executor.js";
-import { expectConsole } from "../shared/test/console.js";
+import { allowConsole, expectConsole } from "../shared/test/console.js";
 
 // The app under test mounts the REAL routers exactly as server/index.ts does.
 const app = express();
@@ -385,6 +385,8 @@ async function setProjectRules(
 }
 
 beforeEach(() => {
+  // The routine lines of each raise and drop of a waiting notification.
+  allowConsole("info", /^\[notifications\] stack-(raise|drop) /);
   spawnMock.mockClear();
   execState.calls.length = 0;
   execState.script.length = 0;

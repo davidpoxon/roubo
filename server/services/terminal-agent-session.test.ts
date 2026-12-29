@@ -80,6 +80,7 @@ vi.mock("./agent-launch-pipeline.js", async (importOriginal) => {
   return { ...actual, prepareAgentLaunch: pipelineMocks.prepareAgentLaunch };
 });
 
+import { createMockWs } from "../test/terminal.js";
 import { lastPty, spawnMock } from "../test/fake-pty.js";
 import {
   createAgentSession,
@@ -1276,6 +1277,23 @@ describe("per-agent quiescence debounce (AP-TC-065)", () => {
       session.id,
       { label: session.label },
     );
+  });
+
+  it("keeps the fallback of a hook-driven agent running when a viewer comes and goes", async () => {
+    prepare({ capabilities: { notification: HTTP_HOOK_NOTIFICATION } });
+    const session = await launch();
+    vi.useFakeTimers();
+    lastPty()._emit("data", "a question that no hook reports");
+
+    vi.advanceTimersByTime(4000);
+    const ws = createMockWs();
+    handleWebSocket(session.id, ws as never);
+    ws._trigger("close");
+
+    vi.advanceTimersByTime(3999);
+    expect(notificationService.createNotification).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(notificationService.createNotification).toHaveBeenCalledTimes(1);
   });
 
   it("falls back to 8000ms for a hook-driven agent that declares no fallback", async () => {
