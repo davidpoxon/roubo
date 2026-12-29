@@ -171,32 +171,27 @@ test("MBI-TC-021 a terminal splits into panes that resize by keyboard and come b
       },
     },
   );
-  // The first pane shows no output, so the keys went to the new one.
-  await observeStep(
-    S001,
-    "S001-O02",
-    "What the user types runs in the shell of the new pane only",
-    {
-      act: async () => {
-        await expect.poll(() => openSockets.length).toBe(2);
-        // `%s` keeps the text of the command from matching.
-        await page.keyboard.type("printf 'new-pane%s\\n' -output");
-        await page.keyboard.press("Enter");
-      },
-      read: async () => {
-        const panes = await shellNames(request);
-        return Promise.all(
-          panes.map((name) =>
-            page
-              .getByRole("group", { name, exact: true })
-              .getByText("new-pane-output", { exact: true })
-              .count(),
-          ),
-        );
-      },
-      wanted: [0, 1],
+  // Not in the case: the focus is of use only when the shell behind it runs.
+  await observeStep(S001, "S001-O02", "What the user types runs in the shell of the new pane", {
+    act: async () => {
+      await expect.poll(() => openSockets.length).toBe(2);
+      // `%s` keeps the text of the command from matching.
+      await page.keyboard.type("printf 'new-pane%s\\n' -output");
+      await page.keyboard.press("Enter");
     },
-  );
+    read: async () => {
+      const panes = await shellNames(request);
+      return Promise.all(
+        panes.map((name) =>
+          page
+            .getByRole("group", { name, exact: true })
+            .getByText("new-pane-output", { exact: true })
+            .count(),
+        ),
+      );
+    },
+    wanted: [0, 1],
+  });
 
   const readLayout = async () => ({
     panes: await readPanes(page, await shellNames(request)),
@@ -218,8 +213,9 @@ test("MBI-TC-021 a terminal splits into panes that resize by keyboard and come b
     },
   });
 
-  // A terminal keeps the Tab key for its program, so the user comes from a control before it.
-  await observeStep(S003, "S003-O01", "The Tab key reaches the vertical separator", {
+  // The case has one observation for this step, which is S003-O01 below. A terminal keeps the
+  // Tab key for its program, so the user comes from a control before it.
+  await observeStep(S003, "S003-O02", "The Tab key reaches the vertical separator", {
     act: async () => {
       const [first] = await shellNames(request);
       await page.getByRole("button", { name: `Pane menu for ${first}`, exact: true }).focus();
@@ -238,7 +234,7 @@ test("MBI-TC-021 a terminal splits into panes that resize by keyboard and come b
   };
   await observeStep(
     S003,
-    "S003-O02",
+    "S003-O01",
     "The left pane grows by 10 percent and aria-valuenow updates",
     {
       act: () => page.keyboard.press("Shift+ArrowRight"),
@@ -252,7 +248,12 @@ test("MBI-TC-021 a terminal splits into panes that resize by keyboard and come b
     "S004-O01",
     "The three-pane layout and the separator positions are restored",
     {
-      act: () => page.reload(),
+      // The layout must still be there when each terminal is connected again.
+      act: async () => {
+        await expect.poll(() => openSockets.length).toBe(3);
+        await page.reload();
+        await expect.poll(() => openSockets.length).toBe(6);
+      },
       read: readLayout,
       wanted: resized,
     },
