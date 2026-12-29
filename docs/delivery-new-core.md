@@ -4,9 +4,9 @@ A Spec Bench shows one delivery in its **Delivery** tab. The new delivery core w
 
 The tab reads one file, the record of the delivery, at `.specifications/<slug>/delivery-observation.json` in the bench workspace. The facts of the delivery come from that file. The card of a visual case also shows two images, which the kernel keeps in the folder of the delivery (see [The decision card](#the-decision-card)). Events fill only the timeline of a unit and the digest, so a delivery whose events never reached the bench shows the same header, board and rail.
 
-The tab sends controls to the kernel too. It confirms the plan and a plan that a change of the spec proposes later, answers the decisions, talks with the agent, steers the delivery, adds a bug, promotes a finding, withdraws a directive, changes its open cap and its round limit, switches its mode, pauses, resumes and winds it down, accepts a changed ledger, and gives the final approval. See [Confirm the plan](#confirm-the-plan), [Decisions and the talk](#decisions-and-the-talk), [Control the delivery](#control-the-delivery) and [Accept a changed ledger](#accept-a-changed-ledger).
+The tab sends controls to the kernel too. It confirms the plan and a plan that a change of the spec proposes later, answers the decisions, steers the delivery, adds a bug, promotes a finding, withdraws a directive, changes its open cap and its round limit, switches its mode, pauses, resumes and winds it down, accepts a changed ledger, and gives the final approval. See [Confirm the plan](#confirm-the-plan), [Decisions](#decisions), [Control the delivery](#control-the-delivery) and [Accept a changed ledger](#accept-a-changed-ledger).
 
-The page follows a delivery in order: [set up the delivery](#set-up-a-delivery), [confirm the plan](#confirm-the-plan), watch and [answer](#decisions-and-the-talk) while it runs, [merge each layer on the forge](#merge-on-the-forge), [steer and control](#control-the-delivery) it, and [give the final approval](#the-final-approval). [A first delivery, step by step](#a-first-delivery-step-by-step) puts the same steps in one list.
+The page follows a delivery in order: [set up the delivery](#set-up-a-delivery), [confirm the plan](#confirm-the-plan), watch and [answer](#decisions) while it runs, [merge each layer on the forge](#merge-on-the-forge), [steer and control](#control-the-delivery) it, and [give the final approval](#the-final-approval). [A first delivery, step by step](#a-first-delivery-step-by-step) puts the same steps in one list.
 
 ## What you do and what Roubo does
 
@@ -70,7 +70,7 @@ From the top, the tab holds the header, the line **Main session**, the strip of 
 
 The title of a layer of the board opens the [unit view](#the-unit-view). The header has these links: **Dependencies** opens [the dependency map](#the-dependency-map), **Cases, time and digest** opens [that screen](#cases-time-and-digest), **Adjustments** opens [the adjustments](#adjustments), and **Steer and control** opens [the steer screen](#steer-the-delivery). The link of the open view is marked as the current one. Each keeps the header and the line **Main session**, and takes the place of the strip, the board and the rail. **Back to the board** returns to the board.
 
-While the delivery waits for the final approval, a summary of the delivery takes the place of the board, and the rail holds the talk and **Cost and time**. Once it is complete, the summary stays, and the strip and the talk go.
+While the delivery waits for the final approval, a summary of the delivery takes the place of the board, and the rail holds **Cost and time**. Once it is complete, the summary stays, and the strip goes.
 
 ## Confirm the plan
 
@@ -223,9 +223,9 @@ When the open layers fill the open cap, the strip shows the item `The open cap i
 - An open cap of 0 is no cap: the strip shows no item, and the header shows the open layers with no cap, such as `8 open · 0 ready`.
 - After a merge on the forge, the kernel writes the record. With fewer open layers than the cap, the item goes, and the header shows `4 of 5 open`.
 
-## Decisions and the talk
+## Decisions
 
-An open decision is one that is raised, or taken and waiting for your review. The strip counts them in one item, and the rail lists them with their questions (see [The rail](#the-rail)). The item of the strip, or **Open each decision** in the rail, opens the decisions screen on the oldest open card. A decision of the rail that cannot take its answer there has a button that opens its own card. Its card holds the one primary action of the screen. With no decision named, the oldest open card holds it. Its action is the one primary button of the screen: the default option, **Send the answer** or **Accept the review**. A decision with options and no default has no primary button. The panel **Decisions** shows the decisions that wait for your answer, the oldest first, with their count in its head, then the closed ones. Beside it, the panel **For your review** shows each decision that an agent or the judge took, while one waits, above the talk.
+An open decision is one that is raised, or taken and waiting for your review. The strip counts them in one item, and the rail lists them with their questions (see [The rail](#the-rail)). The item of the strip, or **Open each decision** in the rail, opens the decisions screen on the oldest open card. A decision of the rail that cannot take its answer there has a button that opens its own card. Its card holds the one primary action of the screen. With no decision named, the oldest open card holds it. Its action is the one primary button of the screen: the default option, **Send the answer** or **Accept the review**. A decision with options and no default has no primary button. The panel **Decisions** shows the decisions that wait for your answer, the oldest first, with their count in its head, then the closed ones. Beside it, the panel **For your review** shows each decision that an agent or the judge took, while one waits.
 
 ### The decision card
 
@@ -238,7 +238,7 @@ A card shows the mark of its state (`waits for you`, or `decided by the judge`),
 | taken by the judge                        | **Overturn**                                                                                                                                  |
 | answered, overturned, withdrawn           | Nothing: the card shows the answer and its author                                                                                             |
 
-An empty answer sends no control. **Overturn** opens a button **Overturn to: <option>** for each other option, with a field for the reason. **Ask about this decision** points the talk at the decision. It is on a decision with options and on a decision for your review.
+An empty answer sends no control. **Overturn** opens a button **Overturn to: <option>** for each other option, with a field for the reason.
 
 A decision of the kind `gate_case` is the verdict on one case of a gate. The card names the case, and shows its title and its steps, each with what it expects. Its answers are **Met** and **Not met**. **Not met** needs a reason, in an answer and in an overturn, and sends no control without one. A `gate_case` decision can have no case, such as one that asks for the verdict on a bug: its card shows the question and the evidence, with no steps.
 
@@ -248,15 +248,9 @@ The kernel keeps the images in `.specifications/<slug>/delivery/<delivery id>/im
 
 A decision of the kind `fix_rounds` is raised when a unit has used its fix rounds and its checks still fail, such as `WU-005 used 3 of 3 fix rounds and its checks still fail. Give it more rounds, or skip it?`. The card shows the failing check as its evidence and the units that the answer affects. Its buttons say what each option does, such as **More rounds, 3 more** and **Skip WU-005 and WU-008**, and a line under them names the units that a skip takes with it. A `fix_rounds` decision can also be about a bug of a gate, with the options **one more round** and **accept the bug**: its buttons show the options as the kernel wrote them, with no line about a skip. The kinds `choice` and `fault` show their options as the kernel wrote them.
 
-### The talk
-
-**Talk**, with the host session, shows the messages of the delivery, the oldest first. Your messages are on the card ground, and the replies of the agent on the inset ground, each with its author, its time and the decision that it is about. The talk is in the rail, and under **For your review** on the decisions screen.
-
-Write a message and press **Send**. It is about the delivery, or about a decision when you pressed **Ask about this decision** on its card: the talk then names the decision above the field. **Ask about the delivery** sets the target back. An empty message sends no control. The kernel reads the message at its next yield, as the note `Arrives at the next yield` under the field says, so until then the message shows `Sent. It arrives at the next yield.` In a phase that takes no message, such as a wound-down delivery, the field is off and the note says so. A message that the kernel refuses shows `The kernel refused the message:` and the reason.
-
 ### The state of an answer
 
-The last control of a card shows as sent, applied or refused (see [the state of a control](#the-state-of-a-control)). A card waits while its control is sent, so one press writes one control. A refused control leaves the answer of the record as it was, and the card shows the reason. The tab keeps the controls that a card or the talk sent, so a refusal still shows after the screen changes.
+The last control of a card shows as sent, applied or refused (see [the state of a control](#the-state-of-a-control)). A card waits while its control is sent, so one press writes one control. A refused control leaves the answer of the record as it was, and the card shows the reason. The tab keeps the controls that a card sent, so a refusal still shows after the screen changes.
 
 ## The stack board
 
@@ -340,7 +334,7 @@ The map shows why a unit waits. **Dependencies** in the header opens it in place
 
 ## The rail
 
-The rail holds three panels: the decisions that wait for you, the talk, and **Cost and time**. Beside the board, the rail is no taller than the board and scrolls inside.
+The rail holds two panels: the decisions that wait for you, and **Cost and time**. To talk with the agent, use the terminal of the host session. Beside the board, the rail is no taller than the board and scrolls inside.
 
 ### Decisions
 
@@ -409,9 +403,9 @@ Each control that the bench sends shows its state in text, so it reads the same 
 | **applied** | The kernel handled it and wrote the result to the record        |
 | **refused** | The kernel handled it and refused it, with its reason beside it |
 
-The state comes from the record and the controls of the view, so a reload of the page shows the same state. The bench keeps the last 50 controls of the delivery of its record. A control of a kind that the phase does not permit is not sent: the bench answers 409 and gives it no number. The same holds for a kind that the contract of the delivery does not have, such as `fix.add` for a delivery of contract 3.0.0. The panel **Delivery control** shows only the controls that the phase permits, and the decision cards, the talk, the steer screen and the plan confirmation disable theirs and say why.
+The state comes from the record and the controls of the view, so a reload of the page shows the same state. The bench keeps the last 50 controls of the delivery of its record. A control of a kind that the phase does not permit is not sent: the bench answers 409 and gives it no number. The same holds for a kind that the contract of the delivery does not have, such as `fix.add` for a delivery of contract 3.0.0. The panel **Delivery control** shows only the controls that the phase permits, and the decision cards, the steer screen and the plan confirmation disable theirs and say why.
 
-The last control of the panel **Delivery control** shows its state under the buttons, and the header then shows the phase and the mode that the kernel wrote. A decision card shows the state of its last control, the talk shows the state of a message, and the plan confirmation shows the state of the confirmation. A button of the panel, a decision card, the plan confirmation and the final approval wait while the last control of their kind is sent, so one press writes one control. The resume of a wound-down delivery does not wait. An applied plan confirmation or final approval shows as the next phase of the tab, and in the list of the steer screen. The panel **Controls that you sent** of the steer screen lists each control that the bench sent, the newest first: its number, what it asks in words, such as `Steering note to WU-007` or `Settings: open cap 6`, and its state at the right. A refused control shows the reason of the kernel under its title. The head of the panel names the number of the last control that the kernel handled.
+The last control of the panel **Delivery control** shows its state under the buttons, and the header then shows the phase and the mode that the kernel wrote. A decision card shows the state of its last control, and the plan confirmation shows the state of the confirmation. A button of the panel, a decision card, the plan confirmation and the final approval wait while the last control of their kind is sent, so one press writes one control. The resume of a wound-down delivery does not wait. An applied plan confirmation or final approval shows as the next phase of the tab, and in the list of the steer screen. The panel **Controls that you sent** of the steer screen lists each control that the bench sent, the newest first: its number, what it asks in words, such as `Steering note to WU-007` or `Settings: open cap 6`, and its state at the right. A refused control shows the reason of the kernel under its title. The head of the panel names the number of the last control that the kernel handled.
 
 A resume of a paused delivery goes to the host that paused it, and Roubo starts no second host session. A wound-down delivery has no host, so its resume starts one host session first and then sends the resume to it. While a session of the bench is still open, the resume of a wound-down delivery is refused and starts nothing: close that session first. When the agent plugin no longer declares the model or the effort that the bench keeps, the start is refused, and the bench opens the dialog of the model: choose another, and the dialog sends the resume again.
 
@@ -464,7 +458,7 @@ When each gate has passed, the phase becomes awaiting approval. The panel **What
 - **Decisions**: who took them, such as `2 by you, 1 by the judge and reviewed`, with the ones that are still open
 - **Spec changes**: `none`, the one change in words, or their count
 
-The rail beside it holds the talk and **Cost and time**, so you can ask the agent before you approve. The panel of the decisions is not there. The strip shows the item **The delivery waits for your final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When another item stands before it, such as a stopped host with its relaunch, that first item holds the one primary button and the approval is a secondary one. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls. The rail then holds **Cost and time** only, with when the run finished.
+The rail beside it holds **Cost and time**. The panel of the decisions is not there. The strip shows the item **The delivery waits for your final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When another item stands before it, such as a stopped host with its relaunch, that first item holds the one primary button and the approval is a secondary one. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls. The rail then holds **Cost and time** only, with when the run finished.
 
 The summary of a complete delivery of contract 3.2.0 also has the panel **Actual values**, with the cost, the active run time and the wait for you. Each one stands beside its forecast when two thirds of the units had ended and beside the range of the confirmation, and reads `inside`, or how far it is out, such as `8 min over the range`. The wait has no forecast, and its range comes from the past deliveries. A value that the record does not give reads `not known`, and so does the result of a wait that is only an estimate.
 
@@ -518,7 +512,7 @@ With this page alone, you can run a delivery from set-up to its end. Each step n
 
 1. **Set up the bench.** Open **Set up Spec Bench**, choose the mode **Launch a delivery** and choose the **Specification**. Press **Confirm**. See [Set up a delivery](#set-up-a-delivery).
 2. **Confirm the plan.** Once the record reaches the phase awaiting confirmation, press **Open delivery** on the card of the bench. The tab shows the plan. Read the estimates, the units and the permission mode, set the model and the effort of each unit that the plan leaves open, and press **Confirm the plan**. When the notice **The plan changed after you saw it** shows, read the new plan and press **Use the new plan** first. See [Confirm the plan](#confirm-the-plan).
-3. **Watch the delivery run.** The board shows each stack and the strip shows what needs you. Answer a decision in the rail or on its card, or talk with the agent. See [What needs you](#what-needs-you) and [Decisions and the talk](#decisions-and-the-talk).
+3. **Watch the delivery run.** The board shows each stack and the strip shows what needs you. Answer a decision in the rail or on its card. See [What needs you](#what-needs-you) and [Decisions](#decisions).
 4. **Find why a unit waits.** Press **Dependencies** in the header, select the unit, and read **Needs** and **Needed by** in the bar. See [The dependency map](#the-dependency-map).
 5. **Merge a layer on the forge.** When a layer shows `can merge`, press **Merge on GitHub**. Your browser opens its pull request. Merge it there, one layer at a time, from the lowest. Roubo merges nothing. The layer shows `Waits for the merge` until the kernel writes the merge to the record. At the open cap, the item **The open cap is reached** has a button for each layer to merge. See [Merge on the forge](#merge-on-the-forge) and [The open cap](#the-open-cap).
 6. **Change the open cap or the round limit** in the panel **Settings** of **Steer and control**, when the delivery needs more or fewer layers open, or more or fewer rounds. See [Change the settings of a running delivery](#change-the-settings-of-a-running-delivery).
@@ -561,7 +555,7 @@ The fixture files are in [`shared/delivery-v3/fixtures/screens/`](../shared/deli
 | `plan-first`          | A plan with no past delivery                             |
 | `plan-unpriced`       | A plan with a model that has no price                    |
 | `plan-changed`        | A plan that changed after you saw it                     |
-| `decisions`           | The decision cards and the talk                          |
+| `decisions`           | The decision cards                                       |
 | `decision-visual`     | The card of a visual case with its two images            |
 | `decision-image-open` | The two images of a visual case at full size             |
 | `decision-no-image`   | The card of a visual case with no image                  |

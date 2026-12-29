@@ -1,6 +1,5 @@
-// The decisions and the talk of a delivery of contract 3 (DCB-WU-010): the
-// card of each decision, the controls that the card sends, and the talk with
-// the agent.
+// The decisions of a delivery of contract 3 (DCB-WU-010): the card of each
+// decision and the controls that the card sends.
 //
 // The card of a decision. Each card shows the question, the options, the
 // evidence, the rationale (only when the record has one) and the affected
@@ -28,10 +27,6 @@
 // ./controls). The Delivery tab keeps the sent controls, so the card shows
 // the refusal also after it mounts again. A refused control keeps the old
 // answer of the record, and the card shows the reason.
-//
-// The talk. Each entry of `thread` in the record, oldest first, with the
-// decision that it is about. A `thread.message` that the kernel has not
-// handled yet shows under them as sent: it arrives at the next yield.
 
 import type { DeliveryV3Control, DeliveryV3Decision, DeliveryV3Record } from "../contract";
 import { DELIVERY_V3_TEXT_MAX } from "../contract";
@@ -310,11 +305,6 @@ export function decisionMarkText(card: Pick<DecisionCardModel, "status" | "autho
   return DECISION_STATUS_LABEL[card.status];
 }
 
-/** A decision by its id in words: `D-1 · Where does the bench show ...?` */
-export function decisionName(decision: Pick<DeliveryV3Decision, "id" | "question">): string {
-  return `${decision.id} · ${decision.question}`;
-}
-
 // ── The controls of a card ──
 
 export type DecisionControlKind = "decision.answer" | "decision.overturn" | "review.accept";
@@ -464,99 +454,4 @@ export function sentControlText(state: SentControlState): string {
     case "refused":
       return `The kernel refused ${state.kind}: ${state.reason}`;
   }
-}
-
-// ── The talk ──
-
-export const TALK_PENDING_TEXT = "Sent. It arrives at the next yield.";
-
-export interface TalkEntry {
-  key: string;
-  from: "operator" | "agent";
-  text: string;
-  at: string | null;
-  // The decision that the entry is about, by its name, or null.
-  decision: { id: string; name: string } | null;
-  // `recorded`: the record holds it. `sent`: the kernel has not handled it
-  // yet. `refused`: the kernel refused it, with its reason.
-  state: "recorded" | "sent" | "refused";
-  reason: string | null;
-}
-
-/** A `thread.message` that the talk sent: its number, its text and its target. */
-export interface SentMessage {
-  seq: number;
-  text: string;
-  target: string | null;
-}
-
-function decisionRef(
-  record: Pick<DeliveryV3Record, "decisions">,
-  id: string | null,
-): TalkEntry["decision"] {
-  if (id === null) return null;
-  const decision = record.decisions.find((entry) => entry.id === id);
-  return { id, name: decision === undefined ? id : decisionName(decision) };
-}
-
-/**
- * The entries of the talk: the thread of the record, oldest first, then each
- * message that the bench sent and the kernel has not handled, and each one it
- * refused. A message that the kernel handled is in the thread of the record.
- */
-export function selectTalk(
-  record: Pick<DeliveryV3Record, "thread" | "decisions" | "controls">,
-  controls: readonly DeliveryV3Control[],
-  own: readonly SentMessage[] = [],
-): TalkEntry[] {
-  const recorded: TalkEntry[] = record.thread
-    .map((entry, index) => ({ entry, index }))
-    .sort((a, b) => Date.parse(a.entry.at) - Date.parse(b.entry.at) || a.index - b.index)
-    .map(({ entry }) => ({
-      key: `thread-${entry.id}`,
-      from: entry.from,
-      text: entry.text,
-      at: entry.at,
-      decision: decisionRef(record, entry.decision),
-      state: "recorded" as const,
-      reason: null,
-    }));
-
-  const sent = new Map<number, SentMessage>();
-  for (const control of controls) {
-    if (control.kind !== "thread.message") continue;
-    sent.set(control.control_seq, {
-      seq: control.control_seq,
-      text: control.data.text,
-      target: control.target,
-    });
-  }
-  for (const message of own) if (!sent.has(message.seq)) sent.set(message.seq, message);
-
-  const pending: TalkEntry[] = [];
-  for (const message of [...sent.values()].sort((a, b) => a.seq - b.seq)) {
-    const status = controlStatus(record, message.seq);
-    if (status.status === "applied") continue;
-    pending.push({
-      key: `sent-${message.seq}`,
-      from: "operator",
-      text: message.text,
-      at: null,
-      decision: decisionRef(record, message.target),
-      state: status.status,
-      reason: status.status === "refused" ? status.reason : null,
-    });
-  }
-  return [...recorded, ...pending];
-}
-
-/**
- * The `thread.message` of the talk, about the decision `target` or about the
- * delivery (null). An empty text gives no control.
- */
-export function threadMessageRequest(text: string, target: string | null): DecisionRequestBuild {
-  const trimmed = text.trim();
-  if (trimmed === "") return { ok: false, error: "Write a message first." };
-  if (trimmed.length > DELIVERY_V3_TEXT_MAX) return { ok: false, error: TEXT_TOO_LONG_ERROR };
-  return { ok: true, request: { kind: "thread.message", target, data: { text: trimmed } } };
 }

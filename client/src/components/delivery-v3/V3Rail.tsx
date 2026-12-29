@@ -17,12 +17,10 @@ import { focusRing } from "../ui/focus-ring";
 import { FIELD_ERROR_CLASS } from "../ui/styles";
 import CostTime from "./CostTime";
 import { RAIL_COLUMN, RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
-import V3Talk from "./V3Talk";
 
-// The rail beside the stack board of the v3 Delivery tab (DCB-FR-007): three
+// The rail beside the stack board of the v3 Delivery tab (DCB-FR-007): two
 // panels, each a card with a header bar (see ./panel-classes). They are the
-// open decisions (DCB-WU-010), the talk with the host session (DCB-WU-010),
-// then "Cost and time" (DCB-WU-003).
+// open decisions (DCB-WU-010), then "Cost and time" (DCB-WU-003).
 //
 // An open decision is raised, or taken and waiting for the review of the
 // operator. Each one shows as a short card, after the Decision item of
@@ -50,7 +48,7 @@ const BADGE =
 const COUNT =
   "rounded-sm bg-accent-muted px-1.5 py-0.5 font-mono text-11 font-medium text-accent-text";
 
-/** What the rail needs to send a control: an answer or a message. */
+/** What the rail needs to send an answer. */
 export interface V3RailBench {
   controls: readonly DeliveryV3Control[];
   projectId: string;
@@ -70,19 +68,16 @@ export default function V3Rail({
   // Opens the `decisions` screen on the card of a decision, or on the
   // oldest open card for null.
   onOpenDecision?: ((decision: string | null) => void) | undefined;
-  // The bench of the delivery. Without it the rail sends no answer and shows
-  // no talk.
+  // The bench of the delivery. Without it the rail sends no answer.
   bench?: V3RailBench | undefined;
   // The rail beside the summary of a delivery at its end. It has no panel of
-  // decisions: the strip holds what is left to do. It has the talk while the
-  // phase takes a message, which is before the final approval (DCB-FR-052),
-  // then the cost and the time.
+  // decisions: the strip holds what is left to do. It has the cost and the
+  // time.
   atEnd?: boolean;
 }) {
   const waiting = selectDecisionCards(record).open;
   const answers = controlAvailability(record.phase, "decision.answer").available;
   if (atEnd) {
-    const talks = controlAvailability(record.phase, "thread.message").available;
     return (
       <aside
         data-region="rail"
@@ -90,14 +85,6 @@ export default function V3Rail({
         tabIndex={0}
         className={`${RAIL_COLUMN} ${focusRing}`}
       >
-        {bench !== undefined && talks && (
-          <V3Talk
-            record={record}
-            controls={bench.controls}
-            projectId={bench.projectId}
-            benchId={bench.benchId}
-          />
-        )}
         <CostTime record={record} now={now} />
       </aside>
     );
@@ -195,14 +182,6 @@ export default function V3Rail({
           )}
         </div>
       </section>
-      {bench !== undefined && (
-        <V3Talk
-          record={record}
-          controls={bench.controls}
-          projectId={bench.projectId}
-          benchId={bench.benchId}
-        />
-      )}
       <CostTime record={record} now={now} />
     </aside>
   );

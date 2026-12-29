@@ -22,12 +22,13 @@ import { focusIsVisible, tabTo } from "./_support/keyboard.js";
 
 // The controls of a delivery of contract 3, in the BUILT app (DCB-WU-020).
 //
-// DCB-TC-080: a scripted kernel reads one control of each of the 14 kinds of
-// contract 3.0.0 from an action of the operator on the bench, and checks each
-// one with the copied control schema. POST /v3/controls answers 400 for a kind
-// that has its own route (plan.confirm, ledger.accept) or that the contract
-// does not have (merge.request, merge.cancel, policy.accept), and the store
-// writes no control.
+// DCB-TC-080: a scripted kernel reads one control of each kind of contract
+// 3.0.0 that the bench sends, from an action of the operator, and checks each
+// one with the copied control schema. The bench sends each kind but
+// thread.message. POST /v3/controls answers 400 for a kind that has its own
+// route (plan.confirm, ledger.accept), for thread.message, and for a kind that
+// the contract does not have (merge.request, merge.cancel, policy.accept), and
+// the store writes no control.
 //
 // DCB-TC-128: the operator merges on the forge, accepts a changed ledger and
 // changes a setting with the keyboard only, and axe gives 0 violations of WCAG
@@ -103,7 +104,7 @@ test.describe("DCB-TC-080 write each control kind of the contract in its shape",
     await resetWithScenario(request, SCENARIO, NOW);
   });
 
-  test("DCB-TC-080 dcb_tc_080 the kernel reads one control of each of the 14 kinds, and the route refuses the others", async ({
+  test("DCB-TC-080 dcb_tc_080 the kernel reads one control of each of the 13 kinds that the bench sends, and the route refuses the others", async ({
     page,
     request,
   }) => {
@@ -200,43 +201,35 @@ test.describe("DCB-TC-080 write each control kind of the contract in its shape",
       await page.getByRole("button", { name: "Back to the board" }).click();
     });
 
-    await test.step("1d. thread.message: write in the talk of the rail", async () => {
-      const talk = page.locator('[data-region="rail"]').getByTestId("v3-talk");
-      await talk.getByLabel("Message", { exact: true }).fill("Why does WU-002 wait?");
-      await talk.getByRole("button", { name: "Send" }).click();
-      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(6);
-      await readOne("thread.message");
-    });
-
-    await test.step("1e. steering.note and settings.set: steer WU-003, and change the open cap", async () => {
+    await test.step("1d. steering.note and settings.set: steer WU-003, and change the open cap", async () => {
       await page.getByTestId("v3-open-steer").click();
       const steer = page.locator('[data-region="steer"]');
       await steer.getByLabel("Note", { exact: true }).fill("Keep the stacks in one row");
       await steer.getByRole("button", { name: "Send the note" }).click();
-      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(7);
+      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(6);
       await readOne("steering.note");
       const settings = page.getByTestId("steer-settings");
       await settings.getByLabel("Open cap").fill("6");
       await settings.getByRole("button", { name: "Change the settings" }).click();
-      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(8);
+      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(7);
       const record = kernel.recordOf(STACKS, applied);
       await readOne("settings.set", { settings: { ...record.settings, open_cap: 6 } });
       await page.getByTestId("v3-steer-back").click();
     });
 
-    await test.step("1f. mode.switch, pause and resume from the panel Delivery control of Steer", async () => {
+    await test.step("1e. mode.switch, pause and resume from the panel Delivery control of Steer", async () => {
       await page.getByTestId("v3-open-steer").click();
       await bar().getByRole("button", { name: "Switch to auto" }).click();
-      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(9);
+      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(8);
       await readOne("mode.switch", { mode: "auto" });
       await bar().getByRole("button", { name: "Pause" }).click();
-      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(10);
+      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(9);
       await readOne("pause", { phase: "paused" });
       await expect(page.getByTestId("v3-header")).toHaveAttribute("data-phase", "paused", {
         timeout: 15_000,
       });
       await bar().getByRole("button", { name: "Resume" }).click();
-      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(11);
+      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(10);
       await readOne("resume", { phase: "running" });
       await expect(page.getByTestId("v3-header")).toHaveAttribute("data-phase", "running", {
         timeout: 15_000,
@@ -244,7 +237,7 @@ test.describe("DCB-TC-080 write each control kind of the contract in its shape",
       await page.getByTestId("v3-steer-back").click();
     });
 
-    await test.step("1g. ledger.accept: accept the changed ledger from the strip", async () => {
+    await test.step("1f. ledger.accept: accept the changed ledger from the strip", async () => {
       write({
         ledger: {
           pending: {
@@ -259,31 +252,31 @@ test.describe("DCB-TC-080 write each control kind of the contract in its shape",
       await page.getByTestId("needs-you-open-ledger").click({ timeout: 15_000 });
       const dialog = page.getByRole("dialog", { name: "The ledger changed outside the kernel" });
       await dialog.getByTestId("ledger-accept").click();
-      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(12);
+      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(11);
       await readOne("ledger.accept", { ledger: { pending: null, repairs: 1 } });
       await expect(dialog, LEDGER).toHaveCount(0, { timeout: 15_000 });
     });
 
-    await test.step("1h. wind_down, then approval once the kernel waits for it", async () => {
+    await test.step("1g. wind_down, then approval once the kernel waits for it", async () => {
       await page.getByTestId("v3-open-steer").click();
       await bar().getByRole("button", { name: "Wind down" }).click();
-      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(13);
+      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(12);
       await readOne("wind_down", { phase: "awaiting_approval" });
       await page.getByTestId("v3-steer-back").click();
       await page
         .getByRole("button", { name: "Give the final approval" })
         .click({ timeout: 15_000 });
-      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(14);
+      await expect.poll(async () => (await kernel.readControls(0)).latestSeq).toBe(13);
       await readOne("approval", { phase: "complete" });
     });
 
-    await test.step("1i. the kernel read each of the 14 kinds once, and the copied schema accepts each one", () => {
+    await test.step("1h. the kernel read each of the 13 kinds once, and the copied schema accepts each one", () => {
       expect(read.map((control) => control.kind).sort(), STORE).toEqual(
-        [...V3_CONTROL_KINDS_3_0].sort(),
+        V3_CONTROL_KINDS_3_0.filter((kind) => kind !== "thread.message").sort(),
       );
     });
 
-    await test.step("2 and 3. POST /v3/controls answers 400 for plan.confirm, ledger.accept, merge.request, merge.cancel and policy.accept, and writes no control", async () => {
+    await test.step("2 and 3. POST /v3/controls answers 400 for plan.confirm, ledger.accept, thread.message, merge.request, merge.cancel and policy.accept, and writes no control", async () => {
       const before = (await kernel.readControls(0)).latestSeq;
       const bodies = [
         {
@@ -291,6 +284,7 @@ test.describe("DCB-TC-080 write each control kind of the contract in its shape",
           data: { plan_hash: "plan-B", overrides: [], soft_budget_usd: 0, mode: "auto" },
         },
         { kind: "ledger.accept", data: { digest: "b81d07c" } },
+        { kind: "thread.message", data: { text: "Why does WU-002 wait?" } },
         { kind: "merge.request", data: { unit: "WU-002" } },
         { kind: "merge.cancel", data: { unit: "WU-002" } },
         { kind: "policy.accept", data: {} },

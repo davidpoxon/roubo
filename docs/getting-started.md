@@ -120,7 +120,7 @@ For a delivery of the new delivery core, the tab shows:
 - the plan, which you read and confirm before the delivery starts
 - the main session, and whether it asks for a permission, waits at its prompt, or stopped and needs a restart
 - what needs you: a permission request, a stopped host, a changed ledger, the open cap, a decision, a layer that can merge, and the final approval
-- the decision cards and the talk with the agent
+- the decision cards
 - the controls: steer, change the open cap and the round limit, switch the mode, pause, resume and wind down
 - a map of the dependencies, which shows why a unit waits
 - a board of the stacks, and the cost and the time so far

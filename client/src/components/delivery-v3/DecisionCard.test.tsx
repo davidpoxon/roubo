@@ -460,49 +460,6 @@ describe("DCB-TC-085: mark a gate case as Met or Not met", () => {
   });
 });
 
-describe("Ask about this decision", () => {
-  function asked(d: DeliveryV3Decision) {
-    const onAsk = vi.fn();
-    renderWithProviders(
-      <DecisionCard
-        card={selectDecisionCard(d)}
-        record={recordWith([d])}
-        controls={[]}
-        projectId="demo"
-        benchId={4}
-        onAsk={onAsk}
-      />,
-    );
-    return onAsk;
-  }
-
-  it("stands on a decision with options and on a decision for review, and names the decision", async () => {
-    const onAsk = asked(v3Decision());
-    await userEvent.click(screen.getByRole("button", { name: "Ask about this decision" }));
-    expect(onAsk).toHaveBeenCalledWith("D-7");
-  });
-
-  it("stands on a decision that an agent took", () => {
-    asked(v3Decision({ status: "taken", by: "agent", answer: "unit_id" }));
-    expect(screen.getByRole("button", { name: "Ask about this decision" })).toBeInTheDocument();
-  });
-
-  it.each([
-    [
-      "a gate case",
-      { kind: "gate_case" as const, case: "DCB-TC-013", options: ["Met", "Not met"] },
-    ],
-    ["a decision with no option", { options: [], default: null }],
-    [
-      "an answered decision",
-      { status: "answered" as const, by: "operator" as const, answer: "unit" },
-    ],
-  ])("does not stand on %s", (_name, patch) => {
-    asked(v3Decision(patch));
-    expect(screen.queryByRole("button", { name: "Ask about this decision" })).toBeNull();
-  });
-});
-
 describe("DCB-TC-136: answer the fix_rounds decision of a unit", () => {
   it("test_dcb_tc_136_the_decisions_screen_shows_the_fix_rounds_card_and_skip_sends_one_answer", async () => {
     server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });

@@ -306,37 +306,24 @@ describe("DCB-TC-119: the run time with no estimate and after the end", () => {
     );
   });
 
-  it("keeps the talk beside the summary while the delivery waits for the final approval", () => {
-    renderWithProviders(
-      <V3Rail
-        record={record({ phase: "awaiting_approval" })}
-        now="2026-12-15T19:00:00Z"
-        bench={{ controls: [], projectId: "demo", benchId: 4 }}
-        atEnd
-      />,
-    );
-    // The phase takes a message, so the operator can ask before the approval.
-    expect(screen.getByTestId("v3-talk")).toBeInTheDocument();
-    expect(screen.getByTestId("v3-cost-time")).toBeInTheDocument();
-    expect(screen.queryByTestId("v3-rail-decisions")).toBeNull();
-  });
-
-  it("shows the cost and the time only beside the summary of a complete delivery", () => {
-    renderWithProviders(
-      <V3Rail
-        record={record({ phase: "complete" })}
-        now="2026-12-15T19:00:00Z"
-        bench={{ controls: [], projectId: "demo", benchId: 4 }}
-        atEnd
-      />,
-    );
-    const region = document.querySelector('[data-region="rail"]');
-    expect(region).not.toBeNull();
-    expect(within(region as HTMLElement).getAllByRole("heading", { level: 3 })).toHaveLength(1);
-    expect(screen.getByTestId("v3-cost-time")).toBeInTheDocument();
-    expect(screen.queryByTestId("v3-rail-decisions")).toBeNull();
-    expect(screen.queryByTestId("v3-talk")).toBeNull();
-  });
+  it.each(["awaiting_approval", "complete"] as const)(
+    "shows the cost and the time only beside the summary in the phase %s",
+    (phase) => {
+      renderWithProviders(
+        <V3Rail
+          record={record({ phase })}
+          now="2026-12-15T19:00:00Z"
+          bench={{ controls: [], projectId: "demo", benchId: 4 }}
+          atEnd
+        />,
+      );
+      const region = document.querySelector('[data-region="rail"]');
+      expect(region).not.toBeNull();
+      expect(within(region as HTMLElement).getAllByRole("heading", { level: 3 })).toHaveLength(1);
+      expect(screen.getByTestId("v3-cost-time")).toBeInTheDocument();
+      expect(screen.queryByTestId("v3-rail-decisions")).toBeNull();
+    },
+  );
 
   it("test_dcb_tc_119_after_a_wind_down_shows_the_run_time_only", () => {
     const base = record();

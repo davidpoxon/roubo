@@ -6,8 +6,8 @@
 //   POST /v3/controls
 //     body {kind, target, data}: a control of contract 3 for the kernel.
 //            `target` is the id of a decision for decision.answer,
-//            decision.overturn and review.accept, the id of a decision or
-//            null for thread.message, and null for each other kind
+//            decision.overturn and review.accept, and null for each
+//            other kind
 //     -> 201 {control_seq}: the v3 control store wrote the control for the
 //            delivery of the record, with the next number of that delivery,
 //            and woke a held read of the kernel (see
@@ -19,6 +19,8 @@
 //        400 OWN_ROUTE + kind: plan.confirm goes through POST
 //            .../v3/plan-confirm, and ledger.accept through POST
 //            .../v3/ledger-accept
+//        400 NOT_OFFERED + kind: thread.message. The operator talks with the
+//            host session in its terminal, and not on the bench (#2199)
 //        400 UNKNOWN_KIND + kind: contract 3.1.0 has no such kind, such as
 //            merge.request, merge.cancel or policy.accept
 //        400 INVALID_CONTROL + errors: the control fails the control type of
@@ -239,6 +241,14 @@ router.post(
       res.status(400).json({
         error: `A ${kind} goes through ${own}, not through this route`,
         code: "OWN_ROUTE",
+        kind,
+      });
+      return;
+    }
+    if (kind === "thread.message") {
+      res.status(400).json({
+        error: "The bench sends no thread.message: talk with the host session in its terminal",
+        code: "NOT_OFFERED",
         kind,
       });
       return;

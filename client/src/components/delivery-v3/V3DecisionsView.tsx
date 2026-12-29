@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import {
   selectDecisionCards,
   type DecisionCardModel,
@@ -8,7 +8,6 @@ import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
 import DecisionCard from "./DecisionCard";
 import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
-import V3Talk from "./V3Talk";
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
 // DESIGN.md Count badge: accent-text on accent-muted.
@@ -24,13 +23,13 @@ const COUNT =
 //              follow them, the newest first, so a card stays in sight with
 //              its answer and its author once the kernel applies the answer
 //   column 2   the panel "For your review" with each decision that an agent
-//              or the judge took, while one waits; then the talk
+//              or the judge took, while one waits
 //
 // The decision item of the strip and the decision of the rail open this
 // screen on their decision: its card comes into view and holds the one
 // primary action of the view (its recorded default, "Send the answer" or
 // "Accept the review"). With no decision named, the oldest open card holds
-// it. "Ask about this decision" on a card points the talk at that decision. The panels are as high as their content, and the region scrolls.
+// it. The panels are as high as their content, and the region scrolls.
 
 const ITEMS = "flex min-w-0 flex-col divide-y divide-border";
 const ITEM = "py-3 first:pt-0 last:pb-0";
@@ -51,7 +50,6 @@ export default function V3DecisionsView({
 }) {
   const { record, controls } = view;
   const cards = selectDecisionCards(record);
-  const [target, setTarget] = useState<string | null>(null);
   const opened = useRef<HTMLLIElement | null>(null);
   const focus = decision ?? cards.open[0]?.id ?? null;
 
@@ -80,7 +78,6 @@ export default function V3DecisionsView({
               projectId={projectId}
               benchId={benchId}
               primary={card.id === focus}
-              onAsk={setTarget}
             />
           </li>
         ))}
@@ -127,8 +124,8 @@ export default function V3DecisionsView({
             )}
           </div>
         </section>
-        <div className="flex w-full min-w-0 shrink-0 flex-col gap-4 lg:w-96">
-          {taken.length > 0 && (
+        {taken.length > 0 && (
+          <div className="flex w-full min-w-0 shrink-0 flex-col gap-4 lg:w-96">
             <section
               data-testid="v3-decisions-review"
               aria-labelledby="v3-decisions-review-title"
@@ -142,16 +139,8 @@ export default function V3DecisionsView({
               </header>
               <div className={RAIL_PANEL_BODY}>{items(taken, "Decisions for your review")}</div>
             </section>
-          )}
-          <V3Talk
-            record={record}
-            controls={controls}
-            projectId={projectId}
-            benchId={benchId}
-            target={target}
-            onClearTarget={() => setTarget(null)}
-          />
-        </div>
+          </div>
+        )}
       </div>
     </section>
   );

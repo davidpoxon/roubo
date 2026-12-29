@@ -1,24 +1,18 @@
-// The decisions and the talk of a delivery of contract 3 (DCB-WU-010): the
-// card of each decision, the controls that a card sends and the talk
-// (DCB-TC-081, DCB-TC-082, DCB-TC-083, DCB-TC-084, DCB-TC-085, DCB-TC-095,
+// The decisions of a delivery of contract 3 (DCB-WU-010): the card of each
+// decision and the controls that a card sends
+// (DCB-TC-081, DCB-TC-082, DCB-TC-083, DCB-TC-084, DCB-TC-085,
 // DCB-TC-136).
 import { describe, expect, it } from "vitest";
-import {
-  validateDeliveryV3Control,
-  type DeliveryV3Control,
-  type DeliveryV3Record,
-} from "../contract";
+import { validateDeliveryV3Control, type DeliveryV3Control } from "../contract";
 import {
   EMPTY_ANSWER_ERROR,
   isImageEvidence,
   GATE_CASE_MET,
   GATE_CASE_NOT_MET,
   NO_OPTION_ERROR,
-  TALK_PENDING_TEXT,
   answerRequest,
   caseImageName,
   decisionMarkText,
-  decisionName,
   decisionOptionText,
   decisionSubjectText,
   fixRoundsNote,
@@ -27,9 +21,7 @@ import {
   reviewAcceptRequest,
   selectDecisionCard,
   selectDecisionCards,
-  selectTalk,
   sentControlText,
-  threadMessageRequest,
   type DecisionRequestBuild,
 } from "./decisions";
 import { deliveryV3Record } from "../../test/delivery.js";
@@ -531,123 +523,6 @@ describe("the decisions of the rail", () => {
       expect(card.canOverturn).toBe(false);
       expect(answerRequest(card, { option: "unit" }).ok).toBe(false);
     }
-  });
-
-  it("names a decision by its id and its question", () => {
-    expect(decisionName(v3Decision())).toBe("D-7 · Which name does the record use for its unit?");
-  });
-});
-
-describe("DCB-TC-095: talk with the agent about the delivery and read its reply", () => {
-  it("test_dcb_tc_095_a_message_gives_a_thread_message_with_the_text_and_a_target_of_null", () => {
-    const control = asControl(threadMessageRequest(" Why is WU-005 above WU-004? ", null));
-    expect(control).toMatchObject({
-      kind: "thread.message",
-      target: null,
-      data: { text: "Why is WU-005 above WU-004?" },
-    });
-    expect(threadMessageRequest("  ", null).ok).toBe(false);
-  });
-
-  it("test_dcb_tc_095_a_message_about_a_decision_carries_the_decision_id", () => {
-    expect(asControl(threadMessageRequest("Why skip it?", "D-7")).target).toBe("D-7");
-  });
-
-  it("test_dcb_tc_095_the_sent_message_shows_until_the_kernel_handles_it_and_the_reply_comes_under_it", () => {
-    const record: DeliveryV3Record = {
-      ...deliveryV3Record(),
-      thread: [],
-      decisions: [v3Decision()],
-    };
-    const message = asControl(threadMessageRequest("Why is WU-005 above WU-004?", null), 1);
-    const sent = selectTalk({ ...record, controls: { handled_seq: 0, refused: [] } }, [message]);
-    expect(sent).toEqual([
-      expect.objectContaining({
-        from: "operator",
-        text: "Why is WU-005 above WU-004?",
-        state: "sent",
-      }),
-    ]);
-    expect(TALK_PENDING_TEXT).toBe("Sent. It arrives at the next yield.");
-
-    // The kernel handles the message and writes it and its reply in the thread.
-    const replied = selectTalk(
-      {
-        ...record,
-        controls: { handled_seq: 1, refused: [] },
-        thread: [
-          {
-            id: "t-2",
-            decision: null,
-            from: "agent",
-            text: "It builds on WU-004.",
-            at: "2026-12-15T09:42:00Z",
-          },
-          {
-            id: "t-1",
-            decision: null,
-            from: "operator",
-            text: "Why is WU-005 above WU-004?",
-            at: "2026-12-15T09:41:00Z",
-          },
-        ],
-      },
-      [],
-      [{ seq: 1, text: "Why is WU-005 above WU-004?", target: null }],
-    );
-    expect(replied.map((entry) => [entry.from, entry.state])).toEqual([
-      ["operator", "recorded"],
-      ["agent", "recorded"],
-    ]);
-  });
-
-  it("test_dcb_tc_095_a_reply_about_a_decision_has_the_name_of_that_decision", () => {
-    const record: DeliveryV3Record = {
-      ...deliveryV3Record(),
-      decisions: [v3Decision()],
-      thread: [
-        {
-          id: "t-9",
-          decision: "D-7",
-          from: "agent",
-          text: "The record names it unit.",
-          at: "2026-12-15T09:45:00Z",
-        },
-      ],
-    };
-    const [entry] = selectTalk(record, []);
-    expect(entry?.decision).toEqual({
-      id: "D-7",
-      name: "D-7 · Which name does the record use for its unit?",
-    });
-  });
-
-  it("shows a refused message with the reason of the kernel, and one message once", () => {
-    const record = deliveryV3Record();
-    const message = asControl(threadMessageRequest("Hello", null), 5);
-    const entries = selectTalk(
-      {
-        ...record,
-        thread: [],
-        controls: {
-          handled_seq: 5,
-          refused: [
-            {
-              source: "bench",
-              seq: 5,
-              kind: "thread.message",
-              reason: "No yield is open",
-              at: record.updated_at,
-            },
-          ],
-        },
-      },
-      [message],
-      [{ seq: 5, text: "Hello", target: null }],
-    );
-    expect(entries).toEqual([
-      expect.objectContaining({ state: "refused", reason: "No yield is open", text: "Hello" }),
-    ]);
   });
 });
 

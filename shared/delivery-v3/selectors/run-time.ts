@@ -94,8 +94,8 @@ function wholeMinutes(minutes: number): number {
 
 /**
  * The hour and the minute of a time in the local zone of the reader, with no
- * zone: `09:20`. It is the format of a time beside a message or an event
- * (DESIGN.md Timeline event and Discussion thread).
+ * zone: `09:20`. It is the format of a time beside an event (DESIGN.md
+ * Timeline event).
  */
 export function localClockText(iso: string): string {
   const date = new Date(iso);

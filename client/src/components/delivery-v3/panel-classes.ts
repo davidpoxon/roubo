@@ -1,6 +1,6 @@
 // The classes of a panel of the v3 Delivery tab, as the prototype has it in
 // the rail of the `delivery` screen and in the views: a card on the surface
-// with a header bar and a padded body. The rail, the column of the talk and
+// with a header bar and a padded body. The rail, the decisions screen and
 // the views stack such panels with a gap, and hold no card of their own.
 
 export const RAIL_PANEL =

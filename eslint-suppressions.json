@@ -141,7 +141,7 @@
   },
   "client/src/components/delivery-v3/LifecycleBar.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 8
+      "count": 7
     }
   },
   "client/src/components/delivery-v3/NeedsYouStrip.test.tsx": {
@@ -206,12 +206,7 @@
   },
   "client/src/components/delivery-v3/V3Rail.test.tsx": {
     "test-query/role-before-test-id": {
-      "count": 13
-    }
-  },
-  "client/src/components/delivery-v3/V3Talk.test.tsx": {
-    "test-query/role-before-test-id": {
-      "count": 5
+      "count": 9
     }
   },
   "client/src/components/delivery/SpecBenchTestBench.test.tsx": {
