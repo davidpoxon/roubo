@@ -62,6 +62,20 @@ function canFit(el: HTMLElement): boolean {
   return el.offsetWidth > 0 && el.offsetHeight > 0;
 }
 
+/**
+ * Whether the element can still scroll the way the wheel turns. The axis with the
+ * larger delta decides, because a trackpad sends a little of the other one too.
+ * With Shift a browser scrolls sideways, and some still report `deltaY`.
+ */
+function canScroll(el: HTMLElement, { deltaX, deltaY, shiftKey }: WheelEvent): boolean {
+  const sideways = Math.abs(deltaX) > Math.abs(deltaY) || shiftKey;
+  const [delta, position, end] = sideways
+    ? [deltaX || deltaY, el.scrollLeft, el.scrollWidth - el.clientWidth]
+    : [deltaY, el.scrollTop, el.scrollHeight - el.clientHeight];
+  // A position can be a fraction of a pixel short of the end.
+  return delta < 0 ? position > 0 : delta > 0 && position < end - 1;
+}
+
 /** A terminal dimension the PTY can have: a positive whole number of cells. */
 function isCellCount(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value > 0;
@@ -148,7 +162,8 @@ export default function Terminal({
   // that size back to a PTY that already has it.
   const adoptingPtySizeRef = useRef(false);
   // Set while the terminal has the size of another viewer, until it fits its
-  // container again.
+  // container again. The container has the attribute `data-adopted` for as long,
+  // and scrolls, because that size can be larger than the container.
   const adoptedRef = useRef(false);
   // How many `resize-applied` frames this connection has received.
   const resizesSeenRef = useRef(0);
@@ -250,6 +265,8 @@ export default function Terminal({
       const el = containerRef.current;
       if (!el || !canFit(el)) return false;
       adoptedRef.current = false;
+      // Not in a render: the fit measures the container at once.
+      el.removeAttribute("data-adopted");
       fit.fit();
       return true;
     };
@@ -279,6 +296,14 @@ export default function Terminal({
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
 
+    // xterm takes each wheel event for its scrollback, or for a program that
+    // reads the mouse. A container that can scroll comes first, or the wheel would
+    // not reach the rows and columns outside it.
+    const onWheel = (event: WheelEvent) => {
+      if (adoptedRef.current && canScroll(container, event)) event.stopPropagation();
+    };
+    container.addEventListener("wheel", onWheel, { capture: true, passive: true });
+
     const themeObserver = new MutationObserver(() => {
       term.options.theme = terminalTheme();
     });
@@ -289,6 +314,7 @@ export default function Terminal({
 
     return () => {
       container.removeEventListener("mousedown", onMouseDown, true);
+      container.removeEventListener("wheel", onWheel, true);
       oscDisposable.dispose();
       observer.disconnect();
       themeObserver.disconnect();
@@ -298,6 +324,7 @@ export default function Terminal({
       fitRef.current = null;
       safeFitRef.current = null;
       adoptedRef.current = false;
+      container.removeAttribute("data-adopted");
     };
   }, [sessionId]);
 
@@ -311,7 +338,7 @@ export default function Terminal({
   // A terminal that can fit takes it too when another viewer resizes the PTY,
   // since the output is then drawn for that viewer's size. It fits its container
   // again, and sends that size, when its container changes size, it is shown
-  // again or it takes focus.
+  // again or it takes focus. Until then its container scrolls when it is too small.
   const adoptPtySize = useCallback((size: Partial<PtySize> | undefined) => {
     const term = termRef.current;
     if (!term) return;
@@ -326,6 +353,7 @@ export default function Terminal({
       announceDueRef.current = false;
       if (term.cols === cols && term.rows === rows) return;
       adoptedRef.current = true;
+      containerRef.current?.setAttribute("data-adopted", "");
       adoptingPtySizeRef.current = true;
       try {
         term.resize(cols, rows);
@@ -564,7 +592,7 @@ export default function Terminal({
       {showWaiting && <WaitingBanner />}
       <div
         ref={containerRef}
-        className={`h-full w-full ${topStrip ? "pt-8" : ""}`}
+        className={`h-full w-full data-adopted:overflow-auto ${topStrip ? "pt-8" : ""}`}
         style={{ padding: topStrip ? undefined : "4px" }}
       />
       {unexpectedExit && !unexpectedExitDismissed && (

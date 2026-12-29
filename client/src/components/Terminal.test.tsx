@@ -600,6 +600,51 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
     restore();
   });
 
+  it("scrolls its container before xterm gets the wheel, only while it has another viewer's size", () => {
+    const restore = stubDimensions(200, 400);
+    const { captured } = connect();
+    const { container } = render(<Terminal sessionId="sess-1" active />);
+    const host = container.firstChild?.firstChild as HTMLElement;
+    // The terminal is larger than its container by 100 pixels each way.
+    for (const [name, value] of Object.entries({
+      clientWidth: 200,
+      scrollWidth: 300,
+      clientHeight: 400,
+      scrollHeight: 500,
+    })) {
+      Object.defineProperty(host, name, { value });
+    }
+    const xterm = host.appendChild(document.createElement("div"));
+    const xtermWheel = vi.fn();
+    xterm.addEventListener("wheel", xtermWheel);
+    const reachesXterm = (delta: WheelEventInit) => {
+      xtermWheel.mockClear();
+      fireEvent.wheel(xterm, delta);
+      return xtermWheel.mock.calls.length > 0;
+    };
+    expect(reachesXterm({ deltaY: 10 })).toBe(true);
+
+    Object.assign(mockTerminalInstance, { cols: 120, rows: 40 });
+    captured.onMessage({ type: "resize-applied", cols: 80, rows: 24 });
+    expect(host).toHaveAttribute("data-adopted");
+    expect(reachesXterm({ deltaY: 10 })).toBe(false);
+    expect(reachesXterm({ deltaX: 10 })).toBe(false);
+    // Nothing is left to show above or to the left.
+    expect(reachesXterm({ deltaY: -10 })).toBe(true);
+    expect(reachesXterm({ deltaX: -10 })).toBe(true);
+
+    host.scrollTop = 100;
+    expect(reachesXterm({ deltaY: 10, deltaX: 1 })).toBe(true);
+    expect(reachesXterm({ deltaY: 10, shiftKey: true })).toBe(false);
+    expect(reachesXterm({ deltaY: -10 })).toBe(false);
+
+    // The terminal fits its container again, which no longer scrolls then.
+    fireEvent(document, new Event("visibilitychange"));
+    expect(host).not.toHaveAttribute("data-adopted");
+    expect(reachesXterm({ deltaY: -10 })).toBe(true);
+    restore();
+  });
+
   it("sends with each resize how many sizes of other viewers this connection has seen", async () => {
     const restore = stubDimensions();
     let onOwnResize: (size: { cols: number; rows: number }) => void = () => {};
