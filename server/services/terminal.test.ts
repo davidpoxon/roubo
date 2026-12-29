@@ -841,6 +841,28 @@ describe("handleWebSocket", () => {
     expect(JSON.parse(second._sent[0])).toMatchObject({ type: "replay", cols: 164, rows: 29 });
   });
 
+  it("says on the replay whether an attached viewer has sent a size", async () => {
+    spawnMock.mockReturnValue(createMockPty());
+    const { createSession, handleWebSocket } = await loadModule();
+    const session = createSession("project1", 1, "/workspace", "My Project");
+    const attach = () => {
+      const ws = createMockWs();
+      handleWebSocket(session.id, ws);
+      return { ws, replay: JSON.parse(ws._sent[0]) };
+    };
+
+    const first = attach();
+    expect(first.replay).not.toHaveProperty("sizedByView");
+    // The first viewer is attached, but has sent no size.
+    expect(attach().replay).not.toHaveProperty("sizedByView");
+
+    resize(first.ws, 120, 40);
+    expect(attach().replay).toMatchObject({ cols: 120, rows: 40, sizedByView: true });
+
+    first.ws._trigger("close");
+    expect(attach().replay).not.toHaveProperty("sizedByView");
+  });
+
   it("MBI-TC-018 writes one log line when a viewer attaches and one when it detaches", async () => {
     const pty = createMockPty();
     spawnMock.mockReturnValue(pty);

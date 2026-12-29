@@ -4,7 +4,11 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 import type { AgentLaunchFailure, SessionUnexpectedExit } from "@roubo/shared";
-import { useTerminalConnection, type PtySize } from "../hooks/useTerminalConnection";
+import {
+  useTerminalConnection,
+  type PtySize,
+  type ReplaySize,
+} from "../hooks/useTerminalConnection";
 import ReconnectBanner from "./ReconnectBanner";
 import WaitingBanner from "./WaitingBanner";
 import AgentLaunchFailurePanel from "./AgentLaunchFailurePanel";
@@ -175,14 +179,15 @@ export default function Terminal({
   // How many sizes this terminal has sent. A size that it has yet to take is out
   // of date once it has sent its own.
   const resizesSentRef = useRef(0);
-  // Set when a fit ended the size of another viewer, or the connection opened in a
-  // background page, and this terminal has not sent its own size since. The next
-  // fit can give the size that the terminal already had, which xterm does not
-  // report, and the server would have an older size of this viewer or none.
+  // Set when a fit ended the size of another viewer, or a new connection opened,
+  // and this terminal has not sent its own size since. The next fit can give the
+  // size that the terminal already had, which xterm does not report, and the
+  // server would have an older size of this viewer or none.
   const sizeUnsentRef = useRef(false);
   // Set when the user took this terminal in use, by focus, a click or a key, and it
   // still has to send its size.
   const announceDueRef = useRef(false);
+  const announceSizeRef = useRef<() => void>(() => {});
 
   // Initialize xterm instance
   useEffect(() => {
@@ -346,7 +351,7 @@ export default function Terminal({
   // wider PTY and parsed at 80x24 stays garbled once the panel is shown: the
   // fit then matches the PTY's size, so the agent gets no SIGWINCH and never
   // redraws (#1661). Until it can fit, the terminal takes the PTY's size. In a
-  // background page it does so too, since it sends no size of its own there.
+  // background page it does so too when another viewer has given the PTY its size.
   //
   // A terminal that can fit takes it too when another viewer resizes the PTY,
   // since the output is then drawn for that viewer's size. It fits its container
@@ -385,6 +390,7 @@ export default function Terminal({
 
   const onOpen = useCallback(() => {
     resizesSeenRef.current = 0;
+    sizeUnsentRef.current = true;
   }, []);
 
   // The failure is replayed, not just pushed live, so reattaching to an already
@@ -395,13 +401,21 @@ export default function Terminal({
       exitCode?: number,
       failure?: AgentLaunchFailure,
       unexpected?: SessionUnexpectedExit,
-      size?: PtySize,
+      size?: ReplaySize,
     ) => {
       const term = termRef.current;
       if (!term) return;
-      // A terminal that can fit in a visible page sends its own size when it connects.
+      // A terminal that can fit in a visible page sends its own size when it
+      // connects. In a background page that would take the PTY from the viewer in
+      // use, so there it does so only when no attached viewer has sent a size:
+      // the PTY then still has the size it started with, or that of a viewer that
+      // left.
       const el = containerRef.current;
-      if (el && !(canFit(el) && pageVisible())) adoptPtySize(size);
+      if (el && !canFit(el)) adoptPtySize(size);
+      else if (!pageVisible()) {
+        if (size?.sizedByView) adoptPtySize(size);
+        else if (size) announceSizeRef.current();
+      }
       for (const line of lines) {
         term.write(line);
       }
@@ -506,14 +520,10 @@ export default function Terminal({
   // Send initial resize when connected: only if container has real dimensions.
   // If not yet sized, the ResizeObserver will fit once layout settles and
   // term.onResize will forward the correct cols to the PTY automatically.
-  // A page in the background also reconnects, and its size would take the PTY from
-  // the viewer in use, so it sends its size when it is shown.
+  // A page in the background also reconnects. It decides when the replay arrives,
+  // which says whether another viewer gave the PTY its size.
   useEffect(() => {
-    if (state !== "connected") return;
-    if (!pageVisible()) {
-      sizeUnsentRef.current = true;
-      return;
-    }
+    if (state !== "connected" || !pageVisible()) return;
     const fit = fitRef.current;
     if (!fit) return;
 
@@ -536,6 +546,9 @@ export default function Terminal({
     if (!safeFitRef.current?.()) return;
     sendResize(term.cols, term.rows);
   }, [wsRef, sendResize]);
+  useEffect(() => {
+    announceSizeRef.current = announceSize;
+  }, [announceSize]);
 
   // Re-fit and re-send the size when the tab becomes active.
   useEffect(() => {

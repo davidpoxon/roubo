@@ -1576,6 +1576,10 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
       // so output drawn for the PTY is not parsed at the emulator's default
       // 80x24 and left garbled once the panel is shown (#1661).
       ...(internal.pty && { cols: internal.pty.cols, rows: internal.pty.rows }),
+      // Whether an attached viewer has sent a size. A viewer in a background page
+      // sends its own only when none has, so that it does not take the PTY from
+      // the viewer in use. Left out when false.
+      ...(internal.pty && internal.sizes.size > 0 && { sizedByView: true }),
     }),
   );
 

@@ -191,19 +191,26 @@ describe("useTerminalConnection", () => {
     expect(onReplay).toHaveBeenCalledWith(["data"], 137, undefined, unexpectedExit, undefined);
   });
 
-  it("#1661 forwards the PTY's size from the replay", async () => {
+  it("#1661 forwards the PTY's size from the replay, and whether a viewer gave it", async () => {
     const { onReplay } = renderConnectionHook();
     await act(async () => {
       vi.advanceTimersByTime(1);
     });
 
     act(() => {
-      mockInstances[0].simulateMessage({ type: "replay", lines: ["data"], cols: 164, rows: 29 });
+      mockInstances[0].simulateMessage({
+        type: "replay",
+        lines: ["data"],
+        cols: 164,
+        rows: 29,
+        sizedByView: true,
+      });
     });
 
     expect(onReplay).toHaveBeenCalledWith(["data"], undefined, undefined, undefined, {
       cols: 164,
       rows: 29,
+      sizedByView: true,
     });
   });
 
