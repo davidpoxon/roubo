@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { openTerminalTab } from "../agent-plugins/_support/agent-launch.js";
 import { destroyAllSessions } from "./_support/benches.js";
 import { registerFixtureProject, resetWithScenario } from "./_support/scenario.js";
+import { openTerminalSockets } from "./_support/terminal-sockets.js";
 
 // E2E: a view of a session that is smaller than the view in use takes the size of
 // that view (MBI-TC-015), so its terminal is larger than its pane. The user must
@@ -38,7 +39,9 @@ async function openTwoViews(small: Page) {
 
   const large = await small.context().newPage();
   await large.setViewportSize({ width: 1600, height: 1000 });
+  const open = await openTerminalSockets(large);
   await openTerminalTab(large, BENCH);
+  await expect.poll(() => open.length).toBe(1);
   await large.getByRole("textbox", { name: "Terminal input" }).focus();
   return large;
 }

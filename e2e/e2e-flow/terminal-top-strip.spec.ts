@@ -1,7 +1,8 @@
-import { expect, test, type Locator, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { openTerminalTab } from "../agent-plugins/_support/agent-launch.js";
 import { destroyAllSessions } from "./_support/benches.js";
 import { registerFixtureProject, resetWithScenario } from "./_support/scenario.js";
+import { openTerminalSockets } from "./_support/terminal-sockets.js";
 
 // E2E: a strip at the top of a terminal pane covers no row of the terminal, and the
 // terminal does not change size for it, because a program redraws after each change
@@ -39,15 +40,7 @@ test("a strip hides neither the first nor the last row, and does not move them",
   });
   await page.setViewportSize({ width: 1600, height: 1000 });
   await openTerminalTab(page, BENCH);
-  // The sockets that gave the terminal a frame, so they are open. The terminal
-  // drops a key that comes before that.
-  const open: WebSocketRoute[] = [];
-  await page.routeWebSocket(/\/ws\/terminal\//, (socket) => {
-    socket.connectToServer().onMessage((frame) => {
-      socket.send(frame);
-      if (!open.includes(socket)) open.push(socket);
-    });
-  });
+  const open = await openTerminalSockets(page);
   await page.getByRole("button", { name: "New Terminal", exact: true }).click();
   await expect.poll(() => open.length).toBe(1);
 

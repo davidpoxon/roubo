@@ -131,6 +131,10 @@ class CircularBuffer<T> {
 }
 const PING_INTERVAL_MS = 30_000;
 const PONG_TIMEOUT_MS = 10_000;
+// How long the PTY keeps the size of a viewer that left. A page that reloads or
+// lost its connection is back within it: the client connects again after 1.2
+// seconds at most.
+const RESTORE_SIZE_DELAY_MS = 2_000;
 const MAX_CLI_PROMPT_LENGTH = 100_000;
 const SESSIONS_DIR = path.join(getRouboDir(), "terminal-sessions");
 
@@ -143,6 +147,9 @@ interface Viewer {
   // How many `resize-applied` frames went to this socket. The viewer sends back
   // how many it has seen, which shows a frame that was still on its way.
   resizesSent: number;
+  // Whether the user cannot see the viewer: it is in a hidden panel or tab, or its
+  // page is in the background. A viewer says so itself, and is visible until then.
+  hidden: boolean;
 }
 
 interface PtySize {
@@ -157,9 +164,11 @@ interface InternalSession {
   // output, and any of them can send input; one closing leaves the others and
   // the session as they are.
   viewers: Map<WebSocket, Viewer>;
-  // The size that each attached viewer sent last, the newest one at the end. That
-  // one is the size of the PTY. A viewer in a hidden panel may have sent none.
+  // The size that each attached viewer sent last, the newest one at the end. A
+  // viewer in a hidden panel may have sent none.
   sizes: Map<WebSocket, PtySize>;
+  // Set while the PTY keeps the size of a viewer that left (scheduleRestoreSize).
+  restoreSizeTimer: ReturnType<typeof setTimeout> | null;
   buffer: CircularBuffer<string>;
   // How many chunks were written into the PTY as input: what a viewer typed
   // through its socket and what core wrote with writeToSession, without the
@@ -654,6 +663,7 @@ function clearViewerTimers(viewer: Viewer): void {
 function clearTimers(internal: InternalSession): void {
   for (const viewer of internal.viewers.values()) clearViewerTimers(viewer);
   cancelQuiescenceCheck(internal);
+  cancelRestoreSize(internal);
 }
 
 // Closes every socket attached to the session.
@@ -844,6 +854,7 @@ function registerSession(
     pty: ptyProcess,
     viewers: new Map(),
     sizes: new Map(),
+    restoreSizeTimer: null,
     buffer: new CircularBuffer(MAX_BUFFER_CHUNKS),
     inputCount: 0,
     exitCode: null,
@@ -1501,6 +1512,7 @@ export function loadPersistedSessions(): void {
         pty: null,
         viewers: new Map(),
         sizes: new Map(),
+        restoreSizeTimer: null,
         buffer: CircularBuffer.from(persisted.buffer, MAX_BUFFER_CHUNKS),
         // The input count is never written to disk, so it is not known here.
         inputCount: null,
@@ -1532,17 +1544,21 @@ export function loadPersistedSessions(): void {
 
 /**
  * Resize the PTY of a session and tell the size to its viewers, except to
- * `informed`, which has it already. Throws when the PTY refuses the size, and
- * then tells nobody.
+ * `informed`, which has it already. `restored` marks a size that no viewer sent
+ * just now. Throws when the PTY refuses the size, and then tells nobody.
  */
-function applySize(internal: InternalSession, size: PtySize, informed?: WebSocket): void {
+function applySize(
+  internal: InternalSession,
+  { cols, rows }: PtySize,
+  { informed, restored }: { informed?: WebSocket; restored?: true } = {},
+): void {
   if (!internal.pty) return;
   // A program is told of a size only when it differs, so the same one again
   // causes no redraw.
-  const changed = internal.pty.cols !== size.cols || internal.pty.rows !== size.rows;
-  internal.pty.resize(size.cols, size.rows);
+  const changed = internal.pty.cols !== cols || internal.pty.rows !== rows;
+  internal.pty.resize(cols, rows);
   if (changed) internal.redrawAskedAt = Date.now();
-  const frame = JSON.stringify({ type: "resize-applied", cols: size.cols, rows: size.rows });
+  const frame = JSON.stringify({ type: "resize-applied", cols, rows, restored });
   for (const [socket, viewer] of internal.viewers) {
     if (socket === informed || socket.readyState !== socket.OPEN) continue;
     socket.send(frame);
@@ -1550,17 +1566,51 @@ function applySize(internal: InternalSession, size: PtySize, informed?: WebSocke
   }
 }
 
+function cancelRestoreSize(internal: InternalSession): void {
+  if (internal.restoreSizeTimer) clearTimeout(internal.restoreSizeTimer);
+  internal.restoreSizeTimer = null;
+}
+
 /**
- * Give the PTY the size that a remaining viewer sent last, after the viewer that
- * it had its size from has left. Without it, the output stays drawn for a viewer
- * that is gone.
+ * Restore the size a moment after a viewer left. Its page can reload or connect
+ * again, and the program would else redraw for another viewer and back. A size
+ * that a viewer sends in that time ends the wait. A viewer that only attaches
+ * does not, because one in the background sends no size. Each viewer that leaves
+ * starts the wait again, because it can be the one in use.
+ */
+function scheduleRestoreSize(internal: InternalSession): void {
+  cancelRestoreSize(internal);
+  if (internal.sizes.size === 0) return;
+  internal.restoreSizeTimer = setTimeout(() => {
+    internal.restoreSizeTimer = null;
+    restoreSize(internal);
+  }, RESTORE_SIZE_DELAY_MS);
+}
+
+/**
+ * Give the PTY the size of a remaining viewer after one has left. Without it, the
+ * output stays drawn for a viewer that is gone.
+ *
+ * Only the viewers that the user can see count, or all of them when he can see
+ * none. The PTY keeps its size when one of them has it. Otherwise it gets the size
+ * that one of them sent last.
  */
 function restoreSize(internal: InternalSession): void {
-  const size = [...internal.sizes.values()].at(-1);
-  if (!size || !internal.pty || internal.exitCode !== null) return;
-  if (internal.pty.cols === size.cols && internal.pty.rows === size.rows) return;
+  const { pty, sizes, viewers } = internal;
+  if (!pty || internal.exitCode !== null) return;
+  const all = [...sizes].reverse();
+  const visible = all.filter(([ws]) => !viewers.get(ws)?.hidden);
+  const candidates = visible.length > 0 ? visible : all;
+  const holder = candidates.find(([, { cols, rows }]) => pty.cols === cols && pty.rows === rows);
+  const next = holder ?? candidates.at(0);
+  if (!next) return;
+  const [ws, size] = next;
+  // Deleted first, so that the size goes to the end.
+  sizes.delete(ws);
+  sizes.set(ws, size);
+  if (holder) return;
   try {
-    applySize(internal, size);
+    applySize(internal, size, { restored: true });
   } catch {
     // The process can be gone before its exit event, and the PTY then refuses.
   }
@@ -1578,7 +1628,7 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
   // session's pending quiescence check goes on: it belongs to the session, and a
   // viewer that comes or goes does not cancel it. Only output that follows, such
   // as a repaint after a resize, starts it again.
-  const viewer: Viewer = { pingTimer: null, pongDeadline: null, resizesSent: 0 };
+  const viewer: Viewer = { pingTimer: null, pongDeadline: null, resizesSent: 0, hidden: false };
 
   // Send buffered output replay
   ws.send(
@@ -1704,10 +1754,19 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
           const size = { cols: msg.cols, rows: msg.rows };
           const seen = typeof msg.resizesSeen === "number" ? msg.resizesSeen : 0;
           const crossed = seen !== viewer.resizesSent;
-          applySize(internal, size, crossed ? undefined : ws);
+          applySize(internal, size, crossed ? {} : { informed: ws });
+          cancelRestoreSize(internal);
           // Deleted first, so that the size goes to the end.
           internal.sizes.delete(ws);
           internal.sizes.set(ws, size);
+        }
+      } else if (msg.type === "view" && typeof msg.hidden === "boolean") {
+        // What the viewer says of itself, which resizes nothing. It gives a size
+        // when it took that of the PTY and the size fits its container: the size is
+        // then its own, and the one that it sent before is out of date.
+        viewer.hidden = msg.hidden;
+        if (typeof msg.cols === "number" && typeof msg.rows === "number") {
+          internal.sizes.set(ws, { cols: msg.cols, rows: msg.rows });
         }
       } else if (msg.type === "pong") {
         if (viewer.pongDeadline) {
@@ -1721,7 +1780,7 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
   });
 
   // A viewer leaving ends neither the session nor another viewer. When the PTY
-  // had its size, the PTY goes back to the size of a remaining viewer. The
+  // had its size, the PTY gets that of a remaining viewer a moment later. The
   // pending quiescence check goes on, also when the last viewer leaves: a
   // session that nobody looks at is the one whose wait must be raised
   // (MBI-FR-022).
@@ -1731,7 +1790,7 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
     clearViewerTimers(viewer);
     internal.viewers.delete(ws);
     internal.sizes.delete(ws);
-    restoreSize(internal);
+    scheduleRestoreSize(internal);
     // Logged also when the session was destroyed, which empties `viewers`
     // before its sockets close: each attach line has its detach line.
     logViewerChange("terminal.socket-detached", internal);
