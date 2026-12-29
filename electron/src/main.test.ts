@@ -221,6 +221,7 @@ describe("handleSetBadgeCount", () => {
       configurable: true,
       value: originalPlatform,
     });
+    handleSetBadgeCount(0);
     mockDock.setBadge.mockClear();
     setWin(null);
   });
