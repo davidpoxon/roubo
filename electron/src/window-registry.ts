@@ -8,6 +8,11 @@ export const MAIN_WINDOW_KEY = "main";
 /** The argument that gives a page the key of its window. `preload.cts` reads it. */
 export const WINDOW_KEY_ARGUMENT = "--roubo-window-key=";
 
+/** Write one line of JSON for a window that opened or closed, as the server does for a socket. */
+function logWindow(event: "window-open" | "window-close", key: WindowKey, open: number): void {
+  console.info(JSON.stringify({ event, key, open, at: new Date().toISOString() }));
+}
+
 /**
  * The open windows of the app, each under one key. A window stays until `remove`, which
  * the `closed` event of the window calls.
@@ -25,6 +30,7 @@ export class WindowRegistry {
   add(key: WindowKey, win: BrowserWindow): void {
     if (this.#windows.get(key) === win) return;
     this.#windows.set(key, win);
+    logWindow("window-open", key, this.#windows.size);
     this.#onChange(win);
   }
 
@@ -36,6 +42,7 @@ export class WindowRegistry {
     const held = this.#windows.get(key);
     if (!held || (win && held !== win)) return;
     this.#windows.delete(key);
+    logWindow("window-close", key, this.#windows.size);
     this.#onChange(held);
   }
 
@@ -69,7 +76,8 @@ export class WindowRegistry {
   reveal(key: WindowKey): boolean {
     const win = this.get(key);
     if (!win) return false;
-    win.restore();
+    // On Linux, `restore` could also end the maximized state of a window.
+    if (win.isMinimized()) win.restore();
     win.focus();
     return true;
   }

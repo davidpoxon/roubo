@@ -28,6 +28,7 @@ function fakeElectron({ lock = true, packaged = false } = {}) {
     restore = vi.fn();
     focus = vi.fn();
     isFocused = () => false;
+    isMinimized = () => true;
     setTitleBarOverlay = vi.fn();
     loadURL = vi.fn((_url: string) => {
       const error = answers.shift();
@@ -161,6 +162,7 @@ beforeEach(() => {
   resolveBootstrap.mockResolvedValue({ url: URL_OF_SERVER, serverHandle: { shutdown } });
   shutdown.mockResolvedValue(undefined);
   allowConsole("log", /^\[roubo\] (loading http|shutting down server)/);
+  allowConsole("info", /^\{"event":"window-(open|close)"/);
 });
 
 afterEach(() => {
