@@ -182,6 +182,7 @@ describe("useNotificationStream", () => {
     expect(showNotification).toHaveBeenCalledOnce();
     expect(showNotification).toHaveBeenCalledWith(
       expect.objectContaining({
+        id: "n1",
         routeTo: "roubo://project/p1/bench/1",
       }),
     );

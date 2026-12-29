@@ -1,4 +1,9 @@
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { LAYOUT_FILENAME, LAYOUT_WRITE_DELAY_MS } from "./layout-file-store.js";
 
 let mockNotificationClickHandler: (() => void) | null = null;
 const mockNotificationShow = vi.fn();
@@ -19,7 +24,10 @@ vi.mock("electron", () => ({
     setAsDefaultProtocolClient: vi.fn(),
     getVersion: vi.fn().mockReturnValue("0.0.0-test"),
     dock: { setBadge: vi.fn() },
+    getPath: vi.fn(),
+    setPath: vi.fn(),
   },
+  autoUpdater: { on: vi.fn() },
   BrowserWindow: vi.fn().mockImplementation(() => ({
     webContents: {
       setWindowOpenHandler: vi.fn(),
@@ -54,7 +62,11 @@ vi.mock("./bootstrap.js", () => ({ resolveBootstrap: vi.fn() }));
 vi.mock("./menu.js", () => ({ installApplicationMenu: vi.fn() }));
 vi.mock("./shutdown.js", () => ({ shutdownWithTimeout: vi.fn() }));
 
-import { app, clipboard, shell, Notification } from "electron";
+import * as electron from "electron";
+import { app, autoUpdater, BrowserWindow, clipboard, ipcMain, shell, Notification } from "electron";
+import { allowConsole } from "../../shared/test/console.js";
+import { resolveBootstrap } from "./bootstrap.js";
+import { installApplicationMenu } from "./menu.js";
 import {
   windowOpenHandler,
   handleDeepLink,
@@ -64,6 +76,7 @@ import {
   handleSetBadgeCount,
   handleShowNotification,
   handleClipboardWriteText,
+  trackWindow,
   CLIPBOARD_WRITE_LIMIT,
   PRELOAD_FILENAME,
 } from "./main.js";
@@ -426,5 +439,432 @@ describe("handleShowNotification", () => {
     handleShowNotification({ title: "only title" });
     handleShowNotification({ body: "only body" });
     expect(MockNotification).not.toHaveBeenCalled();
+  });
+});
+
+describe("the windows of the app", () => {
+  const SERVER = "http://127.0.0.1:4711";
+  const SESSION = "0b0f6a3e-7a55-4c1e-9d43-1f6f1b1f0a01";
+  const LINK = "roubo://project/shop/bench/7";
+  const FACET_KEY = `facet:shop:7:${SESSION}` as const;
+  const argv = process.argv;
+  let windows: ReturnType<typeof openedWindow>[] = [];
+  let folder: string;
+
+  function openedWindow(options: Electron.BrowserWindowConstructorOptions) {
+    // What the main process sends to the page, once the page listens.
+    const inbox = new EventEmitter();
+    const win = Object.assign(new EventEmitter(), {
+      args: options.webPreferences?.additionalArguments ?? [],
+      inbox,
+      webContents: Object.assign(new EventEmitter(), {
+        isDestroyed: () => false,
+        send: (channel: string, value: unknown) => inbox.emit(channel, {}, value),
+        setWindowOpenHandler: vi.fn(),
+      }),
+      getNormalBounds: () => ({ x: 0, y: 0, width: 1280, height: 820 }),
+      isFocused: (): boolean => false,
+      loadURL: vi.fn((_url: string) => Promise.resolve()),
+      restore: vi.fn(),
+      focus: vi.fn(),
+      close: () => void win.emit("closed"),
+    });
+    return win;
+  }
+
+  /** What the main process does on `event`, of the last time that it started. */
+  const handler = (register: unknown, event: string) =>
+    vi
+      .mocked(register as (...args: unknown[]) => void)
+      .mock.calls.filter((call) => call[0] === event)
+      .at(-1)?.[1] as (...args: unknown[]) => unknown;
+
+  /** The app is open on its main window. */
+  async function startApp(url = SERVER) {
+    vi.resetModules();
+    vi.mocked(app.whenReady).mockResolvedValueOnce(undefined);
+    vi.mocked(resolveBootstrap).mockResolvedValue({
+      url,
+      serverHandle: { port: 4711, shutdown: () => Promise.resolve() },
+    });
+    vi.mocked(BrowserWindow).mockImplementation(function (options) {
+      const win = openedWindow(options ?? {});
+      windows.push(win);
+      return win as unknown as BrowserWindow;
+    });
+    await import("./main.js");
+    await vi.waitFor(() => expect(windows).toHaveLength(1));
+    return windows[0];
+  }
+
+  /** What the preload script gives the page of a window. */
+  async function pageOf({ args, inbox, webContents }: ReturnType<typeof openedWindow>) {
+    const event = { sender: webContents };
+    const exposeInMainWorld = vi.fn((_name: string, _api: NonNullable<Window["roubo"]>) => {});
+    vi.resetModules();
+    vi.doMock("electron", () => ({
+      ...electron,
+      contextBridge: { exposeInMainWorld },
+      ipcRenderer: Object.assign(inbox, {
+        send: (channel: string, value: unknown) => handler(ipcMain.on, channel)(event, value),
+        invoke: async (channel: string, ...values: unknown[]) =>
+          handler(ipcMain.handle, channel)(event, ...values),
+      }),
+    }));
+    process.argv = ["roubo", ...args];
+    await import("./preload.cjs");
+    return exposeInMainWorld.mock.calls[0][1];
+  }
+
+  beforeEach(() => {
+    windows = [];
+    folder = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-windows-"));
+    vi.mocked(app.getPath).mockImplementation(() => folder);
+    vi.useFakeTimers();
+    allowConsole("log", "[roubo] loading http");
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    fs.rmSync(folder, { recursive: true, force: true });
+    process.argv = argv;
+  });
+
+  it("MBI-TC-008 opens no window for a bad id or for a route that is not the page of the bench", async () => {
+    const page = await pageOf(await startApp());
+    const refused: Array<[unknown, unknown, unknown?]> = [
+      ["shop", "7/../../../settings"],
+      ["shop", -1],
+      ["../shop", 7],
+      ["shop", 7, "/settings"],
+      ["shop", 7, "https://example.com/projects/shop/benches/7"],
+    ];
+    for (const [projectId, benchId, route] of refused) {
+      const call = page.openBenchWindow(projectId as string, benchId as number, route as string);
+      await expect(call).rejects.toThrow("Not a window that Roubo can open");
+    }
+    await expect(page.tearOffTerminal("shop", 7, "../s1")).rejects.toThrow();
+    expect(windows).toHaveLength(1);
+
+    await page.openBenchWindow("shop", 7, "/projects/shop/benches/7?tab=diff");
+    await page.tearOffTerminal("shop", 7, SESSION);
+    expect(windows.slice(1).map((win) => win.loadURL.mock.calls)).toEqual([
+      [[`${SERVER}/projects/shop/benches/7?tab=diff`]],
+      [[`${SERVER}/projects/shop/benches/7`]],
+    ]);
+  });
+
+  it("opens each window one time, and gives its page the key", async () => {
+    const page = await pageOf(await startApp());
+    const [opened, focused] = [
+      await page.openBenchWindow("shop", 7),
+      await page.openBenchWindow("shop", 7),
+    ];
+    expect(opened).toEqual({ status: "opened", open: 2, cap: 8 });
+    expect(focused).toEqual({ status: "focused", open: 2, cap: 8 });
+    expect(windows[1].focus).toHaveBeenCalledTimes(1);
+    await page.tearOffTerminal("shop", 7, SESSION);
+    const keys = [];
+    for (const win of windows) keys.push((await pageOf(win)).windowKey);
+    expect(keys).toEqual(["main", "bench:shop:7", FACET_KEY]);
+    expect(await page.listWindows()).toEqual({ keys });
+  });
+
+  it("tells the other windows when one opens or closes", async () => {
+    const page = await pageOf(await startApp());
+    const changed = vi.fn();
+    page.onWindowsChanged(changed);
+    await page.openBenchWindow("shop", 7);
+    await page.tearOffTerminal("shop", 7, SESSION);
+    const bench = await pageOf(windows[1]);
+    await page.closeWindow(FACET_KEY);
+    await bench.closeWindow();
+    expect(changed.mock.calls.map(([{ keys }]) => keys)).toEqual([
+      ["main", "bench:shop:7"],
+      ["main", "bench:shop:7", FACET_KEY],
+      ["main", "bench:shop:7"],
+      ["main"],
+    ]);
+  });
+
+  it("shows a session in its own window, else in the one of its bench, else in the main one", async () => {
+    const page = await pageOf(await startApp());
+    await page.openBenchWindow("shop", 7);
+    await page.tearOffTerminal("shop", 7, SESSION);
+    const shown: string[] = [];
+    for (const win of windows) {
+      const { onFocusSession, windowKey } = await pageOf(win);
+      onFocusSession(({ sessionId }) => shown.push(`${windowKey} ${sessionId}`));
+    }
+    for (const key of [FACET_KEY, "bench:shop:7"] as const) {
+      await page.focusSession("shop", 7, SESSION);
+      await page.closeWindow(key);
+    }
+    await page.focusSession("shop", 7, SESSION);
+    expect(shown).toEqual([FACET_KEY, "bench:shop:7", "main"].map((key) => `${key} ${SESSION}`));
+    await expect(page.focusSession("shop", 7, "s1")).rejects.toThrow("Not a session of a bench");
+  });
+
+  it("opens the main window again for a session, and gives it the session once it listens", async () => {
+    const page = await pageOf(await startApp());
+    page.onFocusSession(vi.fn());
+    await page.openBenchWindow("shop", 8);
+    const bench = await pageOf(windows[1]);
+    await page.closeWindow();
+    await bench.focusSession("shop", 7, SESSION);
+    expect(windows).toHaveLength(3);
+    const focus = vi.fn();
+    const reopened = await pageOf(windows[2]);
+    reopened.onFocusSession(focus)();
+    reopened.onFocusSession(focus);
+    expect(reopened.windowKey).toBe("main");
+    expect(focus.mock.calls).toEqual([[{ projectId: "shop", benchId: 7, sessionId: SESSION }]]);
+  });
+
+  it("keeps a session for the page that loads again", async () => {
+    const main = await startApp();
+    const page = await pageOf(main);
+    page.onFocusSession(vi.fn());
+    main.inbox.removeAllListeners();
+    main.webContents.emit("did-navigate");
+    await page.focusSession("shop", 7, SESSION);
+    const focus = vi.fn();
+    (await pageOf(main)).onFocusSession(focus);
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens a link in the main window, also when only the page of a bench listens", async () => {
+    const page = await pageOf(await startApp());
+    page.onDeepLink(vi.fn());
+    await page.openBenchWindow("shop", 8);
+    await page.closeWindow();
+    const [inBench, inMain] = [vi.fn(), vi.fn()];
+    (await pageOf(windows[1])).onDeepLink(inBench);
+    handler(app.on, "open-url")({ preventDefault: vi.fn() }, LINK);
+    expect(windows).toHaveLength(3);
+    (await pageOf(windows[2])).onDeepLink(inMain);
+    expect(inBench).not.toHaveBeenCalled();
+    expect(inMain.mock.calls).toEqual([[LINK]]);
+  });
+
+  it("opens the main window again on a click on a notification", async () => {
+    const page = await pageOf(await startApp());
+    await page.openBenchWindow("shop", 8);
+    await page.closeWindow();
+    const bench = await pageOf(windows[1]);
+    bench.showNotification({ title: "Ready", body: "The bench waits", routeTo: LINK });
+    mockNotificationClickHandler?.();
+    const opened = vi.fn();
+    (await pageOf(windows[2])).onDeepLink(opened);
+    expect(opened.mock.calls).toEqual([[LINK]]);
+  });
+
+  it("gives the menu a window that is open, and the main one when it opens again", async () => {
+    vi.mocked(installApplicationMenu).mockClear();
+    const page = await pageOf(await startApp());
+    await page.openBenchWindow("shop", 8);
+    const bench = await pageOf(windows[1]);
+    await page.closeWindow();
+    await bench.focusSession("shop", 7, SESSION);
+    expect(vi.mocked(installApplicationMenu).mock.calls).toEqual(windows.map((win) => [win]));
+  });
+
+  it("gives the menu the window that the user goes to while the main one is closed", async () => {
+    const page = await pageOf(await startApp());
+    await page.openBenchWindow("shop", 7);
+    await page.openBenchWindow("shop", 8);
+    await page.closeWindow();
+    windows[2].isFocused = () => true;
+    windows[2].emit("focus");
+    expect(vi.mocked(installApplicationMenu).mock.lastCall).toEqual([windows[2]]);
+  });
+
+  it("keeps a split tree, and tells each window but the one that sent it", async () => {
+    const page = await pageOf(await startApp());
+    await page.openBenchWindow("shop", 7);
+    const bench = await pageOf(windows[1]);
+    const [inMain, inBench] = [vi.fn(), vi.fn()];
+    page.onLayoutChanged(inMain);
+    bench.onLayoutChanged(inBench);
+    await bench.layout.setSplit("shop:7", { direction: "row" });
+    expect(inMain.mock.calls).toEqual([[{ benchKey: "shop:7" }]]);
+    expect(inBench).not.toHaveBeenCalled();
+    expect(await page.layout.get()).toEqual({ "shop:7": { direction: "row" } });
+    await expect(page.layout.setSplit("shop", {})).rejects.toThrow("Not the key of a bench");
+  });
+
+  it("leaves the layout as it is when an update closes the windows", async () => {
+    const page = await pageOf(await startApp());
+    await page.openBenchWindow("shop", 7);
+    for (const win of windows) win.webContents.emit("did-finish-load");
+    vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
+    const saved = fs.readFileSync(path.join(folder, LAYOUT_FILENAME), "utf-8");
+    handler(autoUpdater.on, "before-quit-for-update")();
+    windows[1].close();
+    vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
+    expect(saved).toContain("bench:shop:7");
+    expect(fs.readFileSync(path.join(folder, LAYOUT_FILENAME), "utf-8")).toBe(saved);
+  });
+
+  it("saves the layout again after a page with an unsaved form stopped the quit", async () => {
+    const main = await startApp();
+    const page = await pageOf(main);
+    handler(app.on, "before-quit")();
+    await page.layout.setSplit("shop:7", { direction: "row" });
+    vi.advanceTimersByTime(10 * LAYOUT_WRITE_DELAY_MS);
+    expect(fs.readdirSync(folder)).toEqual([]);
+    main.webContents.emit("will-prevent-unload");
+    vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
+    expect(fs.readdirSync(folder)).toEqual([LAYOUT_FILENAME]);
+  });
+
+  it("loads a development run from 127.0.0.1, where the window of a bench can open", async () => {
+    const main = await startApp("http://localhost:3334");
+    expect(main.loadURL.mock.calls).toEqual([["http://127.0.0.1:3334"]]);
+    const page = await pageOf(main);
+    expect(await page.openBenchWindow("shop", 7)).toMatchObject({ status: "opened" });
+  });
+});
+
+describe("handleShowNotification with an id", () => {
+  const originalPlatform = process.platform;
+  const setPlatform = (value: NodeJS.Platform) =>
+    Object.defineProperty(process, "platform", { configurable: true, value });
+
+  afterEach(() => {
+    setPlatform(originalPlatform);
+    setWin(null);
+  });
+
+  it("flashes the main window one time on Linux, however many windows send the id", () => {
+    setPlatform("linux");
+    vi.mocked(Notification).mockClear();
+    const win = { isFocused: () => false, flashFrame: vi.fn() };
+    setWin(win as unknown as import("electron").BrowserWindow);
+    handleShowNotification({ id: "linux-1", title: "Ready", body: "Body" });
+    handleShowNotification({ id: "linux-1", title: "Ready", body: "Body" });
+    expect(Notification).toHaveBeenCalledTimes(1);
+    expect(win.flashFrame.mock.calls).toEqual([[true]]);
+  });
+
+  it("flashes a window of a bench on Linux when the main window is closed, and stops it", () => {
+    setPlatform("linux");
+    const bench = Object.assign(new EventEmitter(), {
+      webContents: Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() }),
+      isFocused: () => false,
+      flashFrame: vi.fn(),
+    });
+    trackWindow("bench:shop:7", bench as unknown as import("electron").BrowserWindow);
+    handleShowNotification({ id: "linux-2", title: "Ready", body: "Body" });
+    const webContents = { isDestroyed: () => false, send: vi.fn() };
+    const main = { webContents, flashFrame: vi.fn() };
+    setWin(main as unknown as import("electron").BrowserWindow);
+    handleSetBadgeCount(0);
+    bench.emit("closed");
+    expect(bench.flashFrame.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("puts the mark on the dock icon one time on macOS", () => {
+    setPlatform("darwin");
+    const { setBadge } = (app as unknown as { dock: { setBadge: ReturnType<typeof vi.fn> } }).dock;
+    setBadge.mockClear();
+    handleShowNotification({ id: "mac-1", title: "Ready", body: "Body" });
+    handleShowNotification({ id: "mac-1", title: "Ready", body: "Body" });
+    expect(setBadge.mock.calls).toEqual([["•"]]);
+  });
+});
+
+describe("the layout and the folder of the app", () => {
+  let folder: string;
+
+  /** A fresh main process, whose `userData` folder is `folder`. */
+  async function loadMain() {
+    vi.resetModules();
+    vi.mocked(app.getPath).mockImplementation(() => folder);
+    vi.mocked(app.on).mockClear();
+    return import("./main.js");
+  }
+
+  function openWindow(x: number) {
+    const bounds = { x, y: 0, width: 800, height: 600 };
+    const webContents = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      send: vi.fn(),
+    });
+    const win = Object.assign(new EventEmitter(), { webContents, getNormalBounds: () => bounds });
+    return win as typeof win & import("electron").BrowserWindow;
+  }
+
+  const savedKeys = () => {
+    const layout = JSON.parse(fs.readFileSync(path.join(folder, LAYOUT_FILENAME), "utf-8"));
+    return (layout as { windows: Array<{ key: string }> }).windows.map(({ key }) => key);
+  };
+
+  beforeEach(() => {
+    folder = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-user-data-"));
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+
+  it("saves the bounds of a window that moves and of one that never does, and drops a window that the user closes", async () => {
+    const { trackWindow } = await loadMain();
+    const [main, other] = [openWindow(1), openWindow(2)];
+    trackWindow("main", main);
+    trackWindow("bench:shop:7", other);
+    main.emit("move");
+    other.webContents.emit("did-finish-load");
+    vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
+    expect(savedKeys()).toEqual(["main", "bench:shop:7"]);
+    other.emit("closed");
+    vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
+    expect(savedKeys()).toEqual(["main"]);
+  });
+
+  it("leaves the layout as it is when the app quits", async () => {
+    const { trackWindow } = await loadMain();
+    const windows = [openWindow(1), openWindow(2)];
+    trackWindow("main", windows[0]);
+    trackWindow("bench:shop:7", windows[1]);
+    for (const win of windows) win.emit("move");
+    vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
+    const beforeQuit = vi.mocked(app.on).mock.calls.find(([event]) => `${event}` === "before-quit");
+    (beforeQuit?.[1] as () => void)();
+    for (const win of windows) win.emit("closed");
+    vi.advanceTimersByTime(10 * LAYOUT_WRITE_DELAY_MS);
+    expect(savedKeys()).toEqual(["main", "bench:shop:7"]);
+  });
+
+  it("leaves the layout as it is when the last window closes, which ends the app", async () => {
+    const { trackWindow } = await loadMain();
+    const main = openWindow(1);
+    trackWindow("main", main);
+    main.emit("move");
+    vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
+    main.emit("closed");
+    vi.advanceTimersByTime(10 * LAYOUT_WRITE_DELAY_MS);
+    expect(savedKeys()).toEqual(["main"]);
+  });
+
+  it("gives a development run its own folder before it asks for the lock", async () => {
+    vi.stubEnv("ROUBO_DEV", "1");
+    vi.mocked(app.setPath).mockClear();
+    vi.mocked(app.requestSingleInstanceLock).mockClear();
+    await loadMain();
+    expect(vi.mocked(app.setPath).mock.calls).toEqual([["userData", `${folder}-dev`]]);
+    const [moved] = vi.mocked(app.setPath).mock.invocationCallOrder;
+    const [locked] = vi.mocked(app.requestSingleInstanceLock).mock.invocationCallOrder;
+    expect(moved).toBeLessThan(locked);
+  });
+
+  it("leaves the folder of an installed Roubo as it is", async () => {
+    vi.stubEnv("ROUBO_DEV", undefined);
+    vi.mocked(app.setPath).mockClear();
+    await loadMain();
+    expect(app.setPath).not.toHaveBeenCalled();
   });
 });

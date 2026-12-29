@@ -1,3 +1,25 @@
+/** Names one window of the desktop app, and what it shows. */
+type RouboWindowKey = "main" | `bench:${string}:${number}` | `facet:${string}:${number}:${string}`;
+
+/** The answer to a call that opens a window. */
+interface RouboWindowOpened {
+  /**
+   * `focused`: the window was open already. `warned`: it opened, and the app has many
+   * windows now. `refused`: it did not open, because the app has `cap` windows. Nothing
+   * applies the cap, so no call gives `warned` or `refused`.
+   */
+  status: "opened" | "focused" | "warned" | "refused";
+  /** How many windows are open after the call. */
+  open: number;
+  cap: number;
+}
+
+interface RouboSessionRef {
+  projectId: string;
+  benchId: number;
+  sessionId: string;
+}
+
 interface Window {
   roubo?: {
     onDeepLink: (callback: (url: string) => void) => () => void;
@@ -7,6 +29,39 @@ interface Window {
     setTitleBarOverlayTheme: (theme: "light" | "dark") => void;
     setBadgeCount: (count: number) => void;
     writeClipboard: (text: string) => Promise<boolean>;
-    showNotification: (req: { title: string; body: string; routeTo?: string }) => void;
+    /** With an id, the desktop app shows the notification one time for all windows. */
+    showNotification: (req: { id?: string; title: string; body: string; routeTo?: string }) => void;
+    /** The key of the window that shows this page. */
+    windowKey: RouboWindowKey;
+    /**
+     * `route` is the page of this bench, with a query or a hash, and is that page when it
+     * is left out. A window that is open already keeps its page, whatever the route. The
+     * promise rejects for an id or a route that is not allowed.
+     */
+    openBenchWindow: (
+      projectId: string,
+      benchId: number,
+      route?: string,
+    ) => Promise<RouboWindowOpened>;
+    tearOffTerminal: (
+      projectId: string,
+      benchId: number,
+      sessionId: string,
+    ) => Promise<RouboWindowOpened>;
+    /** Close the window of `key`, or the window of this page. */
+    closeWindow: (key?: RouboWindowKey) => Promise<void>;
+    /** Bring the window that has the session to the front, and tell its page. */
+    focusSession: (projectId: string, benchId: number, sessionId: string) => Promise<void>;
+    onFocusSession: (callback: (session: RouboSessionRef) => void) => () => void;
+    listWindows: () => Promise<{ keys: RouboWindowKey[] }>;
+    onWindowsChanged: (callback: (windows: { keys: RouboWindowKey[] }) => void) => () => void;
+    layout: {
+      /** The split tree of each bench, by `<projectId>:<benchId>`. */
+      get: () => Promise<Record<string, unknown>>;
+      /** Keep the split tree of a bench. `null` removes it. */
+      setSplit: (benchKey: string, tree: unknown) => Promise<void>;
+    };
+    /** Another window changed the split tree of a bench. */
+    onLayoutChanged: (callback: (change: { benchKey: string }) => void) => () => void;
   };
 }
