@@ -66,19 +66,22 @@ describe("LayoutFileStore", () => {
     expect(written()).toEqual(before);
   });
 
-  it("writes nothing on quit: not the change that waits, and not one that comes after", () => {
+  it("writes the change that waits at once on quit, and not one that comes after", () => {
     const store = makeStore();
     store.setBounds("main", BOUNDS);
     store.pause();
+    const layout = { version: 1, windows: [{ key: "main", bounds: BOUNDS }], splits: {} };
+    expect(written()).toEqual(layout);
     store.removeWindow("main");
+    store.pause();
     vi.advanceTimersByTime(10 * LAYOUT_WRITE_DELAY_MS);
-    expect(fs.readdirSync(folder)).toEqual([]);
+    expect(written()).toEqual(layout);
   });
 
-  it("writes the change that waits when a page stops the quit", () => {
+  it("writes a change that came during the quit when a page stops the quit", () => {
     const store = makeStore();
-    store.setBounds("main", BOUNDS);
     store.pause();
+    store.setBounds("main", BOUNDS);
     store.resume();
     vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
     expect(written()).toMatchObject({ windows: [{ key: "main", bounds: BOUNDS }] });

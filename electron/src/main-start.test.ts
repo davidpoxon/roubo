@@ -1,5 +1,7 @@
 import { EventEmitter } from "node:events";
 import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
@@ -63,6 +65,8 @@ function fakeElectron({ lock = true, packaged = false } = {}) {
     requestSingleInstanceLock: () => lock,
     setAsDefaultProtocolClient: vi.fn(),
     getVersion: () => "1.2.3",
+    // No window here has bounds to save, so nothing makes this folder.
+    getPath: () => path.join(os.tmpdir(), "roubo-main-start"),
     dock: { setBadge: vi.fn() },
   });
   // Each check downloads the release that the feed has, when it has one.
