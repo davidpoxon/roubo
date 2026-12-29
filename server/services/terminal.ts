@@ -193,8 +193,8 @@ interface InternalSession {
   // report or a scroll of the mouse. It can answer each one with a redraw, and that
   // output does not end a wait (isRedraw).
   redrawAskedAt: number | null;
-  // Whether several viewers were attached at that time. Only the viewer that sent
-  // the look knows of it, so the frames of the redraw then say what they are.
+  // Whether several viewers were attached at that time. One of them can be gone
+  // when the redraw comes (isRedrawToMark).
   redrawShared: boolean;
   // Notification wiring resolved once at launch from the agent's declared
   // capabilities (AP-FR-013). Core reads these instead of sniffing the command
@@ -381,10 +381,12 @@ function noteRedrawAsked(internal: InternalSession): void {
 
 // Whether a viewer must be told that output which arrives now is a redraw, so that
 // it keeps its "Waiting for your input" strip as the server keeps the notification.
-// It is not told once the user has answered, because the wait is then over. A
-// session with one viewer gets no such mark: that viewer knows what it sent.
+// Only the viewer that sent a look knows of it. It is not told once the user has
+// answered, because the wait is then over. A session that had one viewer all the
+// time gets no such mark.
 function isRedrawToMark(internal: InternalSession): boolean {
-  return internal.redrawShared && internal.lastNotifiedAt !== null && isRedraw(internal);
+  const shared = internal.redrawShared || internal.viewers.size > 1;
+  return shared && internal.lastNotifiedAt !== null && isRedraw(internal);
 }
 
 // Best-effort dismissal of session-scoped waiting notifications. Called from

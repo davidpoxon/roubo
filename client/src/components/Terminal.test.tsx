@@ -1045,6 +1045,8 @@ describe("Terminal: waiting affordance (#1119)", () => {
     vi.useRealTimers();
   });
 
+  const openSocket = () => ({ readyState: WebSocket.OPEN, send: vi.fn() }) as unknown as WebSocket;
+
   /** Capture the connection callbacks so live frames can be driven by hand. */
   function captureConnection(ws: WebSocket | null = null) {
     const captured: {
@@ -1135,20 +1137,27 @@ describe("Terminal: waiting affordance (#1119)", () => {
     expect(mockTerminalInstance.focus).toHaveBeenCalledOnce();
   });
 
-  it("clears the strip when the user types", () => {
-    let capturedDataCallback: (data: string) => void = () => {};
-    mockTerminalInstance.onData.mockImplementation(((cb: (data: string) => void) => {
-      capturedDataCallback = cb;
-      return { dispose: vi.fn() };
-    }) as never);
+  it("clears the strip when the user types, but not while no connection takes the key", () => {
+    const wsRef: { current: WebSocket | null } = { current: null };
+    mockUseTerminalConnection.mockReturnValue({
+      wsRef,
+      state: "connected",
+      attempt: 0,
+      retry: vi.fn(),
+    });
     render(<Terminal sessionId="sess-1" active waitingNotificationId="n1" />);
+    const [type] = mockTerminalInstance.onData.mock.calls[0] as unknown as [(data: string) => void];
+
+    act(() => type("y"));
     expect(screen.getByText("Waiting for your input")).toBeInTheDocument();
 
-    act(() => capturedDataCallback("y"));
+    wsRef.current = openSocket();
+    act(() => type("y"));
     expect(screen.queryByText("Waiting for your input")).not.toBeInTheDocument();
   });
 
   it("keeps the strip when a click gives the terminal its focus, and clears it on the next click", () => {
+    captureConnection(openSocket());
     render(<Terminal sessionId="sess-1" active waitingNotificationId="n1" />);
     const [report] = mockTerminalInstance.onData.mock.calls[0] as unknown as [
       (data: string) => void,
@@ -1175,7 +1184,7 @@ describe("Terminal: waiting affordance (#1119)", () => {
     ["got the size of another view", ({ sized }) => sized()],
   ])("keeps the strip on the redraw after the terminal %s, until output goes on", (_, look) => {
     vi.useFakeTimers();
-    const captured = captureConnection();
+    const captured = captureConnection(openSocket());
     render(<Terminal sessionId="sess-1" active waitingNotificationId="n1" />);
     const [report] = mockTerminalInstance.onData.mock.calls[0] as unknown as [
       (data: string) => void,
@@ -1205,8 +1214,7 @@ describe("Terminal: waiting affordance (#1119)", () => {
 
   it("keeps the strip on the redraw after the terminal sent its size", () => {
     const restore = stubDimensions();
-    const ws = { readyState: WebSocket.OPEN, send: vi.fn() } as unknown as WebSocket;
-    const captured = captureConnection(ws);
+    const captured = captureConnection(openSocket());
     render(<Terminal sessionId="sess-1" active waitingNotificationId="n1" />);
 
     act(() => captured.onMessage({ type: "output", data: "a screen" }));

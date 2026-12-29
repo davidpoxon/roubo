@@ -575,12 +575,12 @@ export default function Terminal({
       // of a look, such as that xterm gained focus or that the mouse moved over
       // it, is not. The server tells them apart in the same way.
       const kind = readData(data);
+      // Without a connection nothing reaches the server, so the wait goes on.
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
       if (kind === "input") endWait();
       else if (kind === "look") redrawAskedAtRef.current = Date.now();
-      const ws = wsRef.current;
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "input", data }));
-      }
+      ws.send(JSON.stringify({ type: "input", data }));
     });
 
     const resizeDisposable = term.onResize(({ cols, rows }) => {

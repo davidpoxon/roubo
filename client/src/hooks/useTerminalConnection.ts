@@ -32,9 +32,10 @@ export interface TerminalSocketMessage {
    */
   restored?: boolean;
   /**
-   * True on an `output` frame that redraws the screen after a new size or a look
-   * at a terminal, while the session still waits. Absent on each other one, and
-   * when the session had one viewer, which knows what it sent.
+   * True on an `output` frame that does not end the wait of the session, because
+   * it comes within a second of a new size or of a look at a terminal. Absent when
+   * the wait was over already, and when the session had only this viewer since then,
+   * which knows itself what it sent.
    */
   redraw?: boolean;
   launchFailure?: AgentLaunchFailure;
