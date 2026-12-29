@@ -1064,11 +1064,17 @@ describe("auto-clear agent-waiting notifications on input", () => {
   });
 
   it("calls dismissBySession for input that core writes", async () => {
-    spawnMock.mockReturnValue(createMockPty());
+    const pty = createMockPty();
+    spawnMock.mockReturnValue(pty);
     const { createSession, writeToSession } = await loadModule();
     const session = createSession("project1", 1, "/workspace", "My Project");
+    pty._emit("data", "prompt: ");
 
     writeToSession(session.id, "the jig");
+    vi.advanceTimersByTime(2000);
+
+    // The input answers the prompt, so its quiet raises nothing.
+    expect(mockCreateNotification).not.toHaveBeenCalled();
 
     expect(mockDismissBySession).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ projectId: "project1" }),

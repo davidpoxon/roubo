@@ -80,6 +80,7 @@ vi.mock("./agent-launch-pipeline.js", async (importOriginal) => {
   return { ...actual, prepareAgentLaunch: pipelineMocks.prepareAgentLaunch };
 });
 
+import { makeBench } from "../test/fixtures.js";
 import { createMockWs } from "../test/terminal.js";
 import { lastPty, spawnMock } from "../test/fake-pty.js";
 import {
@@ -91,6 +92,7 @@ import {
   handleWebSocket,
   isHookNotificationEligible,
   isNotifierNotificationEligible,
+  noteWaitingNotification,
   resolveNotifierSession,
 } from "./terminal.js";
 import { getNotifierDir, getNotifierPath } from "./agent-notifier.js";
@@ -1295,6 +1297,31 @@ describe("per-agent quiescence debounce (AP-TC-065)", () => {
     vi.advanceTimersByTime(1);
     expect(notificationService.createNotification).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ["hook", HTTP_HOOK_NOTIFICATION],
+    ["notifier", spawnedNotifier()],
+  ])(
+    "raises no second alert for a wait that the %s reported, until new output",
+    async (_way, notification) => {
+      prepare({ capabilities: { notification } });
+      const session = await launch();
+      const bench = makeBench({ id: 2, projectId: "roubo" });
+      vi.useFakeTimers();
+      lastPty()._emit("data", "a question");
+      expect(noteWaitingNotification(bench, session.id, "permission_prompt")).toBe(true);
+
+      // The user dismisses the alert, and opens the terminal later.
+      vi.advanceTimersByTime(8000);
+      handleWebSocket(session.id, createMockWs() as never);
+      vi.advanceTimersByTime(8000);
+      expect(notificationService.createNotification).not.toHaveBeenCalled();
+
+      lastPty()._emit("data", "a repaint");
+      vi.advanceTimersByTime(8000);
+      expect(notificationService.createNotification).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("falls back to 8000ms for a hook-driven agent that declares no fallback", async () => {
     prepare({

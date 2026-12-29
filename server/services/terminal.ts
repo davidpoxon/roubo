@@ -163,8 +163,8 @@ interface InternalSession {
   quiescenceTimer: ReturnType<typeof setTimeout> | null;
   // Timestamps used to gate quiescence-driven notifications: we only re-notify
   // for an idle window when fresh PTY output has arrived since the last
-  // notification we created. Cleared on dismissal so the next idle window can
-  // notify again.
+  // notification, from quiescence or from a hook. Cleared when output or input
+  // drops a notification, so the next idle window can notify again.
   lastOutputAt: number | null;
   lastNotifiedAt: number | null;
   // Notification wiring resolved once at launch from the agent's declared
@@ -377,6 +377,8 @@ function dismissWaitingNotificationsForSession(
 // Best-effort dismissal of the notifications of a session that got input, from a
 // viewer or from core: the wait that they report is answered.
 function dismissNotificationsOnInput(internal: InternalSession): void {
+  // Cancel the quiescence timer so active typing doesn't trigger a notification.
+  cancelQuiescenceCheck(internal);
   // Reset the notify-gate so the next idle window can fire a fresh notification
   // instead of being suppressed by the reconnect/quiescence guards.
   internal.lastNotifiedAt = null;
@@ -544,12 +546,16 @@ function setAttention(
  */
 export function noteWaitingNotification(bench: Bench, sessionId: string, type: unknown): boolean {
   const kind = attentionOfNotificationType(type);
+  const raises = !(kind === "idle" && isLiveDeliveryHost(bench, sessionId));
   const internal = sessions.get(sessionId);
   if (internal !== undefined) {
     if (kind !== null) internal.sendsNotificationType = true;
     setAttention(internal, kind, bench);
+    // This alert covers the output so far, so the quiescence fallback raises no
+    // second one for the same wait once the user has dismissed it.
+    if (raises) internal.lastNotifiedAt = internal.lastOutputAt ?? 0;
   }
-  return !(kind === "idle" && isLiveDeliveryHost(bench, sessionId));
+  return raises;
 }
 
 // Whether the quiescence fallback of a session raises no alert: the session
@@ -1599,8 +1605,6 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
       const msg = JSON.parse(rawData.toString());
       if (msg.type === "input" && typeof msg.data === "string") {
         writeInput(internal, msg.data);
-        // Cancel the quiescence timer so active typing doesn't trigger a notification
-        cancelQuiescenceCheck(internal);
         // The operator answered in the terminal, so the session no longer asks
         // (DCB-TC-101), and no longer sits idle.
         if (internal.exitCode === null) setAttention(internal, null);
