@@ -17,6 +17,7 @@ import { useAgentPresets } from "../hooks/useAgentTools";
 import { useProjectAgents } from "../hooks/useProjectAgents";
 import { useProjectDefaultJig } from "../hooks/useProjectDefaultJig";
 import Terminal from "./Terminal";
+import SplitLayout from "./SplitLayout";
 import NotificationIndicator from "./NotificationIndicator";
 import AgentLaunchMenu from "./AgentLaunchMenu";
 import AgentLaunchFailurePanel from "./AgentLaunchFailurePanel";
@@ -38,6 +39,16 @@ import type {
   TerminalSession,
 } from "@roubo/shared";
 import { ApiError } from "../lib/api";
+import {
+  hasPane,
+  keepPanes,
+  paneSessions,
+  replacePane,
+  splitPane,
+  type SplitNode,
+  type SplitSide,
+  type SplitTree,
+} from "../lib/split-layout";
 import { useBenchViewState } from "../hooks/useBenchViewState";
 import { useToast } from "../hooks/useToast";
 
@@ -99,6 +110,24 @@ function JigMenu({ jigs, onSelect }: { jigs: JigMeta[]; onSelect: (id: string) =
   );
 }
 
+/** Where a new session goes: beside the pane of a session, or with no `side` in its place. */
+interface SessionPlace {
+  sessionId: string;
+  side?: SplitSide;
+}
+
+/** The split with a new session in its place. A session that is not in it starts a new split. */
+function placeSession(
+  tree: SplitTree | null,
+  { sessionId, side }: SessionPlace,
+  newSessionId: string,
+): SplitTree | null {
+  if (!side) return tree && { ...tree, root: replacePane(tree.root, sessionId, newSessionId) };
+  const root: SplitNode =
+    tree && hasPane(tree.root, sessionId) ? tree.root : { type: "pane", sessionId };
+  return { version: 1, root: splitPane(root, sessionId, side, newSessionId) };
+}
+
 export default function TerminalTabs({
   projectId,
   benchId,
@@ -151,6 +180,11 @@ export default function TerminalTabs({
   const [overridesOpen, setOverridesOpen] = useState(false);
   const [overridesKey, setOverridesKey] = useState(0);
   const currentSessions = useMemo(() => sessions ?? [], [sessions]);
+  // A new session is not in the list until the list is read again. After that, a session
+  // that is not in the list is gone.
+  if (justCreated !== null && currentSessions.some((s) => s.id === justCreated)) {
+    setJustCreated(null);
+  }
 
   // Derive activeTab: prefer user selection if valid, fall back to first session
   const activeTab = useMemo(() => {
@@ -162,6 +196,43 @@ export default function TerminalTabs({
     }
     return currentSessions.length > 0 ? currentSessions[0].id : null;
   }, [userSelectedTab, justCreated, currentSessions]);
+
+  // The split of this bench, or null with no split. A session that is gone keeps its
+  // place in it, where Retry puts the new session, until the user moves a separator.
+  const [splitTree, setSplitTree] = useState<SplitTree | null>(null);
+  const splitRoot = useMemo(() => {
+    const root =
+      splitTree &&
+      keepPanes(
+        splitTree.root,
+        (id) => id === justCreated || currentSessions.some((s) => s.id === id),
+      );
+    return root?.type === "split" ? root : null;
+  }, [splitTree, justCreated, currentSessions]);
+  // A session that is in no pane of the split shows alone, and the split comes back with a
+  // session that is in it.
+  const shownRoot = useMemo<SplitNode | null>(() => {
+    if (activeTab === null) return null;
+    if (splitRoot && hasPane(splitRoot, activeTab)) return splitRoot;
+    return { type: "pane", sessionId: activeTab };
+  }, [splitRoot, activeTab]);
+
+  // The session whose terminal gets the focus as soon as it is on the page.
+  const focusNextRef = useRef<string | null>(null);
+  const sessionElements = useRef(new Map<string, HTMLElement>());
+  useEffect(() => {
+    if (focusNextRef.current === null) return;
+    // The user chose another session before this one was ready.
+    if (focusNextRef.current !== activeTab) {
+      focusNextRef.current = null;
+      return;
+    }
+    // xterm reads the keys from a text area.
+    const input = sessionElements.current.get(activeTab)?.querySelector("textarea");
+    if (!input) return;
+    focusNextRef.current = null;
+    input.focus();
+  });
 
   // Persist the active terminal session so it can be restored after navigation/reload.
   // Guard on sessions !== undefined to avoid clearing a valid persisted ID while the
@@ -238,7 +309,7 @@ export default function TerminalTabs({
   // launch paths are genuinely different calls: a bare command goes through
   // `handleCreate`, an agent through `launchAgent`.
   const lastLaunchRef = useRef<
-    | { kind: "command"; command?: string; jigId?: string }
+    | { kind: "command"; command?: string; jigId?: string; place?: SessionPlace }
     | {
         kind: "agent";
         agentPluginId: string;
@@ -246,21 +317,27 @@ export default function TerminalTabs({
         jigId?: string;
         presetOverrides?: Record<string, unknown>;
         perLaunchOverrides?: Record<string, unknown>;
+        place?: SessionPlace;
       }
     | null
   >(null);
 
+  const showNewSession = useCallback((sessionId: string, place?: SessionPlace) => {
+    setBlockedLaunch(null);
+    setJustCreated(sessionId);
+    setUserSelectedTab(sessionId);
+    if (!place) return;
+    setSplitTree((tree) => placeSession(tree, place, sessionId));
+    if (place.side) focusNextRef.current = sessionId;
+  }, []);
+
   const handleCreate = useCallback(
-    (command?: string, jigId?: string) => {
-      lastLaunchRef.current = { kind: "command", command, jigId };
+    (command?: string, jigId?: string, place?: SessionPlace) => {
+      lastLaunchRef.current = { kind: "command", command, jigId, place };
       createTerminal.mutate(
         { projectId, benchId, command, jigId },
         {
-          onSuccess: (response) => {
-            setBlockedLaunch(null);
-            setJustCreated(response.sessionId);
-            setUserSelectedTab(response.sessionId);
-          },
+          onSuccess: (response) => showNewSession(response.sessionId, place),
           onError: (err) => {
             const failure = readLaunchFailure(err);
             if (failure) {
@@ -273,7 +350,7 @@ export default function TerminalTabs({
         },
       );
     },
-    [projectId, benchId, createTerminal, addToast],
+    [projectId, benchId, createTerminal, addToast, showNewSession],
   );
 
   /**
@@ -303,12 +380,14 @@ export default function TerminalTabs({
       jigId,
       presetOverrides,
       perLaunchOverrides,
+      place,
     }: {
       agentPluginId: string;
       agentName: string;
       jigId?: string;
       presetOverrides?: Record<string, unknown>;
       perLaunchOverrides?: Record<string, unknown>;
+      place?: SessionPlace;
     }) => {
       lastLaunchRef.current = {
         kind: "agent",
@@ -317,6 +396,7 @@ export default function TerminalTabs({
         jigId,
         ...(presetOverrides !== undefined && { presetOverrides }),
         ...(perLaunchOverrides !== undefined && { perLaunchOverrides }),
+        place,
       };
       createTerminal.mutate(
         {
@@ -329,9 +409,7 @@ export default function TerminalTabs({
         },
         {
           onSuccess: (response) => {
-            setBlockedLaunch(null);
-            setJustCreated(response.sessionId);
-            setUserSelectedTab(response.sessionId);
+            showNewSession(response.sessionId, place);
             // AP-TC-017 S001-O03: the toast names the agent that actually
             // resolved, not the button that was pressed, so a default-bound
             // launch says which agent the default currently is.
@@ -368,7 +446,7 @@ export default function TerminalTabs({
         },
       );
     },
-    [projectId, benchId, createTerminal, addToast],
+    [projectId, benchId, createTerminal, addToast, showNewSession],
   );
 
   /**
@@ -500,16 +578,37 @@ export default function TerminalTabs({
     [launchAgent, resolveLaunchJigId],
   );
 
+  /** The session of the pane after the one of this session, or before it at the end. */
+  const paneBeside = useCallback(
+    (sessionId: string): string | undefined => {
+      const panes = shownRoot ? paneSessions(shownRoot) : [];
+      const at = panes.indexOf(sessionId);
+      return panes[at + 1] ?? panes[at - 1];
+    },
+    [shownRoot],
+  );
+
   const handleDestroy = useCallback(
     (sessionId: string) => {
       destroyTerminal.mutate({ projectId, benchId, sessionId });
-      if (userSelectedTab === sessionId) {
-        const remaining = currentSessions.filter((s) => s.id !== sessionId);
-        setUserSelectedTab(remaining.length > 0 ? remaining[0].id : null);
+      if (activeTab === sessionId) {
+        const other = currentSessions.find((s) => s.id !== sessionId);
+        setUserSelectedTab(paneBeside(sessionId) ?? other?.id ?? null);
       }
     },
-    [projectId, benchId, destroyTerminal, userSelectedTab, currentSessions],
+    [projectId, benchId, destroyTerminal, activeTab, currentSessions, paneBeside],
   );
+
+  const handleChangeSplit = (root: SplitNode | null) => setSplitTree(root && { version: 1, root });
+
+  /** Close the pane of a session. The session goes on, and only its tab is left. */
+  const handleToTab = (sessionId: string) => {
+    const next = activeTab === sessionId ? (paneBeside(sessionId) ?? null) : activeTab;
+    handleChangeSplit(splitTree && keepPanes(splitTree.root, (id) => id !== sessionId));
+    setUserSelectedTab(next);
+    // The menu that had the focus goes with the pane.
+    focusNextRef.current = next;
+  };
 
   /** Re-run the launch that failed, down the same path it took the first time. */
   const handleRetryLastLaunch = useCallback(() => {
@@ -519,7 +618,7 @@ export default function TerminalTabs({
       launchAgent(last);
       return;
     }
-    handleCreate(last.command, last.jigId);
+    handleCreate(last.command, last.jigId, last.place);
   }, [handleCreate, launchAgent]);
 
   /**
@@ -536,10 +635,11 @@ export default function TerminalTabs({
         launchAgent({
           agentPluginId: session.agentPluginId,
           agentName: agent?.name ?? session.agentPluginId,
+          place: { sessionId: session.id },
         });
         return;
       }
-      handleCreate(session.command);
+      handleCreate(session.command, undefined, { sessionId: session.id });
     },
     [agents, handleDestroy, handleCreate, launchAgent],
   );
@@ -764,16 +864,36 @@ export default function TerminalTabs({
             </div>
           </div>
         ) : (
-          currentSessions.map((session) => (
-            <div key={session.id} className={`h-full ${activeTab === session.id ? "" : "hidden"}`}>
-              <Terminal
-                sessionId={session.id}
-                active={activeTab === session.id}
-                waitingNotificationId={waitingNotificationId(session.id)}
-                onRetry={() => handleRetrySession(session)}
-              />
-            </div>
-          ))
+          <SplitLayout
+            root={shownRoot}
+            sessions={currentSessions.map(({ id, label }) => ({ id, label: shortLabel(label) }))}
+            activeSessionId={activeTab}
+            onChange={handleChangeSplit}
+            onSplit={(sessionId, side) => handleCreate(undefined, undefined, { sessionId, side })}
+            onToTab={handleToTab}
+            renderSession={(sessionId) => {
+              const session = currentSessions.find(({ id }) => id === sessionId);
+              return (
+                session && (
+                  <div
+                    ref={(element) => {
+                      if (element) sessionElements.current.set(sessionId, element);
+                      else sessionElements.current.delete(sessionId);
+                    }}
+                    className="h-full w-full"
+                    onFocus={() => setUserSelectedTab(sessionId)}
+                  >
+                    <Terminal
+                      sessionId={sessionId}
+                      active={activeTab === sessionId}
+                      waitingNotificationId={waitingNotificationId(sessionId)}
+                      onRetry={() => handleRetrySession(session)}
+                    />
+                  </div>
+                )
+              );
+            }}
+          />
         )}
       </div>
     </div>

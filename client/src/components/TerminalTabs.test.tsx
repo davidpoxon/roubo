@@ -13,13 +13,26 @@ vi.mock("../hooks/useToast");
 vi.mock("../hooks/useAgentTools");
 vi.mock("../hooks/useProjectAgents");
 vi.mock("../hooks/useProjectDefaultJig");
-// Stands in for the real pane, surfacing only the `waitingNotificationId` prop
-// the pane strip is driven by (#1119).
+// Stands in for the real pane: the `waitingNotificationId` prop that drives the pane
+// strip (#1119), the text area that takes the keys, and the retry of a failed session.
 vi.mock("./Terminal", () => ({
-  default: ({ waitingNotificationId }: { waitingNotificationId?: string }) =>
-    waitingNotificationId !== undefined ? (
-      <div data-testid="pane-waiting" data-notification-id={waitingNotificationId} />
-    ) : null,
+  default: ({
+    sessionId,
+    waitingNotificationId,
+    onRetry,
+  }: {
+    sessionId: string;
+    waitingNotificationId?: string;
+    onRetry: () => void;
+  }) => (
+    <>
+      <textarea aria-label={`Input of ${sessionId}`} />
+      <button onClick={onRetry}>{`Retry ${sessionId}`}</button>
+      {waitingNotificationId !== undefined && (
+        <div data-testid="pane-waiting" data-notification-id={waitingNotificationId} />
+      )}
+    </>
+  ),
 }));
 
 import type {
@@ -1842,5 +1855,170 @@ describe("TerminalTabs: controls of the tab bar", () => {
     await userEvent.click(screen.getByRole("button", { name: "New terminal" }));
     expect(mockCreateMutate).toHaveBeenCalledOnce();
     expect(mockCreateMutate.mock.calls[0][0]).not.toHaveProperty("agentPluginId");
+  });
+});
+
+describe("TerminalTabs: split panes", () => {
+  let sessions: Array<{ id: string; label: string; status: string }>;
+  const destroy = vi.fn();
+  const session = (n: number) => ({
+    id: `session-${n}`,
+    label: `Terminal ${n} - Project #1`,
+    status: "live",
+  });
+
+  const tabs = () => (
+    <TerminalTabs projectId="proj" benchId={1} projectName="Project" hasAssignedIssue={false} />
+  );
+
+  /** The tabs over a list of sessions that a new terminal adds to, as the server does. */
+  function renderTabs(count = 1) {
+    localStorage.clear();
+    setupMocks({ autoInject: false });
+    sessions = Array.from({ length: count }, (_, i) => session(i + 1));
+    let last = count;
+    vi.mocked(useTerminalSessions).mockImplementation(
+      () => ({ data: sessions }) as unknown as ReturnType<typeof useTerminalSessions>,
+    );
+    mockCreateMutate.mockReset();
+    mockCreateMutate.mockImplementation(
+      (_vars, options: { onSuccess: (response: { sessionId: string }) => void }) => {
+        last += 1;
+        sessions = [...sessions, session(last)];
+        options.onSuccess({ sessionId: `session-${last}` });
+      },
+    );
+    destroy.mockReset();
+    destroy.mockImplementation(({ sessionId }: { sessionId: string }) => {
+      sessions = sessions.filter(({ id }) => id !== sessionId);
+    });
+    vi.mocked(useDestroyTerminal).mockReturnValue({
+      mutate: destroy,
+    } as unknown as ReturnType<typeof useDestroyTerminal>);
+    return renderWithProviders(tabs());
+  }
+
+  async function choose(n: number, action: string) {
+    await userEvent.click(screen.getByRole("button", { name: `Pane menu for Terminal ${n}` }));
+    await userEvent.click(screen.getByRole("menuitem", { name: action }));
+  }
+
+  /** The panes on the page, in the order of their menus. */
+  const panes = () =>
+    screen
+      .queryAllByRole("button", { name: /^Pane menu for / })
+      .map((button) => button.getAttribute("aria-label")?.replace("Pane menu for ", ""));
+  const pane = (n: number) => screen.getByRole("group", { name: `Terminal ${n}` });
+  const input = (n: number) => screen.getByLabelText(`Input of session-${n}`);
+
+  // Steps 1 and 2 of MBI-TC-021 only. The title does not name the case, because its reload
+  // needs a layout that is kept, and this one is not.
+  it("opens a new shell in a pane on the side of the split, which takes the focus", async () => {
+    renderTabs();
+    const first = input(1);
+    await choose(1, "Split right");
+
+    expect(mockCreateMutate.mock.calls[0][0]).toEqual({
+      projectId: "proj",
+      benchId: 1,
+      command: undefined,
+      jigId: undefined,
+    });
+    expect(panes()).toEqual(["Terminal 1", "Terminal 2"]);
+    expect(pane(2)).toHaveStyle({ left: "50%", width: "50%", height: "100%" });
+    expect(input(2)).toHaveFocus();
+
+    await choose(2, "Split down");
+    expect(pane(2)).toHaveStyle({ left: "50%", top: "0%", height: "50%" });
+    expect(pane(3)).toHaveStyle({ left: "50%", top: "50%", height: "50%" });
+    expect(input(3)).toHaveFocus();
+    // The terminal of the first pane is the same one, with its scrollback.
+    expect(input(1)).toBe(first);
+  });
+
+  it("gives the focus to a new pane when its session comes into the list", async () => {
+    const { rerender } = renderTabs();
+    mockCreateMutate.mockImplementation(
+      (_vars, options: { onSuccess: (response: { sessionId: string }) => void }) =>
+        options.onSuccess({ sessionId: "session-2" }),
+    );
+    await choose(1, "Split left");
+    expect(pane(1)).toHaveStyle({ left: "50%" });
+
+    sessions = [session(1), session(2)];
+    rerender(tabs());
+    expect(panes()).toEqual(["Terminal 2", "Terminal 1"]);
+    expect(input(2)).toHaveFocus();
+  });
+
+  it("closes a pane, gives its space to the pane beside it, and keeps its session as a tab (MBI-TC-024)", async () => {
+    renderTabs();
+    await choose(1, "Split right");
+    await choose(2, "Split down");
+    const closed = input(2);
+    await choose(2, "To tab");
+
+    expect(panes()).toEqual(["Terminal 1", "Terminal 3"]);
+    expect(pane(3)).toHaveStyle({ left: "50%", top: "0%", width: "50%", height: "100%" });
+    expect(destroy).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Close Terminal 2" })).toBeInTheDocument();
+    expect(input(2)).toBe(closed);
+    expect(input(3)).toHaveFocus();
+  });
+
+  it("closes the pane of a session that ends, and goes to the pane beside it", async () => {
+    renderTabs(2);
+    await choose(1, "Split right");
+    expect(panes()).toEqual(["Terminal 1", "Terminal 3"]);
+    await userEvent.click(screen.getByRole("button", { name: "Close Terminal 3" }));
+    expect(panes()).toEqual(["Terminal 1"]);
+    expect(pane(1)).toHaveStyle({ width: "100%" });
+  });
+
+  it("shows a session that is in no pane alone, and the split again with a session of it", async () => {
+    renderTabs(2);
+    await choose(1, "Split right");
+    await userEvent.click(screen.getByText("Terminal 2"));
+    expect(panes()).toEqual(["Terminal 2"]);
+    await userEvent.click(screen.getByText("Terminal 1"));
+    expect(panes()).toEqual(["Terminal 1", "Terminal 3"]);
+  });
+
+  it("puts the new session of a retry in the pane of the failed one", async () => {
+    renderTabs();
+    await choose(1, "Split right");
+    await userEvent.click(screen.getByRole("button", { name: "Retry session-1" }));
+    expect(panes()).toEqual(["Terminal 3", "Terminal 2"]);
+  });
+
+  it("keeps the place of a retry while another pane goes to a tab", async () => {
+    renderTabs();
+    await choose(1, "Split right");
+    await choose(2, "Split right");
+    let finish = () => {};
+    mockCreateMutate.mockImplementation(
+      (_vars, options: { onSuccess: (response: { sessionId: string }) => void }) => {
+        finish = () => {
+          sessions = [...sessions, session(4)];
+          options.onSuccess({ sessionId: "session-4" });
+        };
+      },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Retry session-1" }));
+    expect(panes()).toEqual(["Terminal 2", "Terminal 3"]);
+    await choose(2, "To tab");
+    act(() => finish());
+    expect(panes()).toEqual(["Terminal 4", "Terminal 3"]);
+  });
+
+  it("makes the session of a pane the active one when the pane gets the focus", async () => {
+    renderTabs();
+    await choose(1, "Split right");
+    await userEvent.click(input(1));
+    await userEvent.click(screen.getByRole("button", { name: "Inject jig" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Feature Dev" }));
+    expect(mockInjectMutate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sessionId: "session-1" }),
+    );
   });
 });
