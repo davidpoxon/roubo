@@ -1,6 +1,6 @@
 {
   "record": {
-    "contract": "3.2.0",
+    "contract": "3.3.0",
     "delivery_id": "demo-delivery-3",
     "spec_slug": "demo-spec",
     "seq": 3,
@@ -21,6 +21,7 @@
       "hash": "plan-a1",
       "confirmed": false,
       "parallel_limit": 2,
+      "parallel_from": "plan",
       "est_cost_usd": 46,
       "est_cost_usd_low": 31,
       "est_cost_usd_high": 68,

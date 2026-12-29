@@ -1,6 +1,10 @@
 import { useContext, useId, useState } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
-import type { DeliveryV3Mode, DeliveryV3Plan } from "@roubo/shared/delivery-v3/contract";
+import type {
+  DeliveryV3Mode,
+  DeliveryV3PermissionMode,
+  DeliveryV3Plan,
+} from "@roubo/shared/delivery-v3/contract";
 import { controlAvailability, controlStatus } from "@roubo/shared/delivery-v3/selectors/controls";
 import {
   PLAN_MODE_TEXT,
@@ -8,6 +12,7 @@ import {
   incompleteOverrides,
   onlyRoleChanges,
   parseSoftBudget,
+  permissionModeChoices,
   planChangeText,
   planChanges,
   planChoices,
@@ -47,7 +52,9 @@ import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes"
 // from the staffing table or from the operator. The `confirm` region beside it
 // has four panels: the settings of the record, the permission mode, the
 // estimates (see PlanEstimates), and the confirmation with the changes of the
-// operator, the soft budget and the mode.
+// operator, the soft budget and the mode. The panel of the permission mode has a
+// choice for a record that takes the mode with the plan (#2198), and the
+// confirmation then sends the mode that the panel shows.
 //
 // The operator changes the model and the effort of a unit here, and the
 // confirmation sends each such change as an override. A change of a role goes
@@ -169,6 +176,8 @@ export default function PlanConfirmation({
   const [budget, setBudget] = useState("");
   const [budgetError, setBudgetError] = useState<string | null>(null);
   const [mode, setMode] = useState<DeliveryV3Mode>(record.mode);
+  // The permission mode that the operator chose, or null for the one of the record.
+  const [ownPermission, setOwnPermission] = useState<DeliveryV3PermissionMode | null>(null);
   const [sending, setSending] = useState(false);
   const [sentSeq, setSentSeq] = useState<number | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -211,6 +220,13 @@ export default function PlanConfirmation({
     (sentSeq !== null && controlStatus(record, sentSeq).status === "sent");
   const phase = controlAvailability(record.phase, "plan.confirm");
   const incomplete = incompleteOverrides(record.plan, edits);
+  const permissionChoices = permissionModeChoices(record);
+  // A choice that the record no longer offers, such as `bypassPermissions` after
+  // a change of the ledger, does not count.
+  const chosenPermission = permissionChoices?.find((known) => known === ownPermission) ?? null;
+  const permission = permissionChoices?.find(
+    (known) => known === (chosenPermission ?? record.host.permission_mode),
+  );
 
   const blocked: string | null = !phase.available
     ? phase.reason
@@ -291,6 +307,7 @@ export default function PlanConfirmation({
         overrides: planOverrides(record.plan, edits),
         soft_budget_usd: parsed.value,
         mode,
+        ...(permission !== undefined && { permission_mode: permission }),
       });
       setSentSeq(sent.control_seq);
     } catch (err) {
@@ -597,7 +614,12 @@ export default function PlanConfirmation({
           className="flex w-full shrink-0 flex-col gap-3 lg:w-80"
         >
           <PlanSettings settings={record.settings} />
-          <PermissionMode host={record.host} />
+          <PermissionMode
+            host={record.host}
+            choices={permissionChoices}
+            chosen={chosenPermission}
+            onChoose={setOwnPermission}
+          />
           <PlanEstimates estimates={plan.estimates} />
           <section aria-labelledby="plan-confirm-title" className={RAIL_PANEL}>
             <header className={RAIL_PANEL_HEADER}>
