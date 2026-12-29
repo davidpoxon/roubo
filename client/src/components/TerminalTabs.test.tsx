@@ -2055,6 +2055,26 @@ describe("TerminalTabs: split panes", () => {
     expect(input(4)).toHaveFocus();
   });
 
+  it("does not bring back a pane that the user closed before its split was ready", async () => {
+    renderTabs();
+    await choose(1, "Split right");
+    await choose(2, "Split right");
+    // The server answers the launch only after the pane is closed.
+    let answer = () => {};
+    mockCreateMutate.mockImplementation(
+      (_vars, options: { onSuccess: (response: { sessionId: string }) => void }) => {
+        answer = () => {
+          sessions = [...sessions, session(4)];
+          options.onSuccess({ sessionId: "session-4" });
+        };
+      },
+    );
+    await choose(1, "Split down");
+    await choose(1, "To tab");
+    act(() => answer());
+    expect(panes()).toEqual(["Terminal 2", "Terminal 3", "Terminal 4"]);
+  });
+
   it("keeps the split when the user closes a tab that is not in it", async () => {
     renderTabs(2);
     await choose(1, "Split right");

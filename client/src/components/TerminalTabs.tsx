@@ -114,26 +114,35 @@ function JigMenu({ jigs, onSelect }: { jigs: JigMeta[]; onSelect: (id: string) =
 interface SessionPlace {
   sessionId: string;
   side?: SplitSide;
+  /** The session was in the split at the launch. When it is not there now, the user closed its pane. */
+  hadPane?: boolean;
 }
 
 /**
  * The split with `newSessionId` in its place. A `sessionId` that is not in the split first
- * gets a pane there, on the right of `focusedPane`. With no split on the page, `focusedPane`
- * is null, and the two sessions start a new one.
+ * gets a pane there, on the right of `focusedPane`. When the bench has no split, `focusedPane`
+ * is null, and the two sessions start a new one. A pane that the user closed since the launch
+ * does not come back: the new session goes beside `focusedPane`, or shows alone.
  */
 function placeSession(
   tree: SplitTree | null,
-  { sessionId, side }: SessionPlace,
+  { sessionId, side, hadPane }: SessionPlace,
   newSessionId: string,
   focusedPane: string | null,
 ): SplitTree | null {
   if (!side) return tree && { ...tree, root: replacePane(tree.root, sessionId, newSessionId) };
   let root: SplitNode = { type: "pane", sessionId };
-  if (tree && hasPane(tree.root, sessionId)) root = tree.root;
-  else if (tree && focusedPane !== null) {
+  let beside = sessionId;
+  if (tree && hasPane(tree.root, sessionId)) {
+    root = tree.root;
+  } else if (hadPane) {
+    if (!tree || focusedPane === null) return tree;
+    root = tree.root;
+    beside = focusedPane;
+  } else if (tree && focusedPane !== null) {
     root = splitPane(tree.root, focusedPane, "right", sessionId);
   }
-  return { version: 1, root: splitPane(root, sessionId, side, newSessionId) };
+  return { version: 1, root: splitPane(root, beside, side, newSessionId) };
 }
 
 export default function TerminalTabs({
@@ -912,7 +921,10 @@ export default function TerminalTabs({
             sessions={currentSessions.map(({ id, label }) => ({ id, label: shortLabel(label) }))}
             activeSessionId={activeTab}
             onChange={handleChangeSplit}
-            onSplit={(sessionId, side) => handleCreate(undefined, undefined, { sessionId, side })}
+            onSplit={(sessionId, side) => {
+              const hadPane = splitRoot !== null && hasPane(splitRoot, sessionId);
+              handleCreate(undefined, undefined, { sessionId, side, hadPane });
+            }}
             onToTab={handleToTab}
             renderSession={(sessionId) => {
               const session = currentSessions.find(({ id }) => id === sessionId);
