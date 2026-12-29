@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { oneTurn } from "../../server/test/waits.js";
 import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
 // The start of the desktop app, and what its page gets from it. `main.ts` and
@@ -258,7 +259,7 @@ describe("the start of the desktop app", () => {
     quit();
     // The user asks again while the server stops.
     electron.app.quit();
-    await new Promise((resolve) => setImmediate(resolve));
+    await oneTurn();
     expect(shutdown).toHaveBeenCalledTimes(1);
     expect(electron.ended).not.toHaveBeenCalled();
     serverStopped();
