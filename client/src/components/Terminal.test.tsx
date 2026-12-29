@@ -749,6 +749,18 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
       restore();
     });
 
+    it("keeps its own size when it sent it before it went to the background", () => {
+      const restore = stubDimensions();
+      const { ws, captured } = connect();
+      render(<Terminal sessionId="sess-1" active={false} />);
+      expect(frames(ws)).toEqual([OWN]);
+
+      showPage(false);
+      captured.onReplay([], undefined, undefined, undefined, { ...PTY, sizedByView: true });
+      expect(mockTerminalInstance.resize).not.toHaveBeenCalled();
+      restore();
+    });
+
     it("sends its own size when no attached viewer has sent one, and does not take that of the PTY", () => {
       const restore = stubDimensions();
       const { ws, captured } = connectInBackground();

@@ -409,10 +409,11 @@ export default function Terminal({
       // connects. In a background page that would take the PTY from the viewer in
       // use, so there it does so only when no attached viewer has sent a size:
       // the PTY then still has the size it started with, or that of a viewer that
-      // left.
+      // left. A page that went to the background after it sent its size keeps it,
+      // because the replay is then older.
       const el = containerRef.current;
       if (el && !canFit(el)) adoptPtySize(size);
-      else if (!pageVisible()) {
+      else if (!pageVisible() && sizeUnsentRef.current) {
         if (size?.sizedByView) adoptPtySize(size);
         else if (size) announceSizeRef.current();
       }
