@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Routes, Route, Navigate, useMatch, useLocation } from "react-router";
+import { Routes, Route, Navigate, useMatch, useLocation, useNavigate } from "react-router";
 import ProjectSidebar from "./components/ProjectSidebar";
 import ErrorBoundary from "./components/ErrorBoundary";
 import TitleBar from "./components/TitleBar";
@@ -23,7 +23,7 @@ import ProjectDeclaredSourceOffer from "./components/marketplace/ProjectDeclared
 import MigrationBanner from "./components/MigrationBanner";
 import SystemStatusBanner from "./components/SystemStatusBanner";
 import InputChangeNotices from "./components/InputChangeNotices";
-import { ownBench } from "./lib/window-mode";
+import { onShowBench, ownBench } from "./lib/window-mode";
 
 export default function App() {
   useThemeSync();
@@ -48,6 +48,11 @@ export default function App() {
     document.title = benchName;
     return () => void (document.title = before);
   }, [benchName]);
+  const navigate = useNavigate();
+  const wayBack = isBenchWindow ? undefined : bench?.path;
+  useEffect(() => {
+    if (wayBack) return onShowBench(() => void navigate(wayBack));
+  }, [wayBack, navigate]);
   return (
     <DeclinedSourceOffersProvider>
       <RegisterProjectModalProvider>

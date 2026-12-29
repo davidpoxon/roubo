@@ -18,7 +18,7 @@ import IconButton from "./ui/IconButton";
 import { STATUS_DOT_CLASSES, type StatusTone } from "./ui/styles";
 import { useRegisterProjectModal } from "../hooks/useRegisterProjectModal";
 import { collectActionNeeded } from "../lib/notifications";
-import { benchWindowKey, windowKey } from "../lib/window-mode";
+import { benchWindowKey, showBenchWindow, windowKey } from "../lib/window-mode";
 import type { Bench, BenchStatus, RegisteredProject } from "@roubo/shared";
 
 // Bench statuses onto the DESIGN.md status tokens. Clearing is work in
@@ -246,8 +246,7 @@ function ProjectSidebarRow({
         const active = isBenchActive(project.id, bench.id);
         const isPoppedOut = otherWindows.includes(benchWindowKey(project.id, bench.id));
         const openHere = () => navigate(`/projects/${project.id}/benches/${bench.id}`);
-        const focusWindow = () =>
-          void window.roubo?.openBenchWindow(project.id, bench.id).catch(openHere);
+        const focusWindow = () => void showBenchWindow(project.id, bench.id).catch(openHere);
         return (
           <NavItem
             key={bench.id}
