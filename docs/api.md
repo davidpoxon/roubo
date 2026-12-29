@@ -629,7 +629,7 @@ Returns `{ "status": "ok" }`. Repeat calls for one session are safe: they collap
 | `400`  | `session_id` missing or not a string; or the session is not live hook-wired |
 | `404`  | No such session, or its bench no longer exists                              |
 
-Waiting notifications clear themselves when the session produces fresh output or receives input (what the terminal sends by itself, such as a focus report, is no input), so there is no matching "no longer waiting" call.
+Waiting notifications clear themselves when the session produces fresh output or receives input, so there is no matching "no longer waiting" call. What the terminal sends by itself, such as a focus report, is no input, and the redraw that follows a resize or a focus report is no fresh output.
 
 ### Report a turn complete (agent notifier)
 

@@ -949,8 +949,12 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
 });
 
 describe("Terminal: waiting affordance (#1119)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   /** Capture the connection callbacks so live frames can be driven by hand. */
-  function captureConnection() {
+  function captureConnection(ws: WebSocket | null = null) {
     const captured: {
       onReplay: (lines: string[], exitCode?: number) => void;
       onMessage: (msg: { type: string; data?: string; code?: number }) => void;
@@ -965,7 +969,7 @@ describe("Terminal: waiting affordance (#1119)", () => {
       }) => {
         captured.onReplay = onReplay;
         captured.onMessage = onMessage;
-        return { wsRef: { current: null }, state: "connected", attempt: 0, retry: vi.fn() };
+        return { wsRef: { current: ws }, state: "connected", attempt: 0, retry: vi.fn() };
       },
     );
     return captured;
@@ -1032,6 +1036,39 @@ describe("Terminal: waiting affordance (#1119)", () => {
 
     act(() => captured.onMessage({ type: "output", data: "thinking...\r\n" }));
     expect(screen.queryByText("Waiting for your input")).not.toBeInTheDocument();
+  });
+
+  it.each<[string, (look: { report: (data: string) => void; sized: () => void }) => void]>([
+    ["reported its focus", ({ report }) => report("\x1b[I")],
+    ["got the size of another view", ({ sized }) => sized()],
+  ])("keeps the strip on the redraw after the terminal %s, until output goes on", (_, look) => {
+    vi.useFakeTimers();
+    const captured = captureConnection();
+    render(<Terminal sessionId="sess-1" active waitingNotificationId="n1" />);
+    const [report] = mockTerminalInstance.onData.mock.calls[0] as unknown as [
+      (data: string) => void,
+    ];
+    const output = () => act(() => captured.onMessage({ type: "output", data: "a screen" }));
+
+    act(() => look({ report, sized: () => captured.onMessage({ type: "resize-applied" }) }));
+    vi.advanceTimersByTime(999);
+    output();
+    expect(screen.getByText("Waiting for your input")).toBeInTheDocument();
+
+    vi.advanceTimersByTime(1);
+    output();
+    expect(screen.queryByText("Waiting for your input")).not.toBeInTheDocument();
+  });
+
+  it("keeps the strip on the redraw after the terminal sent its size", () => {
+    const restore = stubDimensions();
+    const ws = { readyState: WebSocket.OPEN, send: vi.fn() } as unknown as WebSocket;
+    const captured = captureConnection(ws);
+    render(<Terminal sessionId="sess-1" active waitingNotificationId="n1" />);
+
+    act(() => captured.onMessage({ type: "output", data: "a screen" }));
+    expect(screen.getByText("Waiting for your input")).toBeInTheDocument();
+    restore();
   });
 
   it("clears the strip when the process exits, since a dead session waits on nobody", () => {

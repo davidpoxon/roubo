@@ -1526,3 +1526,71 @@ describe("terminal-waiting quiescence detection", () => {
     expect(mockCreateNotification).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("the redraw that a resize or a focus report causes", () => {
+  type Ws = ReturnType<typeof createMockWs>;
+
+  const input = (ws: Ws, data: string) =>
+    ws._trigger("message", Buffer.from(JSON.stringify({ type: "input", data })));
+
+  // A session with a waiting notification and two views, of which the narrow one is
+  // in use. It got that size long ago.
+  async function waitingSession() {
+    const pty = createMockPty();
+    spawnMock.mockReturnValue(pty);
+    const { createSession, handleWebSocket } = await loadModule();
+    const session = createSession("project1", 1, "/workspace", "My Project");
+    const wide = createMockWs();
+    const narrow = createMockWs();
+    for (const ws of [wide, narrow]) handleWebSocket(session.id, ws);
+    resize(wide, 120, 40);
+    resize(narrow, 80, 24, 1);
+    vi.advanceTimersByTime(60_000);
+    mockGetBench.mockReturnValue({
+      id: 1,
+      projectId: "project1",
+      notifications: [{ id: "n1", type: "agent-waiting", sourceSessionId: session.id }],
+    });
+    const dropped = (reason: string) => [expect.anything(), session.id, reason];
+    return { pty, wide, narrow, sessionId: session.id, dropped };
+  }
+
+  it.each<[string, (views: { wide: Ws; narrow: Ws }) => void]>([
+    ["the view in use closes and leaves a wider one", ({ narrow }) => narrow._trigger("close")],
+    ["a view sends another size", ({ wide }) => resize(wide, 121, 40)],
+    ["the terminal gains focus", ({ wide }) => input(wide, "\x1b[I")],
+    ["the terminal loses focus", ({ wide }) => input(wide, "\x1b[O")],
+  ])("keeps the waiting notification when %s, until output goes on", async (_, look) => {
+    const { pty, wide, narrow, dropped } = await waitingSession();
+
+    look({ wide, narrow });
+    pty._emit("data", "the screen");
+    vi.advanceTimersByTime(999);
+    pty._emit("data", " drawn again");
+    expect(mockDismissWaitingForSession).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    pty._emit("data", "the next step");
+    expect(mockDismissWaitingForSession.mock.calls).toEqual([dropped("output")]);
+  });
+
+  it("still drops the notification for input and for the exit", async () => {
+    const { pty, wide, narrow, sessionId, dropped } = await waitingSession();
+
+    narrow._trigger("close");
+    pty._emit("data", "the screen drawn again");
+    input(wide, "y");
+    expect(mockDismissBySession).toHaveBeenCalledExactlyOnceWith(expect.anything(), sessionId);
+
+    pty._emit("exit", { exitCode: 0 });
+    expect(mockDismissWaitingForSession.mock.calls).toEqual([dropped("exit")]);
+  });
+
+  it("does not wait for a redraw when the size stays the same", async () => {
+    const { pty, narrow, dropped } = await waitingSession();
+
+    resize(narrow, 80, 24, 1);
+    pty._emit("data", "the next step");
+    expect(mockDismissWaitingForSession.mock.calls).toEqual([dropped("output")]);
+  });
+});
