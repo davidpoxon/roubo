@@ -137,7 +137,7 @@ A bench terminal session is either working, waiting on you, or gone. Roubo turns
 
 The two compose: a hook-driven agent still arms the quiescence timer, because a hook covers the states the agent knows to report and quiescence covers the rest. The one exception is the hook-wired host session of a live delivery of contract 3 whose agent sends the type of its notifications: its quiescence raises no notification, and neither does an idle hook event, because its hook reports each permission prompt as one and an idle host waits for the kernel, not for the operator. Until the agent sends a type, the host keeps its quiescence alert.
 
-Output of the session or input into it ends the wait and drops the notification. One kind of output does not: a program draws its screen again when its terminal gets a new size, and some do so when the terminal reports that it gained or lost focus. So the output of the first second after either one does not drop the notification, and output that goes on after that second does.
+Output of the session or input into it ends the wait and drops the notification. One kind of output does not: a program draws its screen again when its terminal gets a new size, and some do so when the user only looks at the terminal: it reports that it gained or lost focus, or that the mouse moved, scrolled or let a button go. Such a report is no input. So the output of the first second after a new size or the last such report does not drop the notification, and output that goes on after that second does. A click is input, except the one that gives the terminal the focus when the program asks for focus reports.
 
 ### Correlation
 
@@ -160,7 +160,7 @@ For an unexpected exit Roubo does four things:
 
 ### Dismissal
 
-Waiting notifications are transient by design and clear themselves as soon as the premise stops holding: fresh PTY output that is no redraw dismisses them (the session resumed work), as does typing into the session (you engaged with it). Exited notifications are sticky and stay until dismissed, because a process does not un-exit. An unexpected-exit notification is the one session-scoped notification that opening its tab does not clear: it stays until you dismiss it from the bench view.
+Waiting notifications are transient by design and clear themselves as soon as the premise stops holding: fresh PTY output that is no redraw dismisses them (the session resumed work), as does typing or clicking in the session (you engaged with it). Exited notifications are sticky and stay until dismissed, because a process does not un-exit. An unexpected-exit notification is the one session-scoped notification that opening its tab does not clear: it stays until you dismiss it from the bench view.
 
 ## Terminal clipboard and links
 

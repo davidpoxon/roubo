@@ -66,11 +66,14 @@ describe("createTerminalDataReader", () => {
       ]);
     });
 
-    it("is input when the terminal had the focus for a moment", () => {
+    it.each([
+      [249, "look"],
+      [250, "input"],
+    ])("comes %i ms after the report and is %s", (delay, kind) => {
       const read = createTerminalDataReader();
       read(FOCUS);
-      vi.advanceTimersByTime(250);
-      expect(read(PRESS)).toBe("input");
+      vi.advanceTimersByTime(delay);
+      expect(read(PRESS)).toBe(kind);
     });
   });
 });

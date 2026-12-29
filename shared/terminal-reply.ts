@@ -79,6 +79,7 @@ export function createTerminalDataReader(): (data: string) => TerminalDataKind {
  * How long after a new size or a look the output of a program counts as the redraw
  * that it caused, and not as a sign that the session went on. A program starts to
  * redraw within milliseconds, and the rest is for a busy machine. Output that goes
- * on for longer counts again.
+ * on for longer counts again. Each look starts the time again, so while the mouse
+ * moves over a program that asks for its moves, output does not count.
  */
 export const REDRAW_WINDOW_MS = 1000;

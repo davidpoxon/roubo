@@ -1330,8 +1330,9 @@ export function getSession(sessionId: string): TerminalSession | undefined {
 
 /**
  * How many input chunks were written into a session's PTY: what a viewer
- * typed through its socket and what core wrote with writeToSession. A report that
- * a terminal sends by itself does not count. The input itself is never kept.
+ * typed through its socket and what core wrote with writeToSession. What a
+ * terminal sends for a look or a query does not count (TerminalDataKind). The input
+ * itself is never kept.
  * Undefined when no such session exists, or when the count is not known because
  * the session was restored after a restart: the count is kept in memory only.
  */
