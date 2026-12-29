@@ -1910,6 +1910,13 @@ describe("TerminalTabs: split panes", () => {
       .map((button) => button.getAttribute("aria-label")?.replace("Pane menu for ", ""));
   const pane = (n: number) => screen.getByRole("group", { name: `Terminal ${n}` });
   const input = (n: number) => screen.getByLabelText(`Input of session-${n}`);
+  /** The name of a session in the tab strip, which comes before the names of the panes. */
+  const tab = (n: number) => screen.getAllByText(`Terminal ${n}`)[0];
+  /** The tabs with the in-split marker, by the text of the tab around it. */
+  const markedTabs = () =>
+    screen
+      .queryAllByRole("img", { name: "In split" })
+      .map((marker) => marker.parentElement?.textContent);
 
   // Steps 1 and 2 of MBI-TC-021 only. The title does not name the case, because its reload
   // needs a layout that is kept, and this one is not.
@@ -1975,12 +1982,106 @@ describe("TerminalTabs: split panes", () => {
     expect(pane(1)).toHaveStyle({ width: "100%" });
   });
 
-  it("shows a session that is in no pane alone, and the split again with a session of it", async () => {
+  it("moves a tab into a pane beside the focused one, and back to a tab (MBI-TC-022)", async () => {
     renderTabs(2);
     await choose(1, "Split right");
-    await userEvent.click(screen.getByText("Terminal 2"));
+    expect(markedTabs()).toEqual(["Terminal 1", "Terminal 3"]);
+    const moved = input(2);
+    await userEvent.click(input(1));
+    await userEvent.click(tab(2));
+
+    expect(panes()).toEqual(["Terminal 1", "Terminal 2", "Terminal 3"]);
+    expect(pane(2)).toHaveStyle({ left: "25%", width: "25%" });
+    expect(markedTabs()).toEqual(["Terminal 1", "Terminal 2", "Terminal 3"]);
+    expect(input(2)).toHaveFocus();
+
+    await choose(2, "To tab");
+    expect(panes()).toEqual(["Terminal 1", "Terminal 3"]);
+    expect(markedTabs()).toEqual(["Terminal 1", "Terminal 3"]);
+    expect(tab(2)).toBeInTheDocument();
+    // The session goes on, in the same terminal.
+    expect(destroy).not.toHaveBeenCalled();
+    expect(input(2)).toBe(moved);
+  });
+
+  it("swaps the session on a click on a tab when there is no split", async () => {
+    renderTabs(2);
+    await userEvent.click(tab(2));
     expect(panes()).toEqual(["Terminal 2"]);
-    await userEvent.click(screen.getByText("Terminal 1"));
+    expect(markedTabs()).toEqual([]);
+  });
+
+  it("gives the focus to the pane of a tab that is in the split", async () => {
+    renderTabs();
+    await choose(1, "Split right");
+    await userEvent.click(tab(1));
+    expect(input(1)).toHaveFocus();
+    expect(panes()).toEqual(["Terminal 1", "Terminal 2"]);
+
+    // Also when that pane is the active one, and the focus is on another control.
+    act(() => screen.getByRole("button", { name: "New terminal" }).focus());
+    await userEvent.click(tab(1));
+    expect(input(1)).toHaveFocus();
+  });
+
+  it("shows a new session alone, and the split again on a click on a tab", async () => {
+    renderTabs(2);
+    await choose(1, "Split right");
+    const add = screen.getByRole("button", { name: "New terminal" });
+    await userEvent.click(add);
+    expect(panes()).toEqual(["Terminal 4"]);
+    expect(markedTabs()).toEqual(["Terminal 1", "Terminal 3"]);
+    await userEvent.click(tab(3));
+    expect(panes()).toEqual(["Terminal 1", "Terminal 3"]);
+    expect(input(3)).toHaveFocus();
+
+    // A session with no pane goes beside the pane that was in use before the new one.
+    await userEvent.click(add);
+    await userEvent.click(tab(2));
+    expect(panes()).toEqual(["Terminal 1", "Terminal 3", "Terminal 2"]);
+  });
+
+  it("keeps the split when the user splits a session that shows alone beside it", async () => {
+    renderTabs();
+    await choose(1, "Split right");
+    await userEvent.click(input(1));
+    await userEvent.click(screen.getByRole("button", { name: "New terminal" }));
+    expect(panes()).toEqual(["Terminal 3"]);
+
+    // The session goes beside the pane that was in use last, and its own split is there.
+    await choose(3, "Split down");
+    expect(panes()).toEqual(["Terminal 1", "Terminal 3", "Terminal 4", "Terminal 2"]);
+    expect(pane(3)).toHaveStyle({ left: "25%", width: "25%", height: "50%" });
+    expect(input(4)).toHaveFocus();
+  });
+
+  it("does not bring back a pane that the user closed before its split was ready", async () => {
+    renderTabs();
+    await choose(1, "Split right");
+    await choose(2, "Split right");
+    // The server answers the launch only after the pane is closed.
+    let answer = () => {};
+    mockCreateMutate.mockImplementation(
+      (_vars, options: { onSuccess: (response: { sessionId: string }) => void }) => {
+        answer = () => {
+          sessions = [...sessions, session(4)];
+          options.onSuccess({ sessionId: "session-4" });
+        };
+      },
+    );
+    await choose(1, "Split down");
+    await choose(1, "To tab");
+    act(() => answer());
+    expect(panes()).toEqual(["Terminal 2", "Terminal 3", "Terminal 4"]);
+  });
+
+  it("keeps the split when the user closes a tab that is not in it", async () => {
+    renderTabs(2);
+    await choose(1, "Split right");
+    // The session is in the list until the server removes it.
+    destroy.mockImplementation(() => {});
+    await userEvent.click(screen.getByRole("button", { name: "Close Terminal 2" }));
+    expect(destroy).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "session-2" }));
     expect(panes()).toEqual(["Terminal 1", "Terminal 3"]);
   });
 
