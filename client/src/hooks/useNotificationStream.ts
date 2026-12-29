@@ -3,8 +3,14 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { Bench, BenchNotification, BenchStatus, InputChangedEvent } from "@roubo/shared";
 import type { DeliveryStreamFrame } from "@roubo/shared/delivery-bench";
 import { formatNotification } from "../lib/notifications";
-import { inputChangedQueryKeys, publishInputChanged } from "../lib/input-changed";
+import { fetchAllBenches } from "../lib/api";
+import {
+  allInputQueryKeys,
+  inputChangedQueryKeys,
+  publishInputChanged,
+} from "../lib/input-changed";
 import { refreshQueries } from "../lib/issue-source-queries";
+import { openNotificationStream } from "../lib/notification-stream";
 import { deliveryQueryKey } from "./useDelivery";
 
 interface NotificationsEvent {
@@ -22,11 +28,6 @@ interface BenchStatusEvent {
 }
 
 type SseEvent = NotificationsEvent | BenchStatusEvent | InputChangedEvent | DeliveryStreamFrame;
-
-// How long the hook waits before it opens the stream again when the browser
-// gave the connection up (readyState CLOSED). A connection that only dropped is
-// reopened by the EventSource itself, after the retry delay the server sends.
-export const SSE_RECONNECT_MS = 2_000;
 
 // A delivery frame (SB-FR-008) says that the bench accepted events, or that its
 // record file changed (DCB-FR-003). It carries neither, so each read of the
@@ -61,16 +62,24 @@ export function useNotificationStream(): void {
   const firedIds = useRef(new Set<string>());
 
   useEffect(() => {
-    let source: EventSource | undefined;
-    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-    let disposed = false;
-    // Set once the connection errors; the next open is a reconnect.
-    let interrupted = false;
+    const openedAt = Date.now();
 
-    const onMessage = (event: MessageEvent<string>) => {
+    const showNew = (projectId: string, benchId: number, notifications: BenchNotification[]) => {
+      if (!window.roubo?.showNotification) return;
+      for (const n of notifications) {
+        if (n.priority === "action-needed" && !firedIds.current.has(n.id)) {
+          firedIds.current.add(n.id);
+          const { title, body } = formatNotification(n);
+          const routeTo = `roubo://project/${projectId}/bench/${String(benchId)}`;
+          window.roubo.showNotification({ id: n.id, title, body, routeTo });
+        }
+      }
+    };
+
+    const onFrame = (frame: string) => {
       let data: SseEvent;
       try {
-        data = JSON.parse(event.data) as SseEvent;
+        data = JSON.parse(frame) as SseEvent;
       } catch {
         return;
       }
@@ -101,49 +110,29 @@ export function useNotificationStream(): void {
         queryKey: ["bench", data.projectId, data.benchId],
       });
 
-      if (window.roubo?.showNotification) {
-        for (const n of data.notifications) {
-          if (n.priority === "action-needed" && !firedIds.current.has(n.id)) {
-            firedIds.current.add(n.id);
-            const { title, body } = formatNotification(n);
-            const routeTo = `roubo://project/${data.projectId}/bench/${String(data.benchId)}`;
-            window.roubo.showNotification({ id: n.id, title, body, routeTo });
-          }
-        }
+      showNew(data.projectId, data.benchId, data.notifications);
+    };
+
+    // Shows each notification whose frame was lost. One from before this window opened
+    // is not new, and the main process drops one that another window sent already.
+    const showMissed = async () => {
+      for (const { projectId, id, notifications } of await fetchAllBenches()) {
+        const missed = notifications.filter((n) => Date.parse(n.createdAt) >= openedAt);
+        showNew(projectId, id, missed);
       }
     };
 
-    const connect = () => {
-      const next = new EventSource("/api/notifications/stream");
-      source = next;
-      next.onmessage = onMessage;
-      next.onopen = () => {
-        if (!interrupted) return;
-        interrupted = false;
-        // Every delivery frame sent while the stream was down is lost, so each
-        // delivery read runs again (SB-TC-054).
-        void queryClient.invalidateQueries({ queryKey: ["delivery"] });
-      };
-      next.onerror = (e) => {
-        console.error("[useNotificationStream] SSE error:", e);
-        interrupted = true;
-        // CLOSED means the browser will not try again on its own.
-        if (next.readyState === 2 && !disposed && reconnectTimer === undefined) {
-          next.close();
-          reconnectTimer = setTimeout(() => {
-            reconnectTimer = undefined;
-            if (!disposed) connect();
-          }, SSE_RECONNECT_MS);
-        }
-      };
+    // Each kind of frame can be among the lost ones, so each read that a frame
+    // refreshes runs again (SB-TC-054). No other read does: an open digest stays as it
+    // is on purpose (useV3Digest).
+    const onResume = () => {
+      refreshQueries(queryClient, [["delivery"], ...allInputQueryKeys()]);
+      if (!window.roubo?.showNotification) return;
+      showMissed().catch((err: unknown) => {
+        console.error("[useNotificationStream] missed notifications not read:", err);
+      });
     };
 
-    connect();
-
-    return () => {
-      disposed = true;
-      if (reconnectTimer !== undefined) clearTimeout(reconnectTimer);
-      source?.close();
-    };
+    return openNotificationStream({ onFrame, onResume });
   }, [queryClient]);
 }

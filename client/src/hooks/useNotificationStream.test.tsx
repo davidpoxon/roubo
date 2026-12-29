@@ -2,9 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 import { renderHookWithProviders, makeQueryClient } from "../test/renderWithProviders";
 import { passTime, useFakeClock } from "../test/fake-clock";
-import { SSE_RECONNECT_MS, useNotificationStream } from "./useNotificationStream";
+import { SSE_RECONNECT_MS } from "../lib/notification-stream";
+import { useNotificationStream } from "./useNotificationStream";
 import { deliveryQueryKey } from "./useDelivery";
 import { useDeliveryView } from "./useDeliveryView";
+import { v3DigestQueryKey } from "./useV3Digest";
 import {
   INPUT_SURFACES,
   type Bench,
@@ -398,6 +400,7 @@ describe("useNotificationStream", () => {
       useFakeClock();
       try {
         expectConsole("error", "[useNotificationStream] SSE error");
+        server.answer("GET /benches", []);
         serveSeq(7);
         const seq = renderView();
         const first = mockSource;
@@ -442,6 +445,39 @@ describe("useNotificationStream", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe("when the stream resumes after frames were lost", () => {
+    function resume() {
+      expectConsole("error", "[useNotificationStream] SSE error");
+      mockSource._fireError();
+      mockSource._open();
+    }
+
+    it("marks as stale each read that a frame refreshes, and leaves an open digest alone", () => {
+      server.answer("GET /benches", []);
+      const queryClient = makeQueryClient();
+      const fed = [["settings"], ["benches"], ["bench", "p1", 1], ["raw-config", "p1"]];
+      const digest = v3DigestQueryKey("p1", 1);
+      for (const key of [...fed, digest]) queryClient.setQueryData(key, {});
+      renderHookWithProviders(() => useNotificationStream(), { queryClient });
+      resume();
+      for (const key of fed) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(digest)?.isInvalidated).toBe(false);
+    });
+
+    it("shows a notification that was raised meanwhile, and none from before the window opened", async () => {
+      renderHookWithProviders(() => useNotificationStream());
+      const missed = { ...makeNotification("action-needed", "new"), createdAt: "2999-01-01" };
+      server.answer("GET /benches", [
+        makeClientBench({ notifications: [makeNotification("action-needed", "old"), missed] }),
+      ]);
+      resume();
+      await waitFor(() => expect(showNotification).toHaveBeenCalled());
+      expect(showNotification.mock.calls.map(([sent]) => sent)).toEqual([
+        expect.objectContaining({ id: "new", routeTo: "roubo://project/p1/bench/1" }),
+      ]);
     });
   });
 
