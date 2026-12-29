@@ -9,7 +9,9 @@
 //   Does      What the layer of its unit owes, such as `Fixes the findings, round
 //             2 of 3`, while a coder owes it. The layer owes something else once
 //             the delivery is paused or a layer below moves, and its agent works
-//             on. A role that owes no code has a text of its own.
+//             on. A role that owes no code has a text of its own. An agent that
+//             waits for the end of a usage limit, for a login or for the end of an
+//             outage says so, and keeps its place (see ./unattended).
 //   Free      The places that are left. A reason shows only when no work can
 //             start: the delivery holds each start, the open cap is reached,
 //             each unit that is left waits for something else, or only gates are
@@ -23,6 +25,7 @@ import { selectWait } from "./board";
 import { waitsForOperator } from "./decisions";
 import { roundText } from "./owed";
 import { gateUnitsOf, hostStopped } from "./session-line";
+import { pauseOf, pauseText, pauseUntilText } from "./unattended";
 
 type Agent = DeliveryV3Record["host"]["agents"][number];
 type OwedKind = NonNullable<DeliveryV3Record["stacks"][number]["layers"][number]["owed"]>["kind"];
@@ -70,7 +73,14 @@ const ROLE_DOES: Readonly<Record<string, string>> = {
   judge: "Answers a decision",
 };
 
-function doesText(record: DeliveryV3Record, agent: Agent): string {
+function doesText(record: DeliveryV3Record, agent: Agent, now: string): string {
+  const pause = pauseOf(agent);
+  if (pause !== null) {
+    // Only a host that runs tries again.
+    return hostStopped(record, now)
+      ? pauseText(pause)
+      : `${pauseText(pause)}. ${pauseUntilText(pause)}.`;
+  }
   const role = agent.role ?? "";
   if (Object.hasOwn(ROLE_DOES, role)) return ROLE_DOES[role] ?? "";
   const layers = record.stacks.flatMap((stack) => stack.layers);
@@ -81,7 +91,12 @@ function doesText(record: DeliveryV3Record, agent: Agent): string {
   return round === null ? text : `${text}, ${round}`;
 }
 
-function placeOf(record: DeliveryV3Record, agent: Agent, gates: ReadonlySet<string>): AgentPlace {
+function placeOf(
+  record: DeliveryV3Record,
+  agent: Agent,
+  gates: ReadonlySet<string>,
+  now: string,
+): AgentPlace {
   const unit = record.plan.units.find((one) => one.id === agent.unit);
   // The plan gives the setting of the role of the unit. Another role that works
   // on the unit, such as a helper, has the setting of its role.
@@ -95,7 +110,7 @@ function placeOf(record: DeliveryV3Record, agent: Agent, gates: ReadonlySet<stri
     gate: agent.unit !== null && gates.has(agent.unit),
     role: agent.role ?? "agent",
     setting: parts.length === 0 ? null : parts.join(", "),
-    does: doesText(record, agent),
+    does: doesText(record, agent, now),
     since: agent.since,
   };
 }
@@ -131,7 +146,7 @@ function whyNothingStarts(record: DeliveryV3Record, now: string): string | null 
   if (hostStopped(record, now)) return "No agent starts until the host session runs again.";
   const left = record.units.filter((unit) => unit.status === "planned");
   if (left.length === 0) return gatesLeftText(record);
-  const waits = left.map((unit) => selectWait(unit.wait, now));
+  const waits = left.map((unit) => selectWait(record, unit.wait, now));
   // The kernel starts a unit that waits for nothing, or for a place or its agent.
   if (waits.some((wait) => wait === null || ["slot", "agent"].includes(wait.reason))) return null;
   if (waits.some((wait) => wait?.reason === "cap")) {
@@ -166,7 +181,7 @@ export function selectAgentPlaces(record: DeliveryV3Record, now: string): AgentP
   const gates = gateUnitsOf(record);
   const used = record.host.agents
     .filter((agent) => agent.kind === "running")
-    .map((agent) => placeOf(record, agent, gates));
+    .map((agent) => placeOf(record, agent, gates, now));
   const limit = record.plan.parallel_limit;
   const free = Math.max(0, limit - used.length);
   return {

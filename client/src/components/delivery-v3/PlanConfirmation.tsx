@@ -31,6 +31,7 @@ import {
   type UnitEdit,
   type UnitParams,
 } from "@roubo/shared/delivery-v3/selectors/plan";
+import { capIsUnused } from "@roubo/shared/delivery-v3/selectors/unattended";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { deliveryViewQueryKey } from "../../hooks/useDeliveryView";
 import { usePressHold } from "../../hooks/usePressHold";
@@ -613,7 +614,7 @@ export default function PlanConfirmation({
           aria-label="Confirm the plan"
           className="flex w-full shrink-0 flex-col gap-3 lg:w-80"
         >
-          <PlanSettings settings={record.settings} />
+          <PlanSettings settings={record.settings} unusedCap={capIsUnused(record, mode)} />
           <PermissionMode
             host={record.host}
             choices={permissionChoices}

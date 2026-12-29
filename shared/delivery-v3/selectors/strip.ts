@@ -4,26 +4,27 @@
 //   1. permission  the main session asks for a permission (the attention of
 //                  the session of the view)
 //   2. stopped     the host stopped (see hostStopped in ./session-line)
-//   3. ledger      the ledger changed outside the kernel (`ledger.pending`):
+//   3. login       an agent waits for a login of the operator (see ./unattended)
+//   4. ledger      the ledger changed outside the kernel (`ledger.pending`):
 //                  accept it, or correct or restore a file with an error
-//   4. paused      the delivery is paused: the resume starts new work again
-//   5. wound_down  the delivery is wound down: the resume writes the control
+//   5. paused      the delivery is paused: the resume starts new work again
+//   6. wound_down  the delivery is wound down: the resume writes the control
 //                  and starts the host session again
-//   6. cap         the prompt at the open cap (DCB-WU-016, see ./open-cap):
+//   7. cap         the prompt at the open cap (DCB-WU-016, see ./open-cap):
 //                  each ready layer, from the lowest layer up, with its merge
-//   7. merge       the layers that can merge and that the prompt at the open
+//   8. merge       the layers that can merge and that the prompt at the open
 //                  cap does not name, in record order, as one item
-//   8. plan        a plan that a change of the spec proposes during a run
+//   9. plan        a plan that a change of the spec proposes during a run
 //                  (DCB-WU-039, see ./proposal)
-//   9. decision    the decisions that need the operator, the oldest first, as
+//  10. decision    the decisions that need the operator, the oldest first, as
 //                  one item that shows one of them at a time (#2196). A
 //                  decision that an agent or the judge took is not one of them,
 //                  unless it holds its gate (see waitsForOperator in
 //                  ./decisions)
-//  10. approval    the final approval, in the phase `awaiting_approval`
+//  11. approval    the final approval, in the phase `awaiting_approval`
 //
-// The first five stop the delivery until the operator acts, so they come
-// first. The prompt at the open cap and the layers that can merge come before
+// The first six stop the delivery, or an agent of it, until the operator acts,
+// so they come first. The prompt at the open cap and the layers that can merge come before
 // the decisions: a merge frees a place under the open cap at once. A proposed
 // plan comes between them: the units of its change wait for it, and the
 // confirmed plan runs on. The prompt
@@ -46,15 +47,17 @@ import { mergedUnitsOf } from "./board";
 import { MERGE_NOTE, selectMergeOffer, type MergeOffer } from "./can-merge";
 import { controlAvailability } from "./controls";
 import { selectDecisionCards, type DecisionCardModel } from "./decisions";
-import { silenceText } from "./host";
+import { selectHost, silenceText } from "./host";
 import { visibleText } from "./ledger";
 import { NO_READY_LAYER_TEXT, selectOpenCapPrompt, type OpenCapPrompt } from "./open-cap";
 import { PROPOSAL_TITLE, selectProposal } from "./proposal";
-import { hostStopped } from "./session-line";
+import { HOSTLESS_PHASES, hostStopped } from "./session-line";
+import { pauseOf, pausesText, pauseUntilText, selectPauses } from "./unattended";
 
 export const STRIP_KINDS = [
   "permission",
   "stopped",
+  "login",
   "ledger",
   "paused",
   "wound_down",
@@ -163,6 +166,22 @@ export function selectStrip(
           `No sign of life for ${silenceText(record.host.run_seen_at, now)}. Controls wait until a host runs again. You can still merge a layer on the forge.`,
         ],
         record.host.run_seen_at,
+      ),
+    );
+  }
+
+  const logins = selectPauses(record).filter((pause) => pause.kind === "login");
+  const login = logins[0];
+  if (login !== undefined && !hostStopped(record, now) && !HOSTLESS_PHASES.includes(record.phase)) {
+    items.push(
+      item(
+        "login",
+        "login",
+        "The login of the agents expired",
+        [
+          `${pausesText(logins) ?? ""}. ${selectHost(record, session, now).offersTerminal ? "Log in again in the terminal" : "Log in again where the host session runs"}, and the work goes on by itself. ${pauseUntilText(login)}.`,
+        ],
+        login.since,
       ),
     );
   }
@@ -318,7 +337,10 @@ export function selectNothingNote(
   record: DeliveryV3Record,
   sent: ReadonlySet<string> = new Set(),
 ): string | null {
-  const agents = record.host.agents.filter((agent) => agent.kind === "running").length;
+  const agents = record.host.agents.filter(
+    (agent) => agent.kind === "running" && pauseOf(agent) === null,
+  ).length;
+  const pauses = pausesText(selectPauses(record));
   let checks = 0;
   for (const stack of record.stacks) {
     for (const layer of stack.layers) {
@@ -327,6 +349,7 @@ export function selectNothingNote(
   }
   const parts: string[] = [];
   if (agents > 0) parts.push(count(agents, "agent works", "agents work"));
+  if (pauses !== null) parts.push(pauses);
   if (checks > 0) parts.push(count(checks, "layer waits for checks", "layers wait for checks"));
   const answered = selectDecisionCards(record).waiting.filter((card) => sent.has(card.id)).length;
   const work = parts.length === 0 ? null : parts.join(", ");

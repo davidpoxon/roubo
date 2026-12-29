@@ -10,6 +10,7 @@ import {
   settingsChange,
   type SettingsDraft,
 } from "@roubo/shared/delivery-v3/selectors/settings";
+import { capIsUnused } from "@roubo/shared/delivery-v3/selectors/unattended";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useV3Control, useV3ControlEntries } from "../../hooks/useV3Control";
 import Button from "../ui/Button";
@@ -175,8 +176,9 @@ export default function SteerSettings({
           </Button>
         </div>
         <p data-testid="steer-settings-now" className="text-12 text-text-secondary">
-          Now: open cap {settings.open_cap}, round limit {settings.round_limit}. The other settings
-          stay as init set them.
+          Now: open cap {settings.open_cap}
+          {capIsUnused(view.record) && " (not used in auto mode)"}, round limit{" "}
+          {settings.round_limit}. The other settings stay as init set them.
         </p>
         {disabled && <p className="text-12 text-text-secondary">{availability.reason}</p>}
         {last !== null && <ControlState entry={last} testId="steer-settings-state" />}

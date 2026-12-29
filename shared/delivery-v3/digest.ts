@@ -28,8 +28,8 @@
 // The log is in memory and keeps a bounded number of events, so it may not
 // hold each event above the last view: the server started since, or an older
 // event left the log. The digest then reports `complete: false`, and adds from
-// the record each thing that waits for the operator: a raised decision, and a
-// layer that the operator owes. What else changed cannot be told from the
+// the record each thing that waits for the operator: a raised decision that the
+// judge does not answer, and a layer that the operator owes. What else changed cannot be told from the
 // record, so the view says so and does not mark the delivery seen on its own.
 //
 // The record can also be ahead of the log while its events are on their way.
@@ -41,6 +41,7 @@
 // Pure: no I/O and no clock.
 
 import type { DeliveryV3Event, DeliveryV3EventKind, DeliveryV3Record } from "./contract";
+import { judgeHasIt, waitsForJudge } from "./selectors/decisions";
 
 export type V3DigestKind = "delivery" | "unit" | "decision" | "gate" | "drift";
 
@@ -200,14 +201,14 @@ function logCovers(
   return held.size >= seq - viewed;
 }
 
-/** What waits for the operator in the record: a raised decision, a layer the operator owes. */
+/** What waits for the operator in the record: a decision, or a layer the operator owes. */
 function waitingOnOperator(record: DeliveryV3Record): Array<{ kind: V3DigestKind; id: string }> {
   const decisions = record.decisions
-    .filter((decision) => decision.status === "raised")
+    .filter((decision) => decision.status === "raised" && !waitsForJudge(decision))
     .map((decision) => ({ kind: "decision" as const, id: decision.id }));
   const layers = record.stacks
     .flatMap((stack) => stack.layers)
-    .filter((layer) => layer.owed?.by === "operator")
+    .filter((layer) => layer.owed?.by === "operator" && !judgeHasIt(record, layer.wait))
     .map((layer) => ({ kind: "unit" as const, id: layer.unit }));
   return [...layers, ...decisions];
 }

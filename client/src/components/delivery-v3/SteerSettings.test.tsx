@@ -75,6 +75,17 @@ describe("the panel Settings of Steer (the demonstration)", () => {
   });
 });
 
+describe("the open cap in auto mode", () => {
+  it("says that the cap is not used, and says nothing of it in attended mode", async () => {
+    const { rerender } = await openSteer(v3View(record({ contract: "3.3.0", mode: "auto" })));
+    expect(
+      within(panel()).getByText(/^Now: open cap 5 \(not used in auto mode\), round limit 3\./),
+    );
+    rerender(v3Tab(v3View(record({ contract: "3.3.0", mode: "attended" }))));
+    expect(within(panel()).getByText(/^Now: open cap 5, round limit 3\./)).toBeInTheDocument();
+  });
+});
+
 describe("DCB-TC-134: change the open cap of a running delivery", () => {
   it("test_dcb_tc_134_open_cap_6_shows_as_sent_then_as_applied_and_steer_shows_the_cap_6", async () => {
     server.answer(SEND_DELIVERY_V3_CONTROL, { control_seq: 1 });

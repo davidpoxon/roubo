@@ -413,7 +413,7 @@ export function planChoices(plan: DeliveryV3Plan): { models: string[]; efforts: 
 // ── The settings and the permission mode (DCB-TC-132, DCB-TC-133) ──
 
 export interface PlanSettingsModel {
-  // `5 layers`, or `no cap` for 0.
+  // `5 layers`, `no cap` for 0, or `none in auto mode`.
   openCapText: string;
   // `3 rounds`
   roundLimitText: string;
@@ -435,10 +435,17 @@ const TRACKER_NAMES: Readonly<Record<string, string>> = {
   jira: "Jira",
 };
 
-export function selectPlanSettings(settings: DeliveryV3Settings): PlanSettingsModel {
+/** The settings of the plan. `unusedCap` is for auto mode, which has no open cap (see ./unattended). */
+export function selectPlanSettings(
+  settings: DeliveryV3Settings,
+  unusedCap = false,
+): PlanSettingsModel {
   return {
-    openCapText:
-      settings.open_cap === 0 ? "no cap" : countText(settings.open_cap, "layer", "layers"),
+    openCapText: unusedCap
+      ? `none in auto mode (${countText(settings.open_cap, "layer", "layers")} in attended mode)`
+      : settings.open_cap === 0
+        ? "no cap"
+        : countText(settings.open_cap, "layer", "layers"),
     roundLimitText: countText(settings.round_limit, "round", "rounds"),
     branchPrefix: settings.branch_prefix,
     trackerText: TRACKER_NAMES[settings.tracker] ?? settings.tracker,

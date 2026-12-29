@@ -196,7 +196,10 @@ export default function DecisionCard({
       className={`flex min-w-0 flex-col items-start gap-2 rounded-sm ${focusRing}`}
     >
       <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <span data-testid="decision-status" className={card.status === "raised" ? MARK : BADGE}>
+        <span
+          data-testid="decision-status"
+          className={card.status === "raised" && !card.judging ? MARK : BADGE}
+        >
           {decisionMarkText(card)}
         </span>
         {card.kind !== "choice" && (

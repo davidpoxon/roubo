@@ -60,6 +60,7 @@
     "./delivery-v3/selectors/steer": "./delivery-v3/selectors/steer.ts",
     "./delivery-v3/selectors/strip": "./delivery-v3/selectors/strip.ts",
     "./delivery-v3/selectors/summary": "./delivery-v3/selectors/summary.ts",
+    "./delivery-v3/selectors/unattended": "./delivery-v3/selectors/unattended.ts",
     "./delivery-v3/selectors/unit": "./delivery-v3/selectors/unit.ts"
   },
   "files": [

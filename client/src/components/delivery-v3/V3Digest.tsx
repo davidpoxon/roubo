@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import type { V3DigestEntry } from "@roubo/shared/delivery-v3/digest";
+import { waitsForJudge } from "@roubo/shared/delivery-v3/selectors/decisions";
 import { keyText } from "@roubo/shared/delivery-v3/selectors/owed";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useV3Digest } from "../../hooks/useV3Digest";
@@ -163,6 +164,7 @@ function SinceYouLeft({
                 key={`${entry.kind}-${entry.id}`}
                 entry={entry}
                 unitOf={(decision) => record.decisions.find((d) => d.id === decision)?.unit ?? null}
+                judged={record.decisions.some((d) => d.id === entry.id && waitsForJudge(d))}
                 onOpenUnit={onOpenUnit}
               />
             ))}
@@ -175,9 +177,9 @@ function SinceYouLeft({
 
 // The dot of a line: a thing that waits for the operator or failed asks for
 // attention, a thing that is through is active, and each other one is idle.
-function toneOf(entry: V3DigestEntry): StatusTone {
+function toneOf(entry: V3DigestEntry, judged: boolean): StatusTone {
   const status = entry.status ?? "";
-  if (entry.kind === "decision") return status === "raised" ? "preparing" : "idle";
+  if (entry.kind === "decision") return status === "raised" && !judged ? "preparing" : "idle";
   if (status === "failed" || status === "blocked") return "error";
   if (["merged", "done", "passed", "complete"].includes(status)) return "active";
   return "idle";
@@ -186,10 +188,12 @@ function toneOf(entry: V3DigestEntry): StatusTone {
 function DigestEntry({
   entry,
   unitOf,
+  judged,
   onOpenUnit,
 }: {
   entry: V3DigestEntry;
   unitOf: (decision: string) => string | null;
+  judged: boolean;
   onOpenUnit: (unit: string) => void;
 }) {
   const open = (unit: string) => (
@@ -260,7 +264,7 @@ function DigestEntry({
     >
       <span
         aria-hidden="true"
-        className={`inline-block h-2 w-2 shrink-0 self-center rounded-full ${STATUS_DOT_CLASSES[toneOf(entry)]}`}
+        className={`inline-block h-2 w-2 shrink-0 self-center rounded-full ${STATUS_DOT_CLASSES[toneOf(entry, judged)]}`}
       />
       <span className="min-w-0 break-words">{line}</span>
     </li>

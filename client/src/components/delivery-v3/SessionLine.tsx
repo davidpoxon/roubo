@@ -117,6 +117,7 @@ export default function SessionLine({
                 )}{" "}
                 <span>{work.role ?? "agent"}</span>{" "}
                 {work.kind === "lost" && <span className="text-danger-text">lost </span>}
+                {work.waits && <span>waits </span>}
                 {work.age !== null && work.since !== null && (
                   <time dateTime={work.since} className="text-text-secondary">
                     {work.age}
@@ -155,7 +156,7 @@ export default function SessionLine({
               {line.waitsNothing && "nothing"}
               {line.yield !== null && <span data-testid="session-yield">{line.yield.text}</span>}
               {line.waits.map((wait, index) => (
-                <span key={wait.reason} data-testid="session-wait" data-reason={wait.reason}>
+                <span key={wait.text} data-testid="session-wait" data-reason={wait.reason}>
                   {index > 0 || line.yield !== null ? "; " : ""}
                   <span className="font-mono">{wait.units.join(", ")}</span> {wait.text}
                 </span>

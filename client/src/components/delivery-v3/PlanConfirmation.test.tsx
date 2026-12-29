@@ -742,6 +742,18 @@ describe("DCP-TC-023: no past delivery, and a model with no price", () => {
   });
 });
 
+describe("the open cap of the plan", () => {
+  it("goes with the mode: none in auto mode, and the setting again in attended mode", async () => {
+    renderWithProviders(plan(v3View(record({ contract: "3.3.0", mode: "attended" }))));
+    const unused = () => screen.queryByText("none in auto mode (5 layers in attended mode)");
+    expect(unused()).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText("Mode"), "auto");
+    expect(unused()).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Mode"), "attended");
+    expect(unused()).toBeNull();
+  });
+});
+
 describe("DCB-TC-196: the permission mode with the plan (#2198)", () => {
   const withMode = (mode: string, contract = "3.3.0") =>
     v3View(record({ contract, host: { ...record().host, permission_mode: mode } }));

@@ -165,7 +165,19 @@ describe("the unit view", () => {
     expect(screen.getByTestId("unit-wait")).toHaveTextContent(
       "waits for the units it depends on · 10 min ago · on WU-002",
     );
-    expect(within(screen.getByTestId("unit-rounds")).getByText("No round yet")).toBeInTheDocument();
+    const rounds = screen.getByTestId("unit-rounds");
+    expect(within(rounds).getByText("No round yet")).toBeInTheDocument();
+    expect(rounds).toHaveTextContent("At the limit, the kernel asks you");
+  });
+
+  it("says that a delivery in auto mode gives more rounds by itself", async () => {
+    server.answer(FETCH_DELIVERY_V3_TIMELINE, { events: [] });
+    const view = v3View(deliveryV3Record({ contract: "3.3.0", mode: "auto" }));
+    renderWithProviders(<V3DeliveryTab view={view} projectId="demo" benchId={4} />);
+    await userEvent.click(within(unitElement("WU-003")).getByRole("button"));
+    expect(screen.getByRole("region", { name: /^Rounds/ })).toHaveTextContent(
+      "At the limit, the delivery gives more rounds by itself",
+    );
   });
 
   it("dcb_wu_029_keeps_the_pull_request_of_a_unit_with_no_layer_and_shows_each_time_in_utc", async () => {

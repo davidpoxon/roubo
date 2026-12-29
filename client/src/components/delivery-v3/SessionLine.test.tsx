@@ -371,3 +371,16 @@ describe("the note of the line and the waits of the kernel", () => {
     );
   });
 });
+
+describe("an agent that waits for the end of a usage limit", () => {
+  it("marks its chip, and no other one", () => {
+    const base = tc098Record();
+    const paused = { kind: "limit" as const, text: "limit", since: at(-300), until: at(300) };
+    const agents = base.host.agents.map((agent) =>
+      agent.unit === "WU-007" ? { ...agent, paused } : agent,
+    );
+    render(<SessionLine view={viewOf({ ...base, host: { ...base.host, agents } })} />);
+    const chips = screen.getAllByTestId("session-work");
+    expect(chips.map((chip) => /waits/.test(chip.textContent ?? ""))).toEqual([true, false]);
+  });
+});

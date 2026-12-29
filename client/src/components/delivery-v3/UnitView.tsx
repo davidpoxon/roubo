@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { DeliveryV3Event, DeliveryV3UnitStatus } from "@roubo/shared/delivery-v3/contract";
 import { waitLine } from "@roubo/shared/delivery-v3/selectors/board";
 import { MERGE_QUEUE_TEXT } from "@roubo/shared/delivery-v3/selectors/can-merge";
+import { goesOnAlone } from "@roubo/shared/delivery-v3/selectors/unattended";
 import {
   eventLabel,
   eventText,
@@ -348,7 +349,9 @@ function RoundsPanel({
           </ol>
         )}
         <p className="text-12 text-text-secondary">
-          At the limit, the kernel asks you to give more rounds or to skip the unit.
+          {goesOnAlone(view.record)
+            ? "At the limit, the delivery gives more rounds by itself, and asks you when they do not help."
+            : "At the limit, the kernel asks you to give more rounds or to skip the unit."}
         </p>
       </div>
     </section>

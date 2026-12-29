@@ -328,7 +328,8 @@ export function selectDependencyMap(
                 place === undefined
                   ? null
                   : (selectMergeFirst(place.layer, place.stack, places, merged)?.text ?? null),
-              wait: selectWait(place?.layer.wait ?? status?.wait ?? null, now)?.text ?? null,
+              wait:
+                selectWait(record, place?.layer.wait ?? status?.wait ?? null, now)?.text ?? null,
               hasLayer: place !== undefined,
             }),
     };

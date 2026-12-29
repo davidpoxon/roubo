@@ -11,6 +11,7 @@ import type { CaseStatus } from "@roubo/shared/testbench-contracts";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import { caseResult, makeCase } from "../../../../shared/test/testbench";
 import { testbenchPlan } from "../../test/testbench-plan";
+import { STATUS_DOT_CLASSES } from "../ui/styles";
 import V3DeliveryTab from "./V3DeliveryTab";
 import V3Rail from "./V3Rail";
 import { shownRegions } from "../../test/regions";
@@ -375,6 +376,20 @@ describe("DCB-TC-017: the digest screen of the new core", () => {
         { path: "/projects/demo/benches/4/delivery/v3/digest/seen", body: { seq: 44 } },
       ]),
     );
+  });
+
+  it("asks for attention for a raised decision only when the operator answers it", async () => {
+    const base = record();
+    const dotOf = async (waits_for: "operator" | "judge") => {
+      const decisions = base.decisions.map((decision) => ({ ...decision, waits_for }));
+      const { unmount } = await openDigest({ ...base, decisions });
+      const entry = await screen.findByTestId("v3-digest-entry-decision-D-1");
+      const tone = entry.querySelector("[aria-hidden]")?.className;
+      unmount();
+      return tone;
+    };
+    expect(await dotOf("operator")).toContain(STATUS_DOT_CLASSES.preparing);
+    expect(await dotOf("judge")).toContain(STATUS_DOT_CLASSES.idle);
   });
 
   it("test_dcb_tc_017_an_empty_digest_marks_the_delivery_seen_at_once", async () => {

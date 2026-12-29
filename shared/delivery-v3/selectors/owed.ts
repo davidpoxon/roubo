@@ -38,10 +38,10 @@ export function roundText(round: number, limit: number): string | null {
   return round > limit ? `round ${round}` : `round ${round} of ${limit}`;
 }
 
-/** The obligation in words, or null when the layer owes nothing. */
-export function owedText(owed: Owed | null, roundLimit: number): string | null {
+/** The obligation in words, or null when the layer owes nothing. `judge` is a decision that the judge takes. */
+export function owedText(owed: Owed | null, roundLimit: number, judge = false): string | null {
   if (owed === null) return null;
-  const by = owedByText(owed);
+  const by = judge && owed.kind === "decide" ? "the judge" : owedByText(owed);
   const round = roundText(owed.round, roundLimit);
   let text = `owes ${owedKindText(owed.kind)}`;
   if (by !== null) text += ` · ${by}`;

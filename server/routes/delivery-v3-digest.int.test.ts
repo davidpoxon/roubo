@@ -290,6 +290,22 @@ describe("the digest model", () => {
     ).toBeNull();
   });
 
+  it("lists no decision that the judge answers as one that waits for the operator", () => {
+    const record = v3Record() as DeliveryV3Record;
+    const listed = (waits_for: "judge" | "operator") =>
+      deriveV3Digest({
+        record: {
+          ...record,
+          decisions: record.decisions.map((decision) => ({ ...decision, waits_for })),
+        },
+        events: [],
+        lastViewedSeq: 30,
+        lastViewedDeliveryId: "demo-delivery-3",
+      }).entries.map((entry) => entry.id);
+    expect(listed("operator")).toEqual(["WU-002", "D-1"]);
+    expect(listed("judge")).toEqual(["WU-002"]);
+  });
+
   it("names the unit of a stack move, the decision of a reply, and leaves a yield out", () => {
     expect(
       v3DigestSubjectOf(event(43, "stack.moved", "s1", { unit: "WU-003", head: "abc" })),

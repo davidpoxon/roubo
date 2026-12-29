@@ -38,4 +38,9 @@ describe("DCB-TC-132: the settings read-only", () => {
     expect(screen.getByTestId("plan-setting-tracker").textContent).toBe("linear");
     expect(screen.getByTestId("plan-setting-api-key").textContent).toBe("API key: allowed");
   });
+
+  it("says that auto mode has no open cap", () => {
+    render(<PlanSettings settings={SETTINGS} unusedCap />);
+    expect(screen.getByText("none in auto mode (5 layers in attended mode)")).toBeInTheDocument();
+  });
 });

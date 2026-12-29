@@ -19,10 +19,13 @@
 // (contract 3.2.0). Its card has the file of each image, or the reason for
 // their absence, in each status.
 //
-// A decision is open while it is raised or taken. An open one waits for the
-// operator while it is raised, or while it is a taken Met that holds its gate
-// (see holdsItsGate). The strip shows those, one at a time. The work went on
-// with each other taken decision, so it is in the list "Decided for you", which
+// A decision is open while it is raised or taken. The record says who an open one
+// waits for (`waits_for`, contract 3.3.0): the operator, or the judge, who
+// answers in auto mode. In an older record it waits for the operator while it is
+// raised, or while it is a taken Met that holds its gate (see holdsItsGate). The
+// strip shows the ones that wait for the operator, one at a time. One that waits
+// for the judge is on the decisions screen only, where the operator can still
+// answer it first. The work went on with each other taken decision, so it is in the list "Decided for you", which
 // the operator can accept or overturn (#2196).
 //
 // Beside the question, a decision of contract 3.3.0 has a title, the context, the
@@ -120,6 +123,8 @@ export interface DecisionCardModel {
   raisedAt: string;
   // Raised or taken: the operator still acts on it.
   open: boolean;
+  // Raised, and auto mode answers it: the operator can, and need not.
+  judging: boolean;
   // How a raised decision takes its answer, or null.
   answerMode: DecisionAnswerMode | null;
   // The options that need a reason with the answer: Not met of a gate case.
@@ -196,9 +201,25 @@ function holdsItsGate(record: DecisionFacts, decision: DeliveryV3Decision): bool
   );
 }
 
-/** Whether the delivery needs the operator for a decision: it is raised, or it holds its gate. */
+/** Whether auto mode answers a raised decision, so that it does not wait for the operator. */
+export function waitsForJudge(decision: Pick<DeliveryV3Decision, "status" | "waits_for">): boolean {
+  return decision.status === "raised" && decision.waits_for === "judge";
+}
+
+/** Whether a wait for a decision is one for the judge: each decision that it names waits for the judge. */
+export function judgeHasIt(
+  record: Pick<DeliveryV3Record, "decisions">,
+  wait: { reason: string; on: readonly string[] } | null,
+): boolean {
+  if (wait === null || wait.reason !== "operator_decision" || wait.on.length === 0) return false;
+  return wait.on.every((id) => record.decisions.some((one) => one.id === id && waitsForJudge(one)));
+}
+
+/** Whether the delivery needs the operator for a decision, by the record or by its status and its gate. */
 export function waitsForOperator(record: DecisionFacts, decision: DeliveryV3Decision): boolean {
-  return decision.status === "raised" || holdsItsGate(record, decision);
+  if (decision.status === "raised") return !waitsForJudge(decision);
+  if (decision.waits_for !== undefined) return decision.waits_for === "operator";
+  return holdsItsGate(record, decision);
 }
 
 function optionsOf(decision: DeliveryV3Decision): string[] {
@@ -281,6 +302,7 @@ export function selectDecisionCard(decision: DeliveryV3Decision): DecisionCardMo
     note: decision.note,
     raisedAt: decision.raised_at,
     open: isOpenDecision(decision),
+    judging: waitsForJudge(decision),
     answerMode: raised ? (options.length > 0 ? "options" : "text") : null,
     reasonRequired: decision.kind === "gate_case" ? [GATE_CASE_NOT_MET] : [],
     canAcceptReview: taken,
@@ -292,6 +314,8 @@ export function selectDecisionCard(decision: DeliveryV3Decision): DecisionCardMo
 export interface DecisionCards {
   // The ones that need the operator (see waitsForOperator), the oldest first.
   waiting: DecisionCardModel[];
+  // The raised ones that the judge answers, the oldest first.
+  judging: DecisionCardModel[];
   // The taken ones that hold nothing, the oldest first.
   decided: DecisionCardModel[];
   // The answered, the overturned and the withdrawn ones, the newest first.
@@ -309,7 +333,10 @@ export function selectDecisionCards(record: DecisionFacts): DecisionCards {
   const cards = (list: DeliveryV3Decision[]) => list.map(selectDecisionCard);
   return {
     waiting: cards(open.filter((decision) => waitsForOperator(record, decision))),
-    decided: cards(open.filter((decision) => !waitsForOperator(record, decision))),
+    judging: cards(open.filter(waitsForJudge)),
+    decided: cards(
+      open.filter((decision) => decision.status === "taken" && !waitsForOperator(record, decision)),
+    ),
     closed: cards(closed),
   };
 }
@@ -395,8 +422,10 @@ export function fixRoundsNote(
 }
 
 /** The mark of a card: who its answer waits for, or what became of it. */
-export function decisionMarkText(card: Pick<DecisionCardModel, "status" | "authorText">): string {
-  if (card.status === "raised") return "waits for you";
+export function decisionMarkText(
+  card: Pick<DecisionCardModel, "status" | "authorText" | "judging">,
+): string {
+  if (card.status === "raised") return card.judging ? "the judge decides" : "waits for you";
   if (card.status === "taken") {
     return card.authorText === null ? "taken" : `decided by ${card.authorText}`;
   }
