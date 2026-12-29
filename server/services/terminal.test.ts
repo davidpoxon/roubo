@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { spawnMock } from "../test/fake-pty.js";
 import { createMockPty } from "../test/terminal.js";
+import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -101,6 +102,7 @@ function createMockWs(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  allowConsole("info", /^\{"event":"terminal\.socket-(attached|detached)"/);
   vi.resetModules();
   vi.useFakeTimers();
   spawnMock.mockReset();
@@ -684,29 +686,35 @@ describe("handleWebSocket", () => {
     expect(pty.resize).toHaveBeenCalledWith(120, 40);
   });
 
-  it("sizes the PTY to the viewer that sent its size last when two viewers send different sizes", async () => {
+  it("MBI-TC-015 gives the PTY the last size sent, and tells it to the other viewer only (#1661)", async () => {
     const pty = createMockPty();
     spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
-    const tab = createMockWs();
+    const first = createMockWs();
     const second = createMockWs();
-    handleWebSocket(session.id, tab);
+    handleWebSocket(session.id, first);
     handleWebSocket(session.id, second);
+    first._sent.length = 0;
+    second._sent.length = 0;
     const resize = (ws: ReturnType<typeof createMockWs>, cols: number, rows: number) =>
       ws._trigger("message", Buffer.from(JSON.stringify({ type: "resize", cols, rows })));
+    const applied = (cols: number, rows: number) =>
+      JSON.stringify({ type: "resize-applied", cols, rows });
 
-    // The wide Terminal tab, then a narrow second viewer.
-    resize(tab, 200, 50);
-    resize(second, 90, 20);
-    expect(pty.resize).toHaveBeenLastCalledWith(90, 20);
+    resize(first, 120, 40);
+    expect(pty).toMatchObject({ cols: 120, rows: 40 });
+    resize(second, 80, 24);
+    expect(pty).toMatchObject({ cols: 80, rows: 24 });
 
-    // The tab re-sends its unchanged size when it is shown again or takes
-    // focus, which brings the PTY back to its width.
-    resize(tab, 200, 50);
-    expect(pty.resize).toHaveBeenLastCalledWith(200, 50);
-    expect(pty.resize).toHaveBeenCalledTimes(3);
+    // The first viewer sends its unchanged size again when it is shown again or
+    // takes focus, which brings the PTY back to it.
+    resize(first, 120, 40);
+    expect(pty).toMatchObject({ cols: 120, rows: 40 });
+
+    expect(first._sent).toEqual([applied(80, 24)]);
+    expect(second._sent).toEqual([applied(120, 40), applied(120, 40)]);
   });
 
   it("#1661 carries the PTY's size on the replay, so a hidden viewer parses it at that size", async () => {
@@ -724,30 +732,36 @@ describe("handleWebSocket", () => {
     expect(JSON.parse(second._sent[0])).toMatchObject({ type: "replay", cols: 164, rows: 29 });
   });
 
-  it("#1661 tells the other viewers the PTY's new size, and not the viewer that sent it", async () => {
+  it("MBI-TC-018 writes one log line when a viewer attaches and one when it detaches", async () => {
     const pty = createMockPty();
     spawnMock.mockReturnValue(pty);
-    const { createSession, handleWebSocket } = await loadModule();
+    const { createSession, handleWebSocket, destroySession } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
-    const firstWindow = createMockWs();
-    const otherWindow = createMockWs();
-    handleWebSocket(session.id, firstWindow);
-    handleWebSocket(session.id, otherWindow);
-    firstWindow._sent.length = 0;
-    otherWindow._sent.length = 0;
-
-    otherWindow._trigger(
-      "message",
-      Buffer.from(JSON.stringify({ type: "resize", cols: 52, rows: 20 })),
-    );
-
-    expect(firstWindow._sent.map((m: string) => JSON.parse(m))).toContainEqual({
-      type: "pty-size",
-      cols: 52,
-      rows: 20,
+    const first = createMockWs();
+    handleWebSocket(session.id, first);
+    const lines = expectConsole("info", "terminal.socket-");
+    const line = (event: string, viewers: number) => ({
+      event,
+      sessionId: session.id,
+      benchKey: "project1:1",
+      viewers,
+      at: new Date().toISOString(),
     });
-    expect(otherWindow._sent.map((m: string) => JSON.parse(m).type)).not.toContain("pty-size");
+
+    const second = createMockWs();
+    handleWebSocket(session.id, second);
+    second._trigger("close");
+    expect(lines.map((l) => JSON.parse(l))).toEqual([
+      line("terminal.socket-attached", 2),
+      line("terminal.socket-detached", 1),
+    ]);
+
+    // A destroyed session closes its sockets, and each one detaches once too.
+    lines.length = 0;
+    destroySession(session.id);
+    first._trigger("close");
+    expect(lines.map((l) => JSON.parse(l))).toEqual([line("terminal.socket-detached", 0)]);
   });
 
   it("sends ping at interval", async () => {

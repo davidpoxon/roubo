@@ -406,7 +406,9 @@ describe("Terminal: re-sending its size to a session shared by several viewers",
   });
 });
 
-describe("Terminal: parsing output at the PTY's size while it cannot fit (#1661)", () => {
+describe("Terminal: parsing output at the PTY's size (#1661)", () => {
+  const resize = useResizes();
+
   // A terminal mounted under display:none cannot measure its container, so
   // xterm stays at its 80x24 default. Output parsed at 80x24 that was drawn for
   // a wider PTY stays garbled once the panel is shown, because the fit then
@@ -422,6 +424,7 @@ describe("Terminal: parsing output at the PTY's size while it cannot fit (#1661)
 
   afterEach(() => {
     mockTerminalInstance.resize.mockReset();
+    Object.assign(mockTerminalInstance, { cols: 80, rows: 24 });
   });
 
   function connect() {
@@ -498,7 +501,7 @@ describe("Terminal: parsing output at the PTY's size while it cannot fit (#1661)
     const { ws, captured } = connect();
     render(<Terminal sessionId="sess-1" active />);
 
-    captured.onMessage({ type: "pty-size", cols: 52, rows: 20 });
+    captured.onMessage({ type: "resize-applied", cols: 52, rows: 20 });
 
     expect(mockTerminalInstance.resize).toHaveBeenCalledWith(52, 20);
     expect(ws.send).not.toHaveBeenCalled();
@@ -538,14 +541,38 @@ describe("Terminal: parsing output at the PTY's size while it cannot fit (#1661)
     restore();
   });
 
-  it("ignores the PTY's size while it can fit its container", () => {
+  it("MBI-TC-015 takes the size that another viewer gave the PTY while visible, without echoing it", () => {
+    forwardResizes();
     const restore = stubDimensions();
+    const { ws, captured } = connect();
+    render(<Terminal sessionId="sess-1" active />);
+    ws.send.mockClear();
+    Object.assign(mockTerminalInstance, { cols: 120, rows: 40 });
+
+    captured.onMessage({ type: "resize-applied", cols: 80, rows: 24 });
+
+    expect(mockTerminalInstance.resize).toHaveBeenCalledWith(80, 24);
+    expect(ws.send).not.toHaveBeenCalled();
+    restore();
+  });
+
+  it("keeps the size of another viewer when only its padding changes, and fits again when its container does", () => {
+    let restore = stubDimensions(200, 400);
     const { captured } = connect();
     render(<Terminal sessionId="sess-1" active />);
+    Object.assign(mockTerminalInstance, { cols: 120, rows: 40 });
+    captured.onMessage({ type: "resize-applied", cols: 80, rows: 24 });
+    mockFitAddonInstance.fit.mockClear();
 
-    captured.onMessage({ type: "pty-size", cols: 52, rows: 20 });
+    // The waiting strip pads the container, whose own size stays. A fit here
+    // would take the PTY back from the viewer in use.
+    resize();
+    expect(mockFitAddonInstance.fit).not.toHaveBeenCalled();
 
-    expect(mockTerminalInstance.resize).not.toHaveBeenCalled();
+    restore();
+    restore = stubDimensions(300, 400);
+    resize();
+    expect(mockFitAddonInstance.fit).toHaveBeenCalled();
     restore();
   });
 
@@ -554,8 +581,8 @@ describe("Terminal: parsing output at the PTY's size while it cannot fit (#1661)
     render(<Terminal sessionId="sess-1" active />);
 
     captured.onReplay([], undefined, undefined, undefined, { cols: 0, rows: 29 });
-    captured.onMessage({ type: "pty-size", cols: 52.5, rows: 20 });
-    captured.onMessage({ type: "pty-size" });
+    captured.onMessage({ type: "resize-applied", cols: 52.5, rows: 20 });
+    captured.onMessage({ type: "resize-applied" });
 
     expect(mockTerminalInstance.resize).not.toHaveBeenCalled();
   });

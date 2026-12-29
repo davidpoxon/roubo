@@ -97,7 +97,7 @@ import * as notificationService from "./notification.js";
 import * as benchManager from "./bench-manager.js";
 import { AgentCommandNotFoundError } from "./env.js";
 import { AgentLaunchFailureError } from "./agent-launch-failure.js";
-import { expectConsole, unexpectedConsole } from "../../shared/test/console.js";
+import { allowConsole, expectConsole, unexpectedConsole } from "../../shared/test/console.js";
 
 const manifest = { id: "acme-agent", name: "Acme Agent", kind: "agent" } as PluginManifest;
 
@@ -133,6 +133,7 @@ function spawnCall(): { command: string; args: string[]; opts: Record<string, un
 let workspace: string;
 
 beforeEach(() => {
+  allowConsole("info", /^\{"event":"terminal\.socket-(attached|detached)"/);
   workspace = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-agent-ws-"));
   spawnMock.mockReset();
   preflightMocks.withSpawnHelperDiagnosis

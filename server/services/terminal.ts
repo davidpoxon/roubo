@@ -613,6 +613,25 @@ function closeViewers(internal: InternalSession): void {
 }
 
 /**
+ * Writes the one log line of a socket that attached to a session or left it, as
+ * a single JSON object. `viewers` is the number of sockets after the change.
+ */
+function logViewerChange(
+  event: "terminal.socket-attached" | "terminal.socket-detached",
+  { session, viewers }: InternalSession,
+): void {
+  console.info(
+    JSON.stringify({
+      event,
+      sessionId: session.id,
+      benchKey: session.benchKey,
+      viewers: viewers.size,
+      at: new Date().toISOString(),
+    }),
+  );
+}
+
+/**
  * Open a plain login-shell session in a bench workspace.
  *
  * This is the shell path and nothing else. Every agent launch goes through
@@ -1471,6 +1490,7 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
     return;
   }
   internal.viewers.set(ws, viewer);
+  logViewerChange("terminal.socket-attached", internal);
 
   // Arm (or re-arm when a viewer attaches) the session's quiescence timer for
   // sessions whose waiting state is not hook-driven. The pending quiescence
@@ -1564,11 +1584,15 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
         // The PTY has one size, so with several viewers the last size sent
         // wins. Each client re-sends its own size when its terminal becomes
         // active, is shown again or takes focus, so the viewer in use holds it.
-        // The other viewers are told the new size, so one that cannot fit its
-        // container keeps parsing output at the size it is drawn for (#1661).
+        // The other viewers are told the new size and take it, so each one
+        // parses output at the size it is drawn for (#1661).
         if (internal.pty) {
           internal.pty.resize(msg.cols, msg.rows);
-          const frame = JSON.stringify({ type: "pty-size", cols: msg.cols, rows: msg.rows });
+          const frame = JSON.stringify({
+            type: "resize-applied",
+            cols: msg.cols,
+            rows: msg.rows,
+          });
           for (const other of internal.viewers.keys()) {
             if (other !== ws && other.readyState === other.OPEN) other.send(frame);
           }
@@ -1591,9 +1615,11 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
     dataHandler.dispose();
     exitHandler.dispose();
     clearViewerTimers(viewer);
-    if (internal.viewers.get(ws) !== viewer) return;
-    internal.viewers.delete(ws);
-    if (internal.viewers.size === 0) cancelQuiescenceCheck(internal);
+    const wasAttached = internal.viewers.delete(ws);
+    // Logged also when the session was destroyed, which empties `viewers`
+    // before its sockets close: each attach line has its detach line.
+    logViewerChange("terminal.socket-detached", internal);
+    if (wasAttached && internal.viewers.size === 0) cancelQuiescenceCheck(internal);
   });
 }
 

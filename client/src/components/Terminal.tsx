@@ -145,6 +145,9 @@ export default function Terminal({
   // Set while the terminal takes the PTY's size, so term.onResize does not send
   // that size back to a PTY that already has it.
   const adoptingPtySizeRef = useRef(false);
+  // The size of the container when the terminal took the PTY's size, until the
+  // terminal fits the container again.
+  const adoptedInRef = useRef<{ width: number; height: number } | null>(null);
 
   // Initialize xterm instance
   useEffect(() => {
@@ -237,6 +240,7 @@ export default function Terminal({
     const safeFit = () => {
       const el = containerRef.current;
       if (!el || !canFit(el)) return false;
+      adoptedInRef.current = null;
       fit.fit();
       return true;
     };
@@ -248,6 +252,12 @@ export default function Terminal({
     safeFitRef.current = safeFit;
 
     const observer = new ResizeObserver(() => {
+      // The strips at the top change only the padding. A terminal that took the
+      // size of another viewer keeps it then: a fit would take the PTY back, and
+      // two viewers that both show the strip would do so in turn.
+      const el = containerRef.current;
+      const adoptedIn = adoptedInRef.current;
+      if (el && adoptedIn?.width === el.offsetWidth && adoptedIn.height === el.offsetHeight) return;
       safeFit();
     });
     observer.observe(containerRef.current);
@@ -275,6 +285,7 @@ export default function Terminal({
       termRef.current = null;
       fitRef.current = null;
       safeFitRef.current = null;
+      adoptedInRef.current = null;
     };
   }, [sessionId]);
 
@@ -284,13 +295,19 @@ export default function Terminal({
   // wider PTY and parsed at 80x24 stays garbled once the panel is shown: the
   // fit then matches the PTY's size, so the agent gets no SIGWINCH and never
   // redraws (#1661). Until it can fit, the terminal takes the PTY's size.
+  //
+  // A terminal that can fit takes it too when another viewer resizes the PTY,
+  // since the output is then drawn for that viewer's size. It fits its container
+  // again, and sends that size, when its container changes size, it is shown
+  // again or it takes focus.
   const adoptPtySize = useCallback((size: Partial<PtySize> | undefined) => {
     const term = termRef.current;
-    const el = containerRef.current;
-    if (!term || !el || canFit(el)) return;
+    if (!term) return;
     const { cols, rows } = size ?? {};
     if (!isCellCount(cols) || !isCellCount(rows)) return;
     if (term.cols === cols && term.rows === rows) return;
+    const el = containerRef.current;
+    adoptedInRef.current = el && { width: el.offsetWidth, height: el.offsetHeight };
     adoptingPtySizeRef.current = true;
     try {
       term.resize(cols, rows);
@@ -311,7 +328,8 @@ export default function Terminal({
     ) => {
       const term = termRef.current;
       if (!term) return;
-      adoptPtySize(size);
+      // A terminal that can fit sends its own size when it connects.
+      if (containerRef.current && !canFit(containerRef.current)) adoptPtySize(size);
       for (const line of lines) {
         term.write(line);
       }
@@ -356,7 +374,7 @@ export default function Terminal({
         term.write(exitLine(msg.code, msg.unexpectedExit));
         if (msg.launchFailure) setSocketFailure(msg.launchFailure);
         if (msg.unexpectedExit) setUnexpectedExit(msg.unexpectedExit);
-      } else if (msg.type === "pty-size") {
+      } else if (msg.type === "resize-applied") {
         // Another viewer resized the shared PTY.
         adoptPtySize(msg);
       }

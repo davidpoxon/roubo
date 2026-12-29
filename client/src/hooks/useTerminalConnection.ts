@@ -19,7 +19,7 @@ export interface TerminalSocketMessage {
   type: string;
   data?: string;
   code?: number;
-  /** The PTY's size, on a `pty-size` frame sent when another viewer resizes it. */
+  /** The PTY's size, on a `resize-applied` frame sent when another viewer resizes it. */
   cols?: number;
   rows?: number;
   launchFailure?: AgentLaunchFailure;
