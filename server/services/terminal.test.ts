@@ -869,9 +869,10 @@ describe("handleWebSocket", () => {
 
       leave(b);
       expect(pty).toMatchObject({ cols: 90, rows: 20 });
-      view(c, { hidden: false });
+      // The other hidden viewer sent its size later than this one.
+      view(a, { hidden: false });
       leave(d);
-      expect(pty).toMatchObject({ cols: 80, rows: 24 });
+      expect(pty).toMatchObject({ cols: 120, rows: 40 });
     });
 
     it("is the one that a viewer took as its own, and not the older one that it sent", async () => {
@@ -885,9 +886,12 @@ describe("handleWebSocket", () => {
     });
 
     it("does not change when the page of the viewer in use reloads", async () => {
-      const { pty, viewers, attach } = await sizedViewers([80, 24], [120, 40]);
-      const [a, b] = viewers;
+      const { pty, viewers, attach } = await sizedViewers([80, 24], [100, 30], [120, 40]);
+      const [a, other, b] = viewers;
       a._sent.length = 0;
+      // Another viewer left just before, which does not shorten the time.
+      other._trigger("close");
+      vi.advanceTimersByTime(RESTORE_DELAY - 1);
       b._trigger("close");
       vi.advanceTimersByTime(RESTORE_DELAY - 1);
       expect(pty.resize).not.toHaveBeenCalled();

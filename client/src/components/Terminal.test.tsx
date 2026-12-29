@@ -821,6 +821,26 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
     restore();
   });
 
+  it("tells the server that it is hidden on each new connection, which counts as visible until then", () => {
+    const { ws, captured } = connect();
+    const { rerender } = render(<Terminal sessionId="sess-1" active={false} />);
+    const reach = (state: string) => {
+      mockUseTerminalConnection.mockReturnValue({
+        wsRef: { current: ws },
+        state,
+        attempt: 0,
+        retry: vi.fn(),
+      } as never);
+      rerender(<Terminal sessionId="sess-1" active={false} />);
+    };
+    ws.send.mockClear();
+
+    reach("reconnecting");
+    captured.onOpen();
+    reach("connected");
+    expect(sentFrames(ws, "view")).toEqual([{ type: "view", hidden: true }]);
+  });
+
   it("tells the server a size that is its own again, when the server has an older one of it", () => {
     forwardResizes();
     const restore = stubDimensions();

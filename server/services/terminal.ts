@@ -1575,10 +1575,12 @@ function cancelRestoreSize(internal: InternalSession): void {
  * Restore the size a moment after a viewer left. Its page can reload or connect
  * again, and the program would else redraw for another viewer and back. A size
  * that a viewer sends in that time ends the wait. A viewer that only attaches
- * does not, because one in the background sends no size.
+ * does not, because one in the background sends no size. Each viewer that leaves
+ * starts the wait again, because it can be the one in use.
  */
 function scheduleRestoreSize(internal: InternalSession): void {
-  if (internal.restoreSizeTimer || internal.sizes.size === 0) return;
+  cancelRestoreSize(internal);
+  if (internal.sizes.size === 0) return;
   internal.restoreSizeTimer = setTimeout(() => {
     internal.restoreSizeTimer = null;
     restoreSize(internal);
