@@ -41,6 +41,12 @@ describe("useDeepLink", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/projects/proj-1/benches/bench-2");
   });
 
+  it("opens a bench of a project whose id has a dot", () => {
+    renderHook(() => useDeepLink());
+    act(() => fireDeepLink("roubo://project/my.shop/bench/2"));
+    expect(mockNavigate).toHaveBeenCalledWith("/projects/my.shop/benches/2");
+  });
+
   it("ignores a bench link with an unknown trailing segment", () => {
     renderHook(() => useDeepLink());
     act(() => fireDeepLink("roubo://project/proj-1/bench/2/unknown"));

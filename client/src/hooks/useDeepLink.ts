@@ -11,7 +11,8 @@ export function useDeepLink(): void {
         if (parsed.protocol !== "roubo:") return;
         if (parsed.hostname === "project") {
           const parts = parsed.pathname.split("/").filter(Boolean);
-          const ID_RE = /^[\w-]+$/;
+          // The id of a project can have a dot. The URL parser removes `.` and `..`.
+          const ID_RE = /^[\w.-]+$/;
           if (
             parts.length === 3 &&
             parts[1] === "bench" &&
