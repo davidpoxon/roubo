@@ -1001,6 +1001,16 @@ describe("Terminal: waiting affordance (#1119)", () => {
     expect(screen.queryByText("Waiting for your input")).not.toBeInTheDocument();
   });
 
+  it("keeps the strip when the terminal reports its focus", () => {
+    render(<Terminal sessionId="sess-1" active waitingNotificationId="n1" />);
+    const [report] = mockTerminalInstance.onData.mock.calls[0] as unknown as [
+      (data: string) => void,
+    ];
+
+    act(() => report("\x1b[I"));
+    expect(screen.getByText("Waiting for your input")).toBeInTheDocument();
+  });
+
   it("clears the strip on fresh live output, mirroring the server-side dismissal", () => {
     const captured = captureConnection();
     render(<Terminal sessionId="sess-1" active waitingNotificationId="n1" />);
