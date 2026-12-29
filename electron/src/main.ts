@@ -174,8 +174,9 @@ function createWindow(key: WindowKey, url: string): void {
 
 /** Open a window of the last run, with the main window in front of it. */
 function reopenWindow(key: WindowKey, url: string): void {
-  // The user can quit, or open this window, before the server has answered.
-  if (!currentUrl || registry.get(key)) return;
+  // The user can quit, or open this window, before the server has answered. A window that
+  // opens during a quit would keep Roubo running.
+  if (layoutStore.paused || registry.get(key)) return;
   createWindow(key, url);
   registry.main()?.focus();
 }

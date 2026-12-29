@@ -91,6 +91,11 @@ export class LayoutFileStore {
     this.#write();
   }
 
+  /** True while the app quits. */
+  get paused(): boolean {
+    return this.#paused;
+  }
+
   /** Write again: a page with an unsaved form stopped the quit. */
   resume(): void {
     if (!this.#paused) return;

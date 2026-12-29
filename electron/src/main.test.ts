@@ -77,7 +77,6 @@ import {
 import { allowConsole } from "../../shared/test/console.js";
 import { resolveBootstrap } from "./bootstrap.js";
 import { installApplicationMenu } from "./menu.js";
-import { shutdownWithTimeout } from "./shutdown.js";
 import {
   windowOpenHandler,
   handleDeepLink,
@@ -812,11 +811,10 @@ describe("the windows of the app", () => {
       win.emit("resize");
     }
 
-    /** Quit as Electron does: the event comes first, and then each window closes. */
+    /** Quit as Cmd+Q does: Electron sends no `window-all-closed` for it. */
     function quit() {
       handler(app.on, "before-quit")();
       for (const win of windows) win.close();
-      handler(app.on, "window-all-closed")();
       windows = [];
     }
 
@@ -827,7 +825,6 @@ describe("the windows of the app", () => {
       const display = { bounds: DISPLAY, workArea: DISPLAY } as Electron.Display;
       vi.mocked(screen.getAllDisplays).mockReturnValue([display]);
       vi.mocked(screen.getDisplayMatching).mockReturnValue(display);
-      vi.mocked(shutdownWithTimeout).mockResolvedValue(undefined);
       haveBenches(7, 8);
     });
 
@@ -893,11 +890,11 @@ describe("the windows of the app", () => {
       expect(windows.map(({ bounds }) => bounds)).toEqual([main.bounds, SHOP_7]);
     });
 
-    it("opens no window when the user quits before the server answers", async () => {
-      const { send } = await relaunchAndHold();
-      quit();
+    it("opens no window when the server answers while the windows close for a quit", async () => {
+      const { main, send } = await relaunchAndHold();
+      handler(app.on, "before-quit")();
       await send();
-      expect(windows).toEqual([]);
+      expect(windows).toEqual([main]);
     });
   });
 
