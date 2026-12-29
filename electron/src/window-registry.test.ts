@@ -1,21 +1,25 @@
 import type { BrowserWindow } from "electron";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { allowConsole, expectConsole } from "../../shared/test/console.js";
 import { benchWindowUrl, isBenchKey, MAIN_WINDOW_KEY, WindowRegistry } from "./window-registry.js";
 
 const OTHER = "bench:shop:7";
 
-function fakeWindow({ focused = false } = {}) {
+function fakeWindow({ focused = false, minimized = false } = {}) {
   const win = {
     webContents: {},
     restore: vi.fn(),
     focus: vi.fn(),
     flashFrame: vi.fn(),
     isFocused: () => focused,
+    isMinimized: () => minimized,
   };
   return win as typeof win & BrowserWindow;
 }
 
 describe("WindowRegistry", () => {
+  beforeEach(() => void allowConsole("info", /^\{"event":"window-(open|close)"/));
+
   it("gives each window under its own key, and the main one", () => {
     const registry = new WindowRegistry();
     const main = fakeWindow();
@@ -59,10 +63,40 @@ describe("WindowRegistry", () => {
     registry.add(MAIN_WINDOW_KEY, main);
     registry.add(OTHER, other);
     expect(registry.reveal(OTHER)).toBe(true);
-    expect(other.restore).toHaveBeenCalled();
     expect(other.focus).toHaveBeenCalled();
     expect(main.focus).not.toHaveBeenCalled();
     expect(registry.reveal("bench:shop:8")).toBe(false);
+  });
+
+  it.each([
+    { minimized: true, restored: 1 },
+    { minimized: false, restored: 0 },
+  ])("restores a window only when it is minimized: $minimized", ({ minimized, restored }) => {
+    const registry = new WindowRegistry();
+    const win = fakeWindow({ minimized });
+    registry.add(OTHER, win);
+    registry.reveal(OTHER);
+    expect(win.restore).toHaveBeenCalledTimes(restored);
+    expect(win.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("MBI-TC-011 writes one log line when a window opens and one when it closes", () => {
+    const lines = expectConsole("info", "window-");
+    const registry = new WindowRegistry();
+    const main = fakeWindow();
+    const bench = fakeWindow();
+    registry.add(MAIN_WINDOW_KEY, main);
+    registry.add(OTHER, bench);
+    registry.add(OTHER, bench);
+    registry.reveal(OTHER);
+    registry.remove(OTHER, bench);
+    registry.remove(OTHER, bench);
+    const at = expect.any(String);
+    expect(lines.map((line) => JSON.parse(line))).toEqual([
+      { event: "window-open", key: MAIN_WINDOW_KEY, open: 1, at },
+      { event: "window-open", key: OTHER, open: 2, at },
+      { event: "window-close", key: OTHER, open: 1, at },
+    ]);
   });
 
   it("knows that a window has the focus, whichever one it is", () => {

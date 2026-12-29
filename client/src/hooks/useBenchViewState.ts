@@ -1,6 +1,12 @@
 import { useState, useCallback } from "react";
+import { windowKey } from "../lib/window-mode";
 
-const STORAGE_KEY = "roubo-bench-view-state";
+// All windows of the desktop app share one localStorage, and each window keeps its own
+// view of a bench. So a window of a bench has a store of its own, under its window key.
+function storageKey(): string {
+  const key = windowKey();
+  return key === "main" ? "roubo-bench-view-state" : `roubo-bench-view-state:${key}`;
+}
 
 // `delivery` is the Spec Bench's tab: BenchDetail offers it only on a bench whose
 // variant is `specbench`, so a persisted `delivery` on any other bench falls back
@@ -38,7 +44,7 @@ type BenchViewStore = Record<string, BenchViewEntry>;
 
 function readStore(): BenchViewStore {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey());
     return raw ? (JSON.parse(raw) as BenchViewStore) : {};
   } catch {
     return {};
@@ -51,8 +57,8 @@ function writeEntry(benchKey: string, patch: Partial<BenchViewEntry>): void {
   const store = readStore();
   const next: BenchViewEntry = { ...store[benchKey], ...patch };
   const updated = JSON.stringify({ ...store, [benchKey]: next });
-  if (localStorage.getItem(STORAGE_KEY) !== updated) {
-    localStorage.setItem(STORAGE_KEY, updated);
+  if (localStorage.getItem(storageKey()) !== updated) {
+    localStorage.setItem(storageKey(), updated);
   }
 }
 

@@ -1,12 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route, useNavigate } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Bench, DirtyReason } from "@roubo/shared";
+import App from "../App";
 import BenchDetail from "./BenchDetail";
 import { ApiError } from "../lib/api";
+import { passTime, useFakeClock } from "../test/fake-clock";
 import { refusal, server } from "../test/fake-server";
+import { onShowBench, showBenchWindow } from "../lib/window-mode";
 
 vi.mock("../hooks/useBenches");
 vi.mock("../hooks/useProjects");
@@ -23,6 +26,8 @@ vi.mock("./ToolButtons", () => ({ default: () => <span data-testid="tool-buttons
 vi.mock("./LogStream", () => ({ default: () => <div data-testid="log-stream" /> }));
 vi.mock("./TerminalTabs", () => ({ default: () => <div data-testid="terminal-tabs" /> }));
 vi.mock("./AssignContainerModal", () => ({ default: () => null }));
+vi.mock("./RegisterProjectModal", () => ({ default: () => null }));
+vi.mock("./BenchDashboard", () => ({ default: () => <p>The project</p> }));
 vi.mock("./IssueTransitionDropdown", () => ({
   default: () => <span data-testid="issue-transition-dropdown" />,
 }));
@@ -114,6 +119,7 @@ import { useBenchIssue } from "../hooks/useBenchIssue";
 const mockUseBenchIssue = vi.mocked(useBenchIssue);
 
 import {
+  useAllBenches,
   useBenchDetail,
   useStartBench,
   useStopBench,
@@ -857,6 +863,197 @@ describe("BenchDetail", () => {
       renderBench({ ...baseBench, notifications: [] } as never);
       const terminalTab = screen.getByRole("tab", { name: /terminal/i });
       expect(terminalTab.querySelector('[role="img"]')).toBeNull();
+    });
+  });
+
+  describe("in the desktop app", () => {
+    const openBenchWindow = vi.fn();
+    const closeWindow = vi.fn();
+    const POP_OUT = { name: "Pop out" };
+    const SERVED = baseBench as unknown as Bench;
+
+    /** The page is the one of the window of `windowKey`, while `keys` are open. */
+    const openPageOf = (windowKey: RouboWindowKey, keys?: RouboWindowKey[]) =>
+      vi.stubGlobal("roubo", {
+        windowKey,
+        openBenchWindow,
+        closeWindow,
+        getAppVersion: () => new Promise(() => undefined),
+        listWindows: () => (keys ? Promise.resolve({ keys }) : new Promise(() => undefined)),
+        onWindowsChanged: () => () => undefined,
+        onDeepLink: () => () => undefined,
+        onNavigate: () => () => undefined,
+        setTitleBarOverlayTheme: vi.fn(),
+        setBadgeCount: vi.fn(),
+      });
+
+    /** The whole app, on the page of the bench unless `route` is another one. */
+    function renderApp(route = "/projects/proj-1/benches/1") {
+      vi.stubGlobal(
+        "EventSource",
+        class extends EventTarget {
+          close() {}
+        },
+      );
+      // What the rest of the app reads. No test of this file is about it.
+      server.hold("GET /system/status");
+      server.hold("GET /migration/status");
+      server.hold("GET /marketplace/sources");
+      server.hold("GET /settings");
+      vi.mocked(useAllBenches).mockReturnValue({ data: [baseBench] } as never);
+      mockUseBenchDetail.mockReturnValue({ data: baseBench } as never);
+      return render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter initialEntries={[route]}>
+            <App />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    }
+
+    beforeEach(() => {
+      openBenchWindow.mockReset().mockResolvedValue({ status: "opened" });
+      closeWindow.mockReset().mockResolvedValue(undefined);
+      server.answer("GET /benches", [SERVED]);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    it("asks for the window of the bench on each press of Pop out, and stays on the bench", async () => {
+      openPageOf("main");
+      renderBench();
+      await userEvent.click(screen.getByRole("button", POP_OUT));
+      await userEvent.click(screen.getByRole("button", POP_OUT));
+      expect(openBenchWindow.mock.calls).toEqual([
+        ["proj-1", 1],
+        ["proj-1", 1],
+      ]);
+      expect(screen.getByRole("heading", { name: "Bench 1" })).toBeInTheDocument();
+    });
+
+    it("says that the window could not be opened", async () => {
+      const addToast = vi.fn();
+      vi.mocked(useToast).mockReturnValue({ addToast, removeToast: vi.fn() });
+      openBenchWindow.mockRejectedValue(new Error("Not a window that Roubo can open"));
+      openPageOf("main");
+      renderBench();
+      await userEvent.click(screen.getByRole("button", POP_OUT));
+      expect(addToast.mock.calls).toEqual([["The window could not be opened"]]);
+    });
+
+    it("offers no Pop out in a browser", () => {
+      renderBench();
+      expect(screen.queryByRole("button", POP_OUT)).not.toBeInTheDocument();
+    });
+
+    it("shows the bench in its own window with its name, and no sidebar and no Pop out", () => {
+      document.title = "Roubo";
+      openPageOf("bench:proj-1:1");
+      const { unmount } = renderApp();
+      expect(document.title).toBe("Bench 1 (My App)");
+      expect(screen.getByRole("banner")).toHaveTextContent("Bench 1 (My App)");
+      expect(screen.getByRole("tab", { name: /terminal/i })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: /components/i })).toBeInTheDocument();
+      expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", POP_OUT)).not.toBeInTheDocument();
+      unmount();
+
+      openPageOf("main");
+      renderApp();
+      expect(document.title).toBe("Roubo");
+      expect(screen.getByRole("navigation")).toBeInTheDocument();
+    });
+
+    it("shows the sidebar on another page of that window, until a window asks for the bench", async () => {
+      document.title = "Roubo";
+      openPageOf("bench:proj-1:1");
+      renderApp("/updates");
+      expect(screen.getByRole("navigation")).toBeInTheDocument();
+      expect(document.title).toBe("Roubo");
+      await showBenchWindow("proj-1", 2);
+      await showBenchWindow("proj-1", 1);
+      expect(await screen.findByRole("heading", { name: "Bench 1" })).toBeInTheDocument();
+      expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+    });
+
+    it("clears the notifications of the bench again when a window asks for the bench", async () => {
+      const dismiss = vi.fn();
+      vi.mocked(useDismissBenchNotifications).mockReturnValue({ mutate: dismiss } as never);
+      openPageOf("bench:proj-1:1");
+      renderBench();
+      dismiss.mockClear();
+      await showBenchWindow("proj-1", 2);
+      await showBenchWindow("proj-1", 1);
+      await waitFor(() => expect(dismiss).toHaveBeenCalled());
+      expect(dismiss.mock.calls).toEqual([[{ projectId: "proj-1", benchId: 1 }]]);
+    });
+
+    it("keeps the notifications of a bench that the window of another one shows", async () => {
+      const dismiss = vi.fn();
+      vi.mocked(useDismissBenchNotifications).mockReturnValue({ mutate: dismiss } as never);
+      openPageOf("bench:proj-1:2");
+      renderBench();
+      dismiss.mockClear();
+      const asked = vi.fn();
+      const stop = onShowBench(asked);
+      await showBenchWindow("proj-1", 2);
+      await waitFor(() => expect(asked).toHaveBeenCalled());
+      stop();
+      expect(dismiss).not.toHaveBeenCalled();
+    });
+
+    it.each<{ name: string; route: string; benches: Bench[] }>([
+      { name: "on the page of the bench", route: "/projects/proj-1/benches/1", benches: [] },
+      { name: "on another page", route: "/updates", benches: [{ ...SERVED, id: 2 }] },
+    ])("closes the window of a bench that was cleared, $name", async ({ route, benches }) => {
+      openPageOf("bench:proj-1:1", ["main", "bench:proj-1:1"]);
+      server.answer("GET /benches", benches);
+      renderApp(route);
+      await waitFor(() => expect(closeWindow).toHaveBeenCalledTimes(1));
+    });
+
+    it("closes that window also while it is hidden, and after a read that failed", async () => {
+      useFakeClock();
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      openPageOf("bench:proj-1:1", ["main", "bench:proj-1:1"]);
+      server.answer("GET /benches", [SERVED], refusal(500, "Error"), []);
+      renderApp();
+      await waitFor(() => expect(server.requests("GET /benches")).toHaveLength(1));
+      expect(closeWindow).not.toHaveBeenCalled();
+      await passTime(5000);
+      await passTime(5000);
+      await waitFor(() => expect(closeWindow).toHaveBeenCalledTimes(1));
+    });
+
+    it("keeps the last window when its bench was cleared, and shows the project there", async () => {
+      openPageOf("bench:proj-1:1", ["bench:proj-1:1"]);
+      server.answer("GET /benches", []);
+      renderApp();
+      expect(await screen.findByText("The project")).toBeInTheDocument();
+      await act(async () => undefined);
+      expect(closeWindow).not.toHaveBeenCalled();
+    });
+
+    it.each<{ name: string; key: RouboWindowKey; benches: Bench[] | null }>([
+      { name: "whose bench is there", key: "bench:proj-1:1", benches: [SERVED] },
+      {
+        name: "of a terminal of that bench",
+        key: "facet:proj-1:1:s",
+        benches: [SERVED],
+      },
+      { name: "that could not read the benches", key: "bench:proj-1:1", benches: null },
+      { name: "that is the main one", key: "main", benches: [] },
+    ])("closes no window $name", async ({ key, benches }) => {
+      openPageOf(key, ["main", key]);
+      server.answer("GET /benches", benches ?? refusal(500, "Internal Server Error"));
+      renderApp();
+      const reads = key === "main" ? 0 : 1;
+      await waitFor(() => expect(server.requests("GET /benches")).toHaveLength(reads));
+      await act(async () => undefined);
+      expect(screen.getByRole("heading", { name: "Bench 1" })).toBeInTheDocument();
+      expect(closeWindow).not.toHaveBeenCalled();
     });
   });
 

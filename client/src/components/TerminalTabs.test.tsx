@@ -1484,6 +1484,36 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
 
     expect(mockDismissNotificationMutate).not.toHaveBeenCalled();
   });
+
+  it("keeps the notifications while the page has no focus, and dismisses those of the active session once when it gets it", () => {
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const notifications = ["session-a", "session-b"].map((sourceSessionId) => ({
+      id: `n-${sourceSessionId}`,
+      type: "agent-waiting" as const,
+      priority: "action-needed" as const,
+      sourceSessionId,
+      createdAt: "2024-01-01T00:00:00Z",
+    }));
+    const tabs = (shown: typeof notifications) => (
+      <TerminalTabs
+        projectId="proj"
+        benchId={1}
+        projectName="Project"
+        hasAssignedIssue={false}
+        notifications={shown}
+      />
+    );
+    const { rerender } = renderWithProviders(tabs([]));
+    rerender(tabs(notifications));
+    expect(mockDismissNotificationMutate).not.toHaveBeenCalled();
+
+    hasFocus.mockReturnValue(true);
+    act(() => void window.dispatchEvent(new Event("focus")));
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(mockDismissNotificationMutate.mock.calls).toEqual([
+      [{ projectId: "proj", benchId: 1, notificationId: "n-session-a" }],
+    ]);
+  });
 });
 
 describe("TerminalTabs: terminal session persistence", () => {

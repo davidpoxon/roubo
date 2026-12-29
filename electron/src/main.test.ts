@@ -81,6 +81,8 @@ import {
   PRELOAD_FILENAME,
 } from "./main.js";
 
+beforeEach(() => void allowConsole("info", /^\{"event":"window-(open|close)"/));
+
 describe("PRELOAD_FILENAME", () => {
   it("ends with .cjs so Electron loads it as CommonJS with sandbox enabled", () => {
     expect(PRELOAD_FILENAME).toBe("preload.cjs");
@@ -124,6 +126,7 @@ describe("windowOpenHandler", () => {
 
 function mockWindow() {
   const mockWin = {
+    isMinimized: () => true,
     restore: vi.fn(),
     focus: vi.fn(),
     webContents: { send: vi.fn() },
@@ -358,6 +361,7 @@ describe("handleShowNotification", () => {
   it("does not show notification when window is focused", () => {
     const mockWin = {
       isFocused: vi.fn().mockReturnValue(true),
+      isMinimized: () => true,
       restore: vi.fn(),
       focus: vi.fn(),
       webContents: { send: vi.fn() },
@@ -370,6 +374,7 @@ describe("handleShowNotification", () => {
   it("shows notification when window is not focused", () => {
     const mockWin = {
       isFocused: vi.fn().mockReturnValue(false),
+      isMinimized: () => true,
       restore: vi.fn(),
       focus: vi.fn(),
       webContents: { send: vi.fn() },
@@ -396,6 +401,7 @@ describe("handleShowNotification", () => {
     setIsReady(true);
     const mockWin = {
       isFocused: vi.fn().mockReturnValue(false),
+      isMinimized: () => true,
       restore: vi.fn(),
       focus: vi.fn(),
       webContents: { send: vi.fn() },
@@ -420,6 +426,7 @@ describe("handleShowNotification", () => {
   it("focuses window without navigate on click when routeTo is absent", () => {
     const mockWin = {
       isFocused: vi.fn().mockReturnValue(false),
+      isMinimized: () => true,
       restore: vi.fn(),
       focus: vi.fn(),
       webContents: { send: vi.fn() },
@@ -464,6 +471,7 @@ describe("the windows of the app", () => {
       }),
       getNormalBounds: () => ({ x: 0, y: 0, width: 1280, height: 820 }),
       isFocused: (): boolean => false,
+      isMinimized: () => false,
       loadURL: vi.fn((_url: string) => Promise.resolve()),
       restore: vi.fn(),
       focus: vi.fn(),
@@ -554,7 +562,7 @@ describe("the windows of the app", () => {
     ]);
   });
 
-  it("opens each window one time, and gives its page the key", async () => {
+  it("MBI-TC-002 opens each window one time, and gives its page the key", async () => {
     const page = await pageOf(await startApp());
     const [opened, focused] = [
       await page.openBenchWindow("shop", 7),

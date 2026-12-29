@@ -177,31 +177,38 @@ export default function TerminalTabs({
   // mount even though `notifications` gets a new array reference on every poll.
   // The set clears when activeTab changes so switching back re-dismisses any
   // new notifications that arrived on the tab in the interim.
+  // A dismissal holds for every window, so it waits until this page has the focus:
+  // another window can cover this one, and then the user has not seen the notice.
   const dismissedNotifIds = useRef(new Set<string>());
   useEffect(() => {
     dismissedNotifIds.current.clear();
   }, [activeTab]);
   useEffect(() => {
-    if (!activeTab) return;
-    // An agent that died unexpectedly is the one notice that must outlive looking
-    // at its tab: the first tab is the active one by default, so dismissing it here
-    // would clear the record within a poll of it being raised. It is dismissed
-    // from the bench view's own notice instead.
-    for (const notif of notifications.filter(
-      (n: BenchNotification) =>
-        n.sourceSessionId === activeTab && n.type !== "agent-exited-unexpectedly",
-    )) {
-      if (!dismissedNotifIds.current.has(notif.id)) {
-        dismissedNotifIds.current.add(notif.id);
-        dismissNotification({ projectId, benchId, notificationId: notif.id });
+    const dismissSeen = () => {
+      if (!activeTab || !document.hasFocus()) return;
+      // An agent that died unexpectedly is the one notice that must outlive looking
+      // at its tab: the first tab is the active one by default, so dismissing it here
+      // would clear the record within a poll of it being raised. It is dismissed
+      // from the bench view's own notice instead.
+      for (const notif of notifications.filter(
+        (n: BenchNotification) =>
+          n.sourceSessionId === activeTab && n.type !== "agent-exited-unexpectedly",
+      )) {
+        if (!dismissedNotifIds.current.has(notif.id)) {
+          dismissedNotifIds.current.add(notif.id);
+          dismissNotification({ projectId, benchId, notificationId: notif.id });
+        }
       }
-    }
+    };
+    dismissSeen();
+    window.addEventListener("focus", dismissSeen);
+    return () => window.removeEventListener("focus", dismissSeen);
   }, [activeTab, projectId, benchId, dismissNotification, notifications]);
 
   /**
    * The id of the waiting notification a session carries, for the pane strip
    * (#1119). The tab dot is suppressed on the active tab and the effect above
-   * dismisses that tab's notifications on the next poll, so the pane is the
+   * dismisses that tab's notifications while the page has the focus, so the pane is the
    * only surface left for the session the user is actually looking at.
    * `Terminal` keeps this, which is what survives that dismissal.
    *

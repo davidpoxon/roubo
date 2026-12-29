@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -410,6 +410,87 @@ describe("ProjectSidebar", () => {
       renderSidebar("/projects/proj-1/benches/1");
       const projectButton = screen.getByText("My Project").closest("button");
       expect(projectButton?.querySelector('[aria-label="Action needed"]')).not.toBeNull();
+    });
+  });
+
+  describe("a bench in its own window", () => {
+    const MARK = { name: "In its own window" };
+    const openBenchWindow = vi.fn();
+    let change: (keys: RouboWindowKey[]) => void;
+
+    /** The sidebar of the window of `windowKey`, while `keys` are open. */
+    function renderInDesktopApp(
+      keys: RouboWindowKey[] | Promise<{ keys: RouboWindowKey[] }>,
+      windowKey: RouboWindowKey = "main",
+    ) {
+      vi.stubGlobal("roubo", {
+        windowKey,
+        openBenchWindow,
+        listWindows: async () => (Array.isArray(keys) ? { keys } : keys),
+        onWindowsChanged: (callback: (windows: { keys: RouboWindowKey[] }) => void) => {
+          change = (changed) => callback({ keys: changed });
+          return () => undefined;
+        },
+      });
+      mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
+        RegisteredProject[]
+      >);
+      mockedUseAllBenches.mockReturnValue({
+        data: [makeBench(), makeBench({ id: 2, branch: "feat/other" })],
+      } as unknown as Answer<Bench[]>);
+      renderSidebar();
+    }
+
+    const benchRow = (name: RegExp) => screen.getByRole("button", { name });
+
+    beforeEach(() => void openBenchWindow.mockReset().mockResolvedValue({ status: "focused" }));
+    afterEach(() => void vi.unstubAllGlobals());
+
+    it("has a mark, and a click brings its window to the front", async () => {
+      renderInDesktopApp(["main", "bench:proj-1:1"]);
+      await screen.findByRole("img", MARK);
+      await userEvent.click(benchRow(/feat\/my-feature\s*In its own window/));
+      expect(openBenchWindow.mock.calls).toEqual([["proj-1", 1]]);
+      expect(benchRow(/feat\/my-feature/)).not.toHaveAttribute("aria-current");
+
+      await userEvent.click(benchRow(/feat\/other/));
+      expect(openBenchWindow).toHaveBeenCalledTimes(1);
+      expect(benchRow(/feat\/other/)).toHaveAttribute("aria-current", "page");
+    });
+
+    it("gets the mark when its window opens, and opens here again once that one closed", async () => {
+      renderInDesktopApp(["main"]);
+      act(() => change(["main", "bench:proj-1:1"]));
+      expect(await screen.findByRole("img", MARK)).toBeInTheDocument();
+      act(() => change(["main"]));
+      expect(screen.queryByRole("img", MARK)).not.toBeInTheDocument();
+      await userEvent.click(benchRow(/feat\/my-feature/));
+      expect(benchRow(/feat\/my-feature/)).toHaveAttribute("aria-current", "page");
+      expect(openBenchWindow).not.toHaveBeenCalled();
+    });
+
+    it("keeps a change that comes before the older list of the windows", async () => {
+      let answer: (windows: { keys: RouboWindowKey[] }) => void = () => undefined;
+      renderInDesktopApp(new Promise((resolve) => (answer = resolve)));
+      act(() => change(["main", "bench:proj-1:1"]));
+      await act(async () => answer({ keys: ["main"] }));
+      expect(screen.getByRole("img", MARK)).toBeInTheDocument();
+    });
+
+    it("opens here when the app cannot open the window", async () => {
+      openBenchWindow.mockRejectedValue(new Error("Not a window that Roubo can open"));
+      renderInDesktopApp(["main", "bench:proj-1:1"]);
+      await screen.findByRole("img", MARK);
+      await userEvent.click(benchRow(/feat\/my-feature/));
+      expect(benchRow(/feat\/my-feature/)).toHaveAttribute("aria-current", "page");
+    });
+
+    it("opens in the window that is its own, where it has no mark", async () => {
+      renderInDesktopApp(["main", "bench:proj-1:1", "bench:proj-1:2"], "bench:proj-1:1");
+      expect(await screen.findAllByRole("img", MARK)).toHaveLength(1);
+      await userEvent.click(benchRow(/feat\/my-feature/));
+      expect(benchRow(/feat\/my-feature/)).toHaveAttribute("aria-current", "page");
+      expect(openBenchWindow).not.toHaveBeenCalled();
     });
   });
 

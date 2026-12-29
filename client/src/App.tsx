@@ -1,8 +1,11 @@
-import { Routes, Route, Navigate, useMatch, useLocation } from "react-router";
+import { useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Routes, Route, Navigate, useMatch, useLocation, useNavigate } from "react-router";
 import ProjectSidebar from "./components/ProjectSidebar";
 import ErrorBoundary from "./components/ErrorBoundary";
 import TitleBar from "./components/TitleBar";
 import { useProjects } from "./hooks/useProjects";
+import { ALL_BENCHES_KEY } from "./hooks/useBenches";
 import BenchDashboard from "./components/BenchDashboard";
 import AllBenchesView from "./components/AllBenchesView";
 import BenchesTab from "./components/BenchesTab";
@@ -22,6 +25,8 @@ import ProjectDeclaredSourceOffer from "./components/marketplace/ProjectDeclared
 import MigrationBanner from "./components/MigrationBanner";
 import SystemStatusBanner from "./components/SystemStatusBanner";
 import InputChangeNotices from "./components/InputChangeNotices";
+import { fetchAllBenches } from "./lib/api";
+import { closeUnlessLast, onShowBench, ownBench } from "./lib/window-mode";
 
 export default function App() {
   useThemeSync();
@@ -35,18 +40,58 @@ export default function App() {
   const { data: projects } = useProjects();
   const currentProject = projectId ? projects?.find((p) => p.id === projectId) : undefined;
   const projectName = currentProject?.config?.project?.displayName ?? projectId;
+  // The window of a bench has no sidebar and carries the name of the bench. A link can
+  // lead to another page, such as the settings, and there the sidebar is the way back.
+  const bench = ownBench();
+  const isBenchWindow = bench?.path === location.pathname;
+  const benchName = isBenchWindow ? `Bench ${bench.benchId} (${projectName})` : undefined;
+  useEffect(() => {
+    if (!benchName) return;
+    const before = document.title;
+    document.title = benchName;
+    return () => void (document.title = before);
+  }, [benchName]);
+  const navigate = useNavigate();
+  const wayBack = isBenchWindow ? undefined : bench?.path;
+  useEffect(() => {
+    if (wayBack) return onShowBench(() => void navigate(wayBack));
+  }, [wayBack, navigate]);
+  // The window of a bench goes with its bench, on each of its pages, because the next
+  // bench can get the same number. A read that failed says nothing about the bench.
+  // This read also goes on while the window is hidden, as the other reads do not. It has
+  // no retry, because a retry waits until the window is shown and holds up each next read.
+  const { data: benches } = useQuery({
+    queryKey: ALL_BENCHES_KEY,
+    queryFn: fetchAllBenches,
+    enabled: bench !== null,
+    retry: false,
+    refetchInterval: 5000,
+    refetchIntervalInBackground: true,
+  });
+  const isCleared =
+    bench !== null &&
+    benches !== undefined &&
+    !benches.some((b) => b.projectId === bench.projectId && String(b.id) === bench.benchId);
+  useEffect(() => {
+    // A window that cannot close stays, as the last one does.
+    if (isCleared) closeUnlessLast().catch(() => undefined);
+  }, [isCleared]);
+  const projectOfCleared = isCleared && isBenchWindow ? bench.projectId : undefined;
+  useEffect(() => {
+    if (projectOfCleared) void navigate(`/projects/${projectOfCleared}`);
+  }, [projectOfCleared, navigate]);
   return (
     <DeclinedSourceOffersProvider>
       <RegisterProjectModalProvider>
         <div className="flex flex-col h-screen">
-          <TitleBar projectName={projectName} />
+          <TitleBar projectName={benchName ?? projectName} />
           <SystemStatusBanner />
           <MigrationBanner />
           {projectId && (
             <ProjectDeclaredSourceOffer projectId={projectId} project={currentProject} />
           )}
           <div className="flex flex-1 min-h-0">
-            <ProjectSidebar />
+            {!isBenchWindow && <ProjectSidebar />}
             <main className="flex-1 overflow-auto flex flex-col">
               {/* A render error in any route shows a recoverable panel instead of
                   blanking the whole window. Keyed on pathname so navigating away
