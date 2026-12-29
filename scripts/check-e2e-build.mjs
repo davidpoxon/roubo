@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // Each output that a browser run reads, with the sources that its build bundles.
+// The desktop app also loads the server, whose bundle holds shared/.
 const OUTPUTS = {
   "plugin-sdk/dist/index.js": ["plugin-sdk"],
   "client/dist/index.html": ["client", "shared", "design-tokens"],

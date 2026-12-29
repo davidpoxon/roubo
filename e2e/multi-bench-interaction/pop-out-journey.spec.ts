@@ -299,10 +299,12 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
       await expect(main.getByText("roubo-e2e-claude-stub ready")).toBeVisible();
       await sessionTab(main, terminalLabel).click();
       await expect(main.getByText("popped-output", { exact: true })).toBeVisible();
-      // The shell still answers.
-      await runCommand(main, "main");
     },
   );
   // A stop that comes some time after the close shows here.
-  await observe(S003, "S003-O01", KEEPS_RUNNING, expectAllRunning);
+  await observe(S003, "S003-O01", KEEPS_RUNNING, async () => {
+    // The shell still answers.
+    await runCommand(main, "main");
+    await expectAllRunning();
+  });
 });
