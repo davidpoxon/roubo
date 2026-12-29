@@ -16,10 +16,10 @@ export function useAppBadge(): void {
     if (count !== undefined) window.roubo?.setBadgeCount(count);
   }, [count]);
   // The main process sets the mark itself for a new notification. When that one is
-  // dismissed before the benches are read, the count here stays 0, so each read that
+  // dismissed before the next read, the count here stays 0, so each read that
   // finds nothing clears the mark. This listens to the cache, because a hook that
   // follows each read renders the whole app each time. A count above 0 is not sent
-  // again: on Linux that flashes the window again. A patch of the cache (`manual`)
+  // again, because it is no news. A patch of the cache (`manual`)
   // brings no new notifications, so it clears nothing.
   useEffect(() => {
     const allBenches = hashKey(ALL_BENCHES_KEY);

@@ -111,7 +111,7 @@ describe("useAppBadge", () => {
     expect(setBadgeCount.mock.calls).toEqual([[0]]);
   });
 
-  it("does not send a count above 0 again, which flashes the window again on Linux", async () => {
+  it("does not send a count above 0 again", async () => {
     await showBadgeFor([waiting()]);
     await readAgain([waiting()]);
     expect(setBadgeCount).not.toHaveBeenCalled();
