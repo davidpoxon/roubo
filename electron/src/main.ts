@@ -317,13 +317,19 @@ export function handleClipboardWriteText(text: unknown): boolean {
   return true;
 }
 
+// The count that a page sent last. Each window counts the same benches, so the first count
+// of a new window is no news, and only a count that rises asks for attention.
+let lastBadgeCount = 0;
+
 export function handleSetBadgeCount(count: unknown): void {
   if (typeof count !== "number" || !Number.isFinite(count)) return;
   const n = Math.max(0, Math.floor(count));
+  const rises = n > lastBadgeCount;
+  lastBadgeCount = n;
   if (process.platform === "darwin") {
     app.dock?.setBadge(n > 0 ? "•" : "");
   } else if (process.platform === "linux") {
-    flashWindow(n > 0);
+    if (n === 0 || rises) flashWindow(n > 0);
   }
   // TODO: Windows — use setOverlayIcon() of the main window for taskbar badge
 }

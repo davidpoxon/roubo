@@ -554,6 +554,20 @@ describe("MBI-TC-006 a notification with more than one window open", () => {
     expect(main.flashFrame).toHaveBeenCalledTimes(3);
   });
 
+  it("does not ask for attention again on Linux when a new window counts what waits already", async () => {
+    stubProcess({ platform: "linux" });
+    const { main, raise } = await raiseInEachWindow();
+    // The user comes to the main window, and pops out a bench.
+    main.emit("focus");
+    await (await loadPage()).openBenchWindow("shop", 9);
+    main.emit("blur");
+    const popped = await loadPage(electron.windows.at(-1));
+    popped.setBadgeCount(1);
+    expect(main.flashFrame.mock.calls).toEqual([[true]]);
+    raise("n2", 2);
+    expect(main.flashFrame.mock.calls).toEqual([[true], [true]]);
+  });
+
   it("shows one notification and one mark on the dock icon on macOS", async () => {
     stubProcess({ platform: "darwin" });
     const { main } = await raiseInEachWindow();

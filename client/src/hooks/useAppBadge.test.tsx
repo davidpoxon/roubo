@@ -55,10 +55,24 @@ describe("useAppBadge", () => {
     await rendered();
   }
 
-  it("sends 0 before the benches are loaded", () => {
-    server.answer("GET /benches", []);
-    renderHookWithProviders(() => useAppBadge(), { queryClient });
-    expect(setBadgeCount.mock.calls).toEqual([[0]]);
+  // Another window can show the mark already. StrictMode mounts the hook twice, as in the app.
+  it("sends nothing until the benches are read, and then the count", async () => {
+    const read = server.hold("GET /benches");
+    const options = { queryClient, reactStrictMode: true };
+    renderHookWithProviders(() => useAppBadge(), options);
+    await rendered();
+    expect(setBadgeCount).not.toHaveBeenCalled();
+    read.release([waiting()]);
+    await waitFor(() => expect(setBadgeCount).toHaveBeenCalled());
+    expect(new Set(setBadgeCount.mock.calls.flat())).toEqual(new Set([1]));
+  });
+
+  it("leaves the mark alone when the app goes away before the benches are read", async () => {
+    server.hold("GET /benches");
+    const { unmount } = renderHookWithProviders(() => useAppBadge(), { queryClient });
+    await rendered();
+    unmount();
+    expect(setBadgeCount).not.toHaveBeenCalled();
   });
 
   it("does not count a notification that needs no action", async () => {
