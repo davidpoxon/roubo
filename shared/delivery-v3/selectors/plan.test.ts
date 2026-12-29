@@ -63,6 +63,16 @@ describe("selectPlan", () => {
     expect(plan.estimates.runTimeText).toBe("about 2 h");
   });
 
+  it.each([
+    ["plan", "3 units, chosen from the plan"],
+    ["option", "3 units, fixed when the delivery started"],
+    [null, "3 units"],
+  ] as const)("says who chose the limit of the units at a time: %s", (source, text) => {
+    const { plan, stacks } = record();
+    const found = selectPlan({ plan: { ...plan, parallel_from: source }, stacks });
+    expect(found.parallelText).toBe(text);
+  });
+
   it("dcb_wu_009_puts_the_units_of_no_stack_last_and_names_an_unknown_run_time", () => {
     const base = record();
     const first = base.plan.units[0];

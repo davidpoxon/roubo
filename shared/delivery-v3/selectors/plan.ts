@@ -99,7 +99,8 @@ export interface PlanModel {
   // `9 units, 1 gate, 5 stacks, 2 at a time`
   summaryText: string;
   parallelLimit: number;
-  // `2 units`
+  // `2 units, chosen from the plan`. A record that does not say where the limit comes
+  // from gives `2 units`.
   parallelText: string;
   // The text above the table: where each pair and each range comes from. Null
   // for a plan before contract 3.2.0.
@@ -223,6 +224,14 @@ const NAMED_UNITS_MAX = 3;
 // has its time, so it is not one of them.
 function unknownUnits(plan: DeliveryV3Plan): string[] {
   return plan.units.filter((unit) => !isKnown(timeOf(unit))).map((unit) => unit.id);
+}
+
+// The most units at a time, with who chose it when the record says so.
+function parallelText(plan: DeliveryV3Plan): string {
+  const text = countText(plan.parallel_limit, "unit", "units");
+  if (plan.parallel_from === "plan") return `${text}, chosen from the plan`;
+  if (plan.parallel_from === "option") return `${text}, fixed when the delivery started`;
+  return text;
 }
 
 function planNote(plan: DeliveryV3Plan): string | null {
@@ -371,7 +380,7 @@ export function selectPlan(record: Pick<DeliveryV3Record, "plan" | "stacks">): P
       `${plan.parallel_limit} at a time`,
     ].join(", "),
     parallelLimit: plan.parallel_limit,
-    parallelText: countText(plan.parallel_limit, "unit", "units"),
+    parallelText: parallelText(plan),
     noteText: planNote(plan),
     estimates: selectEstimates(plan),
   };

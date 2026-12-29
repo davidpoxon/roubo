@@ -66,9 +66,9 @@ With no record file, or with a record of major 1, the tab shows **No delivery on
 
 ## The layout of the tab
 
-From the top, the tab holds the header, the line **Main session**, the strip of what needs you, then the stack board with the rail beside it. On a narrow tab the rail moves under the board.
+From the top, the tab holds the header, the line **Main session**, the strip of what needs you, the panel [**Agents**](#the-agents), then the stack board with the rail beside it. On a narrow tab the rail moves under the board.
 
-The title of a layer of the board opens the [unit view](#the-unit-view). The header has these links: **Dependencies** opens [the dependency map](#the-dependency-map), **Cases, time and digest** opens [that screen](#cases-time-and-digest), **Adjustments** opens [the adjustments](#adjustments), and **Steer and control** opens [the steer screen](#steer-the-delivery). The link of the open view is marked as the current one. Each keeps the header and the line **Main session**, and takes the place of the strip, the board and the rail. **Back to the board** returns to the board.
+The title of a layer of the board opens the [unit view](#the-unit-view). The header has these links: **Dependencies** opens [the dependency map](#the-dependency-map), **Cases, time and digest** opens [that screen](#cases-time-and-digest), **Adjustments** opens [the adjustments](#adjustments), and **Steer and control** opens [the steer screen](#steer-the-delivery). The link of the open view is marked as the current one. Each keeps the header and the line **Main session**, and takes the place of the strip, the agents, the board and the rail. **Back to the board** returns to the board.
 
 While the delivery waits for the final approval, a summary of the delivery takes the place of the board, and the rail holds **Cost and time**, under **Decided for you** while a decision is left to review. Once it is complete, the summary stays, and the strip goes.
 
@@ -88,7 +88,7 @@ The second column holds the parts below, from the top:
 - **Settings**, read-only, with their source `from the options of init`: the open cap, the round limit, the branch prefix, the tracker, and a line that says whether an API key is allowed. The plan has no input for a setting. After the start, the open cap and the round limit change through their own control in the screen **Steer and control** (see [Change the settings of a running delivery](#change-the-settings-of-a-running-delivery)). The other settings stay as init set them.
 - **Permission mode**: the mode that the record names for the agents of the delivery, as a badge beside **Each agent**, with its source when the record names one, such as `from the option of init`. The modes `manual` and `dontAsk` deny each call that needs an approval, so for them the panel warns `Each call that needs an approval is denied`, and the text under it names the mode. An agent that is denied a call cannot do the work that needs it, so read the warning before you confirm.
 - **Estimates**: the **Cost**, the **Agent time** and the **Active run time**, each as a rough range such as `USD 31 to 68`. The group **Not in the estimates** has a range for **Fix units** and one for **Wait for you**, which come from the past deliveries alone. An estimate that the kernel cannot give reads `not known`. That is each one when the project has no past delivery of the new core, and the panel says so. A note names each model that has no price: its units have no cost, and the cost range leaves them out. A plan of contract 3.0.0 or 3.1.0 shows one value for each estimate, and has no group **Not in the estimates**.
-- **Confirm**: the limit **At a time** and **Your changes**, which names each change of a model or an effort that you made. Then **Soft budget in USD** and **Mode** (`attended` or `auto`), which the confirmation sends with the plan, and **Confirm the plan**. The line under the button says what the confirmation does, or why it is not available.
+- **Confirm**: the limit **At a time**, with who chose it when the record says so: `3 units, chosen from the plan`, or `3 units, fixed when the delivery started`. Then **Your changes**, which names each change of a model or an effort that you made. Then **Soft budget in USD** and **Mode** (`attended` or `auto`), which the confirmation sends with the plan, and **Confirm the plan**. The line under the button says what the confirmation does, or why it is not available.
 
 ### Change the plan
 
@@ -215,7 +215,7 @@ The strip under the line lists each thing that waits for you, the most urgent fi
 
 With no item, the strip reads `Nothing needs you`, with what the delivery does, such as `2 agents work, 2 layers wait for checks`.
 
-When the strip is high, such as for a decision with a long text, the strip and the board scroll together.
+When the strip is high, such as for a decision with a long text, the strip, the agents and the board scroll together.
 
 ### The open cap
 
@@ -345,6 +345,16 @@ The map shows why a unit waits. **Dependencies** in the header opens it in place
 - Select a unit to mark its path: each unit that it needs and each unit that needs it, at any depth. The path is drawn on the map, and it has a text form in the bar under the map, so you need no color or line to read it. The bar names the unit, its state and its title, then **Needs** (the open units that it needs, or `nothing that is open`) and **Needed by** (each unit that needs it, at any depth, with the count of those in other stacks, such as `12 units, 5 in other stacks`, or `no unit`). A screen reader hears the same as one line, such as `WU-003 needs WU-002. Needed by 2 units, all in s1.` Select the unit again, or press the empty ground of the map, to clear the selection. With no unit selected, the bar reads `Select a unit to see what it needs and what needs it.`
 - For a unit whose layer can merge, the bar under the map shows the button **Merge on GitHub** with the note to merge one layer at a time. For any other unit, it says why the unit cannot merge now, such as `WU-003 cannot merge now: WU-002 must merge first.`
 - Tab goes to the map, and the arrow keys move between the nodes and select the node that they reach. Home and End go to the first and the last node. Enter or Space selects a node, clears the selection of the selected one, or opens a fold. Escape clears the selection. With no unit selected, Escape closes the map, as **Back to the board** (**Back to the plan** before you confirm the plan) does at any time, and the focus goes back to **Dependencies**.
+
+## The agents
+
+The panel **Agents** shows how many agents can work at once and what each one does. Its head has the places in use, such as `2 of 5 in use`, and the progress of the delivery, such as `6 of 26 units merged, 1 of 3 gates passed`. The panel shows while the delivery runs, verifies, is paused or winds down.
+
+- The card of an agent has its unit with the title, its role with the model and the effort, what it does, such as `Fixes the findings, round 2 of 3`, and how long it has run. Press the title to open the [unit view](#the-unit-view).
+- An agent that ended has no card: the kernel has read its result, and its place is free. The record gives no time for a verifier or a judge, and no model for a helper.
+- A place with no agent reads `Free`. When no work can start, the head says why, such as `The open cap is reached: no new unit starts until a layer merges.`
+
+The limit comes from the plan, or was fixed when the delivery started. It does not change from the tab.
 
 ## The rail
 

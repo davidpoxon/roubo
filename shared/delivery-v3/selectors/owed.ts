@@ -5,7 +5,8 @@
 // The limit is `settings.round_limit` of the record, so a change of the
 // setting shows on each layer at once. The owner is left out when it only
 // repeats the kind (`owes forge`) or when no one owes it (`none`), and the
-// operator reads `you`. Round 0 is no round, so it shows none.
+// operator reads `you`. Round 0 is no round, so it shows none. The operator can
+// give a unit more rounds than the limit, so a round above it shows alone.
 
 import type { DeliveryV3Layer } from "../contract";
 
@@ -31,11 +32,17 @@ export function owedKindText(kind: Owed["kind"]): string {
   return OWED_KIND_TEXT[kind] ?? keyText(kind);
 }
 
+/** A round against the limit of the delivery: `round 1 of 3`, or null with no round. */
+export function roundText(round: number, limit: number): string | null {
+  if (round <= 0) return null;
+  return round > limit ? `round ${round}` : `round ${round} of ${limit}`;
+}
+
 /** The obligation in words, or null when the layer owes nothing. */
 export function owedText(owed: Owed | null, roundLimit: number): string | null {
   if (owed === null) return null;
   const by = owedByText(owed);
-  const round = owed.round > 0 ? `round ${owed.round} of ${roundLimit}` : null;
+  const round = roundText(owed.round, roundLimit);
   let text = `owes ${owedKindText(owed.kind)}`;
   if (by !== null) text += ` · ${by}`;
   if (round !== null) text += by !== null ? `, ${round}` : ` · ${round}`;
