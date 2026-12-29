@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Routes, Route, Navigate, useMatch, useLocation } from "react-router";
 import ProjectSidebar from "./components/ProjectSidebar";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -22,6 +23,7 @@ import ProjectDeclaredSourceOffer from "./components/marketplace/ProjectDeclared
 import MigrationBanner from "./components/MigrationBanner";
 import SystemStatusBanner from "./components/SystemStatusBanner";
 import InputChangeNotices from "./components/InputChangeNotices";
+import { ownBench } from "./lib/window-mode";
 
 export default function App() {
   useThemeSync();
@@ -35,18 +37,29 @@ export default function App() {
   const { data: projects } = useProjects();
   const currentProject = projectId ? projects?.find((p) => p.id === projectId) : undefined;
   const projectName = currentProject?.config?.project?.displayName ?? projectId;
+  // The window of a bench has no sidebar and carries the name of the bench. A link can
+  // lead to another page, such as the settings, and there the sidebar is the way back.
+  const bench = ownBench();
+  const isBenchWindow = bench?.path === location.pathname;
+  const benchName = isBenchWindow ? `Bench ${bench.benchId} (${projectName})` : undefined;
+  useEffect(() => {
+    if (!benchName) return;
+    const before = document.title;
+    document.title = benchName;
+    return () => void (document.title = before);
+  }, [benchName]);
   return (
     <DeclinedSourceOffersProvider>
       <RegisterProjectModalProvider>
         <div className="flex flex-col h-screen">
-          <TitleBar projectName={projectName} />
+          <TitleBar projectName={benchName ?? projectName} />
           <SystemStatusBanner />
           <MigrationBanner />
           {projectId && (
             <ProjectDeclaredSourceOffer projectId={projectId} project={currentProject} />
           )}
           <div className="flex flex-1 min-h-0">
-            <ProjectSidebar />
+            {!isBenchWindow && <ProjectSidebar />}
             <main className="flex-1 overflow-auto flex flex-col">
               {/* A render error in any route shows a recoverable panel instead of
                   blanking the whole window. Keyed on pathname so navigating away

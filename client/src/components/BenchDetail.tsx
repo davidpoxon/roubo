@@ -26,6 +26,7 @@ import {
   Copy,
   Check,
   Container,
+  PictureInPicture2,
   Unlink,
   RotateCcw,
   Ban,
@@ -65,6 +66,7 @@ import { stepIcon, stepTextColor, phaseIcon, phaseTextColor } from "../lib/provi
 import Spinner from "./Spinner";
 import NotificationIndicator from "./NotificationIndicator";
 import { useBenchViewState, type BenchTabId } from "../hooks/useBenchViewState";
+import { windowKey } from "../lib/window-mode";
 import { isDirtyBenchError, isMissingPluginError, isConsentError } from "../lib/api";
 import ClearBenchDirtyDialog from "./ClearBenchDirtyDialog";
 import ConfirmDialog, { DIALOG_ACTIONS_CLASS } from "./ui/Dialog";
@@ -578,6 +580,12 @@ function RegisteredBenchDetail() {
           }),
       },
     );
+  // The desktop app brings the window of the bench to the front when it is open already.
+  const popOut = () => {
+    window.roubo
+      ?.openBenchWindow(projectId, benchId)
+      .catch(() => addToast("The window could not be opened"));
+  };
   const isTearingDown = bench?.status === "clearing" && (bench?.teardownSteps?.length ?? 0) > 0;
   const showSteps =
     (bench?.provisioningSteps.length ?? 0) > 0 &&
@@ -883,6 +891,15 @@ function RegisteredBenchDetail() {
               {headerCollapsed ? "Expand header" : "Collapse header"}
             </Tooltip>
           </TooltipTrigger>
+          {window.roubo && windowKey() === "main" && (
+            <Button
+              onPress={popOut}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-12 font-medium text-text-secondary rounded-control hover:text-text-primary hover:bg-bg-hover transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <PictureInPicture2 size={12} aria-hidden="true" />
+              Pop out
+            </Button>
+          )}
           <ToolButtons projectId={projectId} benchId={benchId} />
           <Button
             isDisabled={isBusy}

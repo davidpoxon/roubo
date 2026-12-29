@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route, useNavigate } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Bench, DirtyReason } from "@roubo/shared";
+import App from "../App";
 import BenchDetail from "./BenchDetail";
 import { ApiError } from "../lib/api";
 import { refusal, server } from "../test/fake-server";
@@ -23,6 +24,7 @@ vi.mock("./ToolButtons", () => ({ default: () => <span data-testid="tool-buttons
 vi.mock("./LogStream", () => ({ default: () => <div data-testid="log-stream" /> }));
 vi.mock("./TerminalTabs", () => ({ default: () => <div data-testid="terminal-tabs" /> }));
 vi.mock("./AssignContainerModal", () => ({ default: () => null }));
+vi.mock("./RegisterProjectModal", () => ({ default: () => null }));
 vi.mock("./IssueTransitionDropdown", () => ({
   default: () => <span data-testid="issue-transition-dropdown" />,
 }));
@@ -114,6 +116,7 @@ import { useBenchIssue } from "../hooks/useBenchIssue";
 const mockUseBenchIssue = vi.mocked(useBenchIssue);
 
 import {
+  useAllBenches,
   useBenchDetail,
   useStartBench,
   useStopBench,
@@ -857,6 +860,95 @@ describe("BenchDetail", () => {
       renderBench({ ...baseBench, notifications: [] } as never);
       const terminalTab = screen.getByRole("tab", { name: /terminal/i });
       expect(terminalTab.querySelector('[role="img"]')).toBeNull();
+    });
+  });
+
+  describe("in the desktop app", () => {
+    const openBenchWindow = vi.fn();
+    const POP_OUT = { name: "Pop out" };
+
+    const openPageOf = (windowKey: RouboWindowKey) =>
+      vi.stubGlobal("roubo", {
+        windowKey,
+        openBenchWindow,
+        listWindows: () => new Promise(() => undefined),
+        onWindowsChanged: () => () => undefined,
+        onDeepLink: () => () => undefined,
+        onNavigate: () => () => undefined,
+        setTitleBarOverlayTheme: vi.fn(),
+        setBadgeCount: vi.fn(),
+      });
+
+    /** The whole app, on the page of the bench. */
+    function renderApp() {
+      vi.stubGlobal(
+        "EventSource",
+        class extends EventTarget {
+          close() {}
+        },
+      );
+      // What the rest of the app reads. No test of this file is about it.
+      server.hold("GET /system/status");
+      server.hold("GET /migration/status");
+      server.hold("GET /marketplace/sources");
+      server.hold("GET /settings");
+      vi.mocked(useAllBenches).mockReturnValue({ data: [baseBench] } as never);
+      mockUseBenchDetail.mockReturnValue({ data: baseBench } as never);
+      return render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter initialEntries={["/projects/proj-1/benches/1"]}>
+            <App />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    }
+
+    beforeEach(() => void openBenchWindow.mockReset().mockResolvedValue({ status: "opened" }));
+    afterEach(() => void vi.unstubAllGlobals());
+
+    it("asks for the window of the bench on each press of Pop out, and stays on the bench", async () => {
+      openPageOf("main");
+      renderBench();
+      await userEvent.click(screen.getByRole("button", POP_OUT));
+      await userEvent.click(screen.getByRole("button", POP_OUT));
+      expect(openBenchWindow.mock.calls).toEqual([
+        ["proj-1", 1],
+        ["proj-1", 1],
+      ]);
+      expect(screen.getByRole("heading", { name: "Bench 1" })).toBeInTheDocument();
+    });
+
+    it("says that the window could not be opened", async () => {
+      const addToast = vi.fn();
+      vi.mocked(useToast).mockReturnValue({ addToast, removeToast: vi.fn() });
+      openBenchWindow.mockRejectedValue(new Error("Not a window that Roubo can open"));
+      openPageOf("main");
+      renderBench();
+      await userEvent.click(screen.getByRole("button", POP_OUT));
+      expect(addToast.mock.calls).toEqual([["The window could not be opened"]]);
+    });
+
+    it("offers no Pop out in a browser", () => {
+      renderBench();
+      expect(screen.queryByRole("button", POP_OUT)).not.toBeInTheDocument();
+    });
+
+    it("shows the bench in its own window with its name, and no sidebar and no Pop out", () => {
+      document.title = "Roubo";
+      openPageOf("bench:proj-1:1");
+      const { unmount } = renderApp();
+      expect(document.title).toBe("Bench 1 (My App)");
+      expect(screen.getByRole("banner")).toHaveTextContent("Bench 1 (My App)");
+      expect(screen.getByRole("tab", { name: /terminal/i })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: /components/i })).toBeInTheDocument();
+      expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", POP_OUT)).not.toBeInTheDocument();
+      unmount();
+
+      openPageOf("main");
+      renderApp();
+      expect(document.title).toBe("Roubo");
+      expect(screen.getByRole("navigation")).toBeInTheDocument();
     });
   });
 

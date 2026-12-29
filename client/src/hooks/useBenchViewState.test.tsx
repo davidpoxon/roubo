@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useBenchViewState, setBenchActiveTab } from "./useBenchViewState";
 
@@ -174,6 +174,34 @@ describe("useBenchViewState", () => {
 
     expect(projA.current.activeTab).toBe("terminal");
     expect(projB.current.activeTab).toBe("info");
+  });
+});
+
+describe("useBenchViewState in the windows of the desktop app", () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  /** The page of the window of `key`, which has just loaded. */
+  function openPage(key: RouboWindowKey) {
+    vi.stubGlobal("roubo", { windowKey: key });
+    return renderHook(() => useBenchViewState("proj", 1)).result;
+  }
+
+  it("MBI-TC-005 keeps the tab and the session of each window apart, also after a reload", () => {
+    const main = openPage("main");
+    act(() => main.current.setActiveTab("components"));
+    act(() => main.current.setActiveTerminalSessionId("session-1"));
+
+    const popped = openPage("bench:proj:1");
+    expect(popped.current.activeTab).toBeUndefined();
+    expect(popped.current.activeTerminalSessionId).toBeUndefined();
+    act(() => popped.current.setActiveTab("terminal"));
+    act(() => popped.current.setActiveTerminalSessionId("session-2"));
+
+    const views = (["main", "bench:proj:1"] as const).map((key) => openPage(key).current);
+    expect(views).toMatchObject([
+      { activeTab: "components", activeTerminalSessionId: "session-1" },
+      { activeTab: "terminal", activeTerminalSessionId: "session-2" },
+    ]);
   });
 });
 

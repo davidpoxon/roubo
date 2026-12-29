@@ -1,6 +1,14 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { Layers, FolderGit2, Settings, Plus, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import {
+  Layers,
+  FolderGit2,
+  Settings,
+  Plus,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PictureInPicture2,
+} from "lucide-react";
 import { useProjects } from "../hooks/useProjects";
 import { useAllBenches } from "../hooks/useBenches";
 import { useSidebarCollapsed } from "../hooks/useSidebarCollapsed";
@@ -10,6 +18,7 @@ import IconButton from "./ui/IconButton";
 import { STATUS_DOT_CLASSES, type StatusTone } from "./ui/styles";
 import { useRegisterProjectModal } from "../hooks/useRegisterProjectModal";
 import { collectActionNeeded } from "../lib/notifications";
+import { benchWindowKey, windowKey } from "../lib/window-mode";
 import type { Bench, BenchStatus, RegisteredProject } from "@roubo/shared";
 
 // Bench statuses onto the DESIGN.md status tokens. Clearing is work in
@@ -22,6 +31,28 @@ const BENCH_STATUS_TONE: Record<BenchStatus, StatusTone> = {
   idle: "idle",
 };
 
+/** The other windows of the desktop app, kept up to date. */
+function useOtherWindows(): RouboWindowKey[] {
+  const [keys, setKeys] = useState<RouboWindowKey[]>([]);
+  useEffect(() => {
+    if (!window.roubo) return;
+    // The list can come after a change that it does not have, and then it is out of date.
+    let isListNeeded = true;
+    const stop = window.roubo.onWindowsChanged((windows) => {
+      isListNeeded = false;
+      setKeys(windows.keys);
+    });
+    void window.roubo.listWindows().then((windows) => {
+      if (isListNeeded) setKeys(windows.keys);
+    });
+    return () => {
+      isListNeeded = false;
+      stop();
+    };
+  }, []);
+  return keys.filter((key) => key !== windowKey());
+}
+
 export default function ProjectSidebar() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -32,6 +63,7 @@ export default function ProjectSidebar() {
   // content (e.g. the TestBench case-detail pane) can grow wide enough for its
   // expanded layouts. Persisted app-wide.
   const { collapsed, setCollapsed } = useSidebarCollapsed();
+  const otherWindows = useOtherWindows();
 
   const benchesByProject = useMemo(() => {
     const map = new Map<string, NonNullable<typeof allBenches>>();
@@ -142,6 +174,7 @@ export default function ProjectSidebar() {
                     projectBenches={benchesByProject.get(project.id) ?? []}
                     isProjectActive={isProjectActive(project.id)}
                     isBenchActive={isBenchActive}
+                    otherWindows={otherWindows}
                     navigate={navigate}
                   />
                 ))}
@@ -182,12 +215,14 @@ function ProjectSidebarRow({
   projectBenches,
   isProjectActive,
   isBenchActive,
+  otherWindows,
   navigate,
 }: {
   project: RegisteredProject;
   projectBenches: Bench[];
   isProjectActive: boolean;
   isBenchActive: (projectId: string, benchId: number) => boolean;
+  otherWindows: RouboWindowKey[];
   navigate: (path: string) => void;
 }) {
   return (
@@ -209,10 +244,14 @@ function ProjectSidebarRow({
       </NavItem>
       {projectBenches.map((bench) => {
         const active = isBenchActive(project.id, bench.id);
+        const isPoppedOut = otherWindows.includes(benchWindowKey(project.id, bench.id));
+        const openHere = () => navigate(`/projects/${project.id}/benches/${bench.id}`);
+        const focusWindow = () =>
+          void window.roubo?.openBenchWindow(project.id, bench.id).catch(openHere);
         return (
           <NavItem
             key={bench.id}
-            onPress={() => navigate(`/projects/${project.id}/benches/${bench.id}`)}
+            onPress={isPoppedOut ? focusWindow : openHere}
             isSelected={active}
             className="w-full gap-2 pl-7 text-12"
           >
@@ -222,6 +261,14 @@ function ProjectSidebarRow({
               aria-label={bench.status}
             />
             <span className="font-mono text-11 truncate">{bench.branch}</span>
+            {isPoppedOut && (
+              <PictureInPicture2
+                size={12}
+                role="img"
+                aria-label="In its own window"
+                className="shrink-0"
+              />
+            )}
             {!active && <NotificationIndicator notifications={bench.notifications} />}
           </NavItem>
         );
