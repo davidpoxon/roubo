@@ -8,7 +8,7 @@ import {
   MenuItem,
   Popover,
 } from "react-aria-components";
-import { Plus, Bot, X, ChevronDown, OctagonAlert } from "lucide-react";
+import { Plus, Bot, X, ChevronDown, Columns2, OctagonAlert } from "lucide-react";
 import { useTerminalSessions, useCreateTerminal, useDestroyTerminal } from "../hooks/useTerminal";
 import { useJigs, useInjectJig } from "../hooks/useJigs";
 import { useSettings } from "../hooks/useSettings";
@@ -116,7 +116,10 @@ interface SessionPlace {
   side?: SplitSide;
 }
 
-/** The split with a new session in its place. A session that is not in it starts a new split. */
+/**
+ * The split with `newSessionId` in its place. A `sessionId` that is not in the split starts
+ * a new one.
+ */
 function placeSession(
   tree: SplitTree | null,
   { sessionId, side }: SessionPlace,
@@ -209,17 +212,28 @@ export default function TerminalTabs({
       );
     return root?.type === "split" ? root : null;
   }, [splitTree, justCreated, currentSessions]);
-  // A session that is in no pane of the split shows alone, and the split comes back with a
-  // session that is in it.
+  // A new session that is in no pane of the split shows alone, and the split comes back with
+  // a click on a tab.
   const shownRoot = useMemo<SplitNode | null>(() => {
     if (activeTab === null) return null;
     if (splitRoot && hasPane(splitRoot, activeTab)) return splitRoot;
     return { type: "pane", sessionId: activeTab };
   }, [splitRoot, activeTab]);
 
+  // The pane of the split that was in use last. A session that shows alone does not change it.
+  const focusedPaneRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (activeTab !== null && splitRoot && hasPane(splitRoot, activeTab)) {
+      focusedPaneRef.current = activeTab;
+    }
+  }, [activeTab, splitRoot]);
+
   // The session whose terminal gets the focus as soon as it is on the page.
   const focusNextRef = useRef<string | null>(null);
   const sessionElements = useRef(new Map<string, HTMLElement>());
+  // xterm reads the keys from a text area.
+  const terminalInput = (sessionId: string) =>
+    sessionElements.current.get(sessionId)?.querySelector("textarea");
   useEffect(() => {
     if (focusNextRef.current === null) return;
     // The user chose another session before this one was ready.
@@ -227,8 +241,7 @@ export default function TerminalTabs({
       focusNextRef.current = null;
       return;
     }
-    // xterm reads the keys from a text area.
-    const input = sessionElements.current.get(activeTab)?.querySelector("textarea");
+    const input = terminalInput(activeTab);
     if (!input) return;
     focusNextRef.current = null;
     input.focus();
@@ -601,6 +614,26 @@ export default function TerminalTabs({
 
   const handleChangeSplit = (root: SplitNode | null) => setSplitTree(root && { version: 1, root });
 
+  /**
+   * Show the session of a tab. With no split, it takes the place of the one that shows. With
+   * a split, its pane gets the focus, and a session that has no pane gets one first, beside
+   * the pane that was in use last.
+   */
+  const handleSelectTab = (sessionId: string) => {
+    setUserSelectedTab(sessionId);
+    if (!splitRoot) return;
+    if (!hasPane(splitRoot, sessionId)) {
+      const panes = paneSessions(splitRoot);
+      const beside = panes.find((id) => id === focusedPaneRef.current) ?? panes[0];
+      setSplitTree((tree) => placeSession(tree, { sessionId: beside, side: "right" }, sessionId));
+    } else if (sessionId === activeTab) {
+      // Nothing changes on the page, so no render gives the focus.
+      terminalInput(sessionId)?.focus();
+      return;
+    }
+    focusNextRef.current = sessionId;
+  };
+
   /** Close the pane of a session. The session goes on, and only its tab is left. */
   const handleToTab = (sessionId: string) => {
     const next = activeTab === sessionId ? (paneBeside(sessionId) ?? null) : activeTab;
@@ -720,9 +753,7 @@ export default function TerminalTabs({
                     ? "bg-bg-pressed text-text-primary"
                     : "text-text-secondary hover:text-text-primary hover:bg-bg-hover"
               }`}
-              onClick={() => {
-                setUserSelectedTab(session.id);
-              }}
+              onClick={() => handleSelectTab(session.id)}
             >
               {sessionAgentId(session) !== undefined && (
                 <Bot
@@ -732,6 +763,9 @@ export default function TerminalTabs({
                 />
               )}
               <span className="whitespace-nowrap">{shortLabel(session.label)}</span>
+              {splitRoot && hasPane(splitRoot, session.id) && (
+                <Columns2 size={12} role="img" aria-label="In split" className="shrink-0" />
+              )}
               {session.unexpectedExit && (
                 <OctagonAlert
                   size={12}
