@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from "vitest";
+import { useSyncExternalStore } from "react";
 import { render, screen, act, fireEvent } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { ILinkHandler } from "@xterm/xterm";
@@ -73,7 +74,7 @@ vi.mock("./ReconnectBanner", () => ({
 }));
 vi.mock("../lib/clipboard", () => ({ writeClipboard: vi.fn().mockResolvedValue(true) }));
 
-import { useTerminalConnection } from "../hooks/useTerminalConnection";
+import { useTerminalConnection, type TerminalSocketMessage } from "../hooks/useTerminalConnection";
 import { writeClipboard } from "../lib/clipboard";
 
 const mockUseTerminalConnection = vi.mocked(useTerminalConnection);
@@ -215,11 +216,7 @@ describe("Terminal", () => {
   it("writes output data via onMessage", () => {
     let capturedOnMessage: (msg: { type: string; data?: string; code?: number }) => void = () => {};
     mockUseTerminalConnection.mockImplementation(
-      ({
-        onMessage,
-      }: {
-        onMessage: (msg: { type: string; data?: string; code?: number }) => void;
-      }) => {
+      ({ onMessage }: { onMessage: (msg: TerminalSocketMessage) => void }) => {
         capturedOnMessage = onMessage;
         return { wsRef: { current: null }, state: "connected", attempt: 0, retry: vi.fn() };
       },
@@ -1052,7 +1049,7 @@ describe("Terminal: waiting affordance (#1119)", () => {
   function captureConnection(ws: WebSocket | null = null) {
     const captured: {
       onReplay: (lines: string[], exitCode?: number) => void;
-      onMessage: (msg: { type: string; data?: string; code?: number }) => void;
+      onMessage: (msg: TerminalSocketMessage) => void;
     } = { onReplay: () => {}, onMessage: () => {} };
     mockUseTerminalConnection.mockImplementation(
       ({
@@ -1099,6 +1096,43 @@ describe("Terminal: waiting affordance (#1119)", () => {
     // strip would have stayed hidden while the session really was waiting.
     rerender(<Terminal sessionId="sess-1" active waitingNotificationId="n2" />);
     expect(screen.getByText("Waiting for your input")).toBeInTheDocument();
+  });
+
+  it("keeps the strip when the notification comes from a store right after output", () => {
+    const captured = captureConnection();
+    let notificationId: string | undefined;
+    let changed = () => {};
+    const subscribe = (onChange: () => void) => {
+      changed = onChange;
+      return () => {};
+    };
+    // The page reads its notifications from a store, and React renders a change of
+    // one ahead of the update that the output left in its queue.
+    function Page() {
+      const id = useSyncExternalStore(subscribe, () => notificationId);
+      return <Terminal sessionId="sess-1" active waitingNotificationId={id} />;
+    }
+    render(<Page />);
+
+    act(() => captured.onMessage({ type: "output", data: "Continue? " }));
+    act(() => {
+      notificationId = "n1";
+      changed();
+    });
+    expect(screen.getByText("Waiting for your input")).toBeInTheDocument();
+  });
+
+  it("gives the terminal the focus on a press on the strip, so that the next key reaches it", async () => {
+    render(<Terminal sessionId="sess-1" active waitingNotificationId="n1" />);
+    const host = mockTerminalInstance.open.mock.calls[0][0] as HTMLElement;
+    const input = host.appendChild(document.createElement("textarea"));
+    input.focus();
+    mockTerminalInstance.focus.mockClear();
+
+    await userEvent.click(screen.getByText("Waiting for your input"));
+
+    expect(input).toHaveFocus();
+    expect(mockTerminalInstance.focus).toHaveBeenCalledOnce();
   });
 
   it("clears the strip when the user types", () => {
@@ -1155,6 +1189,17 @@ describe("Terminal: waiting affordance (#1119)", () => {
 
     vi.advanceTimersByTime(1);
     output();
+    expect(screen.queryByText("Waiting for your input")).not.toBeInTheDocument();
+  });
+
+  it("keeps the strip on a redraw that another view asked for, until output goes on", () => {
+    const captured = captureConnection();
+    render(<Terminal sessionId="sess-1" active waitingNotificationId="n1" />);
+
+    act(() => captured.onMessage({ type: "output", data: "a screen", redraw: true }));
+    expect(screen.getByText("Waiting for your input")).toBeInTheDocument();
+
+    act(() => captured.onMessage({ type: "output", data: "the next step" }));
     expect(screen.queryByText("Waiting for your input")).not.toBeInTheDocument();
   });
 

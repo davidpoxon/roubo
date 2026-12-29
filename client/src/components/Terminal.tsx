@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import { Terminal as XTerm, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -123,7 +130,7 @@ export default function Terminal({
   active: boolean;
   /**
    * The id of the agent-waiting/terminal-waiting notification the session
-   * carries, or `undefined` when it carries none. Latched rather than read
+   * carries, or `undefined` when it carries none. Kept rather than read
    * straight through: the tabs view dismisses the active tab's notifications as
    * soon as it polls them, so a strip driven directly off this prop would flash
    * for a single poll on the one session the user is looking at (#1119).
@@ -131,8 +138,7 @@ export default function Terminal({
    * The id, not a boolean: the server dismisses a waiting notification on fresh
    * output and raises a fresh one after the quiescence debounce, and both can
    * land inside one poll gap. A boolean would stay continuously true across
-   * that, so the latch would never re-arm and the strip would stay hidden while
-   * the session really is waiting.
+   * that, so the strip would stay hidden while the session really is waiting.
    */
   waitingNotificationId?: string;
   /**
@@ -152,24 +158,33 @@ export default function Terminal({
   // thing worth reading on a session that ran a long time.
   const [unexpectedExit, setUnexpectedExit] = useState<SessionUnexpectedExit | null>(null);
   const [unexpectedExitDismissed, setUnexpectedExitDismissed] = useState(false);
-  // Armed whenever the session's waiting notification CHANGES to a real one
-  // (including one waiting notification replacing another), cleared only by the
-  // two signals that mean the session is no longer waiting on the user: the
-  // user typing, and fresh live output that is not a redraw. That mirrors the
-  // server, which dismisses waiting notifications on the same output. The
-  // change is detected during render (React's "adjust state when a prop
-  // changes" pattern) rather than in an effect, so the strip appears in the
-  // same commit as the prop and never costs a second paint.
-  const [waitingLatched, setWaitingLatched] = useState(waitingNotificationId !== undefined);
+  // The session waits from its last waiting notification until that one is over:
+  // the user typed, the process ended, or live output came that is not a redraw.
+  // The server dismisses the notification for the same reasons. A new id is taken
+  // during render (React's "adjust state when a prop changes" pattern) rather than
+  // in an effect, so the strip appears in the same commit as the prop.
+  //
+  // Two ids, and not one boolean that the render sets and output clears: React can
+  // keep the update of earlier output in its queue, and apply it after a render of
+  // a higher priority. It would then clear a boolean that the render has just set.
   const [lastWaitingId, setLastWaitingId] = useState(waitingNotificationId);
-  if (waitingNotificationId !== lastWaitingId) {
+  if (waitingNotificationId !== undefined && waitingNotificationId !== lastWaitingId) {
     setLastWaitingId(waitingNotificationId);
-    if (waitingNotificationId !== undefined) setWaitingLatched(true);
   }
+  const [endedWaitingId, setEndedWaitingId] = useState<string>();
+  const waiting = lastWaitingId !== undefined && lastWaitingId !== endedWaitingId;
+  // A layout effect, so that output which comes right after the commit ends the
+  // wait that the strip shows, and not the one before it.
+  const lastWaitingIdRef = useRef(lastWaitingId);
+  useLayoutEffect(() => {
+    lastWaitingIdRef.current = lastWaitingId;
+  }, [lastWaitingId]);
+  const endWait = useCallback(() => setEndedWaitingId(lastWaitingIdRef.current), []);
   // When this terminal last sent or got a size, or reported a look. The program
   // can answer with a redraw, which does not end the wait. The server then keeps
-  // the notification, so no fresh id would arm the strip again. The server leaves
+  // the notification, so no fresh id would show the strip again. The server leaves
   // out a size that the PTY had already, which this terminal does not always know.
+  // A redraw that only another viewer asked for has a mark on its frames (`redraw`).
   const redrawAskedAtRef = useRef<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
@@ -447,17 +462,17 @@ export default function Terminal({
         term.write(line);
       }
       if (exitCode !== undefined) {
-        // Only an exit-bearing replay clears the waiting latch: reattaching to
-        // an already-dead session must not leave the strip pinned over a
-        // terminal that has gone, but a plain reconnect replay (no exit code)
-        // still leaves a legitimate waiting strip alone.
-        setWaitingLatched(false);
+        // Only an exit-bearing replay ends the wait: reattaching to an
+        // already-dead session must not leave the strip pinned over a terminal
+        // that has gone, but a plain reconnect replay (no exit code) still
+        // leaves a legitimate waiting strip alone.
+        endWait();
         term.write(exitLine(exitCode, unexpected));
       }
       if (failure) setSocketFailure(failure);
       if (unexpected) setUnexpectedExit(unexpected);
     },
-    [adoptPtySize],
+    [adoptPtySize, endWait],
   );
 
   const onMessage = useCallback(
@@ -468,24 +483,26 @@ export default function Terminal({
       cols?: number;
       rows?: number;
       restored?: boolean;
+      redraw?: boolean;
       launchFailure?: AgentLaunchFailure;
       unexpectedExit?: SessionUnexpectedExit;
     }) => {
       const term = termRef.current;
       if (!term) return;
       if (msg.type === "output" && msg.data) {
-        // Live output only: `onReplay` deliberately does not clear the latch,
+        // Live output only: `onReplay` deliberately does not end the wait,
         // since a replay fires again on every WS reconnect and would otherwise
         // erase a legitimate waiting strip.
         const askedAt = redrawAskedAtRef.current;
-        if (askedAt === null || Date.now() - askedAt >= REDRAW_WINDOW_MS) setWaitingLatched(false);
+        const redraw = msg.redraw || (askedAt !== null && Date.now() - askedAt < REDRAW_WINDOW_MS);
+        if (!redraw) endWait();
         term.write(msg.data);
       } else if (msg.type === "exit") {
         // A dead process is not waiting on anyone. The exit frame does not close
         // the socket, so the connection state stays `connected` and the
         // reconnect banner never takes the strip's place: without this the
         // waiting strip would stay pinned over a terminal that has gone.
-        setWaitingLatched(false);
+        endWait();
         term.write(exitLine(msg.code, msg.unexpectedExit));
         if (msg.launchFailure) setSocketFailure(msg.launchFailure);
         if (msg.unexpectedExit) setUnexpectedExit(msg.unexpectedExit);
@@ -497,7 +514,7 @@ export default function Terminal({
         adoptPtySize(msg, msg.restored);
       }
     },
-    [adoptPtySize],
+    [adoptPtySize, endWait],
   );
 
   const { wsRef, state, attempt, retry } = useTerminalConnection({
@@ -558,7 +575,7 @@ export default function Terminal({
       // of a look, such as that xterm gained focus or that the mouse moved over
       // it, is not. The server tells them apart in the same way.
       const kind = readData(data);
-      if (kind === "input") setWaitingLatched(false);
+      if (kind === "input") endWait();
       else if (kind === "look") redrawAskedAtRef.current = Date.now();
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
@@ -575,7 +592,7 @@ export default function Terminal({
       inputDisposable.dispose();
       resizeDisposable.dispose();
     };
-  }, [sessionId, wsRef, sendResize]);
+  }, [sessionId, wsRef, sendResize, endWait]);
 
   // Send initial resize when connected: only if container has real dimensions.
   // If not yet sized, the ResizeObserver will fit once layout settles and
@@ -714,7 +731,14 @@ export default function Terminal({
   const showBanner = state === "reconnecting" || state === "ended";
   // Both strips are absolutely positioned at the top of the pane, so the
   // connection state wins and they never stack.
-  const showWaiting = waitingLatched && !showBanner;
+  const showWaiting = waiting && !showBanner;
+
+  // The free space and the waiting strip look like a part of the terminal, so a
+  // press there must not take the focus from it.
+  const focusTerminal = (event: ReactMouseEvent) => {
+    event.preventDefault();
+    termRef.current?.focus();
+  };
 
   // The padding at the top is the space of the strips, and it stays when none
   // shows. A terminal that gave up rows for a strip would resize the PTY each time
@@ -725,15 +749,11 @@ export default function Terminal({
     <div
       className="relative h-full w-full min-h-[300px] px-1 pt-9 pb-1"
       onMouseDown={(event) => {
-        // The free space looks like a part of the terminal, so a press there must
-        // not take the focus from it.
-        if (event.target !== event.currentTarget) return;
-        event.preventDefault();
-        termRef.current?.focus();
+        if (event.target === event.currentTarget) focusTerminal(event);
       }}
     >
       <ReconnectBanner state={state} attempt={attempt} onRetry={retry} />
-      {showWaiting && <WaitingBanner />}
+      {showWaiting && <WaitingBanner onMouseDown={focusTerminal} />}
       <div ref={containerRef} className="h-full w-full data-adopted:overflow-auto" />
       {unexpectedExit && !unexpectedExitDismissed && (
         <AgentUnexpectedExitPanel

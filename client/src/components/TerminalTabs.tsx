@@ -203,11 +203,11 @@ export default function TerminalTabs({
    * (#1119). The tab dot is suppressed on the active tab and the effect above
    * dismisses that tab's notifications on the next poll, so the pane is the
    * only surface left for the session the user is actually looking at.
-   * `Terminal` latches this, which is what survives that dismissal.
+   * `Terminal` keeps this, which is what survives that dismissal.
    *
    * The id rather than a boolean, so a dismissal and a fresh waiting
    * notification that both land inside one poll gap still read as a change and
-   * re-arm the latch.
+   * show the strip again.
    */
   const waitingNotificationId = useCallback(
     (sessionId: string) =>

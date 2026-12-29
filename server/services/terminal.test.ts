@@ -598,6 +598,7 @@ describe("handleWebSocket", () => {
     const ws = createMockWs();
     handleWebSocket(session.id, ws);
     ws._trigger("message", Buffer.from(JSON.stringify({ type: "resize", cols: 120, rows: 40 })));
+    ws._trigger("message", Buffer.from(JSON.stringify({ type: "input", data: "\x1b[I" })));
     pty._emit("data", "live\r\n");
     vi.advanceTimersByTime(30_000);
     pty._emit("exit", { exitCode: 0 });
@@ -1693,6 +1694,37 @@ describe("the redraw that a resize or a look causes", () => {
     vi.advanceTimersByTime(1);
     pty._emit("data", "the next step");
     expect(mockDismissWaitingForSession.mock.calls).toEqual([dropped("output")]);
+  });
+
+  it("marks the redraw for each view, until output goes on or a view answers", async () => {
+    const { pty, wide, narrow } = await waitingSession();
+    const output = (data: string) => {
+      wide._sent.length = 0;
+      pty._emit("data", data);
+      expect(narrow._sent.at(-1)).toBe(wide._sent[0]);
+      return JSON.parse(wide._sent[0]);
+    };
+    const redraw = { type: "output", data: "the screen", redraw: true };
+    const goesOn = { type: "output", data: "the next step" };
+
+    expect(output("the next step")).toEqual(goesOn);
+    input(narrow, "\x1b[O");
+    expect(output("the screen")).toEqual(redraw);
+    vi.advanceTimersByTime(1000);
+    expect(output("the next step")).toEqual(goesOn);
+
+    input(narrow, "\x1b[I");
+    input(narrow, "y");
+    expect(output("the next step")).toEqual(goesOn);
+  });
+
+  it("marks the redraw also when the view that caused it has closed since", async () => {
+    const { pty, wide, narrow } = await waitingSession();
+
+    input(narrow, "\x1b[O");
+    narrow._trigger("close");
+    pty._emit("data", "the screen");
+    expect(JSON.parse(wide._sent.at(-1))).toMatchObject({ data: "the screen", redraw: true });
   });
 
   it("still drops the notification for input and for the exit", async () => {
