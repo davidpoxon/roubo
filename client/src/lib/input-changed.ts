@@ -152,7 +152,8 @@ export function inputChangedQueryKeys(event: InputChangedEvent): QueryKey[] {
 
 /** The keys of every input, each one time, for events that did not arrive. */
 export function allInputQueryKeys(): QueryKey[] {
-  // An event that names no project and no bench gives the keys of them all.
+  // With no bench named, the key is the prefix of them all. A roubo.yaml event with no
+  // project gives no raw-config key: the `projects` input has the prefix of them all.
   const event: InputChangedEvent = {
     type: "input-changed",
     surface: "project-config",

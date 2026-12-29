@@ -126,7 +126,7 @@ export function useNotificationStream(): void {
     // refreshes runs again (SB-TC-054). No other read does: an open digest stays as it
     // is on purpose (useV3Digest).
     const onResume = () => {
-      refreshQueries(queryClient, [["delivery"], ["bench"], ...allInputQueryKeys()]);
+      refreshQueries(queryClient, [["delivery"], ...allInputQueryKeys()]);
       if (!window.roubo?.showNotification) return;
       showMissed().catch((err: unknown) => {
         console.error("[useNotificationStream] missed notifications not read:", err);
