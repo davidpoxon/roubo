@@ -8,6 +8,7 @@ import { deepLinkWindow } from "./deep-link-routing.js";
 import { LayoutFileStore } from "./layout-file-store.js";
 import { installApplicationMenu } from "./menu.js";
 import { shutdownWithTimeout } from "./shutdown.js";
+import { admitWindow, countForCap, WINDOW_CAP } from "./window-cap.js";
 import {
   benchWindowKey,
   benchWindowUrl,
@@ -185,16 +186,15 @@ function openMenuPage(path: string): void {
   else pendingMenuPath = path;
 }
 
-// How many windows Roubo is for. It is in each answer, and nothing holds the user to it:
-// no call gives `warned` or `refused`.
-const WINDOW_CAP = 8;
-
 /** Open a window on the page of a bench, or bring it to the front when it is open. */
 function openWindow(key: WindowKey | null, url: string | null): RouboWindowOpened {
   if (!key || !url) throw new Error("Not a window that Roubo can open");
-  const status = registry.reveal(key) ? "focused" : "opened";
-  if (status === "opened") createWindow(key, url);
-  return { status, open: registry.keys().length, cap: WINDOW_CAP };
+  if (registry.reveal(key)) {
+    return { status: "focused", open: countForCap(registry.keys()), cap: WINDOW_CAP };
+  }
+  const answer = admitWindow(registry.keys());
+  if (answer.status !== "refused") createWindow(key, url);
+  return answer;
 }
 
 function focusSession(projectId: unknown, benchId: unknown, sessionId: unknown): void {

@@ -1,13 +1,14 @@
 import type { ReactNode } from "react";
 
-export type CalloutVariant = "danger" | "success";
+export type CalloutVariant = "danger" | "success" | "neutral";
 
 // DESIGN.md Callout: the inline home of danger-text. It states the cause in the
 // title, then the fix in the body. The success variant swaps the three
-// success-* tokens.
+// success-* tokens. The neutral variant is a notice that names no failure.
 const VARIANT_CLASSES: Record<CalloutVariant, { frame: string; title: string }> = {
   danger: { frame: "bg-danger-surface border-danger-border", title: "text-danger-text" },
   success: { frame: "bg-success-surface border-success-border", title: "text-success-text" },
+  neutral: { frame: "bg-bg-surface border-border", title: "text-text-primary" },
 };
 
 export interface CalloutProps {

@@ -9,7 +9,7 @@ afterEach(() => {
 });
 
 describe("Callout: axe-core", () => {
-  it("has no axe findings for both variants", async () => {
+  it("has no axe findings for each variant", async () => {
     const { container } = render(
       <div>
         <Callout title="Component 'database' failed to start" role="alert">
@@ -17,6 +17,9 @@ describe("Callout: axe-core", () => {
         </Callout>
         <Callout variant="success" title="Plugin installed" />
         <Callout variant="success">Saved.</Callout>
+        <Callout variant="neutral" title="4 windows are open" role="status">
+          Roubo allows up to 8.
+        </Callout>
       </div>,
     );
     expectNoAxeFindings(await axe(container));
