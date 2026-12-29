@@ -8,6 +8,9 @@ function hasActiveOperation(benches: { status: string }[] | undefined): boolean 
   return !!benches?.some((b) => b.status === "clearing" || b.status === "preparing");
 }
 
+/** The key of the read of all benches. */
+export const ALL_BENCHES_KEY = ["benches"];
+
 // Each read below holds its last answer while it reads again, so a page that
 // shows "not there" or an error does not go back to loading every 5 seconds
 // (useHeldAnswer).
@@ -15,7 +18,7 @@ function hasActiveOperation(benches: { status: string }[] | undefined): boolean 
 export function useAllBenches() {
   return useHeldAnswer(
     useQuery({
-      queryKey: ["benches"],
+      queryKey: ALL_BENCHES_KEY,
       queryFn: api.fetchAllBenches,
       refetchInterval: (query) => (hasActiveOperation(query.state.data) ? 1000 : 5000),
     }),
@@ -27,7 +30,7 @@ export function useAllBenches() {
 export function useProjectBenches(projectId: string | undefined) {
   return useHeldAnswer(
     useQuery({
-      queryKey: projectId ? ["benches", projectId] : ["benches"],
+      queryKey: projectId ? ["benches", projectId] : ALL_BENCHES_KEY,
       queryFn: () => (projectId ? api.fetchBenches(projectId) : api.fetchAllBenches()),
       refetchInterval: (query) => (hasActiveOperation(query.state.data) ? 1000 : 5000),
     }),
