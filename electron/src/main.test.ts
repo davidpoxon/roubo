@@ -27,6 +27,7 @@ vi.mock("electron", () => ({
     getPath: vi.fn(),
     setPath: vi.fn(),
   },
+  autoUpdater: { on: vi.fn() },
   BrowserWindow: vi.fn().mockImplementation(() => ({
     webContents: {
       setWindowOpenHandler: vi.fn(),
@@ -62,9 +63,10 @@ vi.mock("./menu.js", () => ({ installApplicationMenu: vi.fn() }));
 vi.mock("./shutdown.js", () => ({ shutdownWithTimeout: vi.fn() }));
 
 import * as electron from "electron";
-import { app, BrowserWindow, clipboard, ipcMain, shell, Notification } from "electron";
+import { app, autoUpdater, BrowserWindow, clipboard, ipcMain, shell, Notification } from "electron";
 import { allowConsole } from "../../shared/test/console.js";
 import { resolveBootstrap } from "./bootstrap.js";
+import { installApplicationMenu } from "./menu.js";
 import {
   windowOpenHandler,
   handleDeepLink,
@@ -74,6 +76,7 @@ import {
   handleSetBadgeCount,
   handleShowNotification,
   handleClipboardWriteText,
+  trackWindow,
   CLIPBOARD_WRITE_LIMIT,
   PRELOAD_FILENAME,
 } from "./main.js";
@@ -459,6 +462,8 @@ describe("the windows of the app", () => {
         send: (channel: string, value: unknown) => inbox.emit(channel, {}, value),
         setWindowOpenHandler: vi.fn(),
       }),
+      getNormalBounds: () => ({ x: 0, y: 0, width: 1280, height: 820 }),
+      isFocused: () => false,
       loadURL: vi.fn((_url: string) => Promise.resolve()),
       restore: vi.fn(),
       focus: vi.fn(),
@@ -602,6 +607,7 @@ describe("the windows of the app", () => {
 
   it("opens the main window again for a session, and gives it the session once it listens", async () => {
     const page = await pageOf(await startApp());
+    page.onFocusSession(vi.fn());
     await page.openBenchWindow("shop", 8);
     const bench = await pageOf(windows[1]);
     await page.closeWindow();
@@ -629,6 +635,7 @@ describe("the windows of the app", () => {
 
   it("opens a link in the main window, also when only the page of a bench listens", async () => {
     const page = await pageOf(await startApp());
+    page.onDeepLink(vi.fn());
     await page.openBenchWindow("shop", 8);
     await page.closeWindow();
     const [inBench, inMain] = [vi.fn(), vi.fn()];
@@ -638,6 +645,28 @@ describe("the windows of the app", () => {
     (await pageOf(windows[2])).onDeepLink(inMain);
     expect(inBench).not.toHaveBeenCalled();
     expect(inMain.mock.calls).toEqual([[LINK]]);
+  });
+
+  it("opens the main window again on a click on a notification", async () => {
+    const page = await pageOf(await startApp());
+    await page.openBenchWindow("shop", 8);
+    await page.closeWindow();
+    const bench = await pageOf(windows[1]);
+    bench.showNotification({ title: "Ready", body: "The bench waits", routeTo: LINK });
+    mockNotificationClickHandler?.();
+    const opened = vi.fn();
+    (await pageOf(windows[2])).onDeepLink(opened);
+    expect(opened.mock.calls).toEqual([[LINK]]);
+  });
+
+  it("gives the menu a window that is open, and the main one when it opens again", async () => {
+    vi.mocked(installApplicationMenu).mockClear();
+    const page = await pageOf(await startApp());
+    await page.openBenchWindow("shop", 8);
+    const bench = await pageOf(windows[1]);
+    await page.closeWindow();
+    await bench.focusSession("shop", 7, SESSION);
+    expect(vi.mocked(installApplicationMenu).mock.calls).toEqual(windows.map((win) => [win]));
   });
 
   it("keeps a split tree, and tells each window but the one that sent it", async () => {
@@ -652,6 +681,19 @@ describe("the windows of the app", () => {
     expect(inBench).not.toHaveBeenCalled();
     expect(await page.layout.get()).toEqual({ "shop:7": { direction: "row" } });
     await expect(page.layout.setSplit("shop", {})).rejects.toThrow("Not the key of a bench");
+  });
+
+  it("leaves the layout as it is when an update closes the windows", async () => {
+    const page = await pageOf(await startApp());
+    await page.openBenchWindow("shop", 7);
+    for (const win of windows) win.webContents.emit("did-finish-load");
+    vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
+    const saved = fs.readFileSync(path.join(folder, LAYOUT_FILENAME), "utf-8");
+    handler(autoUpdater.on, "before-quit-for-update")();
+    windows[1].close();
+    vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
+    expect(saved).toContain("bench:shop:7");
+    expect(fs.readFileSync(path.join(folder, LAYOUT_FILENAME), "utf-8")).toBe(saved);
   });
 
   it("saves the layout again after a page with an unsaved form stopped the quit", async () => {
@@ -695,6 +737,19 @@ describe("handleShowNotification with an id", () => {
     expect(win.flashFrame.mock.calls).toEqual([[true]]);
   });
 
+  it("flashes a window of a bench on Linux when the main window is closed", () => {
+    setPlatform("linux");
+    const bench = Object.assign(new EventEmitter(), {
+      webContents: new EventEmitter(),
+      isFocused: () => false,
+      flashFrame: vi.fn(),
+    });
+    trackWindow("bench:shop:7", bench as unknown as import("electron").BrowserWindow);
+    handleShowNotification({ id: "linux-2", title: "Ready", body: "Body" });
+    bench.emit("closed");
+    expect(bench.flashFrame.mock.calls).toEqual([[true]]);
+  });
+
   it("puts the mark on the dock icon one time on macOS", () => {
     setPlatform("darwin");
     const { setBadge } = (app as unknown as { dock: { setBadge: ReturnType<typeof vi.fn> } }).dock;
@@ -718,7 +773,10 @@ describe("the layout and the folder of the app", () => {
 
   function openWindow(x: number) {
     const bounds = { x, y: 0, width: 800, height: 600 };
-    const webContents = { isDestroyed: () => false, send: vi.fn() };
+    const webContents = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      send: vi.fn(),
+    });
     const win = Object.assign(new EventEmitter(), { webContents, getNormalBounds: () => bounds });
     return win as typeof win & import("electron").BrowserWindow;
   }
@@ -739,13 +797,13 @@ describe("the layout and the folder of the app", () => {
     fs.rmSync(folder, { recursive: true, force: true });
   });
 
-  it("saves the bounds of a window that moves, and drops a window that the user closes", async () => {
+  it("saves the bounds of a window that moves and of one that never does, and drops a window that the user closes", async () => {
     const { trackWindow } = await loadMain();
     const [main, other] = [openWindow(1), openWindow(2)];
     trackWindow("main", main);
     trackWindow("bench:shop:7", other);
     main.emit("move");
-    other.emit("resize");
+    other.webContents.emit("did-finish-load");
     vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
     expect(savedKeys()).toEqual(["main", "bench:shop:7"]);
     other.emit("closed");

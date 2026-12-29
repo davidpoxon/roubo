@@ -5,7 +5,8 @@ type RouboWindowKey = "main" | `bench:${string}:${number}` | `facet:${string}:${
 interface RouboWindowOpened {
   /**
    * `focused`: the window was open already. `warned`: it opened, and the app has many
-   * windows now. `refused`: it did not open, because the app has `cap` windows.
+   * windows now. `refused`: it did not open, because the app has `cap` windows. Nothing
+   * applies the cap, so no call gives `warned` or `refused`.
    */
   status: "opened" | "focused" | "warned" | "refused";
   /** How many windows are open after the call. */
@@ -34,7 +35,8 @@ interface Window {
     windowKey: RouboWindowKey;
     /**
      * `route` is the page of this bench, with a query or a hash, and is that page when it
-     * is left out. The promise rejects for an id or a route that is not allowed.
+     * is left out. A window that is open already keeps its page, whatever the route. The
+     * promise rejects for an id or a route that is not allowed.
      */
     openBenchWindow: (
       projectId: string,

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, Notification, shell } from "electron";
+import { app, autoUpdater, BrowserWindow, clipboard, ipcMain, Notification, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { updateElectronApp } from "update-electron-app";
@@ -91,6 +91,8 @@ export function trackWindow(key: WindowKey, w: BrowserWindow): void {
   registry.add(key, w);
   // The normal bounds: a window that is maximized or minimized keeps the ones before it.
   const keepBounds = (): void => layoutStore.setBounds(key, w.getNormalBounds());
+  // A window that never moves has an entry too, from its first page on.
+  w.webContents.on("did-finish-load", keepBounds);
   w.on("move", keepBounds);
   w.on("resize", keepBounds);
   w.on("closed", () => {
@@ -105,6 +107,15 @@ const overlayTheme = {
   light: { color: "#fafaf9", symbolColor: "#44403c" },
   dark: { color: "#0c0a09", symbolColor: "#a8a29e" },
 };
+
+/** The window that shows the page of a menu item: the main one, else another that is open. */
+let menuWindow: BrowserWindow | null = null;
+
+function attachMenu(): void {
+  const target = registry.main() ?? registry.windows().at(0) ?? null;
+  if (target && target !== menuWindow) installApplicationMenu(target);
+  menuWindow = target;
+}
 
 /** The page of the window does not listen yet, or no more. */
 function forgetListeners(key: WindowKey): void {
@@ -130,6 +141,7 @@ function createWindow(key: WindowKey, url: string): void {
   newWin.on("closed", () => {
     forgetListeners(key);
     pendingFocus.delete(key);
+    attachMenu();
   });
   // A new page, also the same one loaded again, does not listen yet.
   newWin.webContents.on("did-navigate", () => forgetListeners(key));
@@ -149,7 +161,7 @@ function createWindow(key: WindowKey, url: string): void {
       if (registry.get(key) === newWin) console.error("[roubo] page not loaded:", err);
     });
   }
-  if (key === MAIN_WINDOW_KEY) installApplicationMenu(newWin);
+  attachMenu();
 }
 
 /** Bring the main window to the front, and open it again when the user closed it. */
@@ -157,7 +169,8 @@ function showMainWindow(): void {
   if (!registry.reveal(MAIN_WINDOW_KEY) && currentUrl) createWindow(MAIN_WINDOW_KEY, currentUrl);
 }
 
-/** The most windows that Roubo opens. */
+// How many windows Roubo is for. It is in each answer, and nothing holds the user to it:
+// no call gives `warned` or `refused`.
 const WINDOW_CAP = 8;
 
 /** Open a window on the page of a bench, or bring it to the front when it is open. */
@@ -180,6 +193,12 @@ function focusSession(projectId: unknown, benchId: unknown, sessionId: unknown):
   else pendingFocus.set(key, session);
 }
 
+/** Flash the main window, or another one when the user closed it. */
+function flashWindow(on: boolean): void {
+  const key = registry.main() ? MAIN_WINDOW_KEY : registry.keys().at(0);
+  if (key) registry.flashFrame(key, on);
+}
+
 const attentionGate = new AttentionGate({
   isFocused: () => registry.isAnyFocused(),
   notify: ({ title, body, routeTo }) => {
@@ -194,7 +213,7 @@ const attentionGate = new AttentionGate({
     if (process.platform === "darwin") app.dock?.setBadge("•");
   },
   requestAttention: () => {
-    if (process.platform === "linux") registry.flashFrame(MAIN_WINDOW_KEY, true);
+    if (process.platform === "linux") flashWindow(true);
   },
 });
 
@@ -235,7 +254,7 @@ export function handleSetBadgeCount(count: unknown): void {
   if (process.platform === "darwin") {
     app.dock?.setBadge(n > 0 ? "•" : "");
   } else if (process.platform === "linux") {
-    registry.flashFrame(MAIN_WINDOW_KEY, n > 0);
+    flashWindow(n > 0);
   }
   // TODO: Windows — use setOverlayIcon() of the main window for taskbar badge
 }
@@ -395,7 +414,9 @@ if (!app.requestSingleInstanceLock()) {
       app.quit();
     });
 
-  // Before the windows close, so that none of them leaves the layout file.
+  // Before the windows close, so that none of them leaves the layout file. For an update,
+  // `before-quit` comes after they closed, and the updater has an event of its own.
+  autoUpdater.on("before-quit-for-update", () => layoutStore.pause());
   app.on("before-quit", () => layoutStore.pause());
 
   app.on("window-all-closed", () => {
