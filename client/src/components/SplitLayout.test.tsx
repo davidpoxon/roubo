@@ -186,8 +186,9 @@ describe("SplitLayout: separators by pointer", () => {
         renderSession={() => null}
       />
     );
+    const user = userEvent.setup();
     const { rerender } = renderWithProviders(layout(TWO));
-    await userEvent.pointer([
+    await user.pointer([
       { keys: "[MouseLeft>]", target: separator("vertical"), coords: { clientX: 500 } },
       { target: separator("vertical"), coords: { clientX: 700 } },
     ]);
@@ -196,7 +197,10 @@ describe("SplitLayout: separators by pointer", () => {
     rerender(layout(pane("3")));
     rerender(layout(TWO));
     expect(separator("vertical")).toHaveAttribute("aria-valuenow", "50");
-    await userEvent.pointer({ target: separator("vertical"), coords: { clientX: 800 } });
+    await user.pointer([
+      { target: separator("vertical"), coords: { clientX: 800 } },
+      { keys: "[/MouseLeft]", target: separator("vertical"), coords: { clientX: 800 } },
+    ]);
     expect(separator("vertical")).toHaveAttribute("aria-valuenow", "50");
     expect(onChange).not.toHaveBeenCalled();
   });
