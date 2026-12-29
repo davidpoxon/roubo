@@ -3,7 +3,12 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { Bench, BenchNotification, BenchStatus, InputChangedEvent } from "@roubo/shared";
 import type { DeliveryStreamFrame } from "@roubo/shared/delivery-bench";
 import { formatNotification } from "../lib/notifications";
-import { inputChangedQueryKeys, publishInputChanged } from "../lib/input-changed";
+import { fetchAllBenches } from "../lib/api";
+import {
+  allInputQueryKeys,
+  inputChangedQueryKeys,
+  publishInputChanged,
+} from "../lib/input-changed";
 import { refreshQueries } from "../lib/issue-source-queries";
 import { openNotificationStream } from "../lib/notification-stream";
 import { deliveryQueryKey } from "./useDelivery";
@@ -57,6 +62,20 @@ export function useNotificationStream(): void {
   const firedIds = useRef(new Set<string>());
 
   useEffect(() => {
+    const openedAt = Date.now();
+
+    const showNew = (projectId: string, benchId: number, notifications: BenchNotification[]) => {
+      if (!window.roubo?.showNotification) return;
+      for (const n of notifications) {
+        if (n.priority === "action-needed" && !firedIds.current.has(n.id)) {
+          firedIds.current.add(n.id);
+          const { title, body } = formatNotification(n);
+          const routeTo = `roubo://project/${projectId}/bench/${String(benchId)}`;
+          window.roubo.showNotification({ id: n.id, title, body, routeTo });
+        }
+      }
+    };
+
     const onFrame = (frame: string) => {
       let data: SseEvent;
       try {
@@ -91,21 +110,28 @@ export function useNotificationStream(): void {
         queryKey: ["bench", data.projectId, data.benchId],
       });
 
-      if (window.roubo?.showNotification) {
-        for (const n of data.notifications) {
-          if (n.priority === "action-needed" && !firedIds.current.has(n.id)) {
-            firedIds.current.add(n.id);
-            const { title, body } = formatNotification(n);
-            const routeTo = `roubo://project/${data.projectId}/bench/${String(data.benchId)}`;
-            window.roubo.showNotification({ id: n.id, title, body, routeTo });
-          }
-        }
+      showNew(data.projectId, data.benchId, data.notifications);
+    };
+
+    // Shows each notification whose frame was lost. One from before this window opened
+    // is not new, and the main process drops one that another window sent already.
+    const showMissed = async () => {
+      for (const { projectId, id, notifications } of await fetchAllBenches()) {
+        const missed = notifications.filter((n) => Date.parse(n.createdAt) >= openedAt);
+        showNew(projectId, id, missed);
       }
     };
 
-    // Each kind of frame can be among the lost ones, so each read runs again
-    // (SB-TC-054).
-    const onResume = () => void queryClient.invalidateQueries();
+    // Each kind of frame can be among the lost ones, so each read that a frame
+    // refreshes runs again (SB-TC-054). No other read does: an open digest stays as it
+    // is on purpose (useV3Digest).
+    const onResume = () => {
+      refreshQueries(queryClient, [["delivery"], ["bench"], ...allInputQueryKeys()]);
+      if (!window.roubo?.showNotification) return;
+      showMissed().catch((err: unknown) => {
+        console.error("[useNotificationStream] missed notifications not read:", err);
+      });
+    };
 
     return openNotificationStream({ onFrame, onResume });
   }, [queryClient]);

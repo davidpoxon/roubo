@@ -1,4 +1,4 @@
-import type { QueryKey } from "@tanstack/react-query";
+import { hashKey, type QueryKey } from "@tanstack/react-query";
 import type { InputChangedEvent, InputSurface } from "@roubo/shared";
 import { ISSUE_SOURCE_QUERY_KEYS } from "./issue-source-queries";
 
@@ -148,6 +148,19 @@ export const INPUT_QUERY_KEYS: Record<ChangedInput, (event: InputChangedEvent) =
 export function inputChangedQueryKeys(event: InputChangedEvent): QueryKey[] {
   const input = changedInputOf(event);
   return input === undefined ? [] : INPUT_QUERY_KEYS[input](event);
+}
+
+/** The keys of every input, each one time, for events that did not arrive. */
+export function allInputQueryKeys(): QueryKey[] {
+  // An event that names no project and no bench gives the keys of them all.
+  const event: InputChangedEvent = {
+    type: "input-changed",
+    surface: "project-config",
+    outcome: "applied",
+    summary: "",
+  };
+  const keys = Object.values(INPUT_QUERY_KEYS).flatMap((keysOf) => keysOf(event));
+  return [...new Map(keys.map((key) => [hashKey(key), key])).values()];
 }
 
 /** `text` with every trailing full stop taken off. */
