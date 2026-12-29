@@ -29,6 +29,7 @@ import {
 } from "../test/live-agents.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { createMockWs } from "../test/terminal.js";
+import { allowConsole } from "../../shared/test/console.js";
 
 const live = useLiveProjects();
 const agent = useScriptedAgent({ id: "acme-agent", name: "Acme" });
@@ -84,6 +85,7 @@ const alerts = () =>
   bench.notifications.map(({ type, sourceSessionId }) => `${type} ${sourceSessionId}`);
 
 beforeEach(() => {
+  allowConsole("info", /^\{"event":"terminal\.socket-(attached|detached)"/);
   live.addProject("demo");
   specFolder = path.join(live.dir, ".specifications", "demo-spec");
   fs.mkdirSync(specFolder, { recursive: true });

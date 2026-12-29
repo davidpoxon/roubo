@@ -81,6 +81,8 @@ function exitLine(code: number | undefined, unexpected?: SessionUnexpectedExit):
 
 // How far the pointer may move between press and release and still click a link.
 const LINK_CLICK_SLOP_PX = 4;
+// How long after a click a second one still makes it a double click.
+const MULTI_CLICK_MS = 500;
 
 export default function Terminal({
   sessionId,
@@ -145,6 +147,16 @@ export default function Terminal({
   // Set while the terminal takes the PTY's size, so term.onResize does not send
   // that size back to a PTY that already has it.
   const adoptingPtySizeRef = useRef(false);
+  // Set while the terminal has the size of another viewer, until it fits its
+  // container again.
+  const adoptedRef = useRef(false);
+  // How many `resize-applied` frames this connection has received.
+  const resizesSeenRef = useRef(0);
+  // How many sizes this terminal has sent. A size that it has yet to take is out
+  // of date once it has sent its own.
+  const resizesSentRef = useRef(0);
+  // Set when this terminal took focus and still has to send its size.
+  const announceDueRef = useRef(false);
 
   // Initialize xterm instance
   useEffect(() => {
@@ -237,6 +249,7 @@ export default function Terminal({
     const safeFit = () => {
       const el = containerRef.current;
       if (!el || !canFit(el)) return false;
+      adoptedRef.current = false;
       fit.fit();
       return true;
     };
@@ -247,7 +260,16 @@ export default function Terminal({
     fitRef.current = fit;
     safeFitRef.current = safeFit;
 
+    let { offsetWidth: width, offsetHeight: height } = containerRef.current;
     const observer = new ResizeObserver(() => {
+      const el = containerRef.current;
+      if (!el) return;
+      const sameSize = el.offsetWidth === width && el.offsetHeight === height;
+      ({ offsetWidth: width, offsetHeight: height } = el);
+      // The strips at the top change only the padding. A terminal that took the
+      // size of another viewer keeps it then: a fit would take the PTY back, and
+      // two viewers that both show the strip would do so in turn.
+      if (adoptedRef.current && sameSize) return;
       safeFit();
     });
     observer.observe(containerRef.current);
@@ -275,6 +297,7 @@ export default function Terminal({
       termRef.current = null;
       fitRef.current = null;
       safeFitRef.current = null;
+      adoptedRef.current = false;
     };
   }, [sessionId]);
 
@@ -284,19 +307,36 @@ export default function Terminal({
   // wider PTY and parsed at 80x24 stays garbled once the panel is shown: the
   // fit then matches the PTY's size, so the agent gets no SIGWINCH and never
   // redraws (#1661). Until it can fit, the terminal takes the PTY's size.
+  //
+  // A terminal that can fit takes it too when another viewer resizes the PTY,
+  // since the output is then drawn for that viewer's size. It fits its container
+  // again, and sends that size, when its container changes size, it is shown
+  // again or it takes focus.
   const adoptPtySize = useCallback((size: Partial<PtySize> | undefined) => {
     const term = termRef.current;
-    const el = containerRef.current;
-    if (!term || !el || canFit(el)) return;
+    if (!term) return;
     const { cols, rows } = size ?? {};
     if (!isCellCount(cols) || !isCellCount(rows)) return;
-    if (term.cols === cols && term.rows === rows) return;
-    adoptingPtySizeRef.current = true;
-    try {
-      term.resize(cols, rows);
-    } finally {
-      adoptingPtySizeRef.current = false;
-    }
+    // xterm parses what it is given later, and resizes at once. The size waits
+    // its turn, so the output before it is parsed at the size it was drawn for.
+    const sent = resizesSentRef.current;
+    term.write("", () => {
+      if (termRef.current !== term || resizesSentRef.current !== sent) return;
+      // The other viewer resized last, so an older claim of this one ends.
+      announceDueRef.current = false;
+      if (term.cols === cols && term.rows === rows) return;
+      adoptedRef.current = true;
+      adoptingPtySizeRef.current = true;
+      try {
+        term.resize(cols, rows);
+      } finally {
+        adoptingPtySizeRef.current = false;
+      }
+    });
+  }, []);
+
+  const onOpen = useCallback(() => {
+    resizesSeenRef.current = 0;
   }, []);
 
   // The failure is replayed, not just pushed live, so reattaching to an already
@@ -311,7 +351,8 @@ export default function Terminal({
     ) => {
       const term = termRef.current;
       if (!term) return;
-      adoptPtySize(size);
+      // A terminal that can fit sends its own size when it connects.
+      if (containerRef.current && !canFit(containerRef.current)) adoptPtySize(size);
       for (const line of lines) {
         term.write(line);
       }
@@ -356,8 +397,10 @@ export default function Terminal({
         term.write(exitLine(msg.code, msg.unexpectedExit));
         if (msg.launchFailure) setSocketFailure(msg.launchFailure);
         if (msg.unexpectedExit) setUnexpectedExit(msg.unexpectedExit);
-      } else if (msg.type === "pty-size") {
-        // Another viewer resized the shared PTY.
+      } else if (msg.type === "resize-applied") {
+        // Another viewer resized the shared PTY, or a resize sent from here
+        // crossed such a frame and the server repeats the size it applied.
+        resizesSeenRef.current += 1;
         adoptPtySize(msg);
       }
     },
@@ -366,9 +409,24 @@ export default function Terminal({
 
   const { wsRef, state, attempt, retry } = useTerminalConnection({
     sessionId,
+    onOpen,
     onReplay,
     onMessage,
   });
+
+  // The count of frames seen tells the server whether one is still on its way.
+  // This terminal takes the older size of that frame when it arrives, so the
+  // server then sends the size it applied once more.
+  const sendResize = useCallback(
+    (cols: number, rows: number) => {
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      resizesSentRef.current += 1;
+      const resizesSeen = resizesSeenRef.current || undefined;
+      ws.send(JSON.stringify({ type: "resize", cols, rows, resizesSeen }));
+    },
+    [wsRef],
+  );
 
   // Send input and resize to server
   useEffect(() => {
@@ -386,17 +444,14 @@ export default function Terminal({
 
     const resizeDisposable = term.onResize(({ cols, rows }) => {
       if (adoptingPtySizeRef.current) return;
-      const ws = wsRef.current;
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "resize", cols, rows }));
-      }
+      sendResize(cols, rows);
     });
 
     return () => {
       inputDisposable.dispose();
       resizeDisposable.dispose();
     };
-  }, [sessionId, wsRef]);
+  }, [sessionId, wsRef, sendResize]);
 
   // Send initial resize when connected: only if container has real dimensions.
   // If not yet sized, the ResizeObserver will fit once layout settles and
@@ -404,15 +459,12 @@ export default function Terminal({
   useEffect(() => {
     if (state !== "connected") return;
     const fit = fitRef.current;
-    const ws = wsRef.current;
-    if (!fit || !ws) return;
+    if (!fit) return;
 
     if (!safeFitRef.current?.()) return;
     const dims = fit.proposeDimensions();
-    if (dims && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "resize", cols: dims.cols, rows: dims.rows }));
-    }
-  }, [state, wsRef]);
+    if (dims) sendResize(dims.cols, dims.rows);
+  }, [state, sendResize]);
 
   // A session can have several viewers (the Terminal tab open in two windows),
   // all sharing one PTY, and the server applies the last size any of
@@ -425,8 +477,8 @@ export default function Terminal({
     const ws = wsRef.current;
     if (!term || !ws || ws.readyState !== WebSocket.OPEN) return;
     if (!safeFitRef.current?.()) return;
-    ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
-  }, [wsRef]);
+    sendResize(term.cols, term.rows);
+  }, [wsRef, sendResize]);
 
   // Re-fit and re-send the size when the tab becomes active.
   useEffect(() => {
@@ -450,10 +502,53 @@ export default function Terminal({
       shown = nowShown;
     });
     observer.observe(el);
-    el.addEventListener("focusin", announceSize);
+
+    // A terminal that has the size of another viewer changes its grid when it
+    // fits again. xterm then drops the link under the pointer and the selection,
+    // and a second click lands on text that has moved. A click also gives focus,
+    // so the fit waits until the click is over and nothing is selected.
+    let pressed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const announceWhenFree = () => {
+      if (!announceDueRef.current || pressed || termRef.current?.hasSelection()) return;
+      announceDueRef.current = false;
+      announceSize();
+    };
+    const waitForClicks = () => {
+      clearTimeout(timer);
+      if (announceDueRef.current) timer = setTimeout(announceWhenFree, MULTI_CLICK_MS);
+    };
+    const onFocusIn = () => {
+      if (!adoptedRef.current) return announceSize();
+      announceDueRef.current = true;
+      waitForClicks();
+    };
+    const onFocusOut = () => {
+      announceDueRef.current = false;
+    };
+    const onPress = () => {
+      pressed = true;
+    };
+    // A native context menu can take the release, so its event counts as one.
+    const onRelease = () => {
+      pressed = false;
+      waitForClicks();
+    };
+    el.addEventListener("focusin", onFocusIn);
+    el.addEventListener("focusout", onFocusOut);
+    el.addEventListener("mousedown", onPress, true);
+    window.addEventListener("mouseup", onRelease, true);
+    window.addEventListener("contextmenu", onRelease, true);
+    const selection = termRef.current?.onSelectionChange(waitForClicks);
     return () => {
       observer.disconnect();
-      el.removeEventListener("focusin", announceSize);
+      clearTimeout(timer);
+      el.removeEventListener("focusin", onFocusIn);
+      el.removeEventListener("focusout", onFocusOut);
+      el.removeEventListener("mousedown", onPress, true);
+      window.removeEventListener("mouseup", onRelease, true);
+      window.removeEventListener("contextmenu", onRelease, true);
+      selection?.dispose();
     };
   }, [sessionId, announceSize]);
 

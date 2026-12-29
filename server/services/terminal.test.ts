@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { spawnMock } from "../test/fake-pty.js";
 import { createMockPty } from "../test/terminal.js";
+import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -87,6 +88,7 @@ function createMockWs(overrides: Record<string, unknown> = {}) {
     OPEN: 1,
     send: (data: string) => sent.push(data),
     close: vi.fn(),
+    terminate: vi.fn(),
     on: (event: string, handler: (...args: unknown[]) => void) => {
       if (!listeners.has(event)) listeners.set(event, []);
       listeners.get(event)?.push(handler);
@@ -99,7 +101,21 @@ function createMockWs(overrides: Record<string, unknown> = {}) {
   } as any;
 }
 
+/** A viewer sends its size, with how many `resize-applied` frames it has seen. */
+function resize(
+  ws: ReturnType<typeof createMockWs>,
+  cols: number,
+  rows: number,
+  resizesSeen?: unknown,
+) {
+  ws._trigger("message", Buffer.from(JSON.stringify({ type: "resize", cols, rows, resizesSeen })));
+}
+
+const applied = (cols: number, rows: number) =>
+  JSON.stringify({ type: "resize-applied", cols, rows });
+
 beforeEach(() => {
+  allowConsole("info", /^\{"event":"terminal\.socket-(attached|detached)"/);
   vi.resetModules();
   vi.useFakeTimers();
   spawnMock.mockReset();
@@ -514,7 +530,7 @@ describe("handleWebSocket", () => {
     expect(replay.exitCode).toBe(0);
   });
 
-  it("keeps an attached viewer open when a second viewer attaches, and sends both the replay and the output", async () => {
+  it("MBI-TC-014 gives two viewers of one session the replay, the output, the echo of either input and the exit", async () => {
     const pty = createMockPty();
     spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
@@ -538,14 +554,46 @@ describe("handleWebSocket", () => {
         data: "live\r\n",
       });
     }
-    // Either viewer can type into the session.
+    // Either viewer can type into the session, and the program echoes to both.
+    pty.write.mockImplementation((data) => pty._emit("data", `echo:${data}`));
     second._trigger("message", Buffer.from(JSON.stringify({ type: "input", data: "y\r" })));
     tab._trigger("message", Buffer.from(JSON.stringify({ type: "input", data: "n\r" })));
-    expect(pty.write).toHaveBeenCalledWith("y\r");
-    expect(pty.write).toHaveBeenCalledWith("n\r");
+    expect(pty.write.mock.calls).toEqual([["y\r"], ["n\r"]]);
+
+    pty._emit("exit", { exitCode: 3 });
+    for (const ws of [tab, second]) {
+      expect(ws._sent.slice(-3).map((m: string) => JSON.parse(m))).toEqual([
+        { type: "output", data: "echo:y\r" },
+        { type: "output", data: "echo:n\r" },
+        { type: "exit", code: 3 },
+      ]);
+    }
   });
 
-  it("ends neither the session nor the other viewer when one viewer detaches", async () => {
+  it("MBI-TC-010 sends a single viewer the recorded frames, and none for its own resize", async () => {
+    const pty = createMockPty();
+    spawnMock.mockReturnValue(pty);
+    const { createSession, handleWebSocket } = await loadModule();
+
+    const session = createSession("project1", 1, "/workspace", "My Project");
+    pty._emit("data", "before\r\n");
+    const ws = createMockWs();
+    handleWebSocket(session.id, ws);
+    ws._trigger("message", Buffer.from(JSON.stringify({ type: "resize", cols: 120, rows: 40 })));
+    pty._emit("data", "live\r\n");
+    vi.advanceTimersByTime(30_000);
+    pty._emit("exit", { exitCode: 0 });
+
+    // The recorded frames: a change of one breaks a client of another version.
+    expect(ws._sent).toEqual([
+      '{"type":"replay","lines":["before\\r\\n"],"cols":80,"rows":24}',
+      '{"type":"output","data":"live\\r\\n"}',
+      '{"type":"ping"}',
+      '{"type":"exit","code":0}',
+    ]);
+  });
+
+  it("MBI-TC-016 ends neither the session nor the other viewer when one viewer detaches", async () => {
     const pty = createMockPty();
     spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket, hasSession } = await loadModule();
@@ -570,13 +618,42 @@ describe("handleWebSocket", () => {
     expect(second._sent).toEqual([]);
 
     // The remaining viewer keeps its heartbeat; the detached one gets none.
-    vi.advanceTimersByTime(30_000);
+    vi.advanceTimersByTime(40_000);
     expect(tab._sent.some((m: string) => JSON.parse(m).type === "ping")).toBe(true);
     expect(second._sent).toEqual([]);
-    // The pong deadline is the viewer's own: with no pong it closes alone.
-    vi.advanceTimersByTime(10_000);
-    expect(tab.close).toHaveBeenCalled();
-    expect(second.close).not.toHaveBeenCalled();
+    expect(second.terminate).not.toHaveBeenCalled();
+  });
+
+  it("MBI-TC-016 drops a severed viewer 40 seconds after its last pong, and it alone", async () => {
+    const pty = createMockPty();
+    spawnMock.mockReturnValue(pty);
+    const { createSession, handleWebSocket, isLiveSession } = await loadModule();
+
+    const session = createSession("project1", 1, "/workspace", "My Project");
+    const answering = createMockWs();
+    // A severed peer answers no ping and no closing handshake, so only
+    // `terminate` ends its socket.
+    const severed = createMockWs();
+    severed.terminate.mockImplementation(() => severed._trigger("close"));
+    handleWebSocket(session.id, answering);
+    handleWebSocket(session.id, severed);
+
+    vi.advanceTimersByTime(30_000);
+    answering._trigger("message", Buffer.from(JSON.stringify({ type: "pong" })));
+    vi.advanceTimersByTime(9_999);
+    expect(severed.terminate).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(severed.terminate).toHaveBeenCalledTimes(1);
+
+    severed._sent.length = 0;
+    pty._emit("data", "still running\r\n");
+    expect(severed._sent).toEqual([]);
+    expect(isLiveSession(session.id)).toBe(true);
+    expect(answering.terminate).not.toHaveBeenCalled();
+    expect(JSON.parse(answering._sent.at(-1))).toEqual({
+      type: "output",
+      data: "still running\r\n",
+    });
   });
 
   it("closes every attached viewer when the session is destroyed", async () => {
@@ -622,30 +699,67 @@ describe("handleWebSocket", () => {
     expect(pty.resize).toHaveBeenCalledWith(120, 40);
   });
 
-  it("sizes the PTY to the viewer that sent its size last when two viewers send different sizes", async () => {
+  it("MBI-TC-015 gives the PTY the last size sent, and tells it to the other viewer only (#1661)", async () => {
     const pty = createMockPty();
     spawnMock.mockReturnValue(pty);
     const { createSession, handleWebSocket } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
-    const tab = createMockWs();
+    const first = createMockWs();
     const second = createMockWs();
-    handleWebSocket(session.id, tab);
+    handleWebSocket(session.id, first);
     handleWebSocket(session.id, second);
-    const resize = (ws: ReturnType<typeof createMockWs>, cols: number, rows: number) =>
-      ws._trigger("message", Buffer.from(JSON.stringify({ type: "resize", cols, rows })));
+    first._sent.length = 0;
+    second._sent.length = 0;
 
-    // The wide Terminal tab, then a narrow second viewer.
-    resize(tab, 200, 50);
-    resize(second, 90, 20);
-    expect(pty.resize).toHaveBeenLastCalledWith(90, 20);
+    resize(first, 120, 40);
+    expect(pty).toMatchObject({ cols: 120, rows: 40 });
+    resize(second, 80, 24, 1);
+    expect(pty).toMatchObject({ cols: 80, rows: 24 });
 
-    // The tab re-sends its unchanged size when it is shown again or takes
-    // focus, which brings the PTY back to its width.
-    resize(tab, 200, 50);
-    expect(pty.resize).toHaveBeenLastCalledWith(200, 50);
-    expect(pty.resize).toHaveBeenCalledTimes(3);
+    // The first viewer sends its unchanged size again when it is shown again or
+    // takes focus, which brings the PTY back to it.
+    resize(first, 120, 40, 1);
+    expect(pty).toMatchObject({ cols: 120, rows: 40 });
+
+    expect(first._sent).toEqual([applied(80, 24)]);
+    expect(second._sent).toEqual([applied(120, 40), applied(120, 40)]);
   });
+
+  it.each([
+    ["no count, so none seen", undefined],
+    ["a count that is not a number", "1"],
+  ])(
+    "repeats the applied size to a sender whose resize crossed another viewer's: %s",
+    async (_, resizesSeen) => {
+      const pty = createMockPty();
+      spawnMock.mockReturnValue(pty);
+      const { createSession, handleWebSocket } = await loadModule();
+
+      const session = createSession("project1", 1, "/workspace", "My Project");
+      const first = createMockWs();
+      const second = createMockWs();
+      handleWebSocket(session.id, first);
+      handleWebSocket(session.id, second);
+      first._sent.length = 0;
+      second._sent.length = 0;
+
+      // The second viewer sends its size before the frame of the first one's
+      // resize reaches it. It then takes 120x40, which the PTY no longer has.
+      resize(first, 120, 40);
+      resize(second, 80, 24, resizesSeen);
+      expect(first._sent).toEqual([applied(80, 24)]);
+      expect(second._sent).toEqual([applied(120, 40), applied(80, 24)]);
+
+      // The repeated frame counts too: a viewer that has not seen it is told again,
+      // and one that has seen each frame is not.
+      resize(second, 81, 24, 1);
+      expect(second._sent.slice(2)).toEqual([applied(81, 24)]);
+      resize(second, 82, 24, 3);
+      expect(second._sent).toHaveLength(3);
+      expect(pty).toMatchObject({ cols: 82, rows: 24 });
+    },
+  );
 
   it("#1661 carries the PTY's size on the replay, so a hidden viewer parses it at that size", async () => {
     const pty = createMockPty();
@@ -662,30 +776,36 @@ describe("handleWebSocket", () => {
     expect(JSON.parse(second._sent[0])).toMatchObject({ type: "replay", cols: 164, rows: 29 });
   });
 
-  it("#1661 tells the other viewers the PTY's new size, and not the viewer that sent it", async () => {
+  it("MBI-TC-018 writes one log line when a viewer attaches and one when it detaches", async () => {
     const pty = createMockPty();
     spawnMock.mockReturnValue(pty);
-    const { createSession, handleWebSocket } = await loadModule();
+    const { createSession, handleWebSocket, destroySession } = await loadModule();
 
     const session = createSession("project1", 1, "/workspace", "My Project");
-    const firstWindow = createMockWs();
-    const otherWindow = createMockWs();
-    handleWebSocket(session.id, firstWindow);
-    handleWebSocket(session.id, otherWindow);
-    firstWindow._sent.length = 0;
-    otherWindow._sent.length = 0;
-
-    otherWindow._trigger(
-      "message",
-      Buffer.from(JSON.stringify({ type: "resize", cols: 52, rows: 20 })),
-    );
-
-    expect(firstWindow._sent.map((m: string) => JSON.parse(m))).toContainEqual({
-      type: "pty-size",
-      cols: 52,
-      rows: 20,
+    const first = createMockWs();
+    handleWebSocket(session.id, first);
+    const lines = expectConsole("info", "terminal.socket-");
+    const line = (event: string, viewers: number) => ({
+      event,
+      sessionId: session.id,
+      benchKey: "project1:1",
+      viewers,
+      at: new Date().toISOString(),
     });
-    expect(otherWindow._sent.map((m: string) => JSON.parse(m).type)).not.toContain("pty-size");
+
+    const second = createMockWs();
+    handleWebSocket(session.id, second);
+    second._trigger("close");
+    expect(lines.map((l) => JSON.parse(l))).toEqual([
+      line("terminal.socket-attached", 2),
+      line("terminal.socket-detached", 1),
+    ]);
+
+    // A destroyed session closes its sockets, and each one detaches once too.
+    lines.length = 0;
+    destroySession(session.id);
+    first._trigger("close");
+    expect(lines.map((l) => JSON.parse(l))).toEqual([line("terminal.socket-detached", 0)]);
   });
 
   it("sends ping at interval", async () => {
@@ -702,23 +822,6 @@ describe("handleWebSocket", () => {
     expect(ws._sent.some((m: string) => JSON.parse(m).type === "ping")).toBe(true);
   });
 
-  it("closes WS on pong timeout", async () => {
-    const pty = createMockPty();
-    spawnMock.mockReturnValue(pty);
-    const { createSession, handleWebSocket } = await loadModule();
-
-    const session = createSession("project1", 1, "/workspace", "My Project");
-    const ws = createMockWs();
-    handleWebSocket(session.id, ws);
-
-    // Trigger ping
-    vi.advanceTimersByTime(30_000);
-    // No pong sent: wait for deadline (10s)
-    vi.advanceTimersByTime(10_000);
-
-    expect(ws.close).toHaveBeenCalled();
-  });
-
   it("clears pong deadline when pong received", async () => {
     const pty = createMockPty();
     spawnMock.mockReturnValue(pty);
@@ -732,10 +835,10 @@ describe("handleWebSocket", () => {
     vi.advanceTimersByTime(30_000);
     // Send pong
     ws._trigger("message", Buffer.from(JSON.stringify({ type: "pong" })));
-    // Wait past deadline: should NOT close
+    // Wait past deadline: should NOT drop the socket
     vi.advanceTimersByTime(10_000);
 
-    expect(ws.close).not.toHaveBeenCalled();
+    expect(ws.terminate).not.toHaveBeenCalled();
   });
 });
 

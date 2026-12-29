@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, fireEvent } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { ILinkHandler } from "@xterm/xterm";
+import { passTime, useFakeClockUser } from "../test/fake-clock";
 import { useResizes } from "../test/resize-observer";
 import Terminal from "./Terminal";
 
@@ -30,8 +31,11 @@ const mockTerminalInstance = {
   onData: vi.fn(() => ({ dispose: vi.fn() })),
   onResize: vi.fn(() => ({ dispose: vi.fn() })),
   dispose: vi.fn(),
-  write: vi.fn(),
+  // Parses at once. A test that needs the queue of xterm keeps the callbacks.
+  write: vi.fn((_data: string, parsed?: () => void) => parsed?.()),
   resize: vi.fn(),
+  hasSelection: vi.fn(() => false),
+  onSelectionChange: vi.fn((_changed: () => void) => ({ dispose: vi.fn() })),
   cols: 80,
   rows: 24,
 };
@@ -406,7 +410,9 @@ describe("Terminal: re-sending its size to a session shared by several viewers",
   });
 });
 
-describe("Terminal: parsing output at the PTY's size while it cannot fit (#1661)", () => {
+describe("Terminal: parsing output at the PTY's size (#1661)", () => {
+  const resize = useResizes();
+
   // A terminal mounted under display:none cannot measure its container, so
   // xterm stays at its 80x24 default. Output parsed at 80x24 that was drawn for
   // a wider PTY stays garbled once the panel is shown, because the fit then
@@ -418,27 +424,21 @@ describe("Terminal: parsing output at the PTY's size while it cannot fit (#1661)
     unexpected?: undefined,
     size?: { cols: number; rows: number },
   ) => void;
-  type MessageFn = (msg: { type: string; cols?: number; rows?: number }) => void;
+  type MessageFn = (msg: { type: string; data?: string; cols?: number; rows?: number }) => void;
+  type Captured = { onOpen: () => void; onReplay: ReplayFn; onMessage: MessageFn };
 
   afterEach(() => {
     mockTerminalInstance.resize.mockReset();
+    mockTerminalInstance.write.mockReset();
+    mockTerminalInstance.hasSelection.mockReset();
+    Object.assign(mockTerminalInstance, { cols: 80, rows: 24 });
   });
 
   function connect() {
     const ws = { readyState: WebSocket.OPEN, send: vi.fn() };
-    const captured: { onReplay: ReplayFn; onMessage: MessageFn } = {
-      onReplay: () => {},
-      onMessage: () => {},
-    };
-    mockUseTerminalConnection.mockImplementation((({
-      onReplay,
-      onMessage,
-    }: {
-      onReplay: ReplayFn;
-      onMessage: MessageFn;
-    }) => {
-      captured.onReplay = onReplay;
-      captured.onMessage = onMessage;
+    const captured: Captured = { onOpen: () => {}, onReplay: () => {}, onMessage: () => {} };
+    mockUseTerminalConnection.mockImplementation((({ onOpen, onReplay, onMessage }: Captured) => {
+      Object.assign(captured, { onOpen, onReplay, onMessage });
       return { wsRef: { current: ws }, state: "connected", attempt: 0, retry: vi.fn() };
     }) as never);
     return { ws, captured };
@@ -458,6 +458,15 @@ describe("Terminal: parsing output at the PTY's size while it cannot fit (#1661)
     });
   }
 
+  /** Make the mock xterm parse later, as the real one does: when the test says so. */
+  function queueWrites() {
+    const queue: Array<() => void> = [];
+    mockTerminalInstance.write.mockImplementation((_data, parsed) => {
+      queue.push(() => parsed?.());
+    });
+    return () => queue.splice(0).forEach((step) => step());
+  }
+
   it("sizes a hidden terminal to the PTY before it writes the replay", () => {
     const { captured } = connect();
     render(<Terminal sessionId="sess-1" active />);
@@ -465,8 +474,9 @@ describe("Terminal: parsing output at the PTY's size while it cannot fit (#1661)
     captured.onReplay(["frame\r\n"], undefined, undefined, undefined, { cols: 164, rows: 29 });
 
     expect(mockTerminalInstance.resize).toHaveBeenCalledWith(164, 29);
+    const frame = mockTerminalInstance.write.mock.calls.findIndex(([data]) => data === "frame\r\n");
     expect(mockTerminalInstance.resize.mock.invocationCallOrder[0]).toBeLessThan(
-      mockTerminalInstance.write.mock.invocationCallOrder[0],
+      mockTerminalInstance.write.mock.invocationCallOrder[frame],
     );
   });
 
@@ -498,7 +508,7 @@ describe("Terminal: parsing output at the PTY's size while it cannot fit (#1661)
     const { ws, captured } = connect();
     render(<Terminal sessionId="sess-1" active />);
 
-    captured.onMessage({ type: "pty-size", cols: 52, rows: 20 });
+    captured.onMessage({ type: "resize-applied", cols: 52, rows: 20 });
 
     expect(mockTerminalInstance.resize).toHaveBeenCalledWith(52, 20);
     expect(ws.send).not.toHaveBeenCalled();
@@ -538,15 +548,196 @@ describe("Terminal: parsing output at the PTY's size while it cannot fit (#1661)
     restore();
   });
 
-  it("ignores the PTY's size while it can fit its container", () => {
+  it("MBI-TC-015 takes the size that another viewer gave the PTY while visible, without echoing it", () => {
+    forwardResizes();
     const restore = stubDimensions();
+    const { ws, captured } = connect();
+    render(<Terminal sessionId="sess-1" active />);
+    ws.send.mockClear();
+    Object.assign(mockTerminalInstance, { cols: 120, rows: 40 });
+
+    captured.onMessage({ type: "resize-applied", cols: 80, rows: 24 });
+
+    expect(mockTerminalInstance.resize).toHaveBeenCalledWith(80, 24);
+    expect(ws.send).not.toHaveBeenCalled();
+    restore();
+  });
+
+  it("keeps the size of another viewer when only its padding changes, and fits again when its container does", () => {
+    let restore = stubDimensions(200, 400);
     const { captured } = connect();
     render(<Terminal sessionId="sess-1" active />);
+    Object.assign(mockTerminalInstance, { cols: 120, rows: 40 });
+    captured.onMessage({ type: "resize-applied", cols: 80, rows: 24 });
+    mockFitAddonInstance.fit.mockClear();
 
-    captured.onMessage({ type: "pty-size", cols: 52, rows: 20 });
+    // The waiting strip pads the container, whose own size stays. A fit here
+    // would take the PTY back from the viewer in use.
+    resize();
+    expect(mockFitAddonInstance.fit).not.toHaveBeenCalled();
 
+    restore();
+    restore = stubDimensions(300, 400);
+    resize();
+    expect(mockFitAddonInstance.fit).toHaveBeenCalled();
+    restore();
+  });
+
+  it("fits a container whose new size it learns of only after it took another viewer's size", () => {
+    let restore = stubDimensions(200, 400);
+    const { captured } = connect();
+    render(<Terminal sessionId="sess-1" active />);
+    Object.assign(mockTerminalInstance, { cols: 120, rows: 40 });
+
+    // The container has its new size, but the observer has not reported it yet.
+    restore();
+    restore = stubDimensions(300, 400);
+    captured.onMessage({ type: "resize-applied", cols: 80, rows: 24 });
+    mockFitAddonInstance.fit.mockClear();
+    resize();
+
+    expect(mockFitAddonInstance.fit).toHaveBeenCalled();
+    restore();
+  });
+
+  it("sends with each resize how many sizes of other viewers this connection has seen", async () => {
+    const restore = stubDimensions();
+    let onOwnResize: (size: { cols: number; rows: number }) => void = () => {};
+    mockTerminalInstance.onResize.mockImplementation(((fn: typeof onOwnResize) => {
+      onOwnResize = fn;
+      return { dispose: vi.fn() };
+    }) as never);
+    const { ws, captured } = connect();
+    const { container, rerender } = render(<Terminal sessionId="sess-1" active={false} />);
+    const resizes = () => ws.send.mock.calls.map(([frame]) => JSON.parse(frame));
+    const size = { type: "resize", cols: 80, rows: 24 };
+    // None seen: the frame that a single viewer has always sent.
+    expect(resizes()).toEqual([size]);
+
+    captured.onMessage({ type: "resize-applied", cols: 120, rows: 40 });
+    captured.onMessage({ type: "resize-applied", cols: 100, rows: 30 });
+    ws.send.mockClear();
+    onOwnResize({ cols: 80, rows: 24 });
+    rerender(<Terminal sessionId="sess-1" active />);
+    await vi.waitFor(() =>
+      expect(resizes()).toEqual([
+        { ...size, resizesSeen: 2 },
+        { ...size, resizesSeen: 2 },
+      ]),
+    );
+
+    // A new connection starts at zero, as the server does.
+    captured.onOpen();
+    ws.send.mockClear();
+    fireEvent.focusIn(container.firstChild?.firstChild as HTMLElement);
+    expect(resizes()).toEqual([size]);
+    restore();
+  });
+
+  it("takes the size only after the output before it is parsed", () => {
+    const { captured } = connect();
+    render(<Terminal sessionId="sess-1" active />);
+    const parse = queueWrites();
+
+    captured.onMessage({ type: "output", data: "drawn at 80 columns" });
+    captured.onMessage({ type: "resize-applied", cols: 120, rows: 40 });
+    expect(mockTerminalInstance.resize).not.toHaveBeenCalled();
+    parse();
+    expect(mockTerminalInstance.resize).toHaveBeenCalledExactlyOnceWith(120, 40);
+  });
+
+  it("does not take a size that waits in the queue once it has sent its own", () => {
+    const restore = stubDimensions();
+    const { ws, captured } = connect();
+    const { container } = render(<Terminal sessionId="sess-1" active={false} />);
+    const parse = queueWrites();
+
+    captured.onMessage({ type: "resize-applied", cols: 100, rows: 30 });
+    ws.send.mockClear();
+    fireEvent.focusIn(container.firstChild?.firstChild as HTMLElement);
+    expect(ws.send).toHaveBeenCalled();
+    parse();
     expect(mockTerminalInstance.resize).not.toHaveBeenCalled();
     restore();
+  });
+
+  describe("when it takes focus with the size of another viewer", () => {
+    let restore: () => void;
+
+    beforeEach(() => {
+      restore = stubDimensions();
+    });
+    afterEach(() => {
+      restore();
+      vi.useRealTimers();
+    });
+
+    /** A terminal that another viewer gave its size, with no focus yet. */
+    function adopted(user: UserEvent) {
+      const { ws, captured } = connect();
+      const { container } = render(<Terminal sessionId="sess-1" active={false} />);
+      const host = container.firstChild?.firstChild as HTMLElement;
+      const selectionChanged = mockTerminalInstance.onSelectionChange.mock.calls[0][0];
+      const adopt = () => captured.onMessage({ type: "resize-applied", cols: 120, rows: 40 });
+      const select = (selected: boolean) => {
+        mockTerminalInstance.hasSelection.mockReturnValue(selected);
+        selectionChanged();
+      };
+      const press = async () => {
+        await user.pointer({ keys: "[MouseLeft>]", target: host });
+        fireEvent.focusIn(host);
+      };
+      const release = () => user.pointer("[/MouseLeft]");
+      adopt();
+      ws.send.mockClear();
+      return { ws, host, adopt, select, press, release };
+    }
+
+    it("sends its own size once the click is over, also a double click", async () => {
+      const { ws, press, release } = adopted(useFakeClockUser());
+      await press();
+      await passTime(2000);
+      await release();
+      await passTime(400);
+      await press();
+      await passTime(2000);
+      expect(ws.send).not.toHaveBeenCalled();
+
+      await release();
+      await passTime(500);
+      expect(ws.send).toHaveBeenCalledOnce();
+    });
+
+    it("keeps a selection, and sends its own size when nothing is selected", async () => {
+      const { ws, press, release, select } = adopted(useFakeClockUser());
+      await press();
+      select(true);
+      await release();
+      await passTime(2000);
+      expect(ws.send).not.toHaveBeenCalled();
+
+      select(false);
+      await passTime(500);
+      expect(ws.send).toHaveBeenCalledOnce();
+    });
+
+    it("sends nothing once another viewer has resized the PTY or taken the focus", async () => {
+      const { ws, host, adopt, press, release, select } = adopted(useFakeClockUser());
+      await press();
+      select(true);
+      await release();
+      // xterm drops the selection when the number of rows changes.
+      mockTerminalInstance.resize.mockImplementation(() => select(false));
+      adopt();
+      await passTime(2000);
+      expect(ws.send).not.toHaveBeenCalled();
+
+      await press();
+      await release();
+      fireEvent.focusOut(host);
+      await passTime(2000);
+      expect(ws.send).not.toHaveBeenCalled();
+    });
   });
 
   it("ignores a size that is not a positive whole number", () => {
@@ -554,8 +745,8 @@ describe("Terminal: parsing output at the PTY's size while it cannot fit (#1661)
     render(<Terminal sessionId="sess-1" active />);
 
     captured.onReplay([], undefined, undefined, undefined, { cols: 0, rows: 29 });
-    captured.onMessage({ type: "pty-size", cols: 52.5, rows: 20 });
-    captured.onMessage({ type: "pty-size" });
+    captured.onMessage({ type: "resize-applied", cols: 52.5, rows: 20 });
+    captured.onMessage({ type: "resize-applied" });
 
     expect(mockTerminalInstance.resize).not.toHaveBeenCalled();
   });

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { useEffect } from "react";
 import { renderHook, act } from "@testing-library/react";
 import { useTerminalConnection } from "./useTerminalConnection";
 
@@ -77,6 +78,32 @@ describe("useTerminalConnection", () => {
 
     expect(hook.result.current.state).toBe("connected");
     expect(hook.result.current.attempt).toBe(0);
+  });
+
+  it("reports each new connection before it is shown as connected", async () => {
+    const states: string[] = [];
+    const hook = renderHook(() => {
+      const connection = useTerminalConnection({
+        sessionId: "term-1",
+        onOpen: () => states.push("open"),
+        onReplay: vi.fn(),
+        onMessage: vi.fn(),
+      });
+      useEffect(() => {
+        if (connection.state === "connected") states.push("connected");
+      }, [connection.state]);
+      return connection;
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(states).toEqual(["open", "connected"]);
+
+    act(() => hook.result.current.retry());
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(states).toEqual(["open", "connected", "open", "connected"]);
   });
 
   it("creates WebSocket with correct URL", async () => {

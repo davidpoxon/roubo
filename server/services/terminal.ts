@@ -139,6 +139,9 @@ const SESSIONS_DIR = path.join(getRouboDir(), "terminal-sessions");
 interface Viewer {
   pingTimer: ReturnType<typeof setInterval> | null;
   pongDeadline: ReturnType<typeof setTimeout> | null;
+  // How many `resize-applied` frames went to this socket. The viewer sends back
+  // how many it has seen, which shows a frame that was still on its way.
+  resizesSent: number;
 }
 
 interface InternalSession {
@@ -610,6 +613,25 @@ function closeViewers(internal: InternalSession): void {
     }
   }
   internal.viewers.clear();
+}
+
+/**
+ * Writes the one log line of a socket that attached to a session or left it, as
+ * a single JSON object. `viewers` is the number of sockets after the change.
+ */
+function logViewerChange(
+  event: "terminal.socket-attached" | "terminal.socket-detached",
+  { session, viewers }: InternalSession,
+): void {
+  console.info(
+    JSON.stringify({
+      event,
+      sessionId: session.id,
+      benchKey: session.benchKey,
+      viewers: viewers.size,
+      at: new Date().toISOString(),
+    }),
+  );
 }
 
 /**
@@ -1443,7 +1465,7 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
   // re-arms it for the session when the session is live and its waiting state
   // is not hook-driven.
   cancelQuiescenceCheck(internal);
-  const viewer: Viewer = { pingTimer: null, pongDeadline: null };
+  const viewer: Viewer = { pingTimer: null, pongDeadline: null, resizesSent: 0 };
 
   // Send buffered output replay
   ws.send(
@@ -1471,6 +1493,7 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
     return;
   }
   internal.viewers.set(ws, viewer);
+  logViewerChange("terminal.socket-attached", internal);
 
   // Arm (or re-arm when a viewer attaches) the session's quiescence timer for
   // sessions whose waiting state is not hook-driven. The pending quiescence
@@ -1519,12 +1542,11 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
       ws.send(JSON.stringify({ type: "ping" }));
       if (viewer.pongDeadline) clearTimeout(viewer.pongDeadline);
       viewer.pongDeadline = setTimeout(() => {
-        // No pong received: close to trigger client reconnect
-        try {
-          ws.close();
-        } catch {
-          /* ignore */
-        }
+        // No pong received: drop the socket, so a client that is still there
+        // reconnects. `terminate` and not `close`: a severed peer never answers
+        // the closing handshake, and `ws` then holds the socket for 30 seconds
+        // more before it gives up.
+        ws.terminate();
       }, PONG_TIMEOUT_MS);
     }
   }, PING_INTERVAL_MS);
@@ -1565,13 +1587,27 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
         // The PTY has one size, so with several viewers the last size sent
         // wins. Each client re-sends its own size when its terminal becomes
         // active, is shown again or takes focus, so the viewer in use holds it.
-        // The other viewers are told the new size, so one that cannot fit its
-        // container keeps parsing output at the size it is drawn for (#1661).
+        // The other viewers are told the new size and take it, so each one
+        // parses output at the size it is drawn for (#1661).
+        //
+        // The sender is told too when its resize crossed a frame that was still
+        // on its way to it: it takes that older size on arrival, and would keep
+        // it while the PTY has the size it sent. A viewer leaves `resizesSeen`
+        // out while it has seen none.
         if (internal.pty) {
           internal.pty.resize(msg.cols, msg.rows);
-          const frame = JSON.stringify({ type: "pty-size", cols: msg.cols, rows: msg.rows });
-          for (const other of internal.viewers.keys()) {
-            if (other !== ws && other.readyState === other.OPEN) other.send(frame);
+          const frame = JSON.stringify({
+            type: "resize-applied",
+            cols: msg.cols,
+            rows: msg.rows,
+          });
+          const seen = typeof msg.resizesSeen === "number" ? msg.resizesSeen : 0;
+          const crossed = seen !== viewer.resizesSent;
+          for (const [socket, target] of internal.viewers) {
+            if (socket === ws && !crossed) continue;
+            if (socket.readyState !== socket.OPEN) continue;
+            socket.send(frame);
+            target.resizesSent += 1;
           }
         }
       } else if (msg.type === "pong") {
@@ -1592,9 +1628,11 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
     dataHandler.dispose();
     exitHandler.dispose();
     clearViewerTimers(viewer);
-    if (internal.viewers.get(ws) !== viewer) return;
-    internal.viewers.delete(ws);
-    if (internal.viewers.size === 0) cancelQuiescenceCheck(internal);
+    const wasAttached = internal.viewers.delete(ws);
+    // Logged also when the session was destroyed, which empties `viewers`
+    // before its sockets close: each attach line has its detach line.
+    logViewerChange("terminal.socket-detached", internal);
+    if (wasAttached && internal.viewers.size === 0) cancelQuiescenceCheck(internal);
   });
 }
 

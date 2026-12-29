@@ -19,7 +19,11 @@ export interface TerminalSocketMessage {
   type: string;
   data?: string;
   code?: number;
-  /** The PTY's size, on a `pty-size` frame sent when another viewer resizes it. */
+  /**
+   * The PTY's size, on a `resize-applied` frame. The server sends one when
+   * another viewer resizes the PTY, and when a resize of this viewer crossed
+   * such a frame.
+   */
   cols?: number;
   rows?: number;
   launchFailure?: AgentLaunchFailure;
@@ -34,6 +38,8 @@ export interface PtySize {
 
 interface UseTerminalConnectionOptions {
   sessionId: string;
+  /** Called for each new connection, before any frame of it is sent or received. */
+  onOpen?: () => void;
   onReplay: (
     lines: string[],
     exitCode?: number,
@@ -52,6 +58,7 @@ function backoffDelay(attempt: number): number {
 
 export function useTerminalConnection({
   sessionId,
+  onOpen,
   onReplay,
   onMessage,
 }: UseTerminalConnectionOptions) {
@@ -60,11 +67,13 @@ export function useTerminalConnection({
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onOpenRef = useRef(onOpen);
   const onReplayRef = useRef(onReplay);
   const onMessageRef = useRef(onMessage);
   const cleanedUpRef = useRef(false);
 
   useEffect(() => {
+    onOpenRef.current = onOpen;
     onReplayRef.current = onReplay;
     onMessageRef.current = onMessage;
   });
@@ -85,6 +94,7 @@ export function useTerminalConnection({
 
     ws.onopen = () => {
       if (cleanedUpRef.current) return;
+      onOpenRef.current?.();
       setState("connected");
       setAttempt(0);
     };

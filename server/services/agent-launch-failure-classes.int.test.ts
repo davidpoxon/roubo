@@ -103,6 +103,7 @@ import {
 import { AgentLaunchFailureError } from "./agent-launch-failure.js";
 import { resetAgentVersionProbeCache } from "./agent-version-probe.js";
 import { AgentCommandNotFoundError } from "./env.js";
+import { allowConsole } from "../../shared/test/console.js";
 
 const VERSION_PROBE = {
   args: ["--version"],
@@ -128,6 +129,7 @@ function failureFor(sessionId: string): AgentLaunchFailure | undefined {
 let workspace: string;
 
 beforeEach(() => {
+  allowConsole("info", /^\{"event":"terminal\.socket-(attached|detached)"/);
   workspace = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-launch-failure-"));
   resetAgentVersionProbeCache();
   spawnMock.mockReset();

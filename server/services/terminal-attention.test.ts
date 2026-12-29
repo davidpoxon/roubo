@@ -60,6 +60,7 @@ import * as notificationService from "./notification.js";
 import * as benchManager from "./bench-manager.js";
 import { broadcastDeliveryFrame } from "./sse.js";
 import { createMockWs } from "../test/terminal.js";
+import { allowConsole } from "../../shared/test/console.js";
 
 const HTTP_HOOK_NOTIFICATION = {
   kind: "http-hook",
@@ -130,6 +131,7 @@ function host(sessionId: string, live: boolean): void {
 }
 
 beforeEach(() => {
+  allowConsole("info", /^\{"event":"terminal\.socket-(attached|detached)"/);
   workspace = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-attention-ws-"));
   spawnMock.mockReset();
   pipelineMocks.prepareAgentLaunch.mockReset();
