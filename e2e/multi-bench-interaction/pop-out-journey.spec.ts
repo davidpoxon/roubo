@@ -60,15 +60,15 @@ const STEPS = {
   S003: { id: "S003", instruction: "Close the popped window", owners: OWNERS },
 } satisfies Record<string, JourneyStep>;
 
-/** Run the assertions of one expectation. What fails there is reported with its step. */
-async function observe(
+/** Take a step and check one expectation of it. What fails there is reported with its step. */
+async function observe<T>(
   step: JourneyStep,
   id: string,
   expected: string,
-  assertions: () => Promise<void>,
-): Promise<void> {
+  check: () => Promise<T>,
+): Promise<T> {
   try {
-    await assertions();
+    return await check();
   } catch (error) {
     const actual = error instanceof Error ? error.message : String(error);
     throw new Error(formatDivergence("MBI-TC-001", step, id, expected, actual), { cause: error });
@@ -195,8 +195,9 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
     "The desktop app needs a display: run this file under `xvfb-run`",
   );
   writeHome(home);
-  app = await launchApp(home);
-  const main = await app.firstWindow();
+  const desktop = await launchApp(home);
+  app = desktop;
+  const main = await desktop.firstWindow();
   await main.waitForURL(/^http:/);
   const { origin } = new URL(main.url());
   const api = await playwright.request.newContext({ baseURL: origin });
@@ -216,28 +217,36 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
   const before = await liveSessions(api, BENCH);
   expect(before.map(({ id }) => id).sort()).toEqual([agentId, terminalId].sort());
   const { pid } = await readComponent(api);
+  const expectAllRunning = async () => {
+    const now = await liveSessions(api, BENCH);
+    expect(now.map(({ id }) => id).sort()).toEqual([agentId, terminalId].sort());
+    expect(await readComponent(api)).toMatchObject({ status: "running", pid });
+  };
+  const countWindows = () =>
+    desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
   // A tab leaves out the name of the bench, which comes after the dash.
   const labelOf = (session: string) =>
     before.find(({ id }) => id === session)?.label.split(" - ")[0] ?? "";
   const [agentLabel, terminalLabel] = [labelOf(agentId), labelOf(terminalId)];
 
   const { S001, S002, S003 } = STEPS;
-  await main.goto(origin + BENCH_PAGE);
-  const opened = app.waitForEvent("window");
-  await main.getByRole("button", { name: "Pop out" }).click();
-  const popped = await opened;
-  const poppedWindow = await app.browserWindow(popped);
-  await observe(
+  const { popped, poppedWindow } = await observe(
     S001,
     "S001-O01",
     "A second OS window opens at the bench route titled with the bench name",
     async () => {
+      await main.goto(origin + BENCH_PAGE);
+      // The limit is below the one of the test, so that the failure says what is missing.
+      const [popped] = await Promise.all([
+        desktop.waitForEvent("window", { timeout: 10_000 }),
+        main.getByRole("button", { name: "Pop out" }).click(),
+      ]);
+      const poppedWindow = await desktop.browserWindow(popped);
       await expect(popped).toHaveURL(origin + BENCH_PAGE);
       await expect.poll(() => poppedWindow.evaluate((win) => win.getTitle())).toBe(BENCH_NAME);
       expect(await poppedWindow.evaluate((win) => win.isVisible())).toBe(true);
-      expect(await app?.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(
-        2,
-      );
+      expect(await countWindows()).toBe(2);
+      return { popped, poppedWindow };
     },
   );
   await observe(
@@ -271,18 +280,14 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
     },
   );
 
-  await poppedWindow.evaluate((win) => win.close());
   await observe(
     S003,
     "S003-O01",
     "Every session, component and agent of the bench keeps running",
     async () => {
-      await expect
-        .poll(() => app?.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length))
-        .toBe(1);
-      const after = await liveSessions(api, BENCH);
-      expect(after.map(({ id }) => id).sort()).toEqual([agentId, terminalId].sort());
-      expect(await readComponent(api)).toMatchObject({ status: "running", pid });
+      await poppedWindow.evaluate((win) => win.close());
+      await expect.poll(countWindows).toBe(1);
+      await expectAllRunning();
     },
   );
   await observe(
@@ -299,6 +304,8 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
       await expect(main.getByText("popped-output", { exact: true })).toBeVisible();
       // The shell still answers.
       await runCommand(main, "main");
+      // A stop that comes some time after the close shows here.
+      await expectAllRunning();
     },
   );
 });
