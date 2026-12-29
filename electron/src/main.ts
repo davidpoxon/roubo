@@ -108,11 +108,15 @@ const overlayTheme = {
   dark: { color: "#0c0a09", symbolColor: "#a8a29e" },
 };
 
-/** The window that shows the page of a menu item: the main one, else another that is open. */
+/**
+ * The window that shows the page of a menu item: the main one, else the one that has the
+ * focus, else another that is open.
+ */
 let menuWindow: BrowserWindow | null = null;
 
 function attachMenu(): void {
-  const target = registry.main() ?? registry.windows().at(0) ?? null;
+  const windows = registry.windows();
+  const target = registry.main() ?? windows.find((win) => win.isFocused()) ?? windows.at(0) ?? null;
   if (target && target !== menuWindow) installApplicationMenu(target);
   menuWindow = target;
 }
@@ -143,6 +147,7 @@ function createWindow(key: WindowKey, url: string): void {
     pendingFocus.delete(key);
     attachMenu();
   });
+  newWin.on("focus", attachMenu);
   // A new page, also the same one loaded again, does not listen yet.
   newWin.webContents.on("did-navigate", () => forgetListeners(key));
   // A page with an unsaved form keeps its window open, and that ends a quit.
@@ -193,10 +198,10 @@ function focusSession(projectId: unknown, benchId: unknown, sessionId: unknown):
   else pendingFocus.set(key, session);
 }
 
-/** Flash the main window, or another one when the user closed it. */
+/** Flash the main window, or another one when the user closed it, or stop each flash. */
 function flashWindow(on: boolean): void {
-  const key = registry.main() ? MAIN_WINDOW_KEY : registry.keys().at(0);
-  if (key) registry.flashFrame(key, on);
+  const flashing = registry.main() ? MAIN_WINDOW_KEY : registry.keys().at(0);
+  for (const key of registry.keys()) if (!on || key === flashing) registry.flashFrame(key, on);
 }
 
 const attentionGate = new AttentionGate({

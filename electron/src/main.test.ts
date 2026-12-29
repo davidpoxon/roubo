@@ -463,7 +463,7 @@ describe("the windows of the app", () => {
         setWindowOpenHandler: vi.fn(),
       }),
       getNormalBounds: () => ({ x: 0, y: 0, width: 1280, height: 820 }),
-      isFocused: () => false,
+      isFocused: (): boolean => false,
       loadURL: vi.fn((_url: string) => Promise.resolve()),
       restore: vi.fn(),
       focus: vi.fn(),
@@ -669,6 +669,16 @@ describe("the windows of the app", () => {
     expect(vi.mocked(installApplicationMenu).mock.calls).toEqual(windows.map((win) => [win]));
   });
 
+  it("gives the menu the window that the user goes to while the main one is closed", async () => {
+    const page = await pageOf(await startApp());
+    await page.openBenchWindow("shop", 7);
+    await page.openBenchWindow("shop", 8);
+    await page.closeWindow();
+    windows[2].isFocused = () => true;
+    windows[2].emit("focus");
+    expect(vi.mocked(installApplicationMenu).mock.lastCall).toEqual([windows[2]]);
+  });
+
   it("keeps a split tree, and tells each window but the one that sent it", async () => {
     const page = await pageOf(await startApp());
     await page.openBenchWindow("shop", 7);
@@ -737,17 +747,21 @@ describe("handleShowNotification with an id", () => {
     expect(win.flashFrame.mock.calls).toEqual([[true]]);
   });
 
-  it("flashes a window of a bench on Linux when the main window is closed", () => {
+  it("flashes a window of a bench on Linux when the main window is closed, and stops it", () => {
     setPlatform("linux");
     const bench = Object.assign(new EventEmitter(), {
-      webContents: new EventEmitter(),
+      webContents: Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() }),
       isFocused: () => false,
       flashFrame: vi.fn(),
     });
     trackWindow("bench:shop:7", bench as unknown as import("electron").BrowserWindow);
     handleShowNotification({ id: "linux-2", title: "Ready", body: "Body" });
+    const webContents = { isDestroyed: () => false, send: vi.fn() };
+    const main = { webContents, flashFrame: vi.fn() };
+    setWin(main as unknown as import("electron").BrowserWindow);
+    handleSetBadgeCount(0);
     bench.emit("closed");
-    expect(bench.flashFrame.mock.calls).toEqual([[true]]);
+    expect(bench.flashFrame.mock.calls).toEqual([[true], [false]]);
   });
 
   it("puts the mark on the dock icon one time on macOS", () => {
