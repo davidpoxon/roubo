@@ -36,6 +36,12 @@ export interface PtySize {
   rows: number;
 }
 
+/** The size of the PTY on a replay frame. */
+export interface ReplaySize extends PtySize {
+  /** True when an attached viewer has sent a size, absent when none has. */
+  sizedByView?: boolean;
+}
+
 interface UseTerminalConnectionOptions {
   sessionId: string;
   /** Called for each new connection, before any frame of it is sent or received. */
@@ -45,7 +51,7 @@ interface UseTerminalConnectionOptions {
     exitCode?: number,
     launchFailure?: AgentLaunchFailure,
     unexpectedExit?: SessionUnexpectedExit,
-    size?: PtySize,
+    size?: ReplaySize,
   ) => void;
   onMessage: (msg: TerminalSocketMessage) => void;
 }
@@ -107,7 +113,7 @@ export function useTerminalConnection({
           // from disk without a live PTY.
           const size =
             typeof msg.cols === "number" && typeof msg.rows === "number"
-              ? { cols: msg.cols, rows: msg.rows }
+              ? { cols: msg.cols, rows: msg.rows, sizedByView: msg.sizedByView }
               : undefined;
           onReplayRef.current(msg.lines, msg.exitCode, msg.launchFailure, msg.unexpectedExit, size);
         } else if (msg.type === "ping") {
