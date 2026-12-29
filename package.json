@@ -84,8 +84,8 @@
     "node-pty": "1.1.0",
     "semver": "7.8.6",
     "tree-kill": "1.2.2",
-    "undici": "8.13.1",
-    "vscode-jsonrpc": "10.0.1",
+    "undici": "8.14.0",
+    "vscode-jsonrpc": "10.0.2",
     "ws": "8.23.1",
     "yaml": "2.9.1",
     "zod": "4.6.7"
@@ -100,7 +100,7 @@
     "@types/semver": "7.8.0",
     "@types/supertest": "7.2.1",
     "@vitejs/plugin-react": "6.3.0",
-    "@vitest/coverage-v8": "5.1.1",
+    "@vitest/coverage-v8": "5.1.2",
     "@vitest/eslint-plugin": "1.6.28",
     "axe-core": "4.14.1",
     "concurrently": "10.0.7",
@@ -119,7 +119,7 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
     "vite": "8.4.0",
-    "vitest": "5.1.1",
+    "vitest": "5.1.2",
     "vitest-axe": "0.1.0"
   },
   "overrides": {
