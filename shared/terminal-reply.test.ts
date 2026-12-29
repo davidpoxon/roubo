@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTerminalReply } from "./terminal-reply.js";
+import { isFocusReport, isTerminalReply } from "./terminal-reply.js";
 
 describe("isTerminalReply", () => {
   it.each([
@@ -35,5 +35,12 @@ describe("isTerminalReply", () => {
     ["a report with text after it", "\x1b[Iy"],
   ])("takes %s as input", (_, data) => {
     expect(isTerminalReply(data)).toBe(false);
+  });
+});
+
+describe("isFocusReport", () => {
+  it("knows a focus report from each other reply and from input", () => {
+    const chunks = ["\x1b[I", "\x1b[O", "\x1b[0n", "\x1b[1;1R", "I", "\x1bOA", "\x1b[Iy"];
+    expect(chunks.filter(isFocusReport)).toEqual(["\x1b[I", "\x1b[O"]);
   });
 });

@@ -4,10 +4,10 @@ import { destroyAllSessions } from "./_support/benches.js";
 import { registerFixtureProject, resetWithScenario } from "./_support/scenario.js";
 
 // E2E: a strip at the top of a terminal pane covers no row of the terminal, and the
-// terminal does not change size for it. A program redraws after a change of size,
-// and that output would clear the waiting strip again. The strips share one place,
-// and this journey shows the one of an ended session, which nothing clears. jsdom
-// computes no layout, so only a browser shows what the pane cuts off.
+// terminal does not change size for it, because a program redraws after each change
+// of size. The strips share one place, and this journey shows the one of an ended
+// session, which nothing clears. jsdom computes no layout, so only a browser shows
+// what the pane cuts off.
 
 const BENCH = { projectId: "terminal-top-strip", benchId: 1 };
 

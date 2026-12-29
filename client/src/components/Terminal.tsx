@@ -4,6 +4,8 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 import {
+  REDRAW_WINDOW_MS,
+  isFocusReport,
   isTerminalReply,
   type AgentLaunchFailure,
   type SessionUnexpectedExit,
@@ -154,8 +156,8 @@ export default function Terminal({
   // Armed whenever the session's waiting notification CHANGES to a real one
   // (including one waiting notification replacing another), cleared only by the
   // two signals that mean the session is no longer waiting on the user: the
-  // user typing, and fresh live output. That mirrors the server, which
-  // dismisses waiting notifications the moment fresh PTY output arrives. The
+  // user typing, and fresh live output that is not a redraw. That mirrors the
+  // server, which dismisses waiting notifications on the same output. The
   // change is detected during render (React's "adjust state when a prop
   // changes" pattern) rather than in an effect, so the strip appears in the
   // same commit as the prop and never costs a second paint.
@@ -165,6 +167,11 @@ export default function Terminal({
     setLastWaitingId(waitingNotificationId);
     if (waitingNotificationId !== undefined) setWaitingLatched(true);
   }
+  // When this terminal last sent or got a size, or reported its focus. The program
+  // can answer with a redraw, which does not end the wait. The server then keeps
+  // the notification, so no fresh id would arm the strip again. The server leaves
+  // out a size that the PTY had already, which this terminal does not always know.
+  const redrawAskedAtRef = useRef<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -454,7 +461,8 @@ export default function Terminal({
         // Live output only: `onReplay` deliberately does not clear the latch,
         // since a replay fires again on every WS reconnect and would otherwise
         // erase a legitimate waiting strip.
-        setWaitingLatched(false);
+        const askedAt = redrawAskedAtRef.current;
+        if (askedAt === null || Date.now() - askedAt >= REDRAW_WINDOW_MS) setWaitingLatched(false);
         term.write(msg.data);
       } else if (msg.type === "exit") {
         // A dead process is not waiting on anyone. The exit frame does not close
@@ -469,6 +477,7 @@ export default function Terminal({
         // Another viewer resized the shared PTY or left it, or a resize sent from
         // here crossed such a frame and the server repeats the size it applied.
         resizesSeenRef.current += 1;
+        redrawAskedAtRef.current = Date.now();
         adoptPtySize(msg);
       }
     },
@@ -490,6 +499,7 @@ export default function Terminal({
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       resizesSentRef.current += 1;
+      redrawAskedAtRef.current = Date.now();
       sizeUnsentRef.current = false;
       const resizesSeen = resizesSeenRef.current || undefined;
       ws.send(JSON.stringify({ type: "resize", cols, rows, resizesSeen }));
@@ -507,6 +517,7 @@ export default function Terminal({
       // that xterm sends by itself, such as that it gained focus, is not. The
       // server tells the two apart in the same way.
       if (!isTerminalReply(data)) setWaitingLatched(false);
+      else if (isFocusReport(data)) redrawAskedAtRef.current = Date.now();
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "input", data }));
@@ -662,10 +673,10 @@ export default function Terminal({
   const showWaiting = waitingLatched && !showBanner;
 
   // The padding at the top is the space of the strips, and it stays when none
-  // shows. A terminal that gave up rows for a strip would resize the PTY, and the
-  // program would then redraw. That output clears the waiting strip, which gives
-  // the rows back, and so on. The padding is not on the container of the terminal,
-  // because FitAddon counts the padding of the container as space for rows.
+  // shows. A terminal that gave up rows for a strip would resize the PTY each time
+  // that one comes or goes, and the program would then redraw. The padding is not on
+  // the container of the terminal, because FitAddon counts the padding of the
+  // container as space for rows.
   return (
     <div
       className="relative h-full w-full min-h-[300px] px-1 pt-9 pb-1"

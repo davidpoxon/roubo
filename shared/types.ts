@@ -164,7 +164,7 @@ export type {
 } from "./marketplace-sources-schema.js";
 export { normalizeSourceUrl } from "./normalize-source-url.js";
 
-export { isTerminalReply } from "./terminal-reply.js";
+export { REDRAW_WINDOW_MS, isFocusReport, isTerminalReply } from "./terminal-reply.js";
 
 export type {
   SourceCandidateIcon,

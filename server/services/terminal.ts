@@ -15,7 +15,7 @@ import type {
   AgentPosture,
   WaitingDetectionSpec,
 } from "@roubo/shared/agent-launch-descriptor-schema";
-import { isTerminalReply } from "@roubo/shared";
+import { REDRAW_WINDOW_MS, isFocusReport, isTerminalReply } from "@roubo/shared";
 import { AgentPostureSchema } from "@roubo/shared/agent-launch-descriptor-schema";
 import { atomicWrite, getRouboDir } from "./state.js";
 import { AgentCommandNotFoundError, getLoginShell, resolveAgentCommand } from "./env.js";
@@ -177,6 +177,9 @@ interface InternalSession {
   // drops a notification, so the next idle window can notify again.
   lastOutputAt: number | null;
   lastNotifiedAt: number | null;
+  // When the program last got a new size or a focus report. It answers either one
+  // with a redraw, and that output does not end a wait (isRedraw).
+  redrawAskedAt: number | null;
   // Notification wiring resolved once at launch from the agent's declared
   // capabilities (AP-FR-013). Core reads these instead of sniffing the command
   // name, so a hook POST correlates on live session identity and the quiescence
@@ -345,6 +348,14 @@ function cancelBufferFlush(id: string): void {
     clearTimeout(timer);
     flushTimers.delete(id);
   }
+}
+
+// Whether output that arrives now is the redraw that a new size or a focus report
+// caused. It says nothing about the wait of the session: a look at a terminal must
+// not end it. That matters most for a quiet host (isQuietHost), whose dropped
+// permission request nothing raises again.
+function isRedraw({ redrawAskedAt }: InternalSession): boolean {
+  return redrawAskedAt !== null && Date.now() - redrawAskedAt < REDRAW_WINDOW_MS;
 }
 
 // Best-effort dismissal of session-scoped waiting notifications. Called from
@@ -839,6 +850,7 @@ function registerSession(
     quiescenceTimer: null,
     lastOutputAt: null,
     lastNotifiedAt: null,
+    redrawAskedAt: null,
     hookNotification: opts.hookNotification === true,
     ...(notifierCorrelation !== undefined && { notifierCorrelation }),
     ...(opts.waitingDetection !== undefined && { waitingDetection: opts.waitingDetection }),
@@ -878,7 +890,8 @@ function registerSession(
     // Fresh output means this session is not currently waiting on the user.
     // Clear any pending agent-waiting/terminal-waiting notification so the tab
     // indicator (and any OS notification state) tracks the live session state.
-    dismissWaitingNotificationsForSession(internal, "output");
+    // A redraw is no such sign.
+    if (!isRedraw(internal)) dismissWaitingNotificationsForSession(internal, "output");
     // Schedule a quiescence check: if no further output arrives within the
     // debounce window the session is likely waiting for input. Agent sessions
     // use a longer window as a fallback for waiting events the hook misses;
@@ -1495,6 +1508,7 @@ export function loadPersistedSessions(): void {
         quiescenceTimer: null,
         lastOutputAt: null,
         lastNotifiedAt: null,
+        redrawAskedAt: null,
         // A restored session has no PTY and no live agent behind it, so its
         // correlation token is spent: a hook POST quoting it is rejected
         // (AP-TC-084). Nothing is re-derived from the descriptor here because
@@ -1523,7 +1537,11 @@ export function loadPersistedSessions(): void {
  */
 function applySize(internal: InternalSession, size: PtySize, informed?: WebSocket): void {
   if (!internal.pty) return;
+  // A program is told of a size only when it differs, so the same one again
+  // causes no redraw.
+  const changed = internal.pty.cols !== size.cols || internal.pty.rows !== size.rows;
   internal.pty.resize(size.cols, size.rows);
+  if (changed) internal.redrawAskedAt = Date.now();
   const frame = JSON.stringify({ type: "resize-applied", cols: size.cols, rows: size.rows });
   for (const [socket, viewer] of internal.viewers) {
     if (socket === informed || socket.readyState !== socket.OPEN) continue;
@@ -1657,6 +1675,7 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
         // A report of the terminal itself, such as that it gained focus, goes to
         // the process only: nobody typed it, so it is no answer and no input.
         if (isTerminalReply(msg.data)) {
+          if (isFocusReport(msg.data)) internal.redrawAskedAt = Date.now();
           internal.pty?.write(msg.data);
           return;
         }

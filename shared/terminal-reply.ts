@@ -31,3 +31,19 @@ const REPLY = new RegExp(
 export function isTerminalReply(data: string): boolean {
   return REPLY.test(data);
 }
+
+/**
+ * Whether one chunk of terminal data is the report that the terminal gained or
+ * lost focus. An agent can draw its whole screen again when it gets one.
+ */
+export function isFocusReport(data: string): boolean {
+  return data === "\u001b[I" || data === "\u001b[O";
+}
+
+/**
+ * How long after a new size or a focus report the output of a program counts as
+ * the redraw that it caused, and not as a sign that the session went on. A
+ * program starts to redraw within milliseconds, and the rest is for a busy
+ * machine. Output that goes on for longer counts again.
+ */
+export const REDRAW_WINDOW_MS = 1000;
