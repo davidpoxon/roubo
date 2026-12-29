@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { openTerminalTab } from "../agent-plugins/_support/agent-launch.js";
 import { destroyAllSessions } from "./_support/benches.js";
+import { registerFixtureProject, resetWithScenario } from "./_support/scenario.js";
 
 // E2E: a view of a session that is smaller than the view in use takes the size of
 // that view (MBI-TC-015), so its terminal is larger than its pane. The user must
@@ -10,24 +11,20 @@ import { destroyAllSessions } from "./_support/benches.js";
 const BENCH = { projectId: "terminal-two-views", benchId: 1 };
 
 test.beforeEach(async ({ request }) => {
-  const reset = await request.post("/test/__reset", { data: {} });
-  expect(reset.status(), "POST /test/__reset").toBe(200);
-  const register = await request.post("/test/__register-fixture-project", {
-    data: {
-      projectId: BENCH.projectId,
-      seedBenches: [
-        {
-          assignedIssue: {
-            number: 1,
-            integrationId: "github-com",
-            externalId: "1",
-            title: "Two views of one session",
-          },
+  await resetWithScenario(request, "terminal-two-views", "2026-01-01T00:00:00.000Z");
+  await registerFixtureProject(request, {
+    projectId: BENCH.projectId,
+    seedBenches: [
+      {
+        assignedIssue: {
+          number: 1,
+          integrationId: "github-com",
+          externalId: "1",
+          title: "Two views of one session",
         },
-      ],
-    },
+      },
+    ],
   });
-  expect(register.status(), "POST /test/__register-fixture-project").toBe(200);
 });
 
 test.afterEach(({ request }) => destroyAllSessions(request, BENCH));

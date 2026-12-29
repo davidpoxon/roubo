@@ -65,12 +65,13 @@ function canFit(el: HTMLElement): boolean {
 /**
  * Whether the element can still scroll the way the wheel turns. The axis with the
  * larger delta decides, because a trackpad sends a little of the other one too.
+ * With Shift a browser scrolls sideways, and some still report `deltaY`.
  */
-function canScroll(el: HTMLElement, { deltaX, deltaY }: WheelEvent): boolean {
-  const [delta, position, end] =
-    Math.abs(deltaY) >= Math.abs(deltaX)
-      ? [deltaY, el.scrollTop, el.scrollHeight - el.clientHeight]
-      : [deltaX, el.scrollLeft, el.scrollWidth - el.clientWidth];
+function canScroll(el: HTMLElement, { deltaX, deltaY, shiftKey }: WheelEvent): boolean {
+  const sideways = Math.abs(deltaX) > Math.abs(deltaY) || shiftKey;
+  const [delta, position, end] = sideways
+    ? [deltaX || deltaY, el.scrollLeft, el.scrollWidth - el.clientWidth]
+    : [deltaY, el.scrollTop, el.scrollHeight - el.clientHeight];
   // A position can be a fraction of a pixel short of the end.
   return delta < 0 ? position > 0 : delta > 0 && position < end - 1;
 }
