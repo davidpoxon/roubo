@@ -1,5 +1,5 @@
 import {
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -147,10 +147,11 @@ export default function SplitLayout({
   onToTab: (sessionId: string) => void;
   renderSession: (sessionId: string) => ReactNode;
 }) {
-  // Only the tree that the drag began with can show it: when a pane comes or goes in the
-  // drag, its paths can name other separators.
+  // A drag ends without a change when the tree that it began with goes: its separator can be
+  // gone, and then no release comes, or its path can name another one.
   const [draft, setDraft] = useState<{ from: SplitNode; to: SplitNode } | null>(null);
-  const shownRoot = draft !== null && draft.from === root ? draft.to : root;
+  if (draft !== null && draft.from !== root) setDraft(null);
+  const shownRoot = draft?.to ?? root;
   const places = shownRoot ? placeSplit(shownRoot) : [];
   const panes = new Map(
     places.flatMap((place) => (place.type === "pane" ? [[place.sessionId, place.rect]] : [])),
@@ -161,11 +162,12 @@ export default function SplitLayout({
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastKeyStepRef = useRef(0);
 
-  const stopTimer = () => {
+  const stopDrag = () => {
     if (timerRef.current !== null) clearTimeout(timerRef.current);
     timerRef.current = null;
+    dragRef.current = null;
   };
-  useEffect(() => stopTimer, []);
+  useLayoutEffect(() => stopDrag, [root]);
 
   const startDrag = (event: ReactPointerEvent<HTMLElement>, place: SeparatorPlace) => {
     const area = event.currentTarget.parentElement?.getBoundingClientRect();
@@ -203,10 +205,9 @@ export default function SplitLayout({
   const endDrag = () => {
     const drag = dragRef.current;
     if (!drag) return;
-    dragRef.current = null;
-    stopTimer();
+    stopDrag();
     setDraft(null);
-    if (drag.to !== drag.from && drag.from === root) onChange(drag.to);
+    if (drag.to !== drag.from) onChange(drag.to);
   };
 
   const moveByKey = (event: ReactKeyboardEvent, { path, index, dir, size }: SeparatorPlace) => {

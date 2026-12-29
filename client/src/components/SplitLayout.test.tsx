@@ -173,6 +173,34 @@ describe("SplitLayout: separators by pointer", () => {
     expect(screen.getByRole("button", { name: "Pane menu for Terminal 2" })).toBeInTheDocument();
   });
 
+  it("ends a drag when another session takes the place of the split", async () => {
+    const onChange = vi.fn();
+    const layout = (root: SplitNode) => (
+      <SplitLayout
+        root={root}
+        sessions={SESSIONS}
+        activeSessionId="1"
+        onChange={onChange}
+        onSplit={vi.fn()}
+        onToTab={vi.fn()}
+        renderSession={() => null}
+      />
+    );
+    const { rerender } = renderWithProviders(layout(TWO));
+    await userEvent.pointer([
+      { keys: "[MouseLeft>]", target: separator("vertical"), coords: { clientX: 500 } },
+      { target: separator("vertical"), coords: { clientX: 700 } },
+    ]);
+    expect(separator("vertical")).toHaveAttribute("aria-valuenow", "70");
+
+    rerender(layout(pane("3")));
+    rerender(layout(TWO));
+    expect(separator("vertical")).toHaveAttribute("aria-valuenow", "50");
+    await userEvent.pointer({ target: separator("vertical"), coords: { clientX: 800 } });
+    expect(separator("vertical")).toHaveAttribute("aria-valuenow", "50");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("moves nothing on a click, and leaves the focus in the terminal", async () => {
     const { onChange } = renderLayout(TWO);
     screen.getByLabelText("Input 1").focus();

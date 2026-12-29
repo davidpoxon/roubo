@@ -198,7 +198,7 @@ export default function TerminalTabs({
   }, [userSelectedTab, justCreated, currentSessions]);
 
   // The split of this bench, or null with no split. A session that is gone keeps its
-  // place in it, where Retry puts the new session.
+  // place in it, where Retry puts the new session, until the user moves a separator.
   const [splitTree, setSplitTree] = useState<SplitTree | null>(null);
   const splitRoot = useMemo(() => {
     const root =
@@ -604,7 +604,7 @@ export default function TerminalTabs({
   /** Close the pane of a session. The session goes on, and only its tab is left. */
   const handleToTab = (sessionId: string) => {
     const next = activeTab === sessionId ? (paneBeside(sessionId) ?? null) : activeTab;
-    handleChangeSplit(splitRoot && keepPanes(splitRoot, (id) => id !== sessionId));
+    handleChangeSplit(splitTree && keepPanes(splitTree.root, (id) => id !== sessionId));
     setUserSelectedTab(next);
     // The menu that had the focus goes with the pane.
     focusNextRef.current = next;

@@ -1911,7 +1911,8 @@ describe("TerminalTabs: split panes", () => {
   const pane = (n: number) => screen.getByRole("group", { name: `Terminal ${n}` });
   const input = (n: number) => screen.getByLabelText(`Input of session-${n}`);
 
-  // Steps 1 and 2 of MBI-TC-021. A journey in the browser shows the whole case.
+  // Steps 1 and 2 of MBI-TC-021 only. The title does not name the case, because its reload
+  // needs a layout that is kept, and this one is not.
   it("opens a new shell in a pane on the side of the split, which takes the focus", async () => {
     renderTabs();
     const first = input(1);
@@ -1988,6 +1989,26 @@ describe("TerminalTabs: split panes", () => {
     await choose(1, "Split right");
     await userEvent.click(screen.getByRole("button", { name: "Retry session-1" }));
     expect(panes()).toEqual(["Terminal 3", "Terminal 2"]);
+  });
+
+  it("keeps the place of a retry while another pane goes to a tab", async () => {
+    renderTabs();
+    await choose(1, "Split right");
+    await choose(2, "Split right");
+    let finish = () => {};
+    mockCreateMutate.mockImplementation(
+      (_vars, options: { onSuccess: (response: { sessionId: string }) => void }) => {
+        finish = () => {
+          sessions = [...sessions, session(4)];
+          options.onSuccess({ sessionId: "session-4" });
+        };
+      },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Retry session-1" }));
+    expect(panes()).toEqual(["Terminal 2", "Terminal 3"]);
+    await choose(2, "To tab");
+    act(() => finish());
+    expect(panes()).toEqual(["Terminal 4", "Terminal 3"]);
   });
 
   it("makes the session of a pane the active one when the pane gets the focus", async () => {
