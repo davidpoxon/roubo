@@ -50,6 +50,7 @@ import {
   type SplitTree,
 } from "../lib/split-layout";
 import { useBenchViewState } from "../hooks/useBenchViewState";
+import { useLayoutHydrator } from "../hooks/useLayoutHydrator";
 import { useToast } from "../hooks/useToast";
 
 /**
@@ -216,7 +217,7 @@ export default function TerminalTabs({
 
   // The split of this bench, or null with no split. A session that is gone keeps its
   // place in it, where Retry puts the new session, until the user moves a separator.
-  const [splitTree, setSplitTree] = useState<SplitTree | null>(null);
+  const { tree: splitTree, changeTree: changeSplitTree } = useLayoutHydrator(projectId, benchId);
   const splitRoot = useMemo(() => {
     const root =
       splitTree &&
@@ -352,15 +353,18 @@ export default function TerminalTabs({
     | null
   >(null);
 
-  const showNewSession = useCallback((sessionId: string, place?: SessionPlace) => {
-    setBlockedLaunch(null);
-    setJustCreated(sessionId);
-    setUserSelectedTab(sessionId);
-    if (!place) return;
-    const focusedPane = focusedPaneRef.current;
-    setSplitTree((tree) => placeSession(tree, place, sessionId, focusedPane));
-    if (place.side) focusNextRef.current = sessionId;
-  }, []);
+  const showNewSession = useCallback(
+    (sessionId: string, place?: SessionPlace) => {
+      setBlockedLaunch(null);
+      setJustCreated(sessionId);
+      setUserSelectedTab(sessionId);
+      if (!place) return;
+      const focusedPane = focusedPaneRef.current;
+      changeSplitTree((tree) => placeSession(tree, place, sessionId, focusedPane));
+      if (place.side) focusNextRef.current = sessionId;
+    },
+    [changeSplitTree],
+  );
 
   const handleCreate = useCallback(
     (command?: string, jigId?: string, place?: SessionPlace) => {
@@ -630,7 +634,8 @@ export default function TerminalTabs({
     [projectId, benchId, destroyTerminal, activeTab, currentSessions, paneBeside],
   );
 
-  const handleChangeSplit = (root: SplitNode | null) => setSplitTree(root && { version: 1, root });
+  const handleChangeSplit = (root: SplitNode | null) =>
+    changeSplitTree(() => root && { version: 1, root });
 
   /**
    * Show the session of a tab. With no split, it takes the place of the one that shows. With
@@ -643,7 +648,7 @@ export default function TerminalTabs({
     const beside = focusedPaneRef.current;
     if (!hasPane(splitRoot, sessionId) && beside !== null) {
       const place: SessionPlace = { sessionId: beside, side: "right" };
-      setSplitTree((tree) => placeSession(tree, place, sessionId, beside));
+      changeSplitTree((tree) => placeSession(tree, place, sessionId, beside));
     } else if (sessionId === activeTab) {
       // Nothing changes on the page, so no render gives the focus.
       terminalInput(sessionId)?.focus();
@@ -655,7 +660,7 @@ export default function TerminalTabs({
   /** Close the pane of a session. The session goes on, and only its tab is left. */
   const handleToTab = (sessionId: string) => {
     const next = activeTab === sessionId ? (paneBeside(sessionId) ?? null) : activeTab;
-    handleChangeSplit(splitTree && keepPanes(splitTree.root, (id) => id !== sessionId));
+    handleChangeSplit(splitTree ? keepPanes(splitTree.root, (id) => id !== sessionId) : null);
     setUserSelectedTab(next);
     // The menu that had the focus goes with the pane.
     focusNextRef.current = next;
@@ -915,7 +920,7 @@ export default function TerminalTabs({
               </div>
             </div>
           </div>
-        ) : (
+        ) : splitTree === undefined ? null : (
           <SplitLayout
             root={shownRoot}
             sessions={currentSessions.map(({ id, label }) => ({ id, label: shortLabel(label) }))}
