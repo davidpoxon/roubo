@@ -667,8 +667,8 @@ describe("the windows of the app", () => {
     page.onNavigate(vi.fn());
     await page.openBenchWindow("shop", 8);
     const [inBench, inMain] = [vi.fn(), vi.fn()];
-    (await pageOf(windows[1])).onNavigate(inBench);
     await page.closeWindow();
+    (await pageOf(windows[1])).onNavigate(inBench);
     pickInMenu("/settings");
     expect(windows).toHaveLength(3);
     const reopened = await pageOf(windows[2]);
