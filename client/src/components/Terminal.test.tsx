@@ -35,6 +35,7 @@ const mockTerminalInstance = {
   write: vi.fn((_data: string, parsed?: () => void) => parsed?.()),
   resize: vi.fn(),
   hasSelection: vi.fn(() => false),
+  onKey: vi.fn((_pressed: () => void) => ({ dispose: vi.fn() })),
   onSelectionChange: vi.fn((_changed: () => void) => ({ dispose: vi.fn() })),
   cols: 80,
   rows: 24,
@@ -567,8 +568,7 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
     let restore = stubDimensions(200, 400);
     const { captured } = connect();
     render(<Terminal sessionId="sess-1" active />);
-    Object.assign(mockTerminalInstance, { cols: 120, rows: 40 });
-    captured.onMessage({ type: "resize-applied", cols: 80, rows: 24 });
+    captured.onMessage({ type: "resize-applied", cols: 120, rows: 40 });
     mockFitAddonInstance.fit.mockClear();
 
     // The waiting strip pads the container, whose own size stays. A fit here
@@ -587,12 +587,11 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
     let restore = stubDimensions(200, 400);
     const { captured } = connect();
     render(<Terminal sessionId="sess-1" active />);
-    Object.assign(mockTerminalInstance, { cols: 120, rows: 40 });
 
     // The container has its new size, but the observer has not reported it yet.
     restore();
     restore = stubDimensions(300, 400);
-    captured.onMessage({ type: "resize-applied", cols: 80, rows: 24 });
+    captured.onMessage({ type: "resize-applied", cols: 120, rows: 40 });
     mockFitAddonInstance.fit.mockClear();
     resize();
 
@@ -624,8 +623,7 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
     };
     expect(reachesXterm({ deltaY: 10 })).toBe(true);
 
-    Object.assign(mockTerminalInstance, { cols: 120, rows: 40 });
-    captured.onMessage({ type: "resize-applied", cols: 80, rows: 24 });
+    captured.onMessage({ type: "resize-applied", cols: 120, rows: 40 });
     expect(host).toHaveAttribute("data-adopted");
     expect(reachesXterm({ deltaY: 10 })).toBe(false);
     expect(reachesXterm({ deltaX: 10 })).toBe(false);
@@ -642,6 +640,40 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
     fireEvent(document, new Event("visibilitychange"));
     expect(host).not.toHaveAttribute("data-adopted");
     expect(reachesXterm({ deltaY: -10 })).toBe(true);
+    restore();
+  });
+
+  it("no longer counts as smaller when the PTY gets the size of its container back", () => {
+    const restore = stubDimensions();
+    const { captured } = connect();
+    const { container } = render(<Terminal sessionId="sess-1" active />);
+    const host = container.firstChild?.firstChild;
+    captured.onMessage({ type: "resize-applied", cols: 120, rows: 40 });
+    expect(host).toHaveAttribute("data-adopted");
+
+    // The other viewer closed, so the server sends the size of this one.
+    Object.assign(mockTerminalInstance, { cols: 120, rows: 40 });
+    captured.onMessage({ type: "resize-applied", cols: 80, rows: 24 });
+    expect(mockTerminalInstance.resize).toHaveBeenLastCalledWith(80, 24);
+    expect(host).not.toHaveAttribute("data-adopted");
+    restore();
+  });
+
+  it("sends its size when its container grows to the size of the other viewer", () => {
+    let restore = stubDimensions(200, 400);
+    const { ws, captured } = connect();
+    render(<Terminal sessionId="sess-1" active={false} />);
+    captured.onMessage({ type: "resize-applied", cols: 120, rows: 40 });
+    Object.assign(mockTerminalInstance, { cols: 120, rows: 40 });
+    ws.send.mockClear();
+
+    // The fit gives the size that the terminal has, so xterm reports no resize.
+    restore();
+    restore = stubDimensions(300, 500);
+    resize();
+    expect(ws.send.mock.calls.map(([frame]) => JSON.parse(frame))).toEqual([
+      { type: "resize", cols: 120, rows: 40, resizesSeen: 1 },
+    ]);
     restore();
   });
 
@@ -706,7 +738,7 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
     restore();
   });
 
-  describe("when it takes focus with the size of another viewer", () => {
+  describe("when the user takes it in use with the size of another viewer", () => {
     let restore: () => void;
 
     beforeEach(() => {
@@ -723,6 +755,7 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
       const { container } = render(<Terminal sessionId="sess-1" active={false} />);
       const host = container.firstChild?.firstChild as HTMLElement;
       const selectionChanged = mockTerminalInstance.onSelectionChange.mock.calls[0][0];
+      const pressKey = mockTerminalInstance.onKey.mock.calls[0][0];
       const adopt = () => captured.onMessage({ type: "resize-applied", cols: 120, rows: 40 });
       const select = (selected: boolean) => {
         mockTerminalInstance.hasSelection.mockReturnValue(selected);
@@ -735,7 +768,7 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
       const release = () => user.pointer("[/MouseLeft]");
       adopt();
       ws.send.mockClear();
-      return { ws, host, adopt, select, press, release };
+      return { ws, host, adopt, select, press, release, pressKey };
     }
 
     it("sends its own size once the click is over, also a double click", async () => {
@@ -764,6 +797,48 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
       select(false);
       await passTime(500);
       expect(ws.send).toHaveBeenCalledOnce();
+    });
+
+    it("sends its own size on a key, a paste or dictated text, once for each size it took", async () => {
+      const user = useFakeClockUser();
+      const { ws, host, adopt, pressKey } = adopted(user);
+      host.tabIndex = 0;
+      host.focus();
+      const inputs = [
+        pressKey,
+        () => user.paste("text"),
+        () => fireEvent(host, new InputEvent("input", { data: "a" })),
+      ];
+      for (const input of inputs) {
+        adopt();
+        ws.send.mockClear();
+        await input();
+        await input();
+        expect(ws.send).toHaveBeenCalledOnce();
+      }
+    });
+
+    it("sends its own size on a click while it has the focus, but not on one on its scrollbar", async () => {
+      const user = useFakeClockUser();
+      const { ws, host } = adopted(user);
+      await user.click(host);
+      await passTime(500);
+      expect(ws.send).not.toHaveBeenCalled();
+
+      await user.click(host.appendChild(document.createElement("div")));
+      await passTime(500);
+      expect(ws.send).toHaveBeenCalledOnce();
+    });
+
+    it("sends nothing when the terminal answers a query of the program", () => {
+      const { ws } = adopted(useFakeClockUser());
+      const [answer] = mockTerminalInstance.onData.mock.calls[0] as unknown as [
+        (data: string) => void,
+      ];
+      answer("\x1b[1;1R");
+      expect(ws.send).toHaveBeenCalledExactlyOnceWith(
+        JSON.stringify({ type: "input", data: "\x1b[1;1R" }),
+      );
     });
 
     it("sends nothing once another viewer has resized the PTY or taken the focus", async () => {

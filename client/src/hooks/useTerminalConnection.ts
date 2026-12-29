@@ -21,8 +21,8 @@ export interface TerminalSocketMessage {
   code?: number;
   /**
    * The PTY's size, on a `resize-applied` frame. The server sends one when
-   * another viewer resizes the PTY, and when a resize of this viewer crossed
-   * such a frame.
+   * another viewer resizes the PTY, when the viewer that the PTY had its size
+   * from leaves, and when a resize of this viewer crossed such a frame.
    */
   cols?: number;
   rows?: number;
