@@ -170,7 +170,12 @@ export default function Terminal({
   // How many sizes this terminal has sent. A size that it has yet to take is out
   // of date once it has sent its own.
   const resizesSentRef = useRef(0);
-  // Set when this terminal took focus and still has to send its size.
+  // Set when a fit ended the size of another viewer and this terminal has not sent
+  // its own since. That fit can give the size that the terminal already had, which
+  // xterm does not report, and the server would keep an older size of this viewer.
+  const sizeUnsentRef = useRef(false);
+  // Set when the user took this terminal in use, by focus, a click or a key, and it
+  // still has to send its size.
   const announceDueRef = useRef(false);
 
   // Initialize xterm instance
@@ -264,6 +269,7 @@ export default function Terminal({
     const safeFit = () => {
       const el = containerRef.current;
       if (!el || !canFit(el)) return false;
+      if (adoptedRef.current) sizeUnsentRef.current = true;
       adoptedRef.current = false;
       // Not in a render: the fit measures the container at once.
       el.removeAttribute("data-adopted");
@@ -338,7 +344,9 @@ export default function Terminal({
   // A terminal that can fit takes it too when another viewer resizes the PTY,
   // since the output is then drawn for that viewer's size. It fits its container
   // again, and sends that size, when its container changes size, it is shown
-  // again or it takes focus. Until then its container scrolls when it is too small.
+  // again, it takes focus, or the user clicks or types in it. Until then its
+  // container scrolls when it is too small. When the viewer in use closes, the
+  // server sends the size that a remaining viewer sent last.
   const adoptPtySize = useCallback((size: Partial<PtySize> | undefined) => {
     const term = termRef.current;
     if (!term) return;
@@ -352,8 +360,13 @@ export default function Terminal({
       // The other viewer resized last, so an older claim of this one ends.
       announceDueRef.current = false;
       if (term.cols === cols && term.rows === rows) return;
-      adoptedRef.current = true;
-      containerRef.current?.setAttribute("data-adopted", "");
+      // The size that the container fits is this terminal's own: the PTY got it
+      // back because the viewer in use closed.
+      const el = containerRef.current;
+      const own = el && canFit(el) ? fitRef.current?.proposeDimensions() : undefined;
+      const adopted = own?.cols !== cols || own.rows !== rows;
+      adoptedRef.current = adopted;
+      el?.toggleAttribute("data-adopted", adopted);
       adoptingPtySizeRef.current = true;
       try {
         term.resize(cols, rows);
@@ -426,8 +439,8 @@ export default function Terminal({
         if (msg.launchFailure) setSocketFailure(msg.launchFailure);
         if (msg.unexpectedExit) setUnexpectedExit(msg.unexpectedExit);
       } else if (msg.type === "resize-applied") {
-        // Another viewer resized the shared PTY, or a resize sent from here
-        // crossed such a frame and the server repeats the size it applied.
+        // Another viewer resized the shared PTY or left it, or a resize sent from
+        // here crossed such a frame and the server repeats the size it applied.
         resizesSeenRef.current += 1;
         adoptPtySize(msg);
       }
@@ -450,6 +463,7 @@ export default function Terminal({
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       resizesSentRef.current += 1;
+      sizeUnsentRef.current = false;
       const resizesSeen = resizesSeenRef.current || undefined;
       ws.send(JSON.stringify({ type: "resize", cols, rows, resizesSeen }));
     },
@@ -499,7 +513,8 @@ export default function Terminal({
   // them sent. term.onResize fires only when this xterm's own size changes, so
   // a viewer that comes back into view at the size it already had would leave
   // the PTY at another viewer's size. Each viewer therefore re-sends its current
-  // size whenever it becomes active, is shown again, or takes focus.
+  // size whenever it becomes active, is shown again, or takes focus, and when the
+  // user clicks or types in it while it has the size of another viewer.
   const announceSize = useCallback(() => {
     const term = termRef.current;
     const ws = wsRef.current;
@@ -518,15 +533,17 @@ export default function Terminal({
   }, [active, announceSize]);
 
   // Re-send the size when the container is shown again after being hidden (a
-  // force-mounted tab panel coming back into view keeps `active` unchanged) and
-  // when focus moves into the terminal.
+  // force-mounted tab panel coming back into view keeps `active` unchanged), when
+  // focus moves into the terminal, and when the user takes it in use again while it
+  // still has focus.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     let shown = canFit(el);
     const observer = new ResizeObserver(() => {
       const nowShown = canFit(el);
-      if (nowShown && !shown) announceSize();
+      // The observer that fits the terminal was made first, so it has run.
+      if (nowShown && (!shown || sizeUnsentRef.current)) announceSize();
       shown = nowShown;
     });
     observer.observe(el);
@@ -554,8 +571,18 @@ export default function Terminal({
     const onFocusOut = () => {
       announceDueRef.current = false;
     };
-    const onPress = () => {
+    const onPress = (event: MouseEvent) => {
       pressed = true;
+      // On the container itself the press is on its scrollbar or its padding, and
+      // the user scrolls to see the rest of the other viewer's size.
+      if (adoptedRef.current && event.target !== el) announceDueRef.current = true;
+    };
+    // Not term.onData: xterm also answers a query of the program there, in each
+    // viewer, and that is not the user.
+    const onUserInput = () => {
+      if (!adoptedRef.current) return;
+      announceDueRef.current = true;
+      announceWhenFree();
     };
     // A native context menu can take the release, so its event counts as one.
     const onRelease = () => {
@@ -567,6 +594,10 @@ export default function Terminal({
     el.addEventListener("mousedown", onPress, true);
     window.addEventListener("mouseup", onRelease, true);
     window.addEventListener("contextmenu", onRelease, true);
+    // Text that comes with no key: a paste, dictation or an input method.
+    el.addEventListener("paste", onUserInput, true);
+    el.addEventListener("input", onUserInput, true);
+    const key = termRef.current?.onKey(onUserInput);
     const selection = termRef.current?.onSelectionChange(waitForClicks);
     return () => {
       observer.disconnect();
@@ -576,6 +607,9 @@ export default function Terminal({
       el.removeEventListener("mousedown", onPress, true);
       window.removeEventListener("mouseup", onRelease, true);
       window.removeEventListener("contextmenu", onRelease, true);
+      el.removeEventListener("paste", onUserInput, true);
+      el.removeEventListener("input", onUserInput, true);
+      key?.dispose();
       selection?.dispose();
     };
   }, [sessionId, announceSize]);

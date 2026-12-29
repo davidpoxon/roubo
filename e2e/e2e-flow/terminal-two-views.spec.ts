@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { openTerminalTab } from "../agent-plugins/_support/agent-launch.js";
 import { destroyAllSessions } from "./_support/benches.js";
 import { registerFixtureProject, resetWithScenario } from "./_support/scenario.js";
@@ -29,19 +29,24 @@ test.beforeEach(async ({ request }) => {
 
 test.afterEach(({ request }) => destroyAllSessions(request, BENCH));
 
-test("a smaller view scrolls to the last row and column of the view in use", async ({
-  page: small,
-  context,
-}) => {
+/** One session in two pages, and the larger one is in use. */
+async function openTwoViews(small: Page) {
   await small.setViewportSize({ width: 900, height: 600 });
   await openTerminalTab(small, BENCH);
   await small.getByRole("button", { name: "New Terminal", exact: true }).click();
   await expect(small.getByRole("textbox", { name: "Terminal input" })).toBeAttached();
 
-  const large = await context.newPage();
+  const large = await small.context().newPage();
   await large.setViewportSize({ width: 1600, height: 1000 });
   await openTerminalTab(large, BENCH);
   await large.getByRole("textbox", { name: "Terminal input" }).focus();
+  return large;
+}
+
+test("a smaller view scrolls to the last row and column of the view in use", async ({
+  page: small,
+}) => {
+  const large = await openTwoViews(small);
   // The program asks for the mouse, as an agent does, so xterm wants each wheel
   // event. The positions are past the edges, so the PTY puts the text on them.
   const ask = String.raw`\033[?1000h`;
@@ -70,4 +75,30 @@ test("a smaller view scrolls to the last row and column of the view in use", asy
   await small.mouse.wheel(0, -2000);
   await small.mouse.wheel(2000, 0);
   await expect(lastColumn).toBeInViewport({ ratio: 1 });
+});
+
+test("a smaller view gets its own size back on a key while it has focus, and when the view in use closes", async ({
+  page: small,
+}) => {
+  const large = await openTwoViews(small);
+  const input = small.getByRole("textbox", { name: "Terminal input" });
+  const adopted = small.locator("[data-adopted]");
+  await expect(adopted).toBeAttached();
+
+  // The page keeps its focus while the other one is in use, so no focus moves.
+  await input.focus();
+  await expect(adopted).not.toBeAttached();
+  await large.keyboard.type("a");
+  await expect(adopted).toBeAttached();
+  await expect(input).toBeFocused();
+  await small.keyboard.type("b");
+  await expect(adopted).not.toBeAttached();
+
+  await large.keyboard.type("c");
+  await expect(adopted).toBeAttached();
+  await large.close();
+  await expect(adopted).not.toBeAttached();
+  await small.keyboard.type("; clear; stty size");
+  await small.keyboard.press("Enter");
+  await expect(small.getByText(/^\d+ \d+$/)).toBeInViewport({ ratio: 1 });
 });

@@ -764,6 +764,68 @@ describe("handleWebSocket", () => {
     },
   );
 
+  it("gives the PTY the size that a remaining viewer sent last when the viewer in use detaches", async () => {
+    const pty = createMockPty();
+    spawnMock.mockReturnValue(pty);
+    const { createSession, handleWebSocket } = await loadModule();
+
+    const session = createSession("project1", 1, "/workspace", "My Project");
+    const first = createMockWs();
+    const second = createMockWs();
+    const third = createMockWs();
+    // It has sent no size, as a viewer in a hidden panel.
+    const hidden = createMockWs();
+    for (const ws of [first, second, third, hidden]) handleWebSocket(session.id, ws);
+    resize(first, 110, 35);
+    resize(second, 100, 30, 1);
+    resize(first, 120, 40, 1);
+    resize(third, 80, 24, 2);
+    for (const ws of [first, second, third, hidden]) ws._sent.length = 0;
+
+    third._trigger("close");
+    expect(pty).toMatchObject({ cols: 120, rows: 40 });
+    for (const ws of [first, second, hidden]) expect(ws._sent).toEqual([applied(120, 40)]);
+    expect(third._sent).toEqual([]);
+
+    // The frame counts as one that the viewer has seen.
+    resize(first, 121, 40, 3);
+    expect(first._sent).toHaveLength(1);
+
+    // The PTY has the size of the first viewer, so nothing changes for it.
+    second._trigger("close");
+    expect(first._sent).toHaveLength(1);
+    expect(pty.resize).toHaveBeenCalledTimes(6);
+  });
+
+  it("survives a PTY that has ended when the viewer in use detaches", async () => {
+    const pty = createMockPty();
+    spawnMock.mockReturnValue(pty);
+    const { createSession, handleWebSocket } = await loadModule();
+
+    const session = createSession("project1", 1, "/workspace", "My Project");
+    const first = createMockWs();
+    const second = createMockWs();
+    const third = createMockWs();
+    for (const ws of [first, second, third]) handleWebSocket(session.id, ws);
+    resize(first, 120, 40);
+    resize(second, 100, 30, 1);
+    resize(third, 80, 24, 2);
+    first._sent.length = 0;
+
+    // node-pty throws when the process is gone, which can be before the exit
+    // event. An error in a close handler would end the server.
+    pty.resize.mockReset().mockImplementation(() => {
+      throw new Error("ioctl(2) failed, EBADF");
+    });
+    expect(() => third._trigger("close")).not.toThrow();
+    expect(pty.resize).toHaveBeenCalledExactlyOnceWith(100, 30);
+    expect(first._sent).toEqual([]);
+
+    pty._emit("exit", { exitCode: 0 });
+    second._trigger("close");
+    expect(pty.resize).toHaveBeenCalledOnce();
+  });
+
   it("#1661 carries the PTY's size on the replay, so a hidden viewer parses it at that size", async () => {
     const pty = createMockPty();
     spawnMock.mockReturnValue(pty);
