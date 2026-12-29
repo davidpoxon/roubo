@@ -201,6 +201,30 @@ describe("the actions of the stopped host and of the permission request", () => 
     expect(pressed).toEqual(["terminal", "model", "relaunch"]);
     expect(within(stopped).getByRole("alert")).toHaveTextContent("The host did not start");
   });
+
+  it("offers the terminal for an agent whose login expired", async () => {
+    const base = deliveryV3Record();
+    const agent = {
+      dispatch: "d-1",
+      unit: "WU-005",
+      role: "coder",
+      kind: "running" as const,
+      since: NOW,
+      resumed: false,
+      paused: { kind: "login" as const, text: "Log in", since: NOW, until: NOW },
+    };
+    const pressed: string[] = [];
+    render(
+      <NeedsYouStrip
+        view={viewOf({ ...base, host: { ...base.host, run_seen_at: NOW, agents: [agent] } })}
+        onOpenTerminal={() => pressed.push("terminal")}
+      />,
+    );
+    const first = at(items(), 0);
+    expect(first).toHaveTextContent("The login of the agents expired");
+    await userEvent.click(within(first).getByRole("button", { name: "Open the terminal" }));
+    expect(pressed).toEqual(["terminal"]);
+  });
 });
 
 describe("DCB-TC-088 the strip offers the resume of a paused and of a wound-down delivery", () => {

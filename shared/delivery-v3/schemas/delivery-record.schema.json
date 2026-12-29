@@ -297,9 +297,22 @@
         "role": {"$ref": "#/$defs/id_or_null"},
         "kind": {"$ref": "#/$defs/agent_kind"},
         "since": {"$ref": "#/$defs/time_or_null"},
-        "resumed": {"type": "boolean"}
+        "resumed": {"type": "boolean"},
+        "paused": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/pause"}]}
       },
       "required": ["dispatch", "unit", "role", "kind", "since", "resumed"],
+      "additionalProperties": false
+    },
+    "pause_kind": {"type": "string", "enum": ["limit", "login", "outage"]},
+    "pause": {
+      "type": "object",
+      "properties": {
+        "kind": {"$ref": "#/$defs/pause_kind"},
+        "text": {"type": "string"},
+        "since": {"$ref": "#/$defs/time"},
+        "until": {"$ref": "#/$defs/time"}
+      },
+      "required": ["kind", "text", "since", "until"],
       "additionalProperties": false
     },
     "settings": {
@@ -436,12 +449,14 @@
         "context": {"$ref": "#/$defs/text_or_null"},
         "recommended": {"$ref": "#/$defs/text_or_null"},
         "reason": {"$ref": "#/$defs/text_or_null"},
-        "consequences": {"type": "array", "items": {"$ref": "#/$defs/consequence"}}
+        "consequences": {"type": "array", "items": {"$ref": "#/$defs/consequence"}},
+        "waits_for": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/waiter"}]}
       },
       "required": ["id", "kind", "unit", "case", "question", "options", "default", "evidence", "significant",
                    "status", "answer", "rationale", "affected_units", "by", "note", "raised_at", "resolved_at"],
       "additionalProperties": false
     },
+    "waiter": {"type": "string", "enum": ["operator", "judge"]},
     "consequence": {
       "type": "object",
       "properties": {"option": {"type": "string"}, "text": {"type": "string"}},

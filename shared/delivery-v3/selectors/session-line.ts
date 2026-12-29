@@ -9,8 +9,9 @@
 //             that holds: it asks for a permission, its delivery ended, it
 //             stopped, it waits for the accept of a changed ledger, it is
 //             paused, it waits for the final approval or for the confirmation
-//             of the plan, it waits at its prompt, it does the same work for
-//             too long, or it runs.
+//             of the plan, it waits at its prompt, each of its agents waits for a
+//             usage limit, a login or an outage (see ./unattended), it does the
+//             same work for too long, or it runs.
 //   Note      What the state means for the operator, such as `It can do no
 //             new work until you answer`. A state with no note of its own
 //             shows only what the kernel waits for.
@@ -32,7 +33,9 @@
 //             of the two is the state of a host that runs and has no other
 //             state: a paused delivery says that it is paused. A stopped
 //             host and an ended delivery show no wait: the record keeps the
-//             last ones, and no kernel waits.
+//             last ones, and no kernel waits. A delivery in auto mode goes on
+//             past a yield, so its old yield gives no warning, and the time of an
+//             agent that waits is no long work.
 //   Cap       While the strip shows the item of the open cap (see ./open-cap),
 //             a host that runs and has no other state names the units that
 //             the cap holds: `The open cap holds WU-008`.
@@ -46,6 +49,14 @@ import { ageText } from "../view";
 import { selectWait } from "./board";
 import { selectOpenCapPrompt } from "./open-cap";
 import { utcClockText } from "./run-time";
+import {
+  goesOnAlone,
+  pauseOf,
+  pauseText,
+  pausesText,
+  pauseUntilText,
+  selectPauses,
+} from "./unattended";
 
 /** The age of the last sign of life above which the host counts as stopped. */
 export const STOPPED_AFTER_SECONDS = 120;
@@ -103,6 +114,7 @@ export type HostState =
   | "approval"
   | "confirmation"
   | "idle"
+  | "waits"
   | "long"
   | "running";
 
@@ -116,6 +128,7 @@ export const HOST_STATE_TONE: Record<HostState, "active" | "preparing" | "error"
   approval: "preparing",
   confirmation: "preparing",
   idle: "idle",
+  waits: "preparing",
   long: "preparing",
   running: "active",
 };
@@ -129,6 +142,8 @@ export interface SessionWork {
   agent: string;
   // True when the unit of the agent is a gate.
   gate: boolean;
+  // True while the agent waits for a usage limit, a login or an outage.
+  waits: boolean;
   since: string | null;
   // The time it has run: `12 min`, or null with no start time.
   age: string | null;
@@ -198,7 +213,9 @@ export function selectSessionWork(record: DeliveryV3Record, now: string): Sessio
       const name = agentName(agent, gates);
       const age = agent.since === null ? null : durationText(agent.since, now);
       const parts = [name];
+      const waits = pauseOf(agent) !== null;
       if (agent.kind === "lost") parts.push("lost");
+      if (waits) parts.push("waits");
       if (age !== null) parts.push(age);
       return {
         dispatch: agent.dispatch,
@@ -207,6 +224,7 @@ export function selectSessionWork(record: DeliveryV3Record, now: string): Sessio
         kind: agent.kind,
         agent: name,
         gate: agent.unit !== null && gates.has(agent.unit),
+        waits,
         since: agent.since,
         age,
         text: parts.join(" · "),
@@ -216,9 +234,10 @@ export function selectSessionWork(record: DeliveryV3Record, now: string): Sessio
 
 /** The open yield of the host in words, with its warning, or null. */
 export function selectSessionYield(
-  hostYield: DeliveryV3Record["host"]["yield"],
+  record: Pick<DeliveryV3Record, "contract" | "mode" | "host">,
   now: string,
 ): SessionYield | null {
+  const hostYield = record.host.yield;
   if (hostYield === null) return null;
   const age = durationText(hostYield.issued_at, now);
   const open = secondsBetween(hostYield.issued_at, now);
@@ -230,7 +249,7 @@ export function selectSessionYield(
     age,
     text: `the host to report ${items} of yield ${hostYield.id} · open ${age}`,
     warning:
-      open !== null && open > YIELD_WARN_AFTER_SECONDS
+      open !== null && open > YIELD_WARN_AFTER_SECONDS && !goesOnAlone(record)
         ? `Yield ${hostYield.id} is open for ${age}: the host still shows signs of life, but it has not reported its items`
         : null,
   };
@@ -242,11 +261,12 @@ export function selectLayerWaits(record: DeliveryV3Record, now: string): Session
   for (const stack of record.stacks) {
     for (const layer of stack.layers) {
       if (layer.state === "merged") continue;
-      const wait = selectWait(layer.wait, now);
+      const wait = selectWait(record, layer.wait, now);
       if (wait === null) continue;
-      const group = groups.get(wait.reason);
+      // One reason has two texts: a decision waits for the operator or for the judge.
+      const group = groups.get(wait.text);
       if (group === undefined) {
-        groups.set(wait.reason, {
+        groups.set(wait.text, {
           reason: wait.reason,
           known: wait.known,
           text: wait.text,
@@ -261,7 +281,7 @@ export function selectLayerWaits(record: DeliveryV3Record, now: string): Session
 }
 
 function runsText(work: readonly SessionWork[]): string {
-  const running = work.filter((piece) => piece.kind !== "lost").length;
+  const running = work.filter((piece) => piece.kind !== "lost" && !piece.waits).length;
   if (running === 0) return "No agent runs";
   return running === 1 ? "Runs 1 piece of work" : `Runs ${running} pieces of work`;
 }
@@ -270,7 +290,7 @@ function runsText(work: readonly SessionWork[]): string {
 function longWork(work: readonly SessionWork[], now: string): SessionWork | null {
   let longest: { piece: SessionWork; seconds: number } | null = null;
   for (const piece of work) {
-    if (piece.kind === "lost" || piece.since === null) continue;
+    if (piece.kind === "lost" || piece.waits || piece.since === null) continue;
     const seconds = secondsBetween(piece.since, now);
     if (seconds === null || seconds <= LONG_WORK_AFTER_SECONDS) continue;
     if (longest === null || seconds > longest.seconds) longest = { piece, seconds };
@@ -327,6 +347,12 @@ function hostState(
   if (session.attention?.kind === "idle") {
     return { state: "idle", text: "Waits at its prompt", note: null };
   }
+  const pauses = selectPauses(record);
+  const [pause] = pauses;
+  const works = work.some((piece) => piece.kind !== "lost" && !piece.waits);
+  if (pause !== undefined && !works) {
+    return { state: "waits", text: pauseText(pause), note: pauseUntilText(pause) };
+  }
   const long = longWork(work, now);
   if (long !== null) {
     return { state: "long", text: `Same work for ${long.age ?? "a long time"}`, note: LONG_NOTE };
@@ -334,7 +360,11 @@ function hostState(
   if (hostYield?.warning != null) {
     return { state: "long", text: `Same yield for ${hostYield.age}`, note: LONG_NOTE };
   }
-  return { state: "running", text: runsText(work), note: capNote(record, now) };
+  return {
+    state: "running",
+    text: runsText(work),
+    note: pausesText(pauses) ?? capNote(record, now),
+  };
 }
 
 /** What the open cap holds, `The open cap holds WU-008`, or null with no unit under it. */
@@ -351,7 +381,7 @@ export function selectSessionLine(
 ): SessionLineModel {
   const stopped = hostStopped(record, now);
   const work = selectSessionWork(record, now);
-  const hostYield = selectSessionYield(record.host.yield, now);
+  const hostYield = selectSessionYield(record, now);
   const { state, text, note } = hostState(record, session, stopped, work, hostYield, now);
   const waits = selectLayerWaits(record, now);
   const seenAge = ageText(record.host.run_seen_at, now);

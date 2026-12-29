@@ -22,8 +22,8 @@ const COUNT =
 // that goes back to the board, then two columns.
 //
 //   column 1   the panel "Decisions" with the count of the decisions that
-//              need the operator, the oldest first. The closed decisions
-//              follow them, the newest first, so a card stays in sight with
+//              need the operator, the oldest first. The ones that the judge
+//              answers follow them, then the closed ones, the newest first, so a card stays in sight with
 //              its answer and its author once the kernel applies the answer
 //   column 2   the panel "Decided for you" with each decision that an agent
 //              or the judge took, while one waits, and "Accept all" (#2196)
@@ -65,7 +65,7 @@ export default function V3DecisionsView({
   }, [decision]);
 
   const taken = cards.decided;
-  const listed = [...cards.waiting, ...cards.closed];
+  const listed = [...cards.waiting, ...cards.judging, ...cards.closed];
 
   function items(list: DecisionCardModel[], label: string) {
     return (
@@ -83,7 +83,7 @@ export default function V3DecisionsView({
               controls={controls}
               projectId={projectId}
               benchId={benchId}
-              primary={card.id === focus}
+              primary={card.id === focus && !card.judging}
             />
           </li>
         ))}

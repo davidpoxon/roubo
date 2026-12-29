@@ -36,8 +36,9 @@
 //
 // Contract 3.3.0 adds what the operator reads beside a question: the title, the
 // context, the recommended option with its reason and the consequence of each
-// option. It also adds the source of the parallel limit. It requires none of
-// these keys, so a record without them reads. The control `plan.confirm` can also name
+// option. It also adds the source of the parallel limit, who a decision waits
+// for, and the pause of an agent. It requires none of these keys, so a record
+// without them reads. The control `plan.confirm` can also name
 // the permission mode of the agents, which a kernel of an older contract refuses.
 //
 // A control is the other way round. Roubo writes it, so its type is strict: a
@@ -90,7 +91,7 @@ function isMinor30(version: unknown): boolean {
 }
 
 /** Whether a version of major 3 is of the minor `minor` or later. */
-function isFromMinor(version: string, minor: number): boolean {
+export function isFromMinor(version: string, minor: number): boolean {
   return Number(version.split(".")[1]) >= minor;
 }
 
@@ -210,6 +211,8 @@ export const V3_OWED_BY = [
 ] as const;
 export const V3_DISPATCH_STATES = ["issued", "running", "returned", "failed", "stopped"] as const;
 export const V3_AGENT_KINDS = ["running", "returned", "lost"] as const;
+export const V3_PAUSE_KINDS = ["limit", "login", "outage"] as const;
+export const V3_WAITERS = ["operator", "judge"] as const;
 export const V3_MERGE_STATES = [
   "clean",
   "blocked",
@@ -336,6 +339,15 @@ export const V3LayerSchema = z.object({
   owed: V3OwedSchema.nullable(),
 });
 
+// The pause of an agent whose session ended at a usage limit, with an expired
+// login or in an outage (contract 3.3.0). The kernel tries again at `until`.
+const PauseSchema = z.object({
+  kind: z.enum(V3_PAUSE_KINDS),
+  text: z.string(),
+  since: TimeSchema,
+  until: TimeSchema,
+});
+
 const AgentSchema = z.object({
   dispatch: IdSchema,
   unit: IdOrNullSchema,
@@ -343,6 +355,7 @@ const AgentSchema = z.object({
   kind: z.enum(V3_AGENT_KINDS),
   since: TimeOrNullSchema,
   resumed: z.boolean(),
+  paused: PauseSchema.nullable().optional(),
 });
 
 // The settings that the operator changes in a running delivery with a
@@ -457,6 +470,9 @@ export const V3DecisionSchema = z.object({
   recommended: TextOrNullSchema.optional(),
   reason: TextOrNullSchema.optional(),
   consequences: z.array(z.object({ option: z.string(), text: z.string() })).optional(),
+  // Who the decision waits for, or null for one that holds nothing. In auto mode
+  // the kernel or a judge answers a raised one, and both read `judge`.
+  waits_for: z.enum(V3_WAITERS).nullable().optional(),
 });
 
 export const V3RefusedSchema = z.object({

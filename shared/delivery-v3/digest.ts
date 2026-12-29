@@ -41,6 +41,7 @@
 // Pure: no I/O and no clock.
 
 import type { DeliveryV3Event, DeliveryV3EventKind, DeliveryV3Record } from "./contract";
+import { judgeHasIt, waitsForJudge } from "./selectors/decisions";
 
 export type V3DigestKind = "delivery" | "unit" | "decision" | "gate" | "drift";
 
@@ -200,14 +201,14 @@ function logCovers(
   return held.size >= seq - viewed;
 }
 
-/** What waits for the operator in the record: a raised decision, a layer the operator owes. */
+/** What waits for the operator in the record: a decision, or a layer the operator owes. */
 function waitingOnOperator(record: DeliveryV3Record): Array<{ kind: V3DigestKind; id: string }> {
   const decisions = record.decisions
-    .filter((decision) => decision.status === "raised")
+    .filter((decision) => decision.status === "raised" && !waitsForJudge(decision))
     .map((decision) => ({ kind: "decision" as const, id: decision.id }));
   const layers = record.stacks
     .flatMap((stack) => stack.layers)
-    .filter((layer) => layer.owed?.by === "operator")
+    .filter((layer) => layer.owed?.by === "operator" && !judgeHasIt(record, layer.wait))
     .map((layer) => ({ kind: "unit" as const, id: layer.unit }));
   return [...layers, ...decisions];
 }

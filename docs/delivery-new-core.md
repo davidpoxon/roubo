@@ -85,7 +85,7 @@ The first column shows:
 
 The second column holds the parts below, from the top:
 
-- **Settings**, read-only, with their source `from the options of init`: the open cap, the round limit, the branch prefix, the tracker, and a line that says whether an API key is allowed. The plan has no input for a setting. After the start, the open cap and the round limit change through their own control in the screen **Steer and control** (see [Change the settings of a running delivery](#change-the-settings-of-a-running-delivery)). The other settings stay as init set them.
+- **Settings**, read-only, with their source `from the options of init`: the open cap, the round limit, the branch prefix, the tracker, and a line that says whether an API key is allowed. With the mode auto chosen, the open cap reads `none in auto mode`, with the cap of attended mode beside it. The plan has no input for a setting. After the start, the open cap and the round limit change through their own control in the screen **Steer and control** (see [Change the settings of a running delivery](#change-the-settings-of-a-running-delivery)). The other settings stay as init set them.
 - **Permission mode**: the mode that the record names for the agents of the delivery, as a badge beside **Each agent**, with its source when the record names one, such as `from the option of init`. The modes `manual` and `dontAsk` deny each call that needs an approval, so for them the panel warns `Each call that needs an approval is denied`, and the text under it names the mode. An agent that is denied a call cannot do the work that needs it, so read the warning before you confirm.
   - From contract 3.3.0, the panel has a choice of the mode. It starts with the mode of the record, and **Confirm the plan** sends your choice with the plan. The choice has `bypassPermissions` only when the record already has it.
   - For an older record the mode is read-only, and the confirmation sends none.
@@ -139,22 +139,23 @@ The main session is the session of the AI coding agent that runs the delivery. I
 
 The line is one row. It shows one state as a sentence, with a dot. The first row that applies wins.
 
-| State                                 | When                                                           |
-| ------------------------------------- | -------------------------------------------------------------- |
-| Asks for a permission in the terminal | The session asks you for a permission                          |
-| Ended after the wind-down             | The phase is wound down                                        |
-| The delivery is complete              | The phase is complete                                          |
-| Stopped                               | The last sign of life of the host is more than 120 seconds old |
-| Waits for you to accept the ledger    | The ledger changed outside the kernel                          |
-| Waits for you to correct the ledger   | The kernel cannot read the changed ledger                      |
-| Paused                                | The phase is paused                                            |
-| Waits for your final approval         | The phase is awaiting approval                                 |
-| Waits for you to confirm the plan     | The phase is awaiting confirmation                             |
-| Waits at its prompt                   | The session is idle at its prompt                              |
-| Same work for `<time>`                | An agent has run the same work for more than 60 minutes        |
-| Same yield for `<time>`               | A yield has been open for more than 60 minutes                 |
-| Runs `<count>` pieces of work         | An agent runs                                                  |
-| No agent runs                         | None of the above                                              |
+| State                                 | When                                                              |
+| ------------------------------------- | ----------------------------------------------------------------- |
+| Asks for a permission in the terminal | The session asks you for a permission                             |
+| Ended after the wind-down             | The phase is wound down                                           |
+| The delivery is complete              | The phase is complete                                             |
+| Stopped                               | The last sign of life of the host is more than 120 seconds old    |
+| Waits for you to accept the ledger    | The ledger changed outside the kernel                             |
+| Waits for you to correct the ledger   | The kernel cannot read the changed ledger                         |
+| Paused                                | The phase is paused                                               |
+| Waits for your final approval         | The phase is awaiting approval                                    |
+| Waits for you to confirm the plan     | The phase is awaiting confirmation                                |
+| Waits at its prompt                   | The session is idle at its prompt                                 |
+| Waits for `<what>`                    | Each agent waits, see [An agent that waits](#an-agent-that-waits) |
+| Same work for `<time>`                | An agent has run the same work for more than 60 minutes           |
+| Same yield for `<time>`               | A yield has been open for more than 60 minutes, not in auto mode  |
+| Runs `<count>` pieces of work         | An agent runs                                                     |
+| No agent runs                         | None of the above                                                 |
 
 A live host gives a sign of life each 30 seconds. The tab counts on each second from the time of the last read, so a stopped host shows with no new record.
 
@@ -191,14 +192,14 @@ A host outside Roubo is a plain terminal that hosts the delivery. Roubo cannot o
 ### The permission mode, the work and the waits
 
 - **Permission mode**: the mode that the record names for the host session, as it is written. It is left out when the record names none.
-- **Work**: each agent that runs or was lost, as a chip with its unit, its role and the time it has run, such as `WU-007 coder 12 min` or `gate WU-006 verifier 3 min`. A lost agent is marked `lost`.
+- **Work**: each agent that runs or was lost, as a chip with its unit, its role and the time it has run, such as `WU-007 coder 12 min` or `gate WU-006 verifier 3 min`. A lost agent is marked `lost`, and one that [waits](#an-agent-that-waits) is marked `waits`.
 - **Kernel waits for**: the open yield of the host, then the waits of the layers that are not merged, grouped by reason, such as `WU-002 waits for you to merge it`. With neither it reads `Kernel waits for nothing`. A state that has a note of its own, such as `Paused`, shows the note first and then the waits (DCB-FR-053). A stopped host shows no wait.
 - **The open cap**: while the strip shows the item of the open cap, a host that runs and has no other state names the units that the cap holds, such as `The open cap holds WU-008` (see [The open cap](#the-open-cap)).
 - **The last sign of life**: `alive <time> ago` for a live host, `last sign of life <time> ago` for a stopped one, and `ended at <time> UTC` once the delivery is wound down or complete.
 
 The row cuts a text that is too long for it, and the full text is its tooltip.
 
-For a host that runs and has no other state, work or a yield that is more than 60 minutes old gives the state `Same work for <time>` or `Same yield for <time>`, with the note `More than 60 min. This can be a long run or a stall.` The note does not call the host stopped: a host with old work can still give a sign of life. In another state of a live host, such as `Paused`, a yield that is more than 60 minutes old shows a warning of its own under the row.
+For a host that runs and has no other state, work or a yield that is more than 60 minutes old gives the state `Same work for <time>` or `Same yield for <time>`, with the note `More than 60 min. This can be a long run or a stall.` The note does not call the host stopped: a host with old work can still give a sign of life. In another state of a live host, such as `Paused`, a yield that is more than 60 minutes old shows a warning of its own under the row. In auto mode the kernel goes on past a yield, so from contract 3.3.0 an old yield gives no state and no warning there.
 
 ## What needs you
 
@@ -206,14 +207,15 @@ The strip under the line lists each thing that waits for you, the most urgent fi
 
 1. **The main session asks for a permission**: **Open the terminal** takes you to the session
 2. **The host session stopped**: as in the line above, with **Start the host again** and **Change model**
-3. **The ledger changed outside the kernel**: the kernel goes on once you accept the change, or once the file is corrected or restored when the kernel cannot read it. **Review the change** shows it (see [Accept a changed ledger](#accept-a-changed-ledger))
-4. **The delivery is paused**: **Resume** sends the resume
-5. **The delivery is wound down**: **Resume and start the host** sends the resume and starts the host session, and **Change model** opens the dialog of the model first
-6. **The open cap is reached**: the open layers fill the open cap, so no new layer opens until a layer merges (see [The open cap](#the-open-cap))
-7. **`<count>` layers can merge now**: one item for the layers that can merge, in the order of the record, with the note to merge one layer at a time. Its button, such as **Merge WU-002 on GitHub**, opens the lowest one (see [Merge on the forge](#merge-on-the-forge)). A layer whose pull request URL fails its check has no button: the item names it and says that the record gives no valid URL. A layer that the item of the open cap names is not counted again
-8. **A new plan waits for you**: a change of the spec gives a new plan during the run. **Review the new plan** shows it (see [A new plan during the run](#a-new-plan-during-the-run))
-9. **`<count>` decisions wait for you**: one item for the decisions that wait for you, the oldest first. It shows one decision in full, with a button for each option (see [Decisions](#decisions))
-10. **The delivery waits for your final approval**: the delivery is in the phase awaiting approval. **Give the final approval** sends the approval
+3. **The login of the agents expired**: an agent waits until you log in again. **Open the terminal** takes you to the session (see [An agent that waits](#an-agent-that-waits))
+4. **The ledger changed outside the kernel**: the kernel goes on once you accept the change, or once the file is corrected or restored when the kernel cannot read it. **Review the change** shows it (see [Accept a changed ledger](#accept-a-changed-ledger))
+5. **The delivery is paused**: **Resume** sends the resume
+6. **The delivery is wound down**: **Resume and start the host** sends the resume and starts the host session, and **Change model** opens the dialog of the model first
+7. **The open cap is reached**: the open layers fill the open cap, so no new layer opens until a layer merges (see [The open cap](#the-open-cap))
+8. **`<count>` layers can merge now**: one item for the layers that can merge, in the order of the record, with the note to merge one layer at a time. Its button, such as **Merge WU-002 on GitHub**, opens the lowest one (see [Merge on the forge](#merge-on-the-forge)). A layer whose pull request URL fails its check has no button: the item names it and says that the record gives no valid URL. A layer that the item of the open cap names is not counted again
+9. **A new plan waits for you**: a change of the spec gives a new plan during the run. **Review the new plan** shows it (see [A new plan during the run](#a-new-plan-during-the-run))
+10. **`<count>` decisions wait for you**: one item for the decisions that wait for you, the oldest first. It shows one decision in full, with a button for each option (see [Decisions](#decisions))
+11. **The delivery waits for your final approval**: the delivery is in the phase awaiting approval. **Give the final approval** sends the approval
 
 With no item, the strip reads `Nothing needs you`, with what the delivery does, such as `2 agents work, 2 layers wait for checks`.
 
@@ -225,21 +227,22 @@ When the open layers fill the open cap, the strip shows the item `The open cap i
 
 - A record that holds `open.prompt`, from a minor after 3.1.0, shows the item when it is true. A record of contract 3.0.0 or 3.1.0 has no such key, so the item shows while the open layers reach the open cap and a ready layer is not merged.
 - An open cap of 0 is no cap: the strip shows no item, and the header shows the open layers with no cap, such as `8 open · 0 ready`.
+- From contract 3.3.0, a delivery in auto mode has no cap, whatever the setting says: nobody is there to merge. The cap counts again after a switch to attended mode.
 - After a merge on the forge, the kernel writes the record. With fewer open layers than the cap, the item goes, and the header shows `4 of 5 open`.
 
 ## Decisions
 
-A decision needs you when it is raised, and when an agent or the judge took a **Met** that holds up its gate. The item of the strip counts these and shows one of them in full, the oldest first. **Previous** and **Next** step through the others, and `1 of 8` between them says where you are. An answer brings up the next decision at once. The strip says how many answers wait for the kernel, and a refused answer brings its decision back with the reason of the kernel.
+A decision needs you when it is raised, and when an agent or the judge took a **Met** that holds up its gate. In auto mode the judge answers a raised decision, so from contract 3.3.0 the record says who each one waits for, and the strip leaves out the ones for the judge. A decision that the judge could not answer comes back to you, and the strip then shows it. The item of the strip counts these and shows one of them in full, the oldest first. **Previous** and **Next** step through the others, and `1 of 8` between them says where you are. An answer brings up the next decision at once. The strip says how many answers wait for the kernel, and a refused answer brings its decision back with the reason of the kernel.
 
 An agent or the judge can take a decision too, and the work goes on with it. These are not in the strip. The rail lists them under **Decided for you** (see [Decided for you](#decided-for-you)).
 
-**Open each decision** in the rail opens the decisions screen on the oldest open card with no answer on its way. **Review** of a decision in the rail opens it on that card. The card that the screen opens on holds its one primary button: the recommended option, **Send the answer** or **Accept the review**. A decision with options and no recommended one has no primary button. The panel **Decisions** shows the decisions that need you, the oldest first, with their count in its head, then the closed ones. Beside it, the panel **Decided for you** shows each decision that an agent or the judge took, with **Accept all**, while one waits for your review.
+**Open each decision** in the rail opens the decisions screen on the oldest open card with no answer on its way. **Review** of a decision in the rail opens it on that card. The card that the screen opens on holds its one primary button: the recommended option, **Send the answer** or **Accept the review**. A decision with options and no recommended one has no primary button. The panel **Decisions** shows the decisions that need you, the oldest first, with their count in its head, then the ones that the judge answers, then the closed ones. Beside it, the panel **Decided for you** shows each decision that an agent or the judge took, with **Accept all**, while one waits for your review.
 
 ### The decision card
 
 A card shows these parts, each where the record has it:
 
-- the mark of its state (`waits for you`, or `decided by the judge`), its kind when it is not a choice, its id and its unit. Up to two affected units are named there. More are a count, such as `affects 12 units`, and a press on it lists them
+- the mark of its state (`waits for you`, `the judge decides` or `decided by the judge`), its kind when it is not a choice, its id and its unit. Up to two affected units are named there. More are a count, such as `affects 12 units`, and a press on it lists them
 - the title, then the question and its context
 - the options, one in each row, with what each one does. The recommended option stands first, with the mark **Recommended** and the reason
 - the rationale and the evidence. A gate case, a taken decision and a closed one show them before the actions
@@ -251,6 +254,7 @@ What you can do follows the status:
 | Status                          | What the card offers                                                                                                                                  |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | raised                          | One small button for each option, the recommended one of the opened card as the primary. With no option, the field **Answer** and **Send the answer** |
+| raised, and the judge decides   | The same, with no primary: you can answer before the judge, and need not                                                                              |
 | taken by the agent or the judge | **Accept the review**, or **Overturn**                                                                                                                |
 | answered, overturned, withdrawn | Nothing: the card shows the answer and its author                                                                                                     |
 
@@ -291,25 +295,25 @@ Each layer shows its unit, its state (planned, open, published, ready or conflic
 - its [wait](#wait-reasons), with the age of the wait and what it waits on. A layer that can merge shows `Waits for the merge` in place of the wait `operator_merge`
 - the [layers that must merge first](#layers-that-must-merge-first)
 
-A layer whose agent runs has an accent edge and a dot that pulses.
+A layer whose agent works has an accent edge and a dot that pulses. An agent that [waits](#an-agent-that-waits) gives neither.
 
 ### Wait reasons
 
-| Reason in the record    | Text on the layer                              |
-| ----------------------- | ---------------------------------------------- |
-| `ledger_change`         | waits for you to accept a change of the ledger |
-| `paused`                | waits while the delivery is paused             |
-| `fault`                 | waits for a fault to clear                     |
-| `operator_confirmation` | waits for you to confirm                       |
-| `dependency`            | waits for the units it depends on              |
-| `cap`                   | waits for a place under the open cap           |
-| `slot`                  | waits for a free place to run its agent        |
-| `agent`                 | waits for its agent                            |
-| `conflict`              | waits for a conflict to be resolved            |
-| `forge`                 | waits for the forge                            |
-| `approval`              | waits for an approval                          |
-| `operator_merge`        | waits for you to merge it                      |
-| `operator_decision`     | waits for your decision                        |
+| Reason in the record    | Text on the layer                                               |
+| ----------------------- | --------------------------------------------------------------- |
+| `ledger_change`         | waits for you to accept a change of the ledger                  |
+| `paused`                | waits while the delivery is paused                              |
+| `fault`                 | waits for a fault to clear                                      |
+| `operator_confirmation` | waits for you to confirm                                        |
+| `dependency`            | waits for the units it depends on                               |
+| `cap`                   | waits for a place under the open cap                            |
+| `slot`                  | waits for a free place to run its agent                         |
+| `agent`                 | waits for its agent                                             |
+| `conflict`              | waits for a conflict to be resolved                             |
+| `forge`                 | waits for the forge                                             |
+| `approval`              | waits for an approval                                           |
+| `operator_merge`        | waits for you to merge it                                       |
+| `operator_decision`     | waits for your decision, or `waits for the answer of the judge` |
 
 A reason that this list does not hold reads `waits: <reason>`.
 
@@ -357,6 +361,14 @@ The panel **Agents** shows how many agents can work at once and what each one do
 - A place with no agent reads `Free`. When no work can start, the head says why, such as `The open cap is reached: no new unit starts until a layer merges.`
 
 The limit comes from the plan, or was fixed when the delivery started. It does not change from the tab.
+
+### An agent that waits
+
+In auto mode, an agent whose session ended at a usage limit, with an expired login or in an outage of its provider is not lost. It waits, keeps its place, and the kernel starts its session again at intervals until the work goes on. The record names the wait from contract 3.3.0:
+
+- The card of the agent says what it waits for and when the kernel tries again, such as `Waits for the end of a usage limit. Tries again at 14:20 UTC.` The time of such an agent is no long work.
+- The line **Main session** has the state `Waits for the end of a usage limit`, `Waits for you to log in again` or `Waits for the end of an outage` while no other agent works. While another one works, it counts the agents that wait.
+- Only an expired login needs you. The strip then shows **The login of the agents expired**.
 
 ## The rail
 
@@ -467,7 +479,7 @@ The screen **Steer and control** holds a panel **Settings** with two fields, and
 | **Open cap**    | The layers open at one time. 0 is no cap | A whole number, 0 or more |
 | **Round limit** | The rounds of review of a layer          | A whole number, 1 or more |
 
-Each field shows the value of the record, and the line under the button names both values, such as `Now: open cap 5, round limit 3`. Type a new value and press **Change the settings**. The bench sends one control with only the settings that differ from the record, so a change of the open cap to 6 sends the open cap and leaves the round limit alone. The state of the control shows under the button: **sent**, then **applied** or **refused** with the reason of the kernel. Once the kernel applies it, the fields show the values of the record, and the header shows the new open cap.
+Each field shows the value of the record, and the line under the button names both values, such as `Now: open cap 5, round limit 3`. In auto mode it says that the open cap is not used. Type a new value and press **Change the settings**. The bench sends one control with only the settings that differ from the record, so a change of the open cap to 6 sends the open cap and leaves the round limit alone. The state of the control shows under the button: **sent**, then **applied** or **refused** with the reason of the kernel. Once the kernel applies it, the fields show the values of the record, and the header shows the new open cap.
 
 - A field with a value that is not allowed shows its error in place of the hint under it, such as `Open cap: 0 or more. At 0 the cap is off.` or `Round limit: 1 or more. Roubo sends no change with 0.`, and the button is disabled. A value that is not a whole number, such as 2.5, reads `Open cap: a whole number`.
 - The button is disabled while no field differs from the record, and while the last change of the settings is sent and the kernel has not read it, so one press writes one control.

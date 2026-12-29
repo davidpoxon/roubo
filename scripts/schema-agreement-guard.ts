@@ -383,7 +383,7 @@ const COPIED_NAMES = [
 // The sha256 of each copy, as the delivery core published it. A copy changes
 // only with a new version of the contract, so a new hash goes with a new folder.
 const COPIED_SHA256: Record<string, string> = {
-  "delivery-record.schema.json": "1c72f6ede20958d075acc74f5aa2ff48b6622d818a2063addc48f4a6240a8c8d",
+  "delivery-record.schema.json": "1d33dda22b26006a79d098a345a0c118ebc50dd9f831a519c632412470b26447",
   "delivery-event.schema.json": "78fdb748aa7dfdaef92b5f753f87b5da317a9003004a56ed42d622ee6681fd23",
   "delivery-control.schema.json":
     "e2ef013309d15a93765830c193f5cbfd02e459d465fe3a6d021cc821547d837c",

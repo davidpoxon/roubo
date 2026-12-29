@@ -1024,6 +1024,17 @@
                 "required": ["option", "text"],
                 "additionalProperties": false
               }
+            },
+            "waits_for": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["operator", "judge"]
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [

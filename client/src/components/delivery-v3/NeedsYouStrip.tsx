@@ -42,6 +42,7 @@ import OpenCapPrompt from "./OpenCapPrompt";
 // The actions:
 //
 //   permission  opens the terminal of the session, where the operator answers
+//   login       opens the terminal of the session, where the operator logs in
 //   stopped     the relaunch, with the change of the model beside it
 //               (DCB-WU-011, see useHostRelaunch). The error of a relaunch
 //               shows under the item.
@@ -298,6 +299,7 @@ function ItemAction({
   const size = first ? "md" : "sm";
   switch (item.kind) {
     case "permission":
+    case "login":
       return onOpenTerminal === undefined ? null : (
         <Button
           variant={variant}

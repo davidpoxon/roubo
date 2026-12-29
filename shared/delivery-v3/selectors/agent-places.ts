@@ -9,7 +9,9 @@
 //   Does      What the layer of its unit owes, such as `Fixes the findings, round
 //             2 of 3`, while a coder owes it. The layer owes something else once
 //             the delivery is paused or a layer below moves, and its agent works
-//             on. A role that owes no code has a text of its own.
+//             on. A role that owes no code has a text of its own. An agent that
+//             waits for the end of a usage limit, for a login or for the end of an
+//             outage says so, and keeps its place (see ./unattended).
 //   Free      The places that are left. A reason shows only when no work can
 //             start: the delivery holds each start, the open cap is reached,
 //             each unit that is left waits for something else, or only gates are
@@ -23,6 +25,7 @@ import { selectWait } from "./board";
 import { waitsForOperator } from "./decisions";
 import { roundText } from "./owed";
 import { gateUnitsOf, hostStopped } from "./session-line";
+import { pauseOf, pauseText, pauseUntilText } from "./unattended";
 
 type Agent = DeliveryV3Record["host"]["agents"][number];
 type OwedKind = NonNullable<DeliveryV3Record["stacks"][number]["layers"][number]["owed"]>["kind"];
@@ -71,6 +74,8 @@ const ROLE_DOES: Readonly<Record<string, string>> = {
 };
 
 function doesText(record: DeliveryV3Record, agent: Agent): string {
+  const pause = pauseOf(agent);
+  if (pause !== null) return `${pauseText(pause)}. ${pauseUntilText(pause)}.`;
   const role = agent.role ?? "";
   if (Object.hasOwn(ROLE_DOES, role)) return ROLE_DOES[role] ?? "";
   const layers = record.stacks.flatMap((stack) => stack.layers);
@@ -131,7 +136,7 @@ function whyNothingStarts(record: DeliveryV3Record, now: string): string | null 
   if (hostStopped(record, now)) return "No agent starts until the host session runs again.";
   const left = record.units.filter((unit) => unit.status === "planned");
   if (left.length === 0) return gatesLeftText(record);
-  const waits = left.map((unit) => selectWait(unit.wait, now));
+  const waits = left.map((unit) => selectWait(record, unit.wait, now));
   // The kernel starts a unit that waits for nothing, or for a place or its agent.
   if (waits.some((wait) => wait === null || ["slot", "agent"].includes(wait.reason))) return null;
   if (waits.some((wait) => wait?.reason === "cap")) {

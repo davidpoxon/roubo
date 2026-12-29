@@ -24,6 +24,7 @@ import {
   type ForgeFacts,
   type MergeOffer,
 } from "./can-merge";
+import { judgeHasIt } from "./decisions";
 import { keyText, owedText } from "./owed";
 import { unitCostEstimate } from "./plan";
 
@@ -102,8 +103,12 @@ export function selectUnitFacts(
     base: layer?.base ?? null,
     pr: layer?.pr ?? entry?.pr ?? null,
     canMerge: layer !== undefined && canMerge(layer) && !merged.has(unit),
-    owes: owedText(layer?.owed ?? null, record.settings.round_limit),
-    wait: selectWait(layer?.wait ?? entry?.wait ?? null, now),
+    owes: owedText(
+      layer?.owed ?? null,
+      record.settings.round_limit,
+      judgeHasIt(record, layer?.wait ?? null),
+    ),
+    wait: selectWait(record, layer?.wait ?? entry?.wait ?? null, now),
     mergeFirst,
     forge: layer === undefined ? null : selectForgeFacts(layer),
     merge: layer === undefined ? null : selectMergeOffer(layer, now, merged, forgeOrigin),

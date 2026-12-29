@@ -1,0 +1,276 @@
+{
+  "contract": "3.3.0",
+  "delivery_id": "demo-delivery-6",
+  "spec_slug": "demo-spec",
+  "seq": 60,
+  "updated_at": "2026-12-15T09:40:00Z",
+  "mode": "auto",
+  "phase": "complete",
+  "host": {
+    "run_seen_at": "2026-12-15T09:40:00Z",
+    "yield": null,
+    "agents": [
+      {
+        "dispatch": "WU-005-a1-d1",
+        "unit": "WU-005",
+        "role": "coder",
+        "kind": "running",
+        "since": "2026-12-15T09:00:00Z",
+        "resumed": false,
+        "paused": {
+          "kind": "limit",
+          "text": "You've hit your limit",
+          "since": "2026-12-15T09:35:00Z",
+          "until": "2026-12-15T09:50:00Z"
+        }
+      },
+      {
+        "dispatch": "D-3-j1",
+        "unit": null,
+        "role": "judge",
+        "kind": "running",
+        "since": null,
+        "resumed": false,
+        "paused": null
+      }
+    ],
+    "permission_mode": null
+  },
+  "kernel": {
+    "version": null,
+    "pinned": false
+  },
+  "plan": {
+    "hash": "plan-a1",
+    "confirmed": true,
+    "parallel_limit": 2,
+    "est_cost_usd": 5,
+    "est_cost_usd_low": 3,
+    "est_cost_usd_high": 9,
+    "est_minutes": 45,
+    "est_minutes_low": 25,
+    "est_minutes_high": 70,
+    "est_run_minutes": 40,
+    "est_run_minutes_low": 20,
+    "est_run_minutes_high": 60,
+    "fix_cost": {
+      "low": 1,
+      "mid": 3,
+      "high": 7
+    },
+    "operator_wait": null,
+    "forecast": {
+      "cost_left": {
+        "low": 0,
+        "mid": 0,
+        "high": 0
+      },
+      "active_minutes_left": null,
+      "units_ended": 2,
+      "at": "2026-12-15T09:40:00Z"
+    },
+    "forecast_two_thirds": {
+      "cost": {
+        "low": 4,
+        "mid": 6,
+        "high": 8
+      },
+      "active_minutes": null,
+      "units_ended": 1,
+      "at": "2026-12-15T09:20:00Z"
+    },
+    "ledgers_used": 5,
+    "unpriced_models": ["model-c"],
+    "roles": {
+      "coder": {
+        "model": "model-a",
+        "effort": "medium"
+      }
+    },
+    "units": [
+      {
+        "id": "WU-001",
+        "title": "Read the record",
+        "kind": "code",
+        "repo": "roubo",
+        "stack": "s1",
+        "depends_on": [],
+        "role": "coder",
+        "model": "model-a",
+        "effort": "medium",
+        "size": "medium",
+        "staffed_by": "table",
+        "est_cost_usd": 5,
+        "est_cost_usd_low": 3,
+        "est_cost_usd_high": 9,
+        "est_minutes": 45,
+        "est_minutes_low": 25,
+        "est_minutes_high": 70
+      },
+      {
+        "id": "WU-002",
+        "title": "Show the images",
+        "kind": "code",
+        "repo": "roubo",
+        "stack": "s1",
+        "depends_on": ["WU-001"],
+        "role": "coder",
+        "model": "model-c",
+        "effort": "medium",
+        "size": null,
+        "staffed_by": "operator",
+        "est_cost_usd": 0,
+        "est_cost_usd_low": null,
+        "est_cost_usd_high": null,
+        "est_minutes": 0,
+        "est_minutes_low": null,
+        "est_minutes_high": null
+      }
+    ],
+    "parallel_from": "plan"
+  },
+  "settings": {
+    "open_cap": 5,
+    "round_limit": 3,
+    "branch_prefix": "delivery/demo",
+    "tracker": "github",
+    "tracker_key_field": "number",
+    "allow_api_key": false
+  },
+  "stacks": [],
+  "open": {
+    "count": 0,
+    "cap": 0,
+    "units": [],
+    "ready_units": []
+  },
+  "units": [
+    {
+      "id": "WU-001",
+      "status": "merged",
+      "attempt": 1,
+      "rounds": 1,
+      "head": null,
+      "pr": null,
+      "checks": "passed",
+      "wait": null,
+      "cost_usd": 3.1,
+      "phase_times": {
+        "agent": 20,
+        "checks": 5,
+        "operator_merge": 4,
+        "kernel": 1,
+        "other_wait": 0
+      },
+      "changed_paths": ["shared/record.ts"]
+    },
+    {
+      "id": "WU-002",
+      "status": "merged",
+      "attempt": 1,
+      "rounds": 1,
+      "head": null,
+      "pr": null,
+      "checks": "passed",
+      "wait": null,
+      "cost_usd": 3.1,
+      "phase_times": {
+        "agent": 20,
+        "checks": 5,
+        "operator_merge": 4,
+        "kernel": 1,
+        "other_wait": 0
+      }
+    }
+  ],
+  "gates": [],
+  "decisions": [
+    {
+      "id": "D-2",
+      "kind": "gate_case",
+      "unit": "WU-002",
+      "case": "DCP-TC-013",
+      "question": "Does the built screen agree with the prototype?",
+      "options": [],
+      "default": null,
+      "evidence": null,
+      "significant": true,
+      "class": "visual",
+      "images": {
+        "built": "images/dispatch-7/DCP-TC-013-built.png",
+        "prototype": null,
+        "reason": "The prototype has no such screen."
+      },
+      "status": "answered",
+      "answer": "Met",
+      "rationale": null,
+      "affected_units": ["WU-002"],
+      "by": "operator",
+      "note": null,
+      "raised_at": "2026-12-15T09:36:00Z",
+      "resolved_at": "2026-12-15T09:38:00Z",
+      "waits_for": null
+    },
+    {
+      "id": "D-3",
+      "kind": "choice",
+      "unit": "WU-002",
+      "case": null,
+      "question": "Where does the count of the strip live?",
+      "options": ["On the control", "In the store"],
+      "default": null,
+      "evidence": null,
+      "significant": true,
+      "class": "interface",
+      "images": null,
+      "status": "raised",
+      "answer": null,
+      "rationale": null,
+      "affected_units": ["WU-002"],
+      "by": null,
+      "note": null,
+      "raised_at": "2026-12-15T09:36:00Z",
+      "resolved_at": null,
+      "title": "Where the count of the strip lives",
+      "context": "The strip and the header both show the count, and a control changes it.",
+      "recommended": "On the control",
+      "reason": "The header reads the control already.",
+      "consequences": [
+        {
+          "option": "On the control",
+          "text": "The header needs no change."
+        },
+        {
+          "option": "In the store",
+          "text": "Each reader of the store sees the count."
+        }
+      ],
+      "waits_for": "judge"
+    }
+  ],
+  "controls": {
+    "handled_seq": 0,
+    "refused": []
+  },
+  "directives": [],
+  "adjustments": [],
+  "drift": [],
+  "thread": [],
+  "cost": {
+    "spent_usd": 6.2,
+    "soft_budget_usd": 20,
+    "by_role": {}
+  },
+  "ledger": {
+    "pending": null,
+    "repairs": 0
+  },
+  "timings": {
+    "idle_share": 0.2,
+    "median_minutes_to_merged": 34,
+    "run_started_at": "2026-12-15T08:40:00Z",
+    "run_ended_at": "2026-12-15T09:40:00Z",
+    "est_remaining_run_minutes": null,
+    "operator_wait_minutes": 8
+  }
+}

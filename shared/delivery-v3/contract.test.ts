@@ -216,6 +216,13 @@ describe("the v3 reader", () => {
     expect(errorsOf({ ...estimates(), contract: "3.3.0" })).toEqual([]);
   });
 
+  it("keeps who a decision waits for and the pause of an agent", () => {
+    const raw = readJson(path.join(FIXTURES, "delivery-record.auto-mode.valid.json"));
+    const read = parseDeliveryV3Record(raw);
+    assert(read.ok);
+    expect(read.data).toEqual(raw);
+  });
+
   it.each(["3.2.0", "3.3.0"])(
     "refuses a record of %s without a key that 3.2.0 requires",
     (contract) => {

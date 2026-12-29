@@ -15,8 +15,15 @@ import { RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes"
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
 
-export default function PlanSettings({ settings }: { settings: DeliveryV3Settings }) {
-  const model = selectPlanSettings(settings);
+export default function PlanSettings({
+  settings,
+  unusedCap = false,
+}: {
+  settings: DeliveryV3Settings;
+  // True for auto mode, which has no open cap (see selectors/unattended.ts).
+  unusedCap?: boolean;
+}) {
+  const model = selectPlanSettings(settings, unusedCap);
   const rows: Array<{ key: string; label: string; value: string; mono?: boolean }> = [
     { key: "open-cap", label: "Open cap", value: model.openCapText },
     { key: "round-limit", label: "Round limit", value: model.roundLimitText },

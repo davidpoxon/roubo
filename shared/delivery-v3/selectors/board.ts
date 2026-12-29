@@ -44,7 +44,9 @@ import {
   type ForgeFacts,
   type MergeOffer,
 } from "./can-merge";
+import { judgeHasIt } from "./decisions";
 import { owedText } from "./owed";
+import { pauseOf } from "./unattended";
 
 export type V3WaitReason = (typeof V3_WAIT_REASONS)[number];
 
@@ -79,14 +81,21 @@ export interface BoardWait {
   on: string[];
 }
 
+const JUDGE_WAIT_TEXT = "waits for the answer of the judge";
+
 /** A wait of a layer or a unit in words, or null when it waits on nothing. */
-export function selectWait(wait: DeliveryV3Layer["wait"], now: string): BoardWait | null {
+export function selectWait(
+  record: Pick<DeliveryV3Record, "decisions">,
+  wait: DeliveryV3Layer["wait"],
+  now: string,
+): BoardWait | null {
   if (wait === null) return null;
   const known = isKnownReason(wait.reason);
+  const text = known ? WAIT_REASON_TEXT[wait.reason as V3WaitReason] : `waits: ${wait.reason}`;
   return {
     reason: wait.reason,
     known,
-    text: known ? WAIT_REASON_TEXT[wait.reason as V3WaitReason] : `waits: ${wait.reason}`,
+    text: judgeHasIt(record, wait) ? JUDGE_WAIT_TEXT : text,
     since: wait.since,
     age: ageText(wait.since, now),
     on: [...wait.on],
@@ -227,7 +236,9 @@ export function selectBoard(
   );
   const live = new Set(
     record.host.agents.flatMap((agent) =>
-      agent.kind === "running" && agent.unit !== null ? [agent.unit] : [],
+      agent.kind === "running" && agent.unit !== null && pauseOf(agent) === null
+        ? [agent.unit]
+        : [],
     ),
   );
   const roundLimit = record.settings.round_limit;
@@ -253,8 +264,8 @@ export function selectBoard(
         canMerge: canMerge(layer) && !merged.has(layer.unit),
         merge: selectMergeOffer(layer, now, merged, forgeOrigin),
         forge: selectForgeFacts(layer),
-        wait: selectWait(layer.wait, now),
-        owed: owedText(layer.owed, roundLimit),
+        wait: selectWait(record, layer.wait, now),
+        owed: owedText(layer.owed, roundLimit, judgeHasIt(record, layer.wait)),
         mergeFirst: selectMergeFirst(layer, stack.id, places, merged),
         live: live.has(layer.unit),
         agent: agents.get(layer.unit) || null,
