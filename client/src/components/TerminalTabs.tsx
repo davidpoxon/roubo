@@ -212,8 +212,8 @@ export default function TerminalTabs({
       );
     return root?.type === "split" ? root : null;
   }, [splitTree, justCreated, currentSessions]);
-  // A new session that is in no pane of the split shows alone, and the split comes back with
-  // a click on a tab.
+  // An active session that is in no pane of the split, such as a new one, shows alone. A
+  // click on a tab brings the split back.
   const shownRoot = useMemo<SplitNode | null>(() => {
     if (activeTab === null) return null;
     if (splitRoot && hasPane(splitRoot, activeTab)) return splitRoot;
