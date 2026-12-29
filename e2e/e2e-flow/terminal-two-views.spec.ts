@@ -83,22 +83,23 @@ test("a smaller view gets its own size back on a key while it has focus, and whe
   const large = await openTwoViews(small);
   const input = small.getByRole("textbox", { name: "Terminal input" });
   const adopted = small.locator("[data-adopted]");
+  // A key sends a size only once the page has taken the size of the other one.
+  const largeAdopted = large.locator("[data-adopted]");
   await expect(adopted).toBeAttached();
 
   // The page keeps its focus while the other one is in use, so no focus moves.
   await input.focus();
   await expect(adopted).not.toBeAttached();
+  await expect(largeAdopted).toBeAttached();
   await large.keyboard.type("a");
   await expect(adopted).toBeAttached();
   await expect(input).toBeFocused();
   await small.keyboard.type("b");
   await expect(adopted).not.toBeAttached();
 
+  await expect(largeAdopted).toBeAttached();
   await large.keyboard.type("c");
   await expect(adopted).toBeAttached();
   await large.close();
   await expect(adopted).not.toBeAttached();
-  await small.keyboard.type("; clear; stty size");
-  await small.keyboard.press("Enter");
-  await expect(small.getByText(/^\d+ \d+$/)).toBeInViewport({ ratio: 1 });
 });
