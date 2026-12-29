@@ -36,6 +36,8 @@ npm run electron:dev
 
 This spawns the Vite dev server, the Express server, and Electron together with hot reload on the renderer side.
 
+This run can be open beside an installed Roubo. It keeps its own app data folder and does not register for `roubo://` links.
+
 To run pieces individually:
 
 ```bash

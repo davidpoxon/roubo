@@ -829,7 +829,7 @@ describe("handleShowNotification with an id", () => {
   });
 });
 
-describe("the layout and the folder of the app", () => {
+describe("the layout, the folder and the links of the app", () => {
   let folder: string;
 
   /** A fresh main process, whose `userData` folder is `folder`. */
@@ -921,5 +921,19 @@ describe("the layout and the folder of the app", () => {
     vi.mocked(app.setPath).mockClear();
     await loadMain();
     expect(app.setPath).not.toHaveBeenCalled();
+  });
+
+  it("does not register a development run for the roubo:// links", async () => {
+    vi.stubEnv("ROUBO_DEV", "1");
+    vi.mocked(app.setAsDefaultProtocolClient).mockClear();
+    await loadMain();
+    expect(app.setAsDefaultProtocolClient).not.toHaveBeenCalled();
+  });
+
+  it("registers an installed Roubo for the roubo:// links", async () => {
+    vi.stubEnv("ROUBO_DEV", undefined);
+    vi.mocked(app.setAsDefaultProtocolClient).mockClear();
+    await loadMain();
+    expect(vi.mocked(app.setAsDefaultProtocolClient).mock.calls).toEqual([["roubo"]]);
   });
 });
