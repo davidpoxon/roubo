@@ -34,6 +34,7 @@ const mockTerminalInstance = {
   // Parses at once. A test that needs the queue of xterm keeps the callbacks.
   write: vi.fn((_data: string, parsed?: () => void) => parsed?.()),
   resize: vi.fn(),
+  focus: vi.fn(),
   hasSelection: vi.fn(() => false),
   onKey: vi.fn((_pressed: () => void) => ({ dispose: vi.fn() })),
   onSelectionChange: vi.fn((_changed: () => void) => ({ dispose: vi.fn() })),
@@ -333,6 +334,19 @@ describe("Terminal", () => {
     expect(mockWs.send).toHaveBeenCalledWith(JSON.stringify({ type: "input", data: "a" }));
   });
 
+  it("takes the focus on a press in the free space around it, which looks like a part of it", async () => {
+    const { container } = render(<Terminal sessionId="sess-1" active />);
+    const pane = container.firstChild as HTMLElement;
+    const input = pane.firstChild?.appendChild(document.createElement("textarea"));
+    input?.focus();
+    mockTerminalInstance.focus.mockClear();
+
+    await userEvent.click(pane);
+
+    expect(input).toHaveFocus();
+    expect(mockTerminalInstance.focus).toHaveBeenCalledOnce();
+  });
+
   it("sends resize via WebSocket when connected and container has dimensions", () => {
     const restore = stubDimensions();
     const mockWs = { readyState: WebSocket.OPEN, send: vi.fn() };
@@ -564,15 +578,15 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
     restore();
   });
 
-  it("keeps the size of another viewer when only its padding changes, and fits again when its container does", () => {
+  it("keeps the size of another viewer when only the space inside its container changes, and fits again when its container does", () => {
     let restore = stubDimensions(200, 400);
     const { captured } = connect();
     render(<Terminal sessionId="sess-1" active />);
     captured.onMessage({ type: "resize-applied", cols: 120, rows: 40 });
     mockFitAddonInstance.fit.mockClear();
 
-    // The waiting strip pads the container, whose own size stays. A fit here
-    // would take the PTY back from the viewer in use.
+    // A scrollbar takes space inside the container, whose own size stays. A fit
+    // here would take the PTY back from the viewer in use.
     resize();
     expect(mockFitAddonInstance.fit).not.toHaveBeenCalled();
 

@@ -304,9 +304,9 @@ export default function Terminal({
       if (!el) return;
       const sameSize = el.offsetWidth === width && el.offsetHeight === height;
       ({ offsetWidth: width, offsetHeight: height } = el);
-      // The strips at the top change only the padding. A terminal that took the
-      // size of another viewer keeps it then: a fit would take the PTY back, and
-      // two viewers that both show the strip would do so in turn.
+      // A scrollbar changes only the space inside the container. A terminal that
+      // took the size of another viewer can show one, and keeps that size then: a
+      // fit would take the PTY back from the viewer in use.
       if (adoptedRef.current && sameSize) return;
       safeFit();
     });
@@ -614,8 +614,8 @@ export default function Terminal({
     };
     const onPress = (event: MouseEvent) => {
       pressed = true;
-      // On the container itself the press is on its scrollbar or its padding, and
-      // the user scrolls to see the rest of the other viewer's size.
+      // On the container itself the press is on its scrollbar or beside the
+      // terminal, and the user scrolls to see the rest of the other viewer's size.
       if (adoptedRef.current && event.target !== el) announceDueRef.current = true;
     };
     // Not term.onData: xterm also answers a query of the program there, in each
@@ -660,17 +660,26 @@ export default function Terminal({
   // Both strips are absolutely positioned at the top of the pane, so the
   // connection state wins and they never stack.
   const showWaiting = waitingLatched && !showBanner;
-  const topStrip = showBanner || showWaiting;
 
+  // The padding at the top is the space of the strips, and it stays when none
+  // shows. A terminal that gave up rows for a strip would resize the PTY, and the
+  // program would then redraw. That output clears the waiting strip, which gives
+  // the rows back, and so on. The padding is not on the container of the terminal,
+  // because FitAddon counts the padding of the container as space for rows.
   return (
-    <div className="relative h-full w-full min-h-[300px]">
+    <div
+      className="relative h-full w-full min-h-[300px] px-1 pt-9 pb-1"
+      onMouseDown={(event) => {
+        // The free space looks like a part of the terminal, so a press there must
+        // not take the focus from it.
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        termRef.current?.focus();
+      }}
+    >
       <ReconnectBanner state={state} attempt={attempt} onRetry={retry} />
       {showWaiting && <WaitingBanner />}
-      <div
-        ref={containerRef}
-        className={`h-full w-full data-adopted:overflow-auto ${topStrip ? "pt-8" : ""}`}
-        style={{ padding: topStrip ? undefined : "4px" }}
-      />
+      <div ref={containerRef} className="h-full w-full data-adopted:overflow-auto" />
       {unexpectedExit && !unexpectedExitDismissed && (
         <AgentUnexpectedExitPanel
           exit={unexpectedExit}
