@@ -1,6 +1,8 @@
 import type { BrowserWindow } from "electron";
 import { describe, expect, it, vi } from "vitest";
-import { benchWindowUrl, MAIN_WINDOW_KEY, WindowRegistry } from "./window-registry.js";
+import { benchWindowUrl, isBenchKey, MAIN_WINDOW_KEY, WindowRegistry } from "./window-registry.js";
+
+const OTHER = "bench:shop:7";
 
 function fakeWindow({ focused = false } = {}) {
   const win = {
@@ -19,10 +21,10 @@ describe("WindowRegistry", () => {
     const main = fakeWindow();
     const other = fakeWindow();
     registry.add(MAIN_WINDOW_KEY, main);
-    registry.add("other", other);
-    expect(registry.keys()).toEqual([MAIN_WINDOW_KEY, "other"]);
+    registry.add(OTHER, other);
+    expect(registry.keys()).toEqual([MAIN_WINDOW_KEY, OTHER]);
     expect(registry.main()).toBe(main);
-    expect(registry.keyOf(other.webContents)).toBe("other");
+    expect(registry.keyOf(other.webContents)).toBe(OTHER);
     expect(registry.keyOf(fakeWindow().webContents)).toBeNull();
   });
 
@@ -44,10 +46,10 @@ describe("WindowRegistry", () => {
     const main = fakeWindow();
     registry.add(MAIN_WINDOW_KEY, main);
     registry.add(MAIN_WINDOW_KEY, main);
-    registry.remove("other");
-    expect(changed).toHaveBeenCalledTimes(1);
+    registry.remove(OTHER);
+    expect(changed.mock.calls).toEqual([[main]]);
     registry.remove(MAIN_WINDOW_KEY);
-    expect(changed).toHaveBeenCalledTimes(2);
+    expect(changed.mock.calls).toEqual([[main], [main]]);
   });
 
   it("brings only the window of the key to the front", () => {
@@ -55,28 +57,46 @@ describe("WindowRegistry", () => {
     const main = fakeWindow();
     const other = fakeWindow();
     registry.add(MAIN_WINDOW_KEY, main);
-    registry.add("other", other);
-    expect(registry.reveal("other")).toBe(true);
+    registry.add(OTHER, other);
+    expect(registry.reveal(OTHER)).toBe(true);
     expect(other.restore).toHaveBeenCalled();
     expect(other.focus).toHaveBeenCalled();
     expect(main.focus).not.toHaveBeenCalled();
-    expect(registry.reveal("gone")).toBe(false);
+    expect(registry.reveal("bench:shop:8")).toBe(false);
   });
 
   it("knows that a window has the focus, whichever one it is", () => {
     const registry = new WindowRegistry();
     registry.add(MAIN_WINDOW_KEY, fakeWindow());
     expect(registry.isAnyFocused()).toBe(false);
-    registry.add("other", fakeWindow({ focused: true }));
+    registry.add(OTHER, fakeWindow({ focused: true }));
     expect(registry.isAnyFocused()).toBe(true);
   });
+});
+
+describe("isBenchKey", () => {
+  it.each(["shop:7", "my.shop:0"])("accepts %s", (key) => expect(isBenchKey(key)).toBe(true));
+
+  it.each([
+    "shop",
+    "shop:",
+    "shop:07",
+    "shop:-1",
+    "shop:1.5",
+    "..:7",
+    "a/b:7",
+    "shop:7:x",
+    7,
+    null,
+  ])("refuses %j", (key) => expect(isBenchKey(key)).toBe(false));
 });
 
 describe("benchWindowUrl", () => {
   const SERVER = "http://127.0.0.1:4711";
   const ROUTE = "/projects/my.shop/benches/7";
 
-  it("gives the address of the bench, for a path and for a whole address", () => {
+  it("gives the address of the bench, for no route, a path and a whole address", () => {
+    expect(benchWindowUrl(SERVER, "my.shop", 7)).toBe(SERVER + ROUTE);
     expect(benchWindowUrl(SERVER, "my.shop", 7, `${ROUTE}?view=diff#top`)).toBe(
       `${SERVER}${ROUTE}?view=diff#top`,
     );
@@ -112,7 +132,7 @@ describe("benchWindowUrl", () => {
     "file:///etc/passwd",
     "javascript:alert(1)",
     "http://[",
-    undefined,
+    null,
   ])("refuses the route %s", (route) => {
     expect(benchWindowUrl(SERVER, "my.shop", 7, route)).toBeNull();
   });

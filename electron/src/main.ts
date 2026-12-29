@@ -7,7 +7,16 @@ import { resolveBootstrap, type ServerHandleLike } from "./bootstrap.js";
 import { LayoutFileStore } from "./layout-file-store.js";
 import { installApplicationMenu } from "./menu.js";
 import { shutdownWithTimeout } from "./shutdown.js";
-import { MAIN_WINDOW_KEY, WindowRegistry } from "./window-registry.js";
+import {
+  benchWindowKey,
+  benchWindowUrl,
+  facetWindowKey,
+  isBenchKey,
+  MAIN_WINDOW_KEY,
+  WINDOW_KEY_ARGUMENT,
+  type WindowKey,
+  WindowRegistry,
+} from "./window-registry.js";
 
 export function windowOpenHandler({ url }: { url: string }): {
   action: "deny";
@@ -45,8 +54,12 @@ if (process.env.ROUBO_DEV === "1") {
 }
 
 let serverHandle: ServerHandleLike | null = null;
+// The address of the page, from the start of the server until Roubo quits.
 let currentUrl: string | null = null;
-const registry = new WindowRegistry();
+// The page of a new window asks for the windows as it loads, so only the others are told.
+const registry = new WindowRegistry((changed) => {
+  broadcast("windows-changed", { keys: registry.keys() }, changed);
+});
 const layoutStore = new LayoutFileStore(() => app.getPath("userData"));
 // Only the most recent deep link from before the page listens is kept; earlier
 // ones are superseded.
@@ -55,6 +68,17 @@ let pendingDeepLinkUrl: string | null = null;
 // message for a page that does not listen yet, so a link that is sent before that is
 // lost (#1981).
 let isReady = false;
+// The same for the session that a window must show: the windows whose page listens for
+// it, and the last session that waits for the page of a window.
+const focusListeners = new Set<WindowKey>();
+const pendingFocus = new Map<WindowKey, RouboSessionRef>();
+
+/** Send a message to the page of each window but `except`. */
+function broadcast(channel: string, value: unknown, except?: BrowserWindow | null): void {
+  for (const win of registry.windows()) {
+    if (win !== except && !win.webContents.isDestroyed()) win.webContents.send(channel, value);
+  }
+}
 
 /** Make `w` the main window. */
 export function setWin(w: BrowserWindow | null): void {
@@ -63,7 +87,7 @@ export function setWin(w: BrowserWindow | null): void {
 }
 
 /** Hold an open window under `key`, and keep its bounds in the layout file. */
-export function trackWindow(key: string, w: BrowserWindow): void {
+export function trackWindow(key: WindowKey, w: BrowserWindow): void {
   registry.add(key, w);
   // The normal bounds: a window that is maximized or minimized keeps the ones before it.
   const keepBounds = (): void => layoutStore.setBounds(key, w.getNormalBounds());
@@ -72,9 +96,88 @@ export function trackWindow(key: string, w: BrowserWindow): void {
   w.on("closed", () => {
     registry.remove(key, w);
     // Roubo quits after its last window, and a quit leaves the layout as it is.
-    if (registry.keys().length === 0) layoutStore.close();
+    if (registry.keys().length === 0) layoutStore.pause();
     else layoutStore.removeWindow(key);
   });
+}
+
+const overlayTheme = {
+  light: { color: "#fafaf9", symbolColor: "#44403c" },
+  dark: { color: "#0c0a09", symbolColor: "#a8a29e" },
+};
+
+/** The page of the window does not listen yet, or no more. */
+function forgetListeners(key: WindowKey): void {
+  focusListeners.delete(key);
+  if (key === MAIN_WINDOW_KEY) isReady = false;
+}
+
+function createWindow(key: WindowKey, url: string): void {
+  const macOS = process.platform === "darwin";
+  const newWin = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    titleBarStyle: macOS ? "hiddenInset" : "hidden",
+    trafficLightPosition: macOS ? { x: 16, y: 13 } : undefined,
+    titleBarOverlay: macOS ? undefined : { ...overlayTheme.light, height: 40 },
+    backgroundColor: "#fafaf9",
+    webPreferences: {
+      preload: path.join(__dirname, PRELOAD_FILENAME),
+      additionalArguments: [WINDOW_KEY_ARGUMENT + key],
+    },
+  });
+  trackWindow(key, newWin);
+  newWin.on("closed", () => {
+    forgetListeners(key);
+    pendingFocus.delete(key);
+  });
+  // A new page, also the same one loaded again, does not listen yet.
+  newWin.webContents.on("did-navigate", () => forgetListeners(key));
+  // A page with an unsaved form keeps its window open, and that ends a quit.
+  newWin.webContents.on("will-prevent-unload", () => layoutStore.resume());
+  newWin.webContents.setWindowOpenHandler(windowOpenHandler);
+  if (serverHandle === null) {
+    // Dev mode: Vite dev server may not be ready yet — poll until it responds.
+    const attempt = (): void => {
+      if (registry.get(key) !== newWin) return;
+      newWin.loadURL(url).catch(() => setTimeout(attempt, 500));
+    };
+    attempt();
+  } else {
+    newWin.loadURL(url).catch((err: unknown) => {
+      // A window that the user closes while it loads is no failure.
+      if (registry.get(key) === newWin) console.error("[roubo] page not loaded:", err);
+    });
+  }
+  if (key === MAIN_WINDOW_KEY) installApplicationMenu(newWin);
+}
+
+/** Bring the main window to the front, and open it again when the user closed it. */
+function showMainWindow(): void {
+  if (!registry.reveal(MAIN_WINDOW_KEY) && currentUrl) createWindow(MAIN_WINDOW_KEY, currentUrl);
+}
+
+/** The most windows that Roubo opens. */
+const WINDOW_CAP = 8;
+
+/** Open a window on the page of a bench, or bring it to the front when it is open. */
+function openWindow(key: WindowKey | null, url: string | null): RouboWindowOpened {
+  if (!key || !url) throw new Error("Not a window that Roubo can open");
+  const status = registry.reveal(key) ? "focused" : "opened";
+  if (status === "opened") createWindow(key, url);
+  return { status, open: registry.keys().length, cap: WINDOW_CAP };
+}
+
+function focusSession(projectId: unknown, benchId: unknown, sessionId: unknown): void {
+  const facet = facetWindowKey(projectId, benchId, sessionId);
+  const bench = benchWindowKey(projectId, benchId);
+  if (!facet || !bench) throw new Error("Not a session of a bench");
+  const key = [facet, bench].find((candidate) => registry.reveal(candidate)) ?? MAIN_WINDOW_KEY;
+  if (key === MAIN_WINDOW_KEY) showMainWindow();
+  // `facetWindowKey` accepted the ids.
+  const session = { projectId, benchId, sessionId } as RouboSessionRef;
+  if (focusListeners.has(key)) registry.get(key)?.webContents.send("focus-session", session);
+  else pendingFocus.set(key, session);
 }
 
 const attentionGate = new AttentionGate({
@@ -82,7 +185,7 @@ const attentionGate = new AttentionGate({
   notify: ({ title, body, routeTo }) => {
     const notification = new Notification({ title, body });
     notification.on("click", () => {
-      registry.reveal(MAIN_WINDOW_KEY);
+      showMainWindow();
       if (routeTo) dispatchDeepLink(routeTo);
     });
     notification.show();
@@ -157,6 +260,7 @@ export function dispatchDeepLink(url: string): void {
     handleDeepLink(url);
   } else {
     pendingDeepLinkUrl = url;
+    if (!registry.main()) showMainWindow();
   }
 }
 
@@ -175,7 +279,7 @@ if (!app.requestSingleInstanceLock()) {
       dispatchDeepLink(url);
     } else {
       // Plain re-launch (no deep link): bring the existing window to the front.
-      registry.reveal(MAIN_WINDOW_KEY);
+      showMainWindow();
     }
   });
 
@@ -187,8 +291,9 @@ if (!app.requestSingleInstanceLock()) {
   if (startUrl) dispatchDeepLink(startUrl);
 
   // The preload script sends this when the page starts to listen, and when it
-  // stops.
-  ipcMain.on("deep-link-listening", (_event, listening: boolean) => {
+  // stops. A link opens in the main window, so the other windows do not count.
+  ipcMain.on("deep-link-listening", (event, listening: boolean) => {
+    if ((registry.keyOf(event.sender) ?? MAIN_WINDOW_KEY) !== MAIN_WINDOW_KEY) return;
     isReady = listening;
     if (isReady && pendingDeepLinkUrl) {
       handleDeepLink(pendingDeepLinkUrl);
@@ -196,10 +301,57 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
 
-  const overlayTheme = {
-    light: { color: "#fafaf9", symbolColor: "#44403c" },
-    dark: { color: "#0c0a09", symbolColor: "#a8a29e" },
-  };
+  ipcMain.on("focus-session-listening", (event, listening: boolean) => {
+    const key = registry.keyOf(event.sender);
+    if (!key) return;
+    if (!listening) {
+      focusListeners.delete(key);
+      return;
+    }
+    focusListeners.add(key);
+    const session = pendingFocus.get(key);
+    if (session) event.sender.send("focus-session", session);
+    pendingFocus.delete(key);
+  });
+
+  ipcMain.handle(
+    "open-bench-window",
+    (_event, projectId: unknown, benchId: unknown, route: unknown) =>
+      openWindow(
+        benchWindowKey(projectId, benchId),
+        currentUrl && benchWindowUrl(currentUrl, projectId, benchId, route),
+      ),
+  );
+
+  // The page of the bench reads from its window key that it shows one session only.
+  ipcMain.handle(
+    "tear-off-terminal",
+    (_event, projectId: unknown, benchId: unknown, sessionId: unknown) =>
+      openWindow(
+        facetWindowKey(projectId, benchId, sessionId),
+        currentUrl && benchWindowUrl(currentUrl, projectId, benchId),
+      ),
+  );
+
+  ipcMain.handle("close-window", (event, key: unknown) => {
+    const target = key === undefined ? registry.keyOf(event.sender) : (key as WindowKey);
+    if (target) registry.get(target)?.close();
+  });
+
+  ipcMain.handle("focus-session", (_event, projectId: unknown, benchId: unknown, id: unknown) =>
+    focusSession(projectId, benchId, id),
+  );
+
+  ipcMain.handle("list-windows", () => ({ keys: registry.keys() }));
+
+  ipcMain.handle("layout-get", () => layoutStore.get().splits);
+
+  ipcMain.handle("layout-set-split", (event, benchKey: unknown, tree: unknown) => {
+    if (!isBenchKey(benchKey)) throw new Error("Not the key of a bench");
+    layoutStore.setSplit(benchKey, tree);
+    const sender = registry.keyOf(event.sender);
+    broadcast("layout-changed", { benchKey }, sender && registry.get(sender));
+  });
 
   ipcMain.handle("app-version", () => app.getVersion());
 
@@ -221,39 +373,6 @@ if (!app.requestSingleInstanceLock()) {
 
   ipcMain.handle("clipboard-write-text", (_event, text: unknown) => handleClipboardWriteText(text));
 
-  function createWindow(url: string, retryUntilReady = false): void {
-    const macOS = process.platform === "darwin";
-    const newWin = new BrowserWindow({
-      width: 1280,
-      height: 820,
-      titleBarStyle: macOS ? "hiddenInset" : "hidden",
-      trafficLightPosition: macOS ? { x: 16, y: 13 } : undefined,
-      titleBarOverlay: macOS ? undefined : { ...overlayTheme.light, height: 40 },
-      backgroundColor: "#fafaf9",
-      webPreferences: {
-        preload: path.join(__dirname, PRELOAD_FILENAME),
-      },
-    });
-    trackWindow(MAIN_WINDOW_KEY, newWin);
-    newWin.on("closed", () => {
-      isReady = false;
-    });
-    // A new page, also the same one loaded again, does not listen yet.
-    newWin.webContents.on("did-navigate", () => {
-      isReady = false;
-    });
-    newWin.webContents.setWindowOpenHandler(windowOpenHandler);
-    if (retryUntilReady) {
-      // Dev mode: Vite dev server may not be ready yet — poll until it responds.
-      const attempt = (): void => {
-        newWin.loadURL(url).catch(() => setTimeout(attempt, 500));
-      };
-      attempt();
-    } else {
-      void newWin.loadURL(url);
-    }
-  }
-
   app
     .whenReady()
     .then(async () => {
@@ -266,11 +385,10 @@ if (!app.requestSingleInstanceLock()) {
         importServer: () => import(serverEntryUrl),
       });
       serverHandle = result.serverHandle;
-      currentUrl = result.url;
+      // Vite listens on 127.0.0.1, and a window of a bench opens on that address only.
+      currentUrl = result.url.replace("//localhost:", "//127.0.0.1:");
       console.log("[roubo] loading", currentUrl);
-      createWindow(currentUrl, serverHandle === null);
-      const mainWindow = registry.main();
-      if (mainWindow) installApplicationMenu(mainWindow);
+      createWindow(MAIN_WINDOW_KEY, currentUrl);
     })
     .catch((err: unknown) => {
       console.error("[roubo] bootstrap failed:", err);
@@ -278,9 +396,11 @@ if (!app.requestSingleInstanceLock()) {
     });
 
   // Before the windows close, so that none of them leaves the layout file.
-  app.on("before-quit", () => layoutStore.close());
+  app.on("before-quit", () => layoutStore.pause());
 
   app.on("window-all-closed", () => {
+    // The server stops, so a link that comes now opens no window.
+    currentUrl = null;
     void shutdownWithTimeout({ handle: serverHandle, timeoutMs: 5000 })
       .then(() => app.quit())
       .catch((err: unknown) => {

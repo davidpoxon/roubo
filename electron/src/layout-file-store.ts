@@ -39,7 +39,8 @@ export class LayoutFileStore {
   readonly #splits = new Map<string, unknown>();
   #timer: ReturnType<typeof setTimeout> | null = null;
   #loaded = false;
-  #closed = false;
+  #paused = false;
+  #changed = false;
 
   /** `folder` is a function, because the app can still move `userData` as it starts. */
   constructor(folder: () => string) {
@@ -66,22 +67,32 @@ export class LayoutFileStore {
     if (this.#windows.delete(key)) this.#schedule();
   }
 
-  /** Keep the split tree of a bench. `null` and `undefined` remove it. */
+  /**
+   * Keep the split tree of a bench. `null` and `undefined` remove it. It throws for a
+   * tree that JSON cannot hold, which would stop each later write of the file.
+   */
   setSplit(benchKey: string, tree: unknown): void {
     this.#load();
     if (tree === null || tree === undefined) this.#splits.delete(benchKey);
-    else this.#splits.set(benchKey, tree);
+    else this.#splits.set(benchKey, JSON.parse(JSON.stringify(tree)));
     this.#schedule();
   }
 
   /**
-   * Write no more: the app quits. The windows close as part of the quit, so a write
-   * after this would lose the layout that the user had.
+   * Write nothing from now on: the app quits. The windows close as part of the quit, so a
+   * write after this would lose the layout that the user had.
    */
-  close(): void {
-    this.#closed = true;
+  pause(): void {
+    this.#paused = true;
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = null;
+  }
+
+  /** Write again: a page with an unsaved form stopped the quit. */
+  resume(): void {
+    if (!this.#paused) return;
+    this.#paused = false;
+    if (this.#changed) this.#schedule();
   }
 
   #file(): string {
@@ -115,7 +126,8 @@ export class LayoutFileStore {
   }
 
   #schedule(): void {
-    if (this.#closed) return;
+    this.#changed = true;
+    if (this.#paused) return;
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
       this.#timer = null;
@@ -124,6 +136,7 @@ export class LayoutFileStore {
   }
 
   #write(): void {
+    this.#changed = false;
     const file = this.#file();
     const temporary = `${file}.tmp`;
     try {

@@ -69,10 +69,26 @@ describe("LayoutFileStore", () => {
   it("writes nothing on quit: not the change that waits, and not one that comes after", () => {
     const store = makeStore();
     store.setBounds("main", BOUNDS);
-    store.close();
+    store.pause();
     store.removeWindow("main");
     vi.advanceTimersByTime(10 * LAYOUT_WRITE_DELAY_MS);
     expect(fs.readdirSync(folder)).toEqual([]);
+  });
+
+  it("writes the change that waits when a page stops the quit", () => {
+    const store = makeStore();
+    store.setBounds("main", BOUNDS);
+    store.pause();
+    store.resume();
+    vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
+    expect(written()).toMatchObject({ windows: [{ key: "main", bounds: BOUNDS }] });
+  });
+
+  it("refuses a split tree that the file cannot hold, and keeps the one before it", () => {
+    const store = makeStore();
+    store.setSplit("shop:7", TREE);
+    expect(() => store.setSplit("shop:7", { size: 1n })).toThrow(TypeError);
+    expect(store.get().splits).toEqual({ "shop:7": TREE });
   });
 
   it("removes a window that closed and a split tree that is gone", () => {
