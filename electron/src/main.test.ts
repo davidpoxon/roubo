@@ -41,6 +41,7 @@ vi.mock("electron", () => ({
     flashFrame: vi.fn(),
   })),
   ipcMain: { on: vi.fn(), handle: vi.fn() },
+  screen: { getAllDisplays: vi.fn(), getDisplayMatching: vi.fn() },
   Notification: vi.fn().mockImplementation(function () {
     return {
       show: mockNotificationShow,
@@ -63,7 +64,16 @@ vi.mock("./menu.js", () => ({ installApplicationMenu: vi.fn() }));
 vi.mock("./shutdown.js", () => ({ shutdownWithTimeout: vi.fn() }));
 
 import * as electron from "electron";
-import { app, autoUpdater, BrowserWindow, clipboard, ipcMain, shell, Notification } from "electron";
+import {
+  app,
+  autoUpdater,
+  BrowserWindow,
+  clipboard,
+  ipcMain,
+  screen,
+  shell,
+  Notification,
+} from "electron";
 import { allowConsole } from "../../shared/test/console.js";
 import { resolveBootstrap } from "./bootstrap.js";
 import { installApplicationMenu } from "./menu.js";
@@ -461,6 +471,7 @@ describe("the windows of the app", () => {
   function openedWindow(options: Electron.BrowserWindowConstructorOptions) {
     // What the main process sends to the page, once the page listens.
     const inbox = new EventEmitter();
+    const { x = 0, y = 0, width = 0, height = 0 } = options;
     const win = Object.assign(new EventEmitter(), {
       args: options.webPreferences?.additionalArguments ?? [],
       inbox,
@@ -469,7 +480,8 @@ describe("the windows of the app", () => {
         send: (channel: string, value: unknown) => inbox.emit(channel, {}, value),
         setWindowOpenHandler: vi.fn(),
       }),
-      getNormalBounds: () => ({ x: 0, y: 0, width: 1280, height: 820 }),
+      bounds: { x, y, width, height },
+      getNormalBounds: () => win.bounds,
       isFocused: (): boolean => false,
       isMinimized: () => false,
       loadURL: vi.fn((_url: string) => Promise.resolve()),
@@ -501,7 +513,7 @@ describe("the windows of the app", () => {
       return win as unknown as BrowserWindow;
     });
     await import("./main.js");
-    await vi.waitFor(() => expect(windows).toHaveLength(1));
+    await vi.waitFor(() => expect(windows).not.toHaveLength(0));
     return windows[0];
   }
 
@@ -796,6 +808,111 @@ describe("the windows of the app", () => {
     main.webContents.emit("will-prevent-unload");
     vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
     expect(fs.readdirSync(folder)).toEqual([LAYOUT_FILENAME]);
+  });
+
+  describe("on relaunch", () => {
+    const DISPLAY = { x: 0, y: 0, width: 1920, height: 1080 };
+    const MAIN = { x: 40, y: 50, width: 1000, height: 700 };
+    const SHOP_7 = { x: 300, y: 200, width: 900, height: 600 };
+    const SHOP_8 = { x: 700, y: 350, width: 800, height: 550 };
+
+    /** The benches that the server has now. */
+    const haveBenches = (...ids: number[]) =>
+      vi.stubGlobal("fetch", async () =>
+        Response.json(ids.map((id) => ({ projectId: "shop", id }))),
+      );
+
+    function moveTo(win: ReturnType<typeof openedWindow>, bounds: typeof DISPLAY) {
+      win.bounds = bounds;
+      win.emit("move");
+      win.emit("resize");
+    }
+
+    /** Quit as Cmd+Q does: Electron sends no `window-all-closed` for it. */
+    function quit() {
+      handler(app.on, "before-quit")();
+      for (const win of windows) win.close();
+      windows = [];
+    }
+
+    /** The page and the bounds of each window. */
+    const shown = () => windows.map(({ bounds, loadURL }) => [loadURL.mock.calls[0][0], bounds]);
+
+    beforeEach(() => {
+      const display = { bounds: DISPLAY, workArea: DISPLAY } as Electron.Display;
+      vi.mocked(screen.getAllDisplays).mockReturnValue([display]);
+      vi.mocked(screen.getDisplayMatching).mockReturnValue(display);
+      haveBenches(7, 8);
+    });
+
+    afterEach(() => void vi.unstubAllGlobals());
+
+    it("MBI-TC-007 opens each window at its bounds again, but not the one of a deleted bench", async () => {
+      const page = await pageOf(await startApp());
+      await page.openBenchWindow("shop", 7);
+      await page.openBenchWindow("shop", 8);
+      [MAIN, SHOP_7, SHOP_8].forEach((bounds, index) => moveTo(windows[index], bounds));
+      quit();
+
+      const main = await startApp();
+      await vi.waitFor(() => expect(windows).toHaveLength(3));
+      expect(shown()).toEqual([
+        [SERVER, MAIN],
+        [`${SERVER}/projects/shop/benches/7`, SHOP_7],
+        [`${SERVER}/projects/shop/benches/8`, SHOP_8],
+      ]);
+      expect((await pageOf(windows[1])).windowKey).toBe("bench:shop:7");
+      expect(main.focus).toHaveBeenCalledTimes(2);
+      quit();
+
+      haveBenches(8);
+      await startApp();
+      await vi.waitFor(() => expect(windows).toHaveLength(2));
+      expect(shown()).toEqual([
+        [SERVER, MAIN],
+        [`${SERVER}/projects/shop/benches/8`, SHOP_8],
+      ]);
+    });
+
+    it("moves a window onto the display that is left", async () => {
+      const page = await pageOf(await startApp());
+      await page.openBenchWindow("shop", 7);
+      moveTo(windows[1], { ...SHOP_7, x: 2500 });
+      quit();
+      await startApp();
+      await vi.waitFor(() => expect(windows).toHaveLength(2));
+      expect(windows[1].bounds).toEqual({ ...SHOP_7, x: 1020 });
+    });
+
+    /** Relaunch with a saved window of bench 7, and hold the answer of the server. */
+    async function relaunchAndHold() {
+      const page = await pageOf(await startApp());
+      await page.openBenchWindow("shop", 7);
+      moveTo(windows[1], SHOP_7);
+      quit();
+      let answer: (response: Response) => void = () => undefined;
+      vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => (answer = resolve)));
+      const main = await startApp();
+      const send = async () => {
+        answer(Response.json([{ projectId: "shop", id: 7 }]));
+        await vi.advanceTimersByTimeAsync(0);
+      };
+      return { main, send };
+    }
+
+    it("opens one window for a bench that the user pops out before the server answers", async () => {
+      const { main, send } = await relaunchAndHold();
+      await (await pageOf(main)).openBenchWindow("shop", 7);
+      await send();
+      expect(windows.map(({ bounds }) => bounds)).toEqual([main.bounds, SHOP_7]);
+    });
+
+    it("opens no window when the server answers while the windows close for a quit", async () => {
+      const { main, send } = await relaunchAndHold();
+      handler(app.on, "before-quit")();
+      await send();
+      expect(windows).toEqual([main]);
+    });
   });
 
   it("loads a development run from 127.0.0.1, where the window of a bench can open", async () => {

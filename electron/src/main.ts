@@ -1,4 +1,13 @@
-import { app, autoUpdater, BrowserWindow, clipboard, ipcMain, Notification, shell } from "electron";
+import {
+  app,
+  autoUpdater,
+  BrowserWindow,
+  clipboard,
+  ipcMain,
+  Notification,
+  screen,
+  shell,
+} from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { updateElectronApp } from "update-electron-app";
@@ -19,6 +28,7 @@ import {
   type WindowKey,
   WindowRegistry,
 } from "./window-registry.js";
+import { onScreen, restoreBenchWindows } from "./window-restore.js";
 
 export function windowOpenHandler({ url }: { url: string }): {
   action: "deny";
@@ -128,6 +138,8 @@ function forgetListeners(key: WindowKey): void {
 
 function createWindow(key: WindowKey, url: string): void {
   const macOS = process.platform === "darwin";
+  // Only a window that was open when Roubo quit has a record: a window that closes loses it.
+  const saved = layoutStore.get().windows.find((record) => record.key === key);
   const newWin = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -137,6 +149,7 @@ function createWindow(key: WindowKey, url: string): void {
     trafficLightPosition: macOS ? { x: 16, y: 13 } : undefined,
     titleBarOverlay: macOS ? undefined : { ...overlayTheme.light, height: 40 },
     backgroundColor: "#fafaf9",
+    ...(saved && onScreen(saved.bounds, screen)),
     webPreferences: {
       preload: path.join(__dirname, PRELOAD_FILENAME),
       additionalArguments: [WINDOW_KEY_ARGUMENT + key],
@@ -167,6 +180,15 @@ function createWindow(key: WindowKey, url: string): void {
       if (registry.get(key) === newWin) console.error("[roubo] page not loaded:", err);
     });
   }
+}
+
+/** Open a window of the last run, with the main window in front of it. */
+function reopenWindow(key: WindowKey, url: string): void {
+  // The user can quit, or open this window, before the server has answered. A window that
+  // opens during a quit would keep Roubo running.
+  if (layoutStore.paused || registry.get(key)) return;
+  createWindow(key, url);
+  registry.main()?.focus();
 }
 
 /** Bring the main window to the front, and open it again when the user closed it. */
@@ -454,6 +476,7 @@ if (!app.requestSingleInstanceLock()) {
       console.log("[roubo] loading", currentUrl);
       installApplicationMenu(openMenuPage);
       createWindow(MAIN_WINDOW_KEY, currentUrl);
+      await restoreBenchWindows({ serverUrl: currentUrl, layout: layoutStore, open: reopenWindow });
     })
     .catch((err: unknown) => {
       console.error("[roubo] bootstrap failed:", err);

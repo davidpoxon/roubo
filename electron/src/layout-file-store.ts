@@ -79,13 +79,21 @@ export class LayoutFileStore {
   }
 
   /**
-   * Write nothing from now on: the app quits. The windows close as part of the quit, so a
-   * write after this would lose the layout that the user had.
+   * Write the change that waits, and nothing from now on: the app quits. The windows close
+   * as part of the quit, so a write after this would lose the layout that the user had.
    */
   pause(): void {
+    if (this.#paused) return;
     this.#paused = true;
-    if (this.#timer) clearTimeout(this.#timer);
+    if (!this.#timer) return;
+    clearTimeout(this.#timer);
     this.#timer = null;
+    this.#write();
+  }
+
+  /** True while the app quits. */
+  get paused(): boolean {
+    return this.#paused;
   }
 
   /** Write again: a page with an unsaved form stopped the quit. */
