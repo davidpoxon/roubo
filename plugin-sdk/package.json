@@ -39,7 +39,7 @@
     "prepublishOnly": "tsc"
   },
   "dependencies": {
-    "vscode-jsonrpc": "10.0.1"
+    "vscode-jsonrpc": "10.0.2"
   },
   "devDependencies": {
     "typescript": "6.0.3"
