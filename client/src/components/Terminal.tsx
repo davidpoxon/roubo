@@ -169,7 +169,8 @@ export default function Terminal({
   }
   // When this terminal last sent or got a size, or reported its focus. The program
   // can answer with a redraw, which does not end the wait. The server then keeps
-  // the notification, so no fresh id would arm the strip again.
+  // the notification, so no fresh id would arm the strip again. The server leaves
+  // out a size that the PTY had already, which this terminal does not always know.
   const redrawAskedAtRef = useRef<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
