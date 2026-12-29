@@ -17,10 +17,12 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // Each output that a browser run reads, with the sources that its build bundles.
+// The desktop app also loads the server, whose bundle holds shared/.
 const OUTPUTS = {
   "plugin-sdk/dist/index.js": ["plugin-sdk"],
   "client/dist/index.html": ["client", "shared", "design-tokens"],
   "server/dist/index.js": ["server", "shared"],
+  "electron/dist/main.js": ["electron", "shared"],
   "e2e/fixtures/stubbed-plugin/dist/index.js": [
     "e2e/fixtures/stubbed-plugin",
     "shared",
@@ -30,9 +32,10 @@ const OUTPUTS = {
 };
 
 // The files of these folders that no output holds: tests, documents, what a stub
-// reads as it runs, and hidden files such as the swap file of an editor.
+// reads as it runs, hidden files such as the swap file of an editor, and the icons in
+// electron/build, which `npm run electron:make` writes again after the build.
 const NOT_BUILT =
-  /\.test\.tsx?$|\.md$|(^|\/)(test|__fixtures__|scenarios)\/|roubo-plugin\.yaml$|(^|\/)\.[^/]*$/;
+  /\.test\.tsx?$|\.md$|(^|\/)(test|__fixtures__|scenarios)\/|roubo-plugin\.yaml$|(^|\/)\.[^/]*$|^electron\/build\//;
 
 const timeOf = (file) => statSync(path.join(ROOT, file), { throwIfNoEntry: false })?.mtimeMs;
 

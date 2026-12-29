@@ -25,6 +25,9 @@ name: e2e
 # (#2170). So these tests run after the others, with one worker: the first shard and
 # the `reload-dev` job each call Playwright a second time for them.
 #
+# The journey MBI-TC-001 starts the built desktop app, which needs a display on Linux.
+# So the shards run under `xvfb-run`. The other tests stay headless.
+#
 # The duration is the sum of the `npx playwright test` steps of the shards, not
 # the wait for the result, which is about the time of the slowest shard.
 #
@@ -84,16 +87,23 @@ jobs:
       # what that option adds here is fonts, from a mirror that can be slow
       # (#1943).
       - run: npx playwright install --only-shell chromium
+      # The desktop app of MBI-TC-001 runs on this binary. `npm ci` does not get it:
+      # Electron downloads it on first use, which would be in the time of the test.
+      - run: npx --no install-electron
       # The marketplace-registration e2e (CPHMTP-TC-002) POSTs a credential that
       # the server writes to the OS keyring via credential-store (secret-tool on
       # Linux). Headless ubuntu runners ship no Secret Service, so that write
       # throws keyring-unavailable and 500s the registration. Install the Secret
       # Service tools and run the suite under an unlocked gnome-keyring inside a
       # D-Bus session, per server/services/credential-store.README.md.
-      - name: Install headless keyring (Secret Service) for credential-store
+      #
+      # The desktop app needs a virtual display (`xvfb-run`, which needs xauth) and
+      # GTK. The headless shell of Chromium needs its other libraries too, and the
+      # runner has them.
+      - name: Install the headless keyring and the virtual display
         uses: ./.github/actions/apt-install
         with:
-          packages: libsecret-tools gnome-keyring dbus-user-session
+          packages: libsecret-tools gnome-keyring dbus-user-session xvfb xauth libgtk-3-0t64
       - run: npm run build
       - name: Run Playwright shard (timed)
         id: run-playwright
@@ -102,7 +112,7 @@ jobs:
         run: |
           set -e
           start=$(date +%s)
-          dbus-run-session -- sh -c 'printf "\n" | gnome-keyring-daemon --unlock --components=secrets && npx playwright test --grep-invert "@budget|@container" --shard="$SHARD/2" && if [ "$SHARD" = 1 ]; then E2E_WORKERS=1 E2E_TIMES_ADD=1 npx playwright test --grep @container; fi'
+          xvfb-run -a dbus-run-session -- sh -c 'printf "\n" | gnome-keyring-daemon --unlock --components=secrets && npx playwright test --grep-invert "@budget|@container" --shard="$SHARD/2" && if [ "$SHARD" = 1 ]; then E2E_WORKERS=1 E2E_TIMES_ADD=1 npx playwright test --grep @container; fi'
           end=$(date +%s)
           duration=$((end - start))
           echo "Playwright shard ${SHARD} of 2 ran in ${duration}s"
@@ -125,11 +135,11 @@ jobs:
       # Runs each test over three times its time budget again, and fails when
       # the test is over that limit both times (docs/testing.md). It comes after
       # the upload, so that the summary lists the slow tests of a run that fails
-      # here. It uses the keyring like the step above.
+      # here. It uses the keyring and the display like the step above.
       - name: Hold each test against its time limit
         id: time-limit
         if: ${{ inputs.hold_time_limit }}
-        run: dbus-run-session -- sh -c 'printf "\n" | gnome-keyring-daemon --unlock --components=secrets && exec npm run test:e2e:limit'
+        run: xvfb-run -a dbus-run-session -- sh -c 'printf "\n" | gnome-keyring-daemon --unlock --components=secrets && exec npm run test:e2e:limit'
       # The trace of each failed test, so that a failure that does not come
       # again can still be read (#1922).
       - name: Upload the traces of a failed shard
