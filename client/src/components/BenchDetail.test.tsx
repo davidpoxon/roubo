@@ -7,6 +7,7 @@ import type { Bench, DirtyReason } from "@roubo/shared";
 import App from "../App";
 import BenchDetail from "./BenchDetail";
 import { ApiError } from "../lib/api";
+import { passTime, useFakeClock } from "../test/fake-clock";
 import { refusal, server } from "../test/fake-server";
 import { onShowBench, showBenchWindow } from "../lib/window-mode";
 
@@ -1013,15 +1014,16 @@ describe("BenchDetail", () => {
       await waitFor(() => expect(closeWindow).toHaveBeenCalledTimes(1));
     });
 
-    it("closes that window also while it is hidden", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
+    it("closes that window also while it is hidden, and after a read that failed", async () => {
+      useFakeClock();
       vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
       openPageOf("bench:proj-1:1", ["main", "bench:proj-1:1"]);
-      server.answer("GET /benches", [SERVED], []);
+      server.answer("GET /benches", [SERVED], refusal(500, "Error"), []);
       renderApp();
       await waitFor(() => expect(server.requests("GET /benches")).toHaveLength(1));
       expect(closeWindow).not.toHaveBeenCalled();
-      await act(() => vi.advanceTimersByTimeAsync(5000));
+      await passTime(5000);
+      await passTime(5000);
       await waitFor(() => expect(closeWindow).toHaveBeenCalledTimes(1));
     });
 

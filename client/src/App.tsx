@@ -58,11 +58,13 @@ export default function App() {
   }, [wayBack, navigate]);
   // The window of a bench goes with its bench, on each of its pages, because the next
   // bench can get the same number. A read that failed says nothing about the bench.
-  // This read also goes on while the window is hidden, as the other reads do not.
+  // This read also goes on while the window is hidden, as the other reads do not. It has
+  // no retry, because a retry waits until the window is shown and holds up each next read.
   const { data: benches } = useQuery({
     queryKey: ALL_BENCHES_KEY,
     queryFn: fetchAllBenches,
     enabled: bench !== null,
+    retry: false,
     refetchInterval: 5000,
     refetchIntervalInBackground: true,
   });
