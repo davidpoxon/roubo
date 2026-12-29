@@ -161,12 +161,8 @@ test.describe("DCB-TC-079 steer a delivery from the bench to the final approval"
     const header = page.getByTestId("v3-header");
     const bar = page.getByTestId("lifecycle-bar");
 
-    await test.step("1. answer the decision with an option: the control shows as sent, then as applied", async () => {
+    await test.step("1. answer the decision with an option in the strip: the answer shows as sent, then the kernel applies it", async () => {
       await openDeliveryTab(page, bench);
-      await page
-        .locator('[data-testid="needs-you-item"][data-kind="decision"]')
-        .getByTestId("needs-you-open-decision")
-        .click();
       const card = page.locator('[data-testid="decision-card"][data-decision="D-1"]');
       await expect(card, CARD).toBeVisible();
       const sent = postedControl(page);
@@ -176,17 +172,11 @@ test.describe("DCB-TC-079 steer a delivery from the bench to the final approval"
       expect(read.controls, STORE).toEqual([
         expect.objectContaining({ control_seq: 1, kind: "decision.answer", target: "D-1" }),
       ]);
-      await expect(card.getByTestId("decision-control"), CARD).toHaveAttribute(
-        "data-control-status",
-        "sent",
-      );
+      const strip = page.getByRole("region", { name: "Needs you" });
+      await expect(strip.getByText("1 answer is sent."), CARD).toBeVisible();
+      await expect(card, CARD).toHaveCount(0);
       write(running(), { decisions: [ANSWERED], controls: { handled_seq: 1, refused: [] } });
-      await expect(card.getByTestId("decision-control"), CARD).toHaveAttribute(
-        "data-control-status",
-        "applied",
-        { timeout: 15_000 },
-      );
-      await page.getByRole("button", { name: "Back to the board" }).click();
+      await expect(strip.getByText("1 answer is sent."), CARD).toHaveCount(0, { timeout: 15_000 });
     });
 
     await test.step("2. send a steering note to WU-003: the directive shows with the note that it came from", async () => {

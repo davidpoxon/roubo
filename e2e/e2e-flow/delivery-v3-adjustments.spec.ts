@@ -125,14 +125,10 @@ test.describe("DCB-TC-179 add a bug, follow its fix and say that it is fixed", (
       await back();
     });
 
-    await test.step("3. let the kernel raise a gate_case decision, and open it from the strip", async () => {
+    await test.step("3. let the kernel raise a gate_case decision, and the strip shows its card", async () => {
       kernelWrites({ ...bugWith("fix_unit", 1), decisions: [DECISION] });
-      await page
-        .locator('[data-testid="needs-you-item"][data-kind="decision"]')
-        .getByTestId("needs-you-open-decision")
-        .click({ timeout: 15_000 });
       const card = page.locator('[data-testid="decision-card"][data-decision="D-1"]');
-      await expect(card, CARD).toContainText(QUESTION);
+      await expect(card, CARD).toContainText(QUESTION, { timeout: 15_000 });
       await expect(card.getByRole("button", { name: "Met", exact: true }), CARD).toBeVisible();
       await expect(card.getByRole("button", { name: "Not met" }), CARD).toBeVisible();
     });
@@ -152,7 +148,6 @@ test.describe("DCB-TC-179 add a bug, follow its fix and say that it is fixed", (
           data: { option: "Met" },
         }),
       ]);
-      await back();
     });
 
     await test.step("5. let the kernel write the bug with the effect met: the filter Closed has it", async () => {

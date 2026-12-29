@@ -48,9 +48,11 @@ import V3Summary from "./V3Summary";
 // time and digest" of the header opens the `digest` screen the same way
 // (DCB-WU-003): the digest, the cases and the time of each unit take their
 // place. The tab fills the height of its panel, so the board, the timeline and
-// the digest scroll inside their own panels.
+// the digest scroll inside their own panels. The strip and the board scroll as
+// one when the strip leaves too little height for the board.
 //
-// The decision item of the strip and each open decision of the rail open the
+// The decision item of the strip takes each answer itself, one decision at a time
+// (#2196). Each entry of "Decided for you" in the rail opens the
 // `decisions` screen on the card of that decision (DCB-WU-010): the cards take
 // the place of the strip, the board and the rail. The tab keeps each control
 // that a card sent (V3SentControlsProvider), so a refusal of the kernel still
@@ -380,16 +382,19 @@ export default function V3DeliveryTab({
             </div>
           )}
         {opened === null && !confirming && (
-          <>
+          // The strip can be as high as the tab, with a decision and its options.
+          // So the strip and the board scroll as one, and the board keeps a height
+          // that shows its stacks (#2196).
+          <div
+            data-testid="v3-delivery-body"
+            className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto"
+          >
             {stripShown && (
               <NeedsYouStrip
                 view={view}
                 countOn={counts}
                 projectId={projectId}
                 benchId={benchId}
-                onOpenDecision={(decision) =>
-                  openFrom({ name: "decisions", decision }, `strip:${decision}`)
-                }
                 onOpenLedger={() => setOpenedLedger(pendingLedger?.digest ?? null)}
                 onOpenPlan={() => setPlanOpened(true)}
                 onOpenTerminal={onOpenTerminal}
@@ -410,7 +415,7 @@ export default function V3DeliveryTab({
                 }
               />
             )}
-            <div className="flex min-h-0 flex-1 flex-col items-start gap-4 lg:flex-row">
+            <div className="flex min-h-96 flex-1 shrink-0 flex-col items-start gap-4 lg:flex-row">
               {summary ? (
                 <V3Summary record={view.record} />
               ) : (
@@ -424,14 +429,14 @@ export default function V3DeliveryTab({
                 />
               )}
               <V3Rail
-                record={view.record}
-                now={view.now}
+                view={view}
+                projectId={projectId}
+                benchId={benchId}
                 onOpenDecision={(decision) => openFrom({ name: "decisions", decision })}
-                bench={{ controls: view.controls, projectId, benchId }}
                 atEnd={summary}
               />
             </div>
-          </>
+          </div>
         )}
         {opened?.name === "unit" && (
           <UnitView

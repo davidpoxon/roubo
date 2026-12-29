@@ -1,8 +1,8 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { controlAvailability } from "@roubo/shared/delivery-v3/selectors/controls";
 import {
-  DECISION_CONTROL_KINDS,
+  NAMED_UNITS,
   VISUAL_CLASS,
   answerRequest,
   decisionMarkText,
@@ -14,33 +14,39 @@ import {
   reviewAcceptRequest,
   sentControlText,
   type DecisionCardModel,
+  type DecisionChoice,
   type DecisionControlKind,
   type DecisionRequestBuild,
-  type SentControl,
 } from "@roubo/shared/delivery-v3/selectors/decisions";
 import { useTestbenchPlan } from "../../hooks/useTestbenchPlan";
+import { sentAbout } from "../../hooks/useSentDecisions";
 import { useV3Control } from "../../hooks/useV3Control";
 import { ApiError } from "../../lib/api";
 import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
 import StatusIndicator from "../ui/StatusIndicator";
 import { FIELD_ERROR_CLASS, FIELD_LABEL_CLASS, INPUT_CLASS } from "../ui/styles";
+import { NO_DRAFT, type DecisionDraft } from "./decision-draft";
 import CaseImages from "./CaseImage";
 
-// The card of one decision of a delivery of contract 3 (DCB-WU-010), after the
-// Decision item and the Review card of DESIGN.md. It is one item of a panel:
-// the mark of its state with its kind, its id and its units on one line, the
-// question, then the rationale and the evidence as prose (each only when the
-// record has one), and the action that the status of the decision permits
-// (see selectors/decisions.ts):
+// The card of one decision of a delivery of contract 3 (DCB-WU-010, #2196). It
+// says what is asked before it says why: the mark of its state with its kind, its
+// id and its units on one line, the title, the question when it is not the title,
+// the context, then each option in a row of its own with what it does. The
+// recommended option stands first, with its mark and the reason. The rationale
+// and the evidence of the record come after the options of an open question, and
+// before the actions of a gate case or of an answer, which the operator judges by them. A long list of affected
+// units is a count that opens the list.
 //
-//   raised      one small button per option, the recorded default of the
-//               opened card as the primary; an option of a fix_rounds
+// The status of the decision gives the action (see selectors/decisions.ts):
+//
+//   raised      one button for each option, the recommended one of the first
+//               card as the primary; an option of a fix_rounds
 //               decision names what it does, with a line about a skip when it
 //               has one. A decision with no option has the field "Answer". A
 //               gate case shows its case when it has one, and has Met and
 //               Not met with the field of the reason that Not met needs
-//   taken       "Accept the review" for a decision of the agent
+//   taken       "Accept the review" for a decision of the agent or the judge
 //               (review.accept), the primary of the opened card, and
 //               "Overturn", which opens the choice of another option with a
 //               reason (decision.overturn); the reason is needed for an
@@ -63,6 +69,9 @@ const BADGE =
   "shrink-0 rounded-sm border border-border px-1.5 py-0.5 font-mono text-11 text-text-secondary";
 const PROSE = "whitespace-pre-wrap break-words text-12 text-text-secondary";
 
+// The text of an option can be long, so its button wraps.
+const OPTION_BUTTON = "min-w-0 max-w-full justify-start break-words text-left";
+
 const CONTROL_TONE = { sent: "preparing", applied: "active", refused: "error" } as const;
 
 export default function DecisionCard({
@@ -72,6 +81,8 @@ export default function DecisionCard({
   projectId,
   benchId,
   primary = false,
+  draft: keptDraft,
+  onDraft,
 }: {
   card: DecisionCardModel;
   record: Pick<DeliveryV3Record, "delivery_id" | "phase" | "controls" | "settings">;
@@ -80,29 +91,30 @@ export default function DecisionCard({
   benchId: number;
   // The card holds the one primary action of the view.
   primary?: boolean;
+  // The draft of a card whose parent keeps it, and its change. Else the card keeps it.
+  draft?: DecisionDraft;
+  onDraft?: (draft: DecisionDraft) => void;
 }) {
   const titleId = useId();
   const reasonId = useId();
   const textId = useId();
   const errorId = useId();
   const { send, sending, error, setError, sent } = useV3Control(projectId, benchId);
-  const [reason, setReason] = useState("");
-  const [text, setText] = useState("");
+  const [ownDraft, setOwnDraft] = useState(NO_DRAFT);
+  const draft = keptDraft ?? ownDraft;
+  const setDraft = onDraft ?? setOwnDraft;
+  const { reason, text } = draft;
+  const setReason = (typed: string) => setDraft({ ...draft, reason: typed });
+  const setText = (typed: string) => setDraft({ ...draft, text: typed });
   // The choice of an overturn shows once the operator asks for it.
   const [overturning, setOverturning] = useState(false);
+  const [unitsShown, setUnitsShown] = useState(false);
   const overturnButton = useRef<HTMLButtonElement>(null);
   const overturnForm = useRef<HTMLDivElement>(null);
 
   // The controls that the bench sent about this decision, kept by the tab, so
   // a refusal still shows after the card unmounts and opens again.
-  const own: SentControl[] = sent
-    .filter(
-      (control) =>
-        control.request.target === card.id &&
-        (DECISION_CONTROL_KINDS as readonly string[]).includes(control.request.kind),
-    )
-    .map((control) => ({ seq: control.seq, kind: control.request.kind }));
-  const last = lastDecisionControl(record, controls, card.id, own);
+  const last = lastDecisionControl(record, controls, card.id, sentAbout(sent, card.id));
   const waiting = last?.status === "sent";
 
   function availabilityOf(kind: DecisionControlKind): string | null {
@@ -117,8 +129,7 @@ export default function DecisionCard({
     }
     const seq = await send(built.request);
     if (seq === null) return;
-    setReason("");
-    setText("");
+    setDraft(NO_DRAFT);
     // The form of the overturn leaves the page with the button that sent it.
     if (overturnForm.current?.contains(document.activeElement)) overturnButton.current?.focus();
     setOverturning(false);
@@ -143,6 +154,33 @@ export default function DecisionCard({
     card.overturnOptions.includes(option),
   );
 
+  // The operator judges a gate case by its evidence, and an answer by its reason.
+  const proseFirst = card.kind === "gate_case" || card.status !== "raised";
+  const prose = (
+    <>
+      {card.rationale !== null && (
+        <p data-testid="decision-rationale" className={PROSE}>
+          Rationale: {card.rationale}
+        </p>
+      )}
+      {card.evidence !== null && (
+        <p
+          data-testid="decision-evidence"
+          data-evidence-kind={card.evidenceIsImage ? "image" : "text"}
+          className={PROSE}
+        >
+          {card.evidenceIsImage ? "Evidence, a screenshot: " : "Evidence: "}
+          {card.evidence}
+        </p>
+      )}
+      {card.note !== null && (
+        <p data-testid="decision-note" className={PROSE}>
+          Note: {card.note}
+        </p>
+      )}
+    </>
+  );
+
   return (
     <article
       data-testid="decision-card"
@@ -153,7 +191,8 @@ export default function DecisionCard({
       // The card that the screen opens on takes the focus then (see focusScreen
       // in V3DeliveryTab).
       data-screen-start={primary || undefined}
-      tabIndex={primary ? -1 : undefined}
+      // The queue of the strip gives the focus to the next card (see DecisionQueue).
+      tabIndex={-1}
       className={`flex min-w-0 flex-col items-start gap-2 rounded-sm ${focusRing}`}
     >
       <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -173,10 +212,38 @@ export default function DecisionCard({
         <span data-testid="decision-affected" className="font-mono text-11 text-text-secondary">
           {decisionSubjectText(card)}
         </span>
+        {card.caseId === null && card.affectedUnits.length > NAMED_UNITS && (
+          <button
+            type="button"
+            aria-expanded={unitsShown}
+            onClick={() => setUnitsShown((shown) => !shown)}
+            className={`rounded-control px-1 text-11 text-text-secondary underline hover:bg-bg-hover ${focusRing}`}
+          >
+            affects {card.affectedUnits.length} units
+          </button>
+        )}
       </p>
+      {unitsShown && (
+        <p data-testid="decision-units" className="break-words font-mono text-11 text-text-body">
+          {card.affectedUnits.join(", ")}
+        </p>
+      )}
       <h4 id={titleId} className="break-words text-14 font-medium text-text-primary">
-        {card.question}
+        {card.title}
       </h4>
+      {card.question !== card.title && (
+        <p
+          data-testid="decision-question"
+          className="whitespace-pre-wrap break-words text-13 text-text-body"
+        >
+          {card.question}
+        </p>
+      )}
+      {card.context !== null && (
+        <p data-testid="decision-context" className={PROSE}>
+          {card.context}
+        </p>
+      )}
 
       {card.caseId !== null && (
         <div data-testid="decision-case" className="flex min-w-0 flex-col gap-1 text-13">
@@ -205,26 +272,7 @@ export default function DecisionCard({
           )}
         </p>
       )}
-      {card.rationale !== null && (
-        <p data-testid="decision-rationale" className={PROSE}>
-          Rationale: {card.rationale}
-        </p>
-      )}
-      {card.evidence !== null && (
-        <p
-          data-testid="decision-evidence"
-          data-evidence-kind={card.evidenceIsImage ? "image" : "text"}
-          className={PROSE}
-        >
-          {card.evidenceIsImage ? "Evidence, a screenshot: " : "Evidence: "}
-          {card.evidence}
-        </p>
-      )}
-      {card.note !== null && (
-        <p data-testid="decision-note" className={PROSE}>
-          Note: {card.note}
-        </p>
-      )}
+      {proseFirst && prose}
 
       {card.answerMode === "text" && (
         <>
@@ -266,23 +314,37 @@ export default function DecisionCard({
         </div>
       )}
 
-      {(card.answerMode !== null || card.canAcceptReview || card.canOverturn) && (
+      {card.answerMode === "options" && (
+        <ul aria-label="Options" className="flex w-full min-w-0 flex-col gap-1.5">
+          {card.choices.map((choice) => (
+            <OptionRow
+              key={choice.option}
+              choice={choice}
+              reason={choice.recommended ? card.recommendedReason : null}
+            >
+              {(effectId) => (
+                <Button
+                  size="sm"
+                  variant={primary && choice.recommended ? "primary" : "secondary"}
+                  className={OPTION_BUTTON}
+                  isDisabled={blockedReason !== null}
+                  isHeld={waits}
+                  aria-describedby={effectId}
+                  data-testid="decision-answer-option"
+                  data-option={choice.option}
+                  onPress={() =>
+                    void sendBuilt(answerRequest(card, { option: choice.option, reason }))
+                  }
+                >
+                  {decisionOptionText(card, choice.option, record.settings.round_limit)}
+                </Button>
+              )}
+            </OptionRow>
+          ))}
+        </ul>
+      )}
+      {(card.answerMode === "text" || card.canAcceptReview || card.canOverturn) && (
         <div data-testid="decision-actions" className="flex flex-wrap items-center gap-2">
-          {card.answerMode === "options" &&
-            card.options.map((option) => (
-              <Button
-                key={option}
-                size="sm"
-                variant={primary && option === card.defaultOption ? "primary" : "secondary"}
-                isDisabled={blockedReason !== null}
-                isHeld={waits}
-                data-testid="decision-answer-option"
-                data-option={option}
-                onPress={() => void sendBuilt(answerRequest(card, { option, reason }))}
-              >
-                {decisionOptionText(card, option, record.settings.round_limit)}
-              </Button>
-            ))}
           {card.answerMode === "text" && (
             <Button
               size="sm"
@@ -368,33 +430,46 @@ export default function DecisionCard({
               className={INPUT_CLASS}
             />
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {card.options.length > 0 ? (
-              card.overturnOptions.map((option) => (
-                <Button
-                  key={option}
-                  size="sm"
-                  isDisabled={blockedReason !== null}
-                  isHeld={waits}
-                  data-testid="decision-overturn"
-                  data-option={option}
-                  onPress={() => void sendBuilt(overturnRequest(card, { option, reason }))}
-                >
-                  Overturn to: {option}
-                </Button>
-              ))
-            ) : (
-              <Button
-                size="sm"
-                isDisabled={blockedReason !== null}
-                isHeld={waits}
-                data-testid="decision-overturn"
-                onPress={() => void sendBuilt(overturnRequest(card, { text, reason }))}
-              >
-                Send the overturn
-              </Button>
-            )}
-          </div>
+          {card.options.length > 0 ? (
+            <ul aria-label="Other options" className="flex w-full min-w-0 flex-col gap-1.5">
+              {card.choices
+                .filter(({ option }) => card.overturnOptions.includes(option))
+                .map((choice) => (
+                  <OptionRow
+                    key={choice.option}
+                    choice={choice}
+                    reason={choice.recommended ? card.recommendedReason : null}
+                  >
+                    {(effectId) => (
+                      <Button
+                        size="sm"
+                        className={OPTION_BUTTON}
+                        isDisabled={blockedReason !== null}
+                        isHeld={waits}
+                        aria-describedby={effectId}
+                        data-testid="decision-overturn"
+                        data-option={choice.option}
+                        onPress={() =>
+                          void sendBuilt(overturnRequest(card, { option: choice.option, reason }))
+                        }
+                      >
+                        Overturn to: {choice.option}
+                      </Button>
+                    )}
+                  </OptionRow>
+                ))}
+            </ul>
+          ) : (
+            <Button
+              size="sm"
+              isDisabled={blockedReason !== null}
+              isHeld={waits}
+              data-testid="decision-overturn"
+              onPress={() => void sendBuilt(overturnRequest(card, { text, reason }))}
+            >
+              Send the overturn
+            </Button>
+          )}
         </div>
       )}
 
@@ -423,7 +498,47 @@ export default function DecisionCard({
           </span>
         </p>
       )}
+      {!proseFirst && prose}
     </article>
+  );
+}
+
+// One option of a decision: its button, the mark of the recommended one, what the
+// option does and why it is recommended. The words are the description of the
+// button, so a screen reader reads them with it.
+function OptionRow({
+  choice,
+  reason,
+  children,
+}: {
+  choice: DecisionChoice;
+  reason: string | null;
+  // The button, with the id of the words that describe it, if any.
+  children: (effectId: string | undefined) => ReactNode;
+}) {
+  const effectId = useId();
+  const described = choice.recommended || choice.consequence !== null;
+  return (
+    <li
+      data-testid="decision-option"
+      data-recommended={choice.recommended}
+      className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-border px-2 py-1.5"
+    >
+      {children(described ? effectId : undefined)}
+      {described && (
+        <span
+          id={effectId}
+          className="min-w-0 flex-[1_1_16rem] break-words text-12 text-text-secondary"
+        >
+          {choice.recommended && (
+            <>
+              <span className={`${MARK} mr-1`}>Recommended</span>{" "}
+            </>
+          )}
+          {choice.consequence} {reason !== null && <span className="text-text-body">{reason}</span>}
+        </span>
+      )}
+    </li>
   );
 }
 

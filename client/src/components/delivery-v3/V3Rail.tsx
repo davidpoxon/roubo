@@ -1,94 +1,67 @@
-import type { DeliveryV3Control, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import { controlAvailability } from "@roubo/shared/delivery-v3/selectors/controls";
+import { useState } from "react";
+import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import {
-  DECISION_CONTROL_KINDS,
-  answerRequest,
-  decisionOptionText,
-  fixRoundsNote,
   lastDecisionControl,
   selectDecisionCards,
   sentControlText,
   type DecisionCardModel,
-  type SentControl,
 } from "@roubo/shared/delivery-v3/selectors/decisions";
+import { answersSentText } from "@roubo/shared/delivery-v3/selectors/strip";
+import { sentAbout, useSentDecisions } from "../../hooks/useSentDecisions";
 import { useV3Control } from "../../hooks/useV3Control";
 import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
-import { FIELD_ERROR_CLASS } from "../ui/styles";
+import AcceptAll from "./AcceptAll";
 import CostTime from "./CostTime";
 import { RAIL_COLUMN, RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
 
 // The rail beside the stack board of the v3 Delivery tab (DCB-FR-007): two
-// panels, each a card with a header bar (see ./panel-classes). They are the
-// open decisions (DCB-WU-010), then "Cost and time" (DCB-WU-003).
+// panels, each a card with a header bar (see ./panel-classes). They are "Decided
+// for you" (#2196), then "Cost and time" (DCB-WU-003).
 //
-// An open decision is raised, or taken and waiting for the review of the
-// operator. Each one shows as a short card, after the Decision item of
-// DESIGN.md: its mark, its unit, the question, and the rationale when the
-// record has one. A raised decision with options has one small button for
-// each option, which sends the answer from the rail. An option of a decision
-// about the round limit names what it does, with the line about a skip, as on
-// the full card. A gate case takes no
-// answer from the rail: its case and its evidence are on the full card, and
-// Not met needs the reason field of that card (DCB-FR-047). Its one button
-// opens the card on the `decisions` screen, and so does the one button of a
-// decision with no option, of a taken decision, and of a decision in a phase
-// that takes no answer. The evidence and the affected units are on the full
-// card. The buttons of the rail are
-// secondary only, so the view keeps one primary (DESIGN.md Attention item).
+// "Decided for you" is the list of the decisions that an agent or the judge took.
+// The work went on with them, so none of them is in the strip, which holds the
+// ones that need an answer. Each entry has the title, the answer and who gave it,
+// and its button opens the card on the `decisions` screen, where the operator
+// accepts or overturns it. "Accept all" accepts each of them. The buttons of the
+// rail are secondary only, so the view keeps one primary (DESIGN.md Attention
+// item).
 //
 // Beside the board, the rail is no taller than the board's row and scrolls
 // inside, so the tab panel grows no scrollbar of its own (DCB-TC-028). It
 // takes the focus, as the board's scroller does, so the keyboard scrolls it.
 
 const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
-const BADGE =
-  "shrink-0 rounded-sm bg-accent-muted px-1.5 py-0.5 font-mono text-11 font-medium text-accent-text";
 // DESIGN.md Count badge: accent-text on accent-muted.
 const COUNT =
   "rounded-sm bg-accent-muted px-1.5 py-0.5 font-mono text-11 font-medium text-accent-text";
 
-/** What the rail needs to send an answer. */
-export interface V3RailBench {
-  controls: readonly DeliveryV3Control[];
-  projectId: string;
-  benchId: number;
-}
+// How many entries the list shows before "Show all".
+const SHORT_LIST = 3;
 
 export default function V3Rail({
-  record,
-  now,
+  view,
+  projectId,
+  benchId,
   onOpenDecision,
-  bench,
   atEnd = false,
 }: {
-  record: DeliveryV3Record;
-  // The time of the server: the base of the run time.
-  now: string;
-  // Opens the `decisions` screen on the card of a decision, or on the
-  // oldest open card for null.
+  // The view of the bench. Its `now` is the time of the server: the base of the
+  // run time.
+  view: Pick<DeliveryV3View, "record" | "controls" | "now">;
+  projectId: string;
+  benchId: number;
+  // Opens the `decisions` screen on the card of a decision. For null, it opens on the
+  // oldest open card with no answer on its way.
   onOpenDecision?: ((decision: string | null) => void) | undefined;
-  // The bench of the delivery. Without it the rail sends no answer.
-  bench?: V3RailBench | undefined;
-  // The rail beside the summary of a delivery at its end. It has no panel of
-  // decisions: the strip holds what is left to do. It has the cost and the
-  // time.
+  // The rail beside the summary of a delivery at its end. Its panel of decisions
+  // shows only while the operator can still review one, before the approval.
   atEnd?: boolean;
 }) {
-  const waiting = selectDecisionCards(record).open;
-  const answers = controlAvailability(record.phase, "decision.answer").available;
-  if (atEnd) {
-    return (
-      <aside
-        data-region="rail"
-        aria-label="Rail"
-        tabIndex={0}
-        className={`${RAIL_COLUMN} ${focusRing}`}
-      >
-        <CostTime record={record} now={now} />
-      </aside>
-    );
-  }
+  const reviewable =
+    !atEnd ||
+    (view.record.phase === "awaiting_approval" &&
+      selectDecisionCards(view.record).decided.length > 0);
   return (
     <aside
       data-region="rail"
@@ -96,185 +69,148 @@ export default function V3Rail({
       tabIndex={0}
       className={`${RAIL_COLUMN} ${focusRing}`}
     >
-      <section
-        aria-labelledby="v3-rail-decisions-title"
-        data-testid="v3-rail-decisions"
-        className={RAIL_PANEL}
-      >
-        <header className={RAIL_PANEL_HEADER}>
-          <h3 id="v3-rail-decisions-title" className={`flex items-center gap-2 ${EYEBROW}`}>
-            Decisions{" "}
-            <span data-testid="v3-rail-decisions-count" className={COUNT}>
-              {waiting.length}
-            </span>
-          </h3>
-        </header>
-        <div className={RAIL_PANEL_BODY}>
-          {waiting.length === 0 ? (
-            <p data-testid="v3-rail-no-decision" className="text-13 text-text-secondary">
-              No decision waits for you.
-            </p>
-          ) : (
-            <ul aria-label="Open decisions" className="flex flex-col gap-3">
-              {waiting.map((decision) => (
-                <li
-                  key={decision.id}
-                  data-testid="v3-rail-decision"
-                  data-decision={decision.id}
-                  className="flex min-w-0 flex-col gap-1"
-                >
-                  <p className="flex min-w-0 flex-wrap items-center gap-x-2">
-                    <span className={BADGE}>
-                      {decision.status === "raised" ? "waits for you" : decision.statusLabel}
-                    </span>
-                    <span className="font-mono text-11 text-text-secondary">
-                      {decision.unit ?? decision.id}
-                    </span>
-                  </p>
-                  <p
-                    data-testid="v3-rail-decision-question"
-                    className="break-words text-13 font-medium text-text-primary"
-                  >
-                    {decision.question}
-                  </p>
-                  {decision.rationale !== null && (
-                    <p
-                      data-testid="v3-rail-decision-rationale"
-                      className="line-clamp-2 min-w-0 whitespace-pre-wrap break-words text-12 text-text-secondary"
-                    >
-                      {decision.rationale}
-                    </p>
-                  )}
-                  {bench !== undefined && answers && answersFromRail(decision) ? (
-                    <RailAnswer card={decision} record={record} bench={bench} />
-                  ) : (
-                    onOpenDecision !== undefined && (
-                      <div>
-                        <Button
-                          size="sm"
-                          onPress={() => onOpenDecision(decision.id)}
-                          // The name starts with the text of the button (WCAG 2.1
-                          // SC 2.5.3).
-                          aria-label={`${decision.status === "taken" ? "Review" : "Answer"} decision ${decision.id}`}
-                          data-testid="v3-rail-open-decision"
-                          data-opens={`rail:${decision.id}`}
-                        >
-                          {decision.status === "taken" ? "Review" : "Answer"}
-                        </Button>
-                      </div>
-                    )
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-          {onOpenDecision !== undefined && record.decisions.length > 0 && (
-            <div>
-              <Button
-                size="sm"
-                onPress={() => onOpenDecision(null)}
-                data-testid="v3-open-decisions"
-                data-opens="rail:all"
-              >
-                Open each decision
-              </Button>
-            </div>
-          )}
-        </div>
-      </section>
-      <CostTime record={record} now={now} />
+      {reviewable && (
+        <DecidedForYou
+          view={view}
+          projectId={projectId}
+          benchId={benchId}
+          onOpenDecision={onOpenDecision}
+        />
+      )}
+      <CostTime record={view.record} now={view.now} />
     </aside>
   );
 }
 
-// Whether the rail takes the answer of a decision: a raised one with options
-// that the short card shows in full. A gate case shows its case and its
-// evidence only on the full card, and an option that needs a reason needs the
-// field of that card.
-function answersFromRail(card: DecisionCardModel): boolean {
-  return card.answerMode === "options" && card.caseId === null && card.reasonRequired.length === 0;
+function DecidedForYou({
+  view,
+  projectId,
+  benchId,
+  onOpenDecision,
+}: {
+  view: Pick<DeliveryV3View, "record" | "controls">;
+  projectId: string;
+  benchId: number;
+  onOpenDecision: ((decision: string | null) => void) | undefined;
+}) {
+  const { record } = view;
+  const { sent } = useV3Control(projectId, benchId);
+  const answered = useSentDecisions(view, sent);
+  const [allShown, setAllShown] = useState(false);
+  const decided = selectDecisionCards(record).decided;
+  const left = decided.filter((card) => !answered.has(card.id));
+  const waiting = decided.length - left.length;
+  // Why the kernel refused the last control about a decision, or null.
+  const refusalOf = (id: string) => {
+    const last = lastDecisionControl(record, view.controls, id, sentAbout(sent, id));
+    return last?.status === "refused" ? sentControlText(last) : null;
+  };
+  const listed = allShown ? left : left.slice(0, SHORT_LIST);
+  return (
+    <section
+      aria-labelledby="v3-rail-decisions-title"
+      data-testid="v3-rail-decisions"
+      className={RAIL_PANEL}
+    >
+      <header className={RAIL_PANEL_HEADER}>
+        <h3 id="v3-rail-decisions-title" className={`flex items-center gap-2 ${EYEBROW}`}>
+          Decided for you{" "}
+          <span data-testid="v3-rail-decisions-count" className={COUNT}>
+            {left.length}
+          </span>
+        </h3>
+      </header>
+      <div className={RAIL_PANEL_BODY}>
+        {left.length === 0 ? (
+          <p data-testid="v3-rail-no-decision" className="text-13 text-text-secondary">
+            No decision of an agent waits for your review.
+          </p>
+        ) : (
+          <>
+            <p className="text-12 text-text-secondary">
+              The work went on with these. Accept them, or overturn one.
+            </p>
+            <ul aria-label="Decided for you" className="flex flex-col gap-3">
+              {listed.map((card) => (
+                <Decided
+                  key={card.id}
+                  card={card}
+                  refusal={refusalOf(card.id)}
+                  onOpenDecision={onOpenDecision}
+                />
+              ))}
+            </ul>
+          </>
+        )}
+        {waiting > 0 && <p className="text-12 text-text-secondary">{answersSentText(waiting)}</p>}
+        <div className="flex flex-wrap items-start gap-2">
+          <AcceptAll cards={left} record={record} projectId={projectId} benchId={benchId} />
+          {left.length > SHORT_LIST && (
+            <Button
+              size="sm"
+              aria-expanded={allShown}
+              onPress={() => setAllShown((shown) => !shown)}
+            >
+              {allShown ? "Show fewer" : `Show all ${left.length}`}
+            </Button>
+          )}
+          {onOpenDecision !== undefined && record.decisions.length > 0 && (
+            <Button
+              size="sm"
+              onPress={() => onOpenDecision(null)}
+              data-testid="v3-open-decisions"
+              data-opens="rail:all"
+            >
+              Open each decision
+            </Button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
 }
 
-// The options of a raised decision as buttons of the rail. An option sends
-// `decision.answer` at once. While an answer waits for the kernel, the
-// buttons are held, and the line under them says what was sent; a refused
-// answer shows the reason of the kernel.
-function RailAnswer({
+// One entry of the list: the title, the answer with its author, the refusal of its
+// last control, and the button that opens the card.
+function Decided({
   card,
-  record,
-  bench,
+  refusal,
+  onOpenDecision,
 }: {
   card: DecisionCardModel;
-  record: Pick<DeliveryV3Record, "controls" | "settings">;
-  bench: V3RailBench;
+  refusal: string | null;
+  onOpenDecision: ((decision: string | null) => void) | undefined;
 }) {
-  const { send, sending, error, setError, sent } = useV3Control(bench.projectId, bench.benchId);
-  const skipNote = fixRoundsNote(card);
-  const own: SentControl[] = sent
-    .filter(
-      (control) =>
-        control.request.target === card.id &&
-        (DECISION_CONTROL_KINDS as readonly string[]).includes(control.request.kind),
-    )
-    .map((control) => ({ seq: control.seq, kind: control.request.kind }));
-  const last = lastDecisionControl(record, bench.controls, card.id, own);
-  const waiting = last?.status === "sent";
-
-  async function answer(option: string) {
-    const built = answerRequest(card, { option });
-    if (!built.ok) {
-      setError(built.error);
-      return;
-    }
-    await send(built.request);
-  }
-
   return (
-    <>
-      <div className="flex min-w-0 flex-wrap gap-1.5" data-testid="v3-rail-answer">
-        {card.options.map((option) => {
-          // An option of a `fix_rounds` decision names what it does, as on
-          // the full card: a skip names each unit that it skips.
-          const text = decisionOptionText(card, option, record.settings.round_limit);
-          return (
-            <Button
-              key={option}
-              size="sm"
-              data-testid="v3-rail-answer-option"
-              data-option={option}
-              isHeld={sending || waiting}
-              // The name starts with the text of the button (WCAG 2.1 SC
-              // 2.5.3).
-              aria-label={`${text}: answer of decision ${card.id}`}
-              onPress={() => void answer(option)}
-            >
-              {text}
-            </Button>
-          );
-        })}
+    <li
+      data-testid="v3-rail-decision"
+      data-decision={card.id}
+      className="flex min-w-0 flex-col items-start gap-1"
+    >
+      <p className="line-clamp-2 min-w-0 break-words text-13 font-medium text-text-primary">
+        {card.title}
+      </p>
+      <p className="line-clamp-2 min-w-0 break-words text-12 text-text-body">{card.answer}</p>
+      {refusal !== null && (
+        <p className="min-w-0 break-words text-12 text-danger-text">{refusal}</p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {onOpenDecision !== undefined && (
+          <Button
+            size="sm"
+            onPress={() => onOpenDecision(card.id)}
+            // The name starts with the text of the button (WCAG 2.1 SC 2.5.3).
+            aria-label={`Review decision ${card.id}`}
+            data-testid="v3-rail-open-decision"
+            data-opens={`rail:${card.id}`}
+          >
+            Review
+          </Button>
+        )}
+        <span className="font-mono text-11 text-text-secondary">
+          {[card.unit ?? card.id, card.authorText].filter((text) => text !== null).join(" · ")}
+        </span>
       </div>
-      {skipNote !== null && (
-        <p
-          data-testid="v3-rail-answer-note"
-          className="min-w-0 break-words text-12 text-text-secondary"
-        >
-          {skipNote}
-        </p>
-      )}
-      {error !== null && (
-        <p role="alert" data-testid="v3-rail-answer-error" className={FIELD_ERROR_CLASS}>
-          {error}
-        </p>
-      )}
-      {last !== null && (
-        <p
-          data-testid="v3-rail-answer-control"
-          data-control-status={last.status}
-          className={`min-w-0 break-words text-12 ${last.status === "refused" ? "text-danger-text" : "text-text-secondary"}`}
-        >
-          {sentControlText(last)}
-        </p>
-      )}
-    </>
+    </li>
   );
 }

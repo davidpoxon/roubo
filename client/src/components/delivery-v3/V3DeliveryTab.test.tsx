@@ -43,6 +43,8 @@ const withDecision = (patch: Parameters<typeof v3Decision>[0] = {}): DeliveryV3R
   decisions: [v3Decision({ id: "D-3", options: [], default: null, ...patch })],
 });
 
+const TAKEN = { status: "taken", answer: "unit", by: "agent" } as const;
+
 describe("the focus as a screen opens", () => {
   it("goes to the title of the unit that a layer opens", async () => {
     renderWithProviders(v3Tab(v3View()));
@@ -59,13 +61,12 @@ describe("the focus as a screen opens", () => {
   });
 
   it.each([
-    ["Needs you", "Answer decision D-3"],
-    ["Rail", "Answer decision D-3"],
-    ["Rail", "Open each decision"],
-  ])("goes to the card of the decision from %s: %s", async (label, name) => {
-    const record = withDecision({ question: "Which name does the field get?" });
+    ["Review decision D-3", TAKEN],
+    ["Open each decision", {}],
+  ])("goes to the card of the decision from the rail: %s", async (name, patch) => {
+    const record = withDecision({ question: "Which name does the field get?", ...patch });
     renderWithProviders(v3Tab(v3View(record)));
-    await press(button(name, screen.getByLabelText(label)));
+    await press(button(name, screen.getByLabelText("Rail")));
     expect(screen.getByRole("article", { name: "Which name does the field get?" })).toHaveFocus();
   });
 
@@ -151,16 +152,15 @@ describe("the focus after Back to the board", () => {
     expect(button(/^\+\d planned$/)).toHaveAttribute("aria-expanded", "false");
   });
 
-  it.each([
-    ["the strip", "Needs you", "Answer decision D-3"],
-    ["the rail", "Rail", "Answer decision D-3"],
-    ["the rail", "Rail", "Open each decision"],
-  ])("goes back to the control of %s (%s: %s)", async (_, label, name) => {
-    renderWithProviders(v3Tab(v3View(withDecision())));
-    await press(button(name, screen.getByLabelText(label)));
-    await back();
-    expect(button(name, screen.getByLabelText(label))).toHaveFocus();
-  });
+  it.each(["Review decision D-3", "Open each decision"])(
+    "goes back to the control of the rail: %s",
+    async (name) => {
+      renderWithProviders(v3Tab(v3View(withDecision(TAKEN))));
+      await press(button(name, screen.getByLabelText("Rail")));
+      await back();
+      expect(button(name, screen.getByLabelText("Rail"))).toHaveFocus();
+    },
+  );
 
   it("goes to the link of the last screen that the header opened", async () => {
     renderWithProviders(v3Tab(v3View()));
@@ -170,10 +170,10 @@ describe("the focus after Back to the board", () => {
     expect(button("Steer and control")).toHaveFocus();
   });
 
-  it("goes to the rail when the decision that opened the screen is answered", async () => {
-    const { rerender } = renderWithProviders(v3Tab(v3View(withDecision())));
-    await press(button("Answer decision D-3", screen.getByLabelText("Rail")));
-    rerender(v3Tab(v3View(withDecision({ status: "answered", answer: "unit", by: "operator" }))));
+  it("goes to the rail when the decision that opened the screen is accepted", async () => {
+    const { rerender } = renderWithProviders(v3Tab(v3View(withDecision(TAKEN))));
+    await press(button("Review decision D-3", screen.getByLabelText("Rail")));
+    rerender(v3Tab(v3View(withDecision({ ...TAKEN, status: "answered" }))));
     await back();
     expect(screen.getByRole("complementary", { name: "Rail" })).toHaveFocus();
   });
@@ -199,13 +199,13 @@ describe("the focus once the kernel removes the control that has it", () => {
     v3Tab(v3View(withDecision({ options: ["unit", "unit_id"], default: "unit" })));
   const answered = (props: Parameters<typeof v3Tab>[1] = {}) =>
     v3Tab(v3View(withDecision({ status: "answered", answer: "unit", by: "operator" })), props);
-  const decisions = () => screen.getByRole("region", { name: /^Decisions/ });
+  const strip = () => screen.getByRole("region", { name: "Needs you" });
 
   it("goes to the panel that held the control", async () => {
     const { rerender } = renderWithProviders(raised());
-    act(() => button(/^unit_id: answer/, decisions()).focus());
+    act(() => button("unit_id", strip()).focus());
     rerender(answered());
-    await waitFor(() => expect(decisions()).toHaveFocus());
+    await waitFor(() => expect(strip()).toHaveFocus());
   });
 
   it("goes to the tab when each part around the control left with it", async () => {
@@ -240,17 +240,18 @@ describe("the focus once the kernel removes the control that has it", () => {
   });
 
   it("goes on again when the part that took it leaves too", async () => {
-    const { rerender } = renderWithProviders(raised());
-    act(() => button(/^unit_id: answer/, decisions()).focus());
+    const { rerender } = renderWithProviders(v3Tab(v3View(withDecision(TAKEN))));
+    const decided = screen.getByRole("region", { name: /^Decided for you/ });
+    act(() => button("Review decision D-3", decided).focus());
     rerender(answered());
-    await waitFor(() => expect(decisions()).toHaveFocus());
+    await waitFor(() => expect(decided).toHaveFocus());
     rerender(v3Tab(v3View(deliveryV3Record({ phase: "awaiting_approval" }))));
     await waitFor(() => expect(screen.getByRole("complementary", { name: "Rail" })).toHaveFocus());
   });
 
   it("stays on another control that the operator moved to", async () => {
     const { rerender } = renderWithProviders(raised());
-    act(() => button(/^unit_id: answer/, decisions()).focus());
+    act(() => button("unit_id", strip()).focus());
     act(() => button("Steer and control").focus());
     rerender(answered());
     await nextFrame();
@@ -259,7 +260,7 @@ describe("the focus once the kernel removes the control that has it", () => {
 
   it("stays away after the operator left the control for no other one", async () => {
     const { rerender } = renderWithProviders(raised());
-    act(() => button(/^unit_id: answer/, decisions()).focus());
+    act(() => button("unit_id", strip()).focus());
     await userEvent.click(document.body);
     expect(document.body).toHaveFocus();
     rerender(answered());
@@ -269,7 +270,7 @@ describe("the focus once the kernel removes the control that has it", () => {
 
   it("stays away while the operator is on another tab of the bench", async () => {
     const { rerender } = renderWithProviders(raised());
-    act(() => button(/^unit_id: answer/, decisions()).focus());
+    act(() => button("unit_id", strip()).focus());
     rerender(answered({ isShown: false }));
     await nextFrame();
     expect(document.body).toHaveFocus();

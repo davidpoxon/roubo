@@ -22,10 +22,11 @@ import {
   selectDecisionCard,
   selectDecisionCards,
   sentControlText,
+  sentDecisions,
   type DecisionRequestBuild,
 } from "./decisions";
 import { deliveryV3Record } from "../../test/delivery.js";
-import { v3Decision } from "../../test/delivery-v3.js";
+import { v3Decision, v3Proposal } from "../../test/delivery-v3.js";
 
 // The control that the bench would write for the request, checked against
 // the control type of contract 3.0.0.
@@ -80,7 +81,6 @@ describe("DCB-TC-081: answer a decision card with an option", () => {
     expect(card).toMatchObject({
       question: "Which name does the record use for its unit?",
       options: ["unit", "unit_id", "subject"],
-      defaultOption: "unit",
       evidence: "The other records name it unit.",
       rationale: "One name in each record.",
       affectedUnits: ["WU-005", "WU-006"],
@@ -180,9 +180,9 @@ describe("DCB-TC-084: overturn a decision that the judge took", () => {
     answer: "unit",
   });
 
-  it("test_dcb_tc_084_the_judge_decision_offers_the_other_option_and_no_accept", () => {
+  it("test_dcb_tc_084_the_judge_decision_offers_the_other_option_and_the_accept", () => {
     const card = selectDecisionCard(taken);
-    expect(card.canAcceptReview).toBe(false);
+    expect(card.canAcceptReview).toBe(true);
     expect(card.overturnOptions).toEqual(["unit_id"]);
     expect(card.authorText).toBe("the judge");
   });
@@ -408,7 +408,7 @@ describe("the words of a decision card", () => {
     }),
   );
 
-  it("names the id, the unit and the affected units, or the case of a gate case", () => {
+  it("names the id, the unit and up to two affected units, or the case of a gate case", () => {
     expect(decisionSubjectText(selectDecisionCard(v3Decision()))).toBe(
       "D-7 · WU-005, affects WU-005 and WU-006",
     );
@@ -429,7 +429,7 @@ describe("the words of a decision card", () => {
       decisionSubjectText(
         selectDecisionCard(v3Decision({ affected_units: ["WU-005", "WU-006", "WU-008"] })),
       ),
-    ).toBe("D-7 · WU-005, affects WU-005, WU-006 and WU-008");
+    ).toBe("D-7 · WU-005");
   });
 
   it("test_dcb_tc_136_the_options_of_a_fix_rounds_decision_name_what_they_do", () => {
@@ -490,32 +490,164 @@ describe("the words of a decision card", () => {
   });
 });
 
-describe("the decisions of the rail", () => {
-  it("lists the raised and the taken decisions as open, the oldest first, and the rest as closed, the newest first", () => {
+describe("the advice of a decision", () => {
+  const advised = v3Decision({
+    title: "The name of the unit field",
+    context: "Two records already have the field.",
+    recommended: "unit_id",
+    reason: "The API says unit_id.",
+    consequences: [
+      { option: "unit", text: "The field keeps its name." },
+      { option: "unit_id", text: "Each reader changes one name." },
+    ],
+  });
+
+  it("puts the recommended option first, with its reason and what each option does", () => {
+    expect(selectDecisionCard(advised)).toMatchObject({
+      title: "The name of the unit field",
+      question: "Which name does the record use for its unit?",
+      context: "Two records already have the field.",
+      recommendedReason: "The API says unit_id.",
+      choices: [
+        { option: "unit_id", consequence: "Each reader changes one name.", recommended: true },
+        { option: "unit", consequence: "The field keeps its name.", recommended: false },
+        { option: "subject", consequence: null, recommended: false },
+      ],
+    });
+  });
+
+  it("shows a record of an older contract with its question as the title and its default as the recommended option", () => {
+    expect(selectDecisionCard(v3Decision({ default: "subject" }))).toMatchObject({
+      title: "Which name does the record use for its unit?",
+      context: null,
+      recommendedReason: null,
+      choices: [
+        { option: "subject", consequence: null, recommended: true },
+        { option: "unit", consequence: null, recommended: false },
+        { option: "unit_id", consequence: null, recommended: false },
+      ],
+    });
+  });
+
+  it("recommends nothing when the author of a new record does, also with a default", () => {
+    const card = selectDecisionCard(v3Decision({ default: "subject", recommended: null }));
+    expect(card.choices.some((choice) => choice.recommended)).toBe(false);
+  });
+
+  it("DCB-TC-197: recommends nothing when the record names no option, or one that the decision does not have", () => {
+    for (const recommended of [undefined, null, "id"]) {
+      const card = selectDecisionCard(v3Decision({ default: null, recommended, reason: "Why" }));
+      expect(card.choices.some((choice) => choice.recommended)).toBe(false);
+      expect(card.recommendedReason).toBeNull();
+      expect(card.choices.map(({ option }) => option)).toEqual(["unit", "unit_id", "subject"]);
+    }
+  });
+});
+
+describe("the decisions that need the operator", () => {
+  const met = v3Decision({
+    id: "D-2",
+    kind: "gate_case",
+    unit: "WU-007",
+    case: "TC-013",
+    status: "taken",
+    answer: "Met",
+    by: "agent",
+    raised_at: "2026-12-15T09:10:00Z",
+  });
+  const gateAt = (status: "provisional" | "passed" | "stale") => {
+    const gate = deliveryV3Record().gates.find((one) => one.unit === "WU-007");
+    if (gate === undefined) throw new Error("the record has no gate WU-007");
+    return [{ ...gate, status }];
+  };
+  const ids = (cards: { id: string }[]) => cards.map((card) => card.id);
+
+  it("keeps the raised ones, the taken ones and the closed ones apart", () => {
     const cards = selectDecisionCards({
+      gates: [],
+      adjustments: [],
       decisions: [
         v3Decision({ id: "D-3", raised_at: "2026-12-15T09:30:00Z" }),
-        v3Decision({
-          id: "D-1",
-          status: "answered",
-          answer: "unit",
-          by: "operator",
-          raised_at: "2026-12-15T09:00:00Z",
-        }),
-        v3Decision({
-          id: "D-2",
-          status: "taken",
-          answer: "unit",
-          by: "agent",
-          raised_at: "2026-12-15T09:10:00Z",
-        }),
+        v3Decision({ id: "D-1", status: "answered", raised_at: "2026-12-15T09:00:00Z" }),
+        v3Decision({ id: "D-2", status: "taken", raised_at: "2026-12-15T09:10:00Z" }),
+        v3Decision({ id: "D-5", raised_at: "2026-12-15T09:20:00Z" }),
         v3Decision({ id: "D-4", status: "withdrawn", raised_at: "2026-12-15T09:40:00Z" }),
       ],
     });
-    expect(cards.open.map((card) => card.id)).toEqual(["D-2", "D-3"]);
-    expect(cards.closed.map((card) => card.id)).toEqual(["D-4", "D-1"]);
+    // The open ones have the oldest first, and the closed ones the newest.
+    expect(ids(cards.waiting)).toEqual(["D-5", "D-3"]);
+    expect(ids(cards.decided)).toEqual(["D-2"]);
+    expect(ids(cards.closed)).toEqual(["D-4", "D-1"]);
   });
 
+  it("counts a taken Met of a gate that has not passed as waiting, until a newer verdict of its case", () => {
+    const cardsAt = (status: Parameters<typeof gateAt>[0], decisions = [met]) =>
+      selectDecisionCards({ gates: gateAt(status), adjustments: [], decisions });
+    expect(ids(cardsAt("provisional").waiting)).toEqual(["D-2"]);
+    expect(ids(cardsAt("passed").decided)).toEqual(["D-2"]);
+    expect(ids(cardsAt("stale").decided)).toEqual(["D-2"]);
+    // An open bug of another gate holds up nothing here.
+    const elsewhere = v3Proposal({
+      id: "ADJ-9",
+      kind: "bug",
+      gate: "WU-099",
+      effect: "fix_unit",
+      decision: "D-2",
+    });
+    const cards = selectDecisionCards({
+      gates: gateAt("stale"),
+      adjustments: [elsewhere],
+      decisions: [met],
+    });
+    expect(ids(cards.decided)).toEqual(["D-2"]);
+    const newer = { ...met, id: "D-9", raised_at: "2026-12-15T09:50:00Z" };
+    const both = cardsAt("provisional", [met, newer]);
+    expect(ids(both.waiting)).toEqual(["D-9"]);
+    expect(ids(both.decided)).toEqual(["D-2"]);
+  });
+
+  it("counts the last taken Met of each open bug as waiting, and that of a case with it", () => {
+    const bug = (id: string, decision: string, effect = "fix_unit") =>
+      v3Proposal({ id, kind: "bug", gate: "WU-007", effect, decision });
+    const ofBug = (id: string, minute: number) => ({
+      ...met,
+      id,
+      case: null,
+      raised_at: `2026-12-15T09:${minute}:00Z`,
+    });
+    const cards = selectDecisionCards({
+      gates: gateAt("stale"),
+      // D-3 is of the round before D-4, and the operator accepted the bug of D-6.
+      adjustments: [bug("ADJ-1", "D-4"), bug("ADJ-2", "D-5"), bug("ADJ-3", "D-6", "met")],
+      decisions: [met, ofBug("D-3", 11), ofBug("D-4", 12), ofBug("D-5", 13), ofBug("D-6", 14)],
+    });
+    expect(ids(cards.waiting)).toEqual(["D-2", "D-4", "D-5"]);
+    expect(ids(cards.decided)).toEqual(["D-3", "D-6"]);
+  });
+
+  it("knows the decisions whose answer the kernel has not read", () => {
+    const decisions = [v3Decision(), v3Decision({ id: "D-8" })];
+    const own = [
+      { seq: 4, kind: "decision.answer", target: "D-7" },
+      { seq: 5, kind: "unit.priority", target: "D-8" },
+    ];
+    const sent = (controls: Parameters<typeof sentDecisions>[0]["controls"]) => [
+      ...sentDecisions({ decisions, controls }, [], own),
+    ];
+    expect(sent({ handled_seq: 3, refused: [] })).toEqual(["D-7"]);
+    // A refused answer brings the decision back.
+    const refused = {
+      source: "bench" as const,
+      seq: 4,
+      kind: "decision.answer",
+      reason: "The gate of the decision is closed",
+      at: "2026-12-15T09:42:00Z",
+    };
+    expect(sent({ handled_seq: 5, refused: [refused] })).toEqual([]);
+  });
+});
+
+describe("a closed decision", () => {
   it("offers no action for a closed decision", () => {
     for (const status of ["answered", "overturned", "withdrawn"] as const) {
       const card = selectDecisionCard(v3Decision({ status, answer: "unit", by: "operator" }));

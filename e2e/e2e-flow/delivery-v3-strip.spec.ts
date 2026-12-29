@@ -17,8 +17,8 @@ import { openDeliveryTab } from "./_support/delivery-page.js";
 //
 // DCB-TC-013 is the authoritative `e2e_flow` journey of the strip: a scripted
 // kernel writes the record of a running delivery with one layer that can
-// merge and one open decision into a real Spec Bench. The operator opens the
-// card of the decision from the strip and answers it; the kernel reads the
+// merge and one open decision into a real Spec Bench. The operator reads the
+// decision in the strip and answers it there; the kernel reads the
 // answer through the control read of the bench, applies it and writes the
 // record. Then the layer merges on the forge, and the strip says that nothing
 // needs the operator. Each step runs in a labelled `test.step`, so a failure
@@ -96,14 +96,14 @@ test("DCB-TC-013 dcb_tc_013 find what needs the operator and act on it from the 
     }),
   );
 
-  await test.step("1. open the Delivery tab: header, main session, strip and board in order; the rail has the decisions and the cost and time; the strip has the layer first and the decision second", async () => {
+  await test.step("1. open the Delivery tab: header, main session, strip and board in order; the rail has the decisions that were taken and the cost and time; the strip has the layer first and the decision second", async () => {
     await openDeliveryTab(page, bench);
     const order = (await regionOrder(page)).filter((region) =>
       ["header", "main-session", "needs-you", "stack-board"].includes(region ?? ""),
     );
     expect(order, STRIP).toEqual(["header", "main-session", "needs-you", "stack-board"]);
     const rail = page.locator('[data-region="rail"]');
-    await expect(rail.getByTestId("v3-rail-decisions"), RAIL).toContainText("Decisions 1");
+    await expect(rail.getByTestId("v3-rail-decisions"), RAIL).toContainText("Decided for you 0");
     await expect(rail.getByTestId("v3-cost-time"), RAIL).toBeVisible();
     const items = page.getByTestId("needs-you-item");
     await expect(items, STRIP).toHaveCount(2);
@@ -111,9 +111,8 @@ test("DCB-TC-013 dcb_tc_013 find what needs the operator and act on it from the 
     await expect(items.nth(1), STRIP).toHaveAttribute("data-kind", "decision");
   });
 
-  await test.step("2. start the action of the decision item: the decision card opens", async () => {
-    await page.getByTestId("needs-you-item").nth(1).getByTestId("needs-you-open-decision").click();
-    const card = page.locator('[data-testid="decision-card"][data-decision="D-1"]');
+  await test.step("2. read the decision item: it shows the decision in full with its options", async () => {
+    const card = page.getByTestId("needs-you-item").nth(1).getByRole("article");
     await expect(card, CARD).toBeVisible();
     await expect(card.getByRole("heading"), CARD).toHaveText(DECISION.question);
     await expect(card.getByTestId("decision-evidence"), CARD).toContainText(
@@ -141,10 +140,11 @@ test("DCB-TC-013 dcb_tc_013 find what needs the operator and act on it from the 
       target: "D-1",
       data: { option: "unit_id" },
     });
-    await expect(card.getByTestId("decision-control"), CARD).toHaveAttribute(
-      "data-control-status",
-      "sent",
-    );
+    // The decision leaves the strip at once, and the strip says that the
+    // answer waits for the kernel.
+    const strip = page.getByRole("region", { name: "Needs you" });
+    await expect(strip.getByText("1 answer is sent."), STRIP).toBeVisible();
+    await expect(page.getByTestId("needs-you-item"), STRIP).toHaveCount(1);
     kernel.write(
       record(kernel, READY, {
         decisions: [
@@ -159,13 +159,7 @@ test("DCB-TC-013 dcb_tc_013 find what needs the operator and act on it from the 
         controls: { handled_seq: 1, refused: [] },
       }),
     );
-    await expect(card.getByTestId("decision-control"), CARD).toHaveAttribute(
-      "data-control-status",
-      "applied",
-      { timeout: 15_000 },
-    );
-    await expect(card.getByTestId("decision-answer"), CARD).toContainText("unit_id · by you");
-    await page.getByRole("button", { name: "Back to the board" }).click();
+    await expect(strip.getByText("1 answer is sent."), STRIP).toHaveCount(0, { timeout: 15_000 });
     const items = page.getByTestId("needs-you-item");
     await expect(items, STRIP).toHaveCount(1);
     await expect(items.nth(0), STRIP).toHaveAttribute("data-kind", "merge");
@@ -190,6 +184,25 @@ test("DCB-TC-013 dcb_tc_013 find what needs the operator and act on it from the 
       timeout: 15_000,
     });
     await expect(page.getByTestId("needs-you-item"), STRIP).toHaveCount(0);
+  });
+});
+
+// The strip of a laptop screen shows a decision with three options in full, so an
+// answer needs no scroll (#2196).
+test.describe("DCB-TC-193: a decision of the strip at 1280 by 720", () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  test("the question and each of its three options are in view with no scroll", async ({
+    page,
+  }) => {
+    await page.goto(screenFixturePath("decision-queue"));
+    const card = page.getByRole("region", { name: "Needs you" }).getByRole("article");
+    await expect(card.getByRole("heading")).toBeInViewport({ ratio: 1, timeout: 20_000 });
+    await expect(card.getByTestId("decision-question")).toBeInViewport({ ratio: 1 });
+    const options = card.getByRole("list", { name: "Options" }).getByRole("listitem");
+    await expect(options).toHaveCount(3);
+    for (const option of await options.all()) await expect(option).toBeInViewport({ ratio: 1 });
+    await expect(options.first()).toContainText("Recommended");
   });
 });
 

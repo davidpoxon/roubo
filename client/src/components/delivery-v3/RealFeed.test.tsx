@@ -12,7 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { parseDeliveryV3Record, type DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import { usdText } from "@roubo/shared/delivery-v3/selectors/cost-time";
-import { isOpenDecision } from "@roubo/shared/delivery-v3/selectors/decisions";
+import { selectDecisionCards } from "@roubo/shared/delivery-v3/selectors/decisions";
 import { renderWithProviders } from "../../test/renderWithProviders";
 import V3DeliveryTab from "./V3DeliveryTab";
 import { v3View } from "../../test/delivery-v3";
@@ -76,7 +76,7 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
     }
   });
 
-  it("test_dcb_tc_002_the_cost_and_each_open_decision_of_the_rail_equals_the_record", () => {
+  it("test_dcb_tc_002_the_cost_and_each_open_decision_of_the_tab_equals_the_record", async () => {
     const record = feedRecord();
     renderWithProviders(
       <V3DeliveryTab view={v3View(record)} projectId="demo" benchId={4} countOn={false} />,
@@ -85,14 +85,16 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
     // The cost of the rail is the cost of the record.
     expect(screen.getByTestId("v3-cost-spent")).toHaveTextContent(usdText(record.cost.spent_usd));
 
-    // The rail lists each open decision.
-    const open = record.decisions.filter(isOpenDecision).map((decision) => decision.id);
-    expect(
-      screen
-        .getAllByTestId("v3-rail-decision")
-        .map((element) => element.getAttribute("data-decision"))
-        .sort(),
-    ).toEqual([...open].sort());
+    // The strip counts the decisions that wait for the operator, and the rail
+    // lists the ones that an agent or the judge took.
+    const { waiting, decided } = selectDecisionCards(record);
+    const open = record.decisions.filter(({ status }) => status === "raised" || status === "taken");
+    expect(waiting.length + decided.length).toBe(open.length);
+    const shown = (testId: string) =>
+      screen.queryAllByTestId(testId).map((element) => element.getAttribute("data-decision"));
+    expect(shown("decision-card")).toEqual(waiting.slice(0, 1).map((card) => card.id));
+    await userEvent.click(screen.getByRole("button", { name: `Show all ${decided.length}` }));
+    expect(shown("v3-rail-decision")).toEqual(decided.map((card) => card.id));
   });
 
   it("test_dcb_tc_002_each_decision_of_the_decisions_screen_equals_the_record", async () => {

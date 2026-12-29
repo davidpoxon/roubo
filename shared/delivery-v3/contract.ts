@@ -1,14 +1,15 @@
 // Observation contract 3: the zod types of the record, the events and the
 // controls of a delivery on the new delivery core (DCB-FR-001, DCB-NFR-012).
-// Roubo reads its versions 3.0.0, 3.1.0 (DCB-WU-035) and 3.2.0 (DCP-WU-002),
-// and writes a control in 3.0.0 and 3.1.0: 3.2.0 adds no control.
+// Roubo reads its versions 3.0.0, 3.1.0 (DCB-WU-035), 3.2.0 (DCP-WU-002) and
+// 3.3.0 (#2196), and writes a control in 3.0.0, 3.1.0 and 3.3.0:
+// 3.2.0 adds nothing to a control.
 //
 // The delivery core writes this contract. `selectDeliveryReader` in
 // ../delivery-bench.ts reads the major version of a document.
 //
-// The JSON Schemas in ./schemas are byte-identical copies of contract 3.2.0 as
-// the delivery core publishes it, and those in ./schemas/3.1.0 and
-// ./schemas/3.0.0 of the two older contracts. The contract test gives each
+// The JSON Schemas in ./schemas are byte-identical copies of contract 3.3.0 as
+// the delivery core publishes it, and those in ./schemas/3.2.0, ./schemas/3.1.0
+// and ./schemas/3.0.0 of the older contracts. The contract test gives each
 // fixture in ./fixtures to the zod types here, and `npm run lint:schema-agreement`
 // gives the same fixtures to the copied schemas. The name of a fixture says the
 // verdict that both must give.
@@ -33,6 +34,12 @@
 // An estimate that is not known has a low and a high value of null. The key of
 // 3.1.0 beside them is a number all the same, so it is no value to show alone.
 //
+// Contract 3.3.0 adds what the operator reads beside a question: the title, the
+// context, the recommended option with its reason and the consequence of each
+// option. It also adds the source of the parallel limit. It requires none of
+// these keys, so a record without them reads. The control `plan.confirm` can also name
+// the permission mode of the agents, which a kernel of an older contract refuses.
+//
 // A control is the other way round. Roubo writes it, so its type is strict: a
 // control that passes the type passes the copied control schema too.
 //
@@ -44,31 +51,31 @@ import { z } from "zod";
 // ── Versions ──
 
 /** The versions of the contract that Roubo reads, the oldest first. */
-export const DELIVERY_V3_READ_CONTRACTS = ["3.0.0", "3.1.0", "3.2.0"] as const;
+export const DELIVERY_V3_READ_CONTRACTS = ["3.0.0", "3.1.0", "3.2.0", "3.3.0"] as const;
 export type DeliveryV3ReadContract = (typeof DELIVERY_V3_READ_CONTRACTS)[number];
 /** The newest version of the contract that Roubo reads. */
-export const DELIVERY_V3_READ_CONTRACT = "3.2.0" satisfies DeliveryV3ReadContract;
+export const DELIVERY_V3_READ_CONTRACT = "3.3.0" satisfies DeliveryV3ReadContract;
 /** The versions of the contract that Roubo writes a control in, the oldest first. */
-export const DELIVERY_V3_CONTRACTS = ["3.0.0", "3.1.0"] as const;
+export const DELIVERY_V3_CONTRACTS = ["3.0.0", "3.1.0", "3.3.0"] as const;
 export type DeliveryV3Contract = (typeof DELIVERY_V3_CONTRACTS)[number];
 /** The newest version of the contract that Roubo writes a control in. */
-export const DELIVERY_V3_CONTRACT = "3.1.0" satisfies DeliveryV3Contract;
+export const DELIVERY_V3_CONTRACT = "3.3.0" satisfies DeliveryV3Contract;
 export const DELIVERY_V3_MAJOR = 3;
 
-export const DELIVERY_V3_RECORD_SCHEMA_ID = "https://roubo.dev/schema/delivery-record/v3.2.0.json";
-export const DELIVERY_V3_EVENT_SCHEMA_ID = "https://roubo.dev/schema/delivery-event/v3.2.0.json";
+export const DELIVERY_V3_RECORD_SCHEMA_ID = "https://roubo.dev/schema/delivery-record/v3.3.0.json";
+export const DELIVERY_V3_EVENT_SCHEMA_ID = "https://roubo.dev/schema/delivery-event/v3.3.0.json";
 export const DELIVERY_V3_CONTROL_SCHEMA_ID =
-  "https://roubo.dev/schema/delivery-control/v3.2.0.json";
+  "https://roubo.dev/schema/delivery-control/v3.3.0.json";
 
 // The ids of Roubo's own renders of the types below (schema/delivery-v3-*).
 // They describe the reader, which takes a later minor and drops an unknown
 // key, so they do not reuse the ids of the contract's schemas above.
 export const DELIVERY_V3_RECORD_READER_SCHEMA_ID =
-  "https://roubo.dev/schema/delivery-v3-record/v3.2.0.json";
+  "https://roubo.dev/schema/delivery-v3-record/v3.3.0.json";
 export const DELIVERY_V3_EVENT_READER_SCHEMA_ID =
-  "https://roubo.dev/schema/delivery-v3-event/v3.2.0.json";
+  "https://roubo.dev/schema/delivery-v3-event/v3.3.0.json";
 export const DELIVERY_V3_CONTROL_WRITER_SCHEMA_ID =
-  "https://roubo.dev/schema/delivery-v3-control/v3.1.0.json";
+  "https://roubo.dev/schema/delivery-v3-control/v3.3.0.json";
 
 /** The major version of a contract version string, or undefined. */
 export function contractMajorOf(version: unknown): number | undefined {
@@ -82,17 +89,18 @@ function isMinor30(version: unknown): boolean {
   return typeof version === "string" && /^3\.0\.\d+$/.test(version);
 }
 
-/** Whether a version of major 3 is of the minor 3.2 or later. */
-function isFromMinor32(version: string): boolean {
-  return Number(version.split(".")[1]) >= 2;
+/** Whether a version of major 3 is of the minor `minor` or later. */
+function isFromMinor(version: string, minor: number): boolean {
+  return Number(version.split(".")[1]) >= minor;
 }
 
 /**
- * The contract of a control for a delivery whose record is of `version`: 3.0.0
- * for a record of 3.0.x, and the newest that Roubo writes for a later minor.
+ * The contract of a control for a delivery whose record is of `version`: the
+ * newest one that Roubo writes and that the kernel of the record knows.
  */
 export function controlContractOf(version: string): DeliveryV3Contract {
-  return isMinor30(version) ? "3.0.0" : DELIVERY_V3_CONTRACT;
+  if (isMinor30(version)) return "3.0.0";
+  return isFromMinor(version, 3) ? DELIVERY_V3_CONTRACT : "3.1.0";
 }
 
 // Any version of major 3, so a record of a later minor reads.
@@ -116,6 +124,16 @@ const TimeOrNullSchema = TimeSchema.nullable();
 
 export const V3_SOURCES = ["bench", "session"] as const;
 export const V3_MODES = ["attended", "auto"] as const;
+export const V3_PARALLEL_SOURCES = ["plan", "option"] as const;
+/** The permission modes that an agent of a delivery can have. */
+export const V3_PERMISSION_MODES = [
+  "acceptEdits",
+  "auto",
+  "bypassPermissions",
+  "dontAsk",
+  "manual",
+] as const;
+export type DeliveryV3PermissionMode = (typeof V3_PERMISSION_MODES)[number];
 export const V3_PHASES = [
   "planning",
   "awaiting_confirmation",
@@ -427,6 +445,13 @@ export const V3DecisionSchema = z.object({
   note: TextOrNullSchema,
   raised_at: TimeSchema,
   resolved_at: TimeOrNullSchema,
+  // What the operator reads beside the question (contract 3.3.0). `reason` says
+  // why `recommended` is the recommended option.
+  title: z.string().optional(),
+  context: TextOrNullSchema.optional(),
+  recommended: TextOrNullSchema.optional(),
+  reason: TextOrNullSchema.optional(),
+  consequences: z.array(z.object({ option: z.string(), text: z.string() })).optional(),
 });
 
 export const V3RefusedSchema = z.object({
@@ -502,6 +527,8 @@ export const DeliveryV3PlanSchema = z.object({
   hash: IdOrNullSchema,
   confirmed: z.boolean(),
   parallel_limit: z.number().int().min(1),
+  // Whether the plan or an option of the operator gave the limit (contract 3.3.0).
+  parallel_from: z.enum(V3_PARALLEL_SOURCES).nullable().optional(),
   est_cost_usd: AmountSchema,
   est_cost_usd_low: AddedAmountSchema,
   est_cost_usd_high: AddedAmountSchema,
@@ -652,7 +679,7 @@ const RecordShape = z.object({
 });
 
 const RecordOfItsMinor = RecordShape.superRefine((record, ctx) => {
-  if (!isFromMinor32(record.contract)) return;
+  if (!isFromMinor(record.contract, 2)) return;
   for (const path of missingKeysOf32(record.plan)) {
     ctx.addIssue({ code: "custom", path, message: "is required from contract 3.2.0" });
   }
@@ -660,7 +687,7 @@ const RecordOfItsMinor = RecordShape.superRefine((record, ctx) => {
 
 export const DeliveryV3RecordSchema = z.preprocess(recordOf30, RecordOfItsMinor).meta({
   $id: DELIVERY_V3_RECORD_READER_SCHEMA_ID,
-  title: "The record of a delivery, contract 3.2.0, as Roubo reads it",
+  title: "The record of a delivery, contract 3.3.0, as Roubo reads it",
   description:
     "The reader of <spec>/delivery-observation.json. It takes a record of any minor of major 3 and drops a key it does not know. A record of 3.0.0 has no adjustments and no withdrawn_at of a directive: the reader adds them, empty and null. The keys that 3.2.0 adds are optional here, and the reader refuses a record of 3.2.0 or later without one that the contract requires.",
 });
@@ -779,7 +806,7 @@ const EventShape = z.discriminatedUnion("kind", [
 
 export const DeliveryV3EventSchema = z.preprocess(eventOf30, EventShape).meta({
   $id: DELIVERY_V3_EVENT_READER_SCHEMA_ID,
-  title: "An event of a delivery, contract 3.2.0, as Roubo reads it",
+  title: "An event of a delivery, contract 3.3.0, as Roubo reads it",
   description:
     "An outbox line of the kernel and the body of a POST to the bench. The record holds each fact. A directive of an event of 3.0.0 has no withdrawn_at: the reader adds it as null.",
 });
@@ -820,9 +847,9 @@ const UnitParamsSchema = z.strictObject({ unit: IdSchema, model: IdSchema, effor
 const RoleParamsSchema = z.strictObject({ role: IdSchema, model: IdSchema, effort: IdSchema });
 
 // A kind of 3.0.0 goes to a delivery of each contract. A kind that 3.1.0 adds
-// goes to one of 3.1.0 only: a kernel of 3.0.0 does not know it.
+// goes to one of 3.1.0 or later: a kernel of 3.0.0 does not know it.
 const EachContractSchema = z.enum(DELIVERY_V3_CONTRACTS);
-const Since31Schema = z.literal("3.1.0");
+const Since31Schema = z.enum(["3.1.0", "3.3.0"]);
 
 const ControlBase = {
   control_seq: z.number().int().min(1),
@@ -853,6 +880,9 @@ export const DeliveryV3ControlSchema = z
         overrides: z.array(UnitParamsSchema),
         soft_budget_usd: z.number().min(0),
         mode: z.enum(V3_MODES),
+        // The permission mode of each agent that starts from now on. A kernel of
+        // an older contract refuses the key, so a control has it from 3.3.0 only.
+        permission_mode: z.enum(V3_PERMISSION_MODES).optional(),
       }),
     ),
     controlOf(["plan.edit"], z.null(), z.union([UnitParamsSchema, RoleParamsSchema])),
@@ -923,11 +953,18 @@ export const DeliveryV3ControlSchema = z
       Since31Schema,
     ),
   ])
+  .refine(
+    (control) =>
+      control.kind !== "plan.confirm" ||
+      control.data.permission_mode === undefined ||
+      control.contract === "3.3.0",
+    { path: ["data", "permission_mode"], message: "is a key of contract 3.3.0" },
+  )
   .meta({
     $id: DELIVERY_V3_CONTROL_WRITER_SCHEMA_ID,
-    title: "A control of the operator, contract 3.1.0",
+    title: "A control of the operator, contract 3.3.0",
     description:
-      "A control that Roubo writes for the kernel. target holds the id of a decision for decision.answer, decision.overturn and review.accept, the id of a decision or null for thread.message, and null for each other kind. fix.add, finding.promote and steering.withdraw have the contract 3.1.0 only.",
+      "A control that Roubo writes for the kernel. target holds the id of a decision for decision.answer, decision.overturn and review.accept, the id of a decision or null for thread.message, and null for each other kind. fix.add, finding.promote and steering.withdraw have the contract 3.1.0 or later. The permission_mode of plan.confirm has the contract 3.3.0.",
   });
 export type DeliveryV3Control = z.infer<typeof DeliveryV3ControlSchema>;
 
@@ -938,7 +975,7 @@ export type DeliveryV3Control = z.infer<typeof DeliveryV3ControlSchema>;
 // holds plain objects here.
 
 export const DELIVERY_V3_CONTROL_READ_RESPONSE_SCHEMA_ID =
-  "https://roubo.dev/schema/delivery-control-read-response/v3.2.0.json";
+  "https://roubo.dev/schema/delivery-control-read-response/v3.3.0.json";
 
 export const DeliveryV3ControlReadResponseSchema = z
   .strictObject({
@@ -947,7 +984,7 @@ export const DeliveryV3ControlReadResponseSchema = z
   })
   .meta({
     $id: DELIVERY_V3_CONTROL_READ_RESPONSE_SCHEMA_ID,
-    title: "The response of a control read, contract 3.2.0",
+    title: "The response of a control read, contract 3.3.0",
   });
 export type DeliveryV3ControlReadResponse = z.infer<typeof DeliveryV3ControlReadResponseSchema>;
 

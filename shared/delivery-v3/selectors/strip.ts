@@ -15,9 +15,11 @@
 //                  cap does not name, in record order, as one item
 //   8. plan        a plan that a change of the spec proposes during a run
 //                  (DCB-WU-039, see ./proposal)
-//   9. decision    the open decisions, the oldest first, as one item: raised,
-//                  or taken by an agent or the judge and waiting for the
-//                  review of the operator (see isOpenDecision in ./decisions)
+//   9. decision    the decisions that need the operator, the oldest first, as
+//                  one item that shows one of them at a time (#2196). A
+//                  decision that an agent or the judge took is not one of them,
+//                  unless it holds its gate (see waitsForOperator in
+//                  ./decisions)
 //  10. approval    the final approval, in the phase `awaiting_approval`
 //
 // The first five stop the delivery until the operator acts, so they come
@@ -43,7 +45,7 @@ import type { DeliveryV3SessionView } from "../view";
 import { mergedUnitsOf } from "./board";
 import { MERGE_NOTE, selectMergeOffer, type MergeOffer } from "./can-merge";
 import { controlAvailability } from "./controls";
-import { isOpenDecision } from "./decisions";
+import { selectDecisionCards, type DecisionCardModel } from "./decisions";
 import { silenceText } from "./host";
 import { visibleText } from "./ledger";
 import { NO_READY_LAYER_TEXT, selectOpenCapPrompt, type OpenCapPrompt } from "./open-cap";
@@ -80,15 +82,8 @@ export interface StripItem {
   // The units of a merge item or of the decisions of a decision item, in the
   // order of the item.
   units: string[];
-  // The id of the decision that the action of a decision item opens, else
-  // null (DCB-WU-010): the oldest raised decision, or the oldest open one
-  // when each waits for the review only.
-  decision: string | null;
-  // The ids of each decision of a decision item, the oldest first.
-  decisions: string[];
-  // True for a decision item whose decisions are all taken: its action reads
-  // "Review".
-  review: boolean;
+  // The cards of a decision item, the oldest first.
+  decisions: DecisionCardModel[];
   // The offers of a merge item, in record order (DCB-WU-029). The button of
   // the item opens the first offer with a URL that passes its check (see
   // ./pr-url). Beside it, the item names each layer whose URL fails the
@@ -105,9 +100,7 @@ function item(
   title: string,
   lines: string[],
   since: string | null,
-  extra: Partial<
-    Pick<StripItem, "units" | "decision" | "decisions" | "review" | "merges" | "cap">
-  > = {},
+  extra: Partial<Pick<StripItem, "units" | "decisions" | "merges" | "cap">> = {},
 ): StripItem {
   return {
     kind,
@@ -116,9 +109,7 @@ function item(
     lines,
     since,
     units: extra.units ?? [],
-    decision: extra.decision ?? null,
     decisions: extra.decisions ?? [],
-    review: extra.review ?? false,
     merges: extra.merges ?? [],
     cap: extra.cap ?? null,
   };
@@ -133,6 +124,11 @@ export function firstMergeWithUrl(offers: readonly MergeOffer[]): MergeOffer | n
   return offers.find((offer) => offer.url !== null) ?? null;
 }
 
+/** What the strip says about the answers that the kernel has not read. */
+export function answersSentText(sent: number): string {
+  return `${count(sent, "answer is", "answers are")} sent. The kernel applies ${sent === 1 ? "it" : "them"} at its next read.`;
+}
+
 /** The items of the strip, the most urgent first. */
 export function selectStrip(
   record: DeliveryV3Record,
@@ -140,6 +136,8 @@ export function selectStrip(
   now: string,
   // The forge origin of the project, from `project.repo` (see ./pr-url).
   forgeOrigin: string = DEFAULT_FORGE_ORIGIN,
+  // The decisions whose answer waits for the kernel (see sentDecisions).
+  sent: ReadonlySet<string> = new Set(),
 ): StripItem[] {
   const items: StripItem[] = [];
 
@@ -273,34 +271,23 @@ export function selectStrip(
     items.push(item("plan", "plan", PROPOSAL_TITLE, proposal.notes, proposal.since));
   }
 
-  const open = record.decisions
-    .filter(isOpenDecision)
-    .sort((a, b) => Date.parse(a.raised_at) - Date.parse(b.raised_at));
+  // A decision whose answer waits for the kernel is out of the hands of the
+  // operator. A refused answer brings it back.
+  const waiting = selectDecisionCards(record).waiting;
+  const open = waiting.filter((card) => !sent.has(card.id));
   const first = open[0];
   if (first !== undefined) {
-    const review = open.every((decision) => decision.status === "taken");
-    // The action reads "Answer" while one decision is raised, so it opens a
-    // raised decision, and never a taken one that is older.
-    const target = open.find((decision) => decision.status === "raised") ?? first;
+    const answered = waiting.length - open.length;
     items.push(
       item(
         "decision",
         "decision",
-        review
-          ? `${count(open.length, "decision waits", "decisions wait")} for your review`
-          : `${count(open.length, "decision waits", "decisions wait")} for you`,
-        open.map((decision) => {
-          const subject = decision.unit ?? decision.id;
-          return decision.status === "taken" && !review
-            ? `${subject}: ${decision.question} Taken, it waits for your review.`
-            : `${subject}: ${decision.question}`;
-        }),
-        first.raised_at,
+        `${count(open.length, "decision waits", "decisions wait")} for you`,
+        answered === 0 ? [] : [answersSentText(answered)],
+        first.raisedAt,
         {
-          units: open.flatMap((decision) => (decision.unit === null ? [] : [decision.unit])),
-          decision: target.id,
-          decisions: open.map((decision) => decision.id),
-          review,
+          units: open.flatMap((card) => (card.unit === null ? [] : [card.unit])),
+          decisions: open,
         },
       ),
     );
@@ -324,9 +311,13 @@ export function selectStrip(
 /**
  * What the delivery does while nothing needs the operator: `2 agents work, 4
  * layers wait for checks`. Null when no agent works and no layer waits for
- * the forge.
+ * the forge. With answers that the kernel has not read (`sent`, see sentDecisions),
+ * it says that first.
  */
-export function selectNothingNote(record: DeliveryV3Record): string | null {
+export function selectNothingNote(
+  record: DeliveryV3Record,
+  sent: ReadonlySet<string> = new Set(),
+): string | null {
   const agents = record.host.agents.filter((agent) => agent.kind === "running").length;
   let checks = 0;
   for (const stack of record.stacks) {
@@ -337,5 +328,8 @@ export function selectNothingNote(record: DeliveryV3Record): string | null {
   const parts: string[] = [];
   if (agents > 0) parts.push(count(agents, "agent works", "agents work"));
   if (checks > 0) parts.push(count(checks, "layer waits for checks", "layers wait for checks"));
-  return parts.length === 0 ? null : parts.join(", ");
+  const answered = selectDecisionCards(record).waiting.filter((card) => sent.has(card.id)).length;
+  const work = parts.length === 0 ? null : parts.join(", ");
+  if (answered === 0) return work;
+  return [answersSentText(answered), work].filter((text) => text !== null).join(" ");
 }

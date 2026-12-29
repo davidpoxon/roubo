@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://roubo.dev/schema/delivery-record/v3.2.0.json",
-  "title": "The record of a delivery, contract 3.2.0",
-  "description": "The file <spec>/delivery-observation.json. seq is the number of the last event that the record covers. Each entry of $defs is also the data of an event: see delivery-event.schema.json. Each closed list holds the values of the ledger model dc/2 only. Contract 3.1.0 adds adjustments and withdrawn_at of a directive to 3.0.0, and nothing else: a record without them, with the contract 3.0.0, is a record of 3.0.0. Contract 3.2.0 adds the low and the high value of each estimate, fix_cost, operator_wait, forecast, forecast_two_thirds, ledgers_used and unpriced_models of the plan, size and staffed_by of a unit of the plan, operator_wait_minutes of timings, changed_paths of a unit, and class and images of a decision. A record without them, with the contract 3.1.0, is a record of 3.1.0. A low or a high value is null when the estimate is not known, and the key of 3.1.0 beside it holds the middle value. The estimates hold neither fix_cost nor operator_wait.",
+  "$id": "https://roubo.dev/schema/delivery-record/v3.3.0.json",
+  "title": "The record of a delivery, contract 3.3.0",
+  "description": "The file <spec>/delivery-observation.json. seq is the number of the last event that the record covers. Each entry of $defs is also the data of an event: see delivery-event.schema.json. Each closed list holds the values of the ledger model dc/2 only. Contract 3.1.0 adds adjustments and withdrawn_at of a directive to 3.0.0, and nothing else: a record without them, with the contract 3.0.0, is a record of 3.0.0. Contract 3.2.0 adds the low and the high value of each estimate, fix_cost, operator_wait, forecast, forecast_two_thirds, ledgers_used and unpriced_models of the plan, size and staffed_by of a unit of the plan, operator_wait_minutes of timings, changed_paths of a unit, and class and images of a decision. A record without them, with the contract 3.1.0, is a record of 3.1.0. Contract 3.3.0 adds parallel_from of the plan, and title, context, recommended, reason and consequences of a decision, and requires none of them. A record without them, with the contract 3.2.0, is a record of 3.2.0. A low or a high value is null when the estimate is not known, and the key of 3.1.0 beside it holds the middle value. The estimates hold neither fix_cost nor operator_wait.",
   "type": "object",
   "properties": {
-    "contract": {"const": "3.2.0"},
+    "contract": {"const": "3.3.0"},
     "delivery_id": {"$ref": "#/$defs/id"},
     "spec_slug": {"$ref": "#/$defs/id"},
     "seq": {"$ref": "#/$defs/count"},
@@ -38,6 +38,7 @@
         "hash": {"$ref": "#/$defs/id_or_null"},
         "confirmed": {"type": "boolean"},
         "parallel_limit": {"type": "integer", "minimum": 1},
+        "parallel_from": {"enum": ["plan", "option", null]},
         "est_cost_usd": {"$ref": "#/$defs/amount"},
         "est_cost_usd_low": {"$ref": "#/$defs/amount_or_null"},
         "est_cost_usd_high": {"$ref": "#/$defs/amount_or_null"},
@@ -430,10 +431,21 @@
         "by": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/author"}]},
         "note": {"$ref": "#/$defs/text_or_null"},
         "raised_at": {"$ref": "#/$defs/time"},
-        "resolved_at": {"$ref": "#/$defs/time_or_null"}
+        "resolved_at": {"$ref": "#/$defs/time_or_null"},
+        "title": {"type": "string"},
+        "context": {"$ref": "#/$defs/text_or_null"},
+        "recommended": {"$ref": "#/$defs/text_or_null"},
+        "reason": {"$ref": "#/$defs/text_or_null"},
+        "consequences": {"type": "array", "items": {"$ref": "#/$defs/consequence"}}
       },
       "required": ["id", "kind", "unit", "case", "question", "options", "default", "evidence", "significant",
                    "status", "answer", "rationale", "affected_units", "by", "note", "raised_at", "resolved_at"],
+      "additionalProperties": false
+    },
+    "consequence": {
+      "type": "object",
+      "properties": {"option": {"type": "string"}, "text": {"type": "string"}},
+      "required": ["option", "text"],
       "additionalProperties": false
     },
     "images": {
