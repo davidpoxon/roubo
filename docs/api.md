@@ -656,12 +656,12 @@ A view of one terminal session of a bench. It is outside the scope of typical AI
 | `resize-applied` | `cols`, `rows`, `restored?`                                                                 | In the three cases below                     |
 | `ping`           |                                                                                             | Every 30 seconds                             |
 
-- `replay`: `lines` is the buffered output, in order. `cols` and `rows` are the size of the process; a session restored after a restart has none. `sizedByView` is `true` when an attached view has sent a size, and is left out otherwise. A view in a background page that can fit its container sends its own size on connect only when the field is absent, so that it does not take the size from a view in use.
+- `replay`: `lines` is the buffered output, in order. `cols` and `rows` are the size of the process; a session restored after a restart has none. `sizedByView` is `true` when an attached view has given a size, in a `resize` or a `view`, and is left out otherwise. A view that can fit its container in a background page, or in a card that [the pile](architecture.md#the-needs-response-pile) shows by itself, sends its own size on connect only when the field is absent, so that it does not take the size from a view in use.
 - `output`: `redraw: true` marks output that is only a redraw, so a view does not take it as a sign that the session went on. The server sets it when all of these hold: the output comes within one second after a new size, a report of a look or a jig that Roubo wrote without submitting it, the session reported a wait that neither input nor other output has ended, and a view can lack the cause: several views share the session, now or at the time of that size or report, or the cause is a jig.
 - `resize-applied`: the view sets its terminal to `cols` by `rows` and sends no `resize` for it. The server sends it in three cases:
   1. Another view resized: each view but the sender receives it.
   2. The resize of a view crossed such a frame that was still on its way to it (see `resizesSeen`): the sender receives it too.
-  3. A view left and the process has the size of none of the views that count. Those are the visible views that sent a size, or all that sent one when none is visible. Two seconds after the view left, the process gets the size that one of them sent last, and each view receives the frame with `restored: true`. A `resize` in those two seconds cancels this.
+  3. A view left and the process has the size of none of the views that count. Those are the visible views that gave a size, or all that gave one when none is visible. Two seconds after the view left, the process gets the size that one of them sent last in a `resize`, or one that a view only gave in a `view` when there is none, and each view receives the frame with `restored: true`. A `resize` in those two seconds cancels this.
 
 ### Messages from the client
 
@@ -674,7 +674,7 @@ A view of one terminal session of a bench. It is outside the scope of typical AI
 
 - `input`: a report of a look (the terminal gained or lost focus, or the mouse moved, scrolled or let a button go) and a reply to a terminal query go to the process, but do not count as input of the user.
 - `resize`: `resizesSeen` is the number of `resize-applied` frames that this socket has received, counted from zero on each new connection. Leave it out while it is zero. The server reads a missing value, or one that is not a number, as zero.
-- `view`: a view is visible until it says `hidden: true`, such as in a hidden panel or a background page. A view that took the size of the process as its own, because it fits its container, gives it in `cols` and `rows`.
+- `view`: a view is visible until it says `hidden: true`, such as in a hidden panel or a background page. A view that has the size of another view gives the size that fits its own container in `cols` and `rows` when the process has just that size, and always in a card that the pile shows by itself.
 
 ### Close codes
 

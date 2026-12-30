@@ -106,3 +106,25 @@ test("a smaller view gets its own size back on a key while it has focus, and whe
   await large.close();
   await expect(adopted).not.toBeAttached();
 });
+
+test("a card that the pile shows by itself keeps the size of the view in use, until the user clicks in it", async ({
+  page: small,
+}) => {
+  const large = await openTwoViews(small);
+  const adopted = small.locator("[data-adopted]");
+  const largeAdopted = large.locator("[data-adopted]");
+  // The shell is quiet, so it waits, and the pile comes with no action of the user.
+  await small.goto("/");
+  const input = small.getByRole("textbox", { name: "Terminal input" });
+  await expect(small.getByRole("list", { name: "Benches that need a response" })).toBeVisible();
+  await expect(input).toBeAttached();
+  await expect(adopted).toBeAttached();
+  // The space of the card changes too when another card comes.
+  await small.setViewportSize({ width: 800, height: 700 });
+  await expect(adopted).toBeAttached();
+  await expect(largeAdopted).not.toBeAttached();
+
+  await input.click();
+  await expect(adopted).not.toBeAttached();
+  await expect(largeAdopted).toBeAttached();
+});

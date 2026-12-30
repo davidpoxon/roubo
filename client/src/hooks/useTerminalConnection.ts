@@ -50,7 +50,7 @@ export interface PtySize {
 
 /** The size of the PTY on a replay frame. */
 export interface ReplaySize extends PtySize {
-  /** True when an attached viewer has sent a size, absent when none has. */
+  /** True when an attached viewer has given a size, absent when none has. */
   sizedByView?: boolean;
 }
 

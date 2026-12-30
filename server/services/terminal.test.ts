@@ -113,7 +113,7 @@ function resize(
   ws._trigger("message", Buffer.from(JSON.stringify({ type: "resize", cols, rows, resizesSeen })));
 }
 
-/** A viewer says whether the user can see it, and the size that it took as its own. */
+/** A viewer says whether the user can see it, and the size that fits it. */
 function view(
   ws: ReturnType<typeof createMockWs>,
   state: { hidden: boolean; cols?: number; rows?: number },
@@ -887,6 +887,20 @@ describe("handleWebSocket", () => {
 
       leave(b);
       expect(pty.resize).not.toHaveBeenCalled();
+    });
+
+    it("comes from a viewer that only told its size when no other one is left", async () => {
+      const { pty, viewers, attach, leave } = await sizedViewers([120, 40], [100, 30]);
+      const [a, b] = viewers;
+      const card = attach();
+      view(card, { hidden: false, cols: 80, rows: 24 });
+      expect(pty.resize).not.toHaveBeenCalled();
+
+      leave(b);
+      expect(pty).toMatchObject({ cols: 120, rows: 40 });
+      leave(a);
+      expect(pty).toMatchObject({ cols: 80, rows: 24 });
+      expect(card._sent.at(-1)).toBe(restored(80, 24));
     });
 
     it("does not change when the page of the viewer in use reloads", async () => {
