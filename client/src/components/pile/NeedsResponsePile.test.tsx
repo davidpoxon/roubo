@@ -8,7 +8,10 @@ import { expectNoAxeFindings } from "../../test/axe";
 import { passTime, useFakeClock, useFakeClockUser } from "../../test/fake-clock";
 import { server } from "../../test/fake-server";
 import { givePileServer, renderPile, wait, waitingBench as bench } from "../../test/pile";
+import ProjectSidebar from "../ProjectSidebar";
+import { RegisterProjectModalProvider } from "../RegisterProjectModalProvider";
 import NeedsResponsePile from "./NeedsResponsePile";
+import { endReturn } from "./usePileVisibility";
 import { LEAVE_MS, TYPING_HOLD_MS } from "./useTopCard";
 
 const NOTIFICATION = "/projects/:projectId/benches/:benchId/notifications/:notificationId";
@@ -18,6 +21,7 @@ beforeEach(() => {
   typed = givePileServer();
 });
 afterEach(async () => {
+  act(endReturn);
   // jsdom gives no more frames when the one it waits for stays behind on the fake clock.
   if (vi.isFakeTimers()) await passTime(20);
   vi.useRealTimers();
@@ -244,7 +248,7 @@ describe("NeedsResponsePile", () => {
     expectNoAxeFindings(await act(() => axe(document.body)));
   });
 
-  it("MBI-TC-036 gives Tab each title bar before the live bench", async () => {
+  it("MBI-TC-036 gives Tab Show benches and each title bar before the live bench", async () => {
     const user = userEvent.setup();
     await showPile(
       ["web", 1, wait("a", 9, "hook")],
@@ -252,12 +256,65 @@ describe("NeedsResponsePile", () => {
       ["api", 1, wait("c", 1, "hook")],
     );
     await activeTab("My Project Bench 1");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Show benches" })).toHaveFocus();
     for (const name of [/^My Project Bench 1/, /^My Project Bench 2/, /^api Bench 1/]) {
       await user.tab();
       expect(titleBar(name)).toHaveFocus();
     }
     await user.tab();
     expect(live("My Project Bench 1")).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  describe("Show benches", () => {
+    const page = (
+      <RegisterProjectModalProvider>
+        <ProjectSidebar />
+        {pile}
+      </RegisterProjectModalProvider>
+    );
+    const showBenches = () => screen.getByRole("button", { name: "Show benches" });
+    const badge = (count: number) =>
+      screen.getByRole("button", { name: `Needs a response: ${count}` });
+    const [first, second, third] = [
+      bench("web", 1, wait("a", 9, "hook")),
+      bench("api", 2, wait("b", 5, "hook")),
+      bench("web", 3, wait("c", 1, "hook")),
+    ];
+    const inPile = () =>
+      within(screen.getByRole("list", { name: "Benches that need a response" }))
+        .getAllByRole("button", { name: /signalled/ })
+        .map((bar) => /Bench \d/.exec(bar.textContent)?.[0]);
+
+    it("MBI-TC-034 hides the pile behind a sidebar badge, which brings it back in the same order", async () => {
+      const user = userEvent.setup();
+      const { change } = await renderPile(page, first, second, bench("web", 3));
+      await user.click(await screen.findByRole("button", { name: /^api Bench 2/ }));
+      expect(inPile()).toEqual(["Bench 2", "Bench 1"]);
+
+      await user.click(showBenches());
+      expect(isDashboard()).toBe(true);
+      expect(badge(2)).toHaveTextContent("2");
+
+      await change(first, second, third);
+      expect(isDashboard()).toBe(true);
+      expect(badge(3)).toHaveTextContent("3");
+
+      await user.click(badge(3));
+      expect(isDashboard()).toBe(false);
+      expect(inPile()).toEqual(["Bench 2", "Bench 1", "Bench 3"]);
+      await waitFor(() => expect(terminal("b")).toHaveFocus());
+    });
+
+    it("puts the longest wait on top when the bench that was there waits no more", async () => {
+      const user = userEvent.setup();
+      const { change } = await renderPile(page, first, second, third);
+      await screen.findByRole("list", { name: "Benches that need a response" });
+      await user.click(showBenches());
+      await change(bench("web", 1), second, third);
+      await user.click(badge(2));
+      await waitFor(() => expect(inPile()).toEqual(["Bench 2", "Bench 3"]));
+    });
   });
 
   it("dismisses the inferred waits of a card, and offers that on no signalled one", async () => {
