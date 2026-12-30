@@ -1,11 +1,11 @@
 // The Benches page of a project after the pile of waiting benches took its place. The
 // dashboard, the cut list and the pile are the real ones, over the server of the pile tests.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { Link, Navigate, Route, Routes } from "react-router";
 import { makeIssue } from "../../../shared/test/issues";
-import { server } from "../test/fake-server";
+import { refusal, server } from "../test/fake-server";
 import { makeIntegration } from "../test/integration";
 import { givePileServer, renderPile, wait, waitingBench } from "../test/pile";
 import { makeProject } from "../test/projects";
@@ -127,6 +127,52 @@ describe("the cut list after the pile took the place of the Benches page", () =>
     await user.click(screen.getByRole("link", { name: "Go to web" }));
     expect(await screen.findByRole("button", { name: /^Bug/ })).toBeInTheDocument();
     expect(screen.getByText("first page, by key")).toBeInTheDocument();
+  });
+
+  it("is on the first page with the same sort when the user changed the grouping on the second one", async () => {
+    const { user, showAndHidePile } = await openBenchesPage();
+    await choose(user, "Sort cut list", "Title");
+    await screen.findByText("first page, by title");
+    await nextPage(user);
+    await screen.findByText("second page, by title");
+    await choose(user, "Group cut list", "Type");
+    await screen.findByText("first page, by title");
+
+    await showAndHidePile();
+    expect(await screen.findByText("first page, by title")).toBeInTheDocument();
+  });
+
+  it("leaves a page that does not load any more", async () => {
+    const { user, queryClient, showAndHidePile } = await openBenchesPage();
+    await nextPage(user);
+    await screen.findByText("second page, by key");
+    server.answer("GET /projects/:projectId/issues", ({ query }) =>
+      query.has("cursor")
+        ? refusal(502, { error: "The tracker does not answer" })
+        : { items: [makeIssue({ externalId: "1", title: "the way out" })], nextCursor: "second" },
+    );
+    await act(() => queryClient.invalidateQueries({ queryKey: ["issues"] }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Previous page" })).not.toBeInTheDocument(),
+    );
+
+    await showAndHidePile();
+    expect(await screen.findByText("the way out")).toBeInTheDocument();
+  });
+
+  it("starts at the first page with no sort when the integration changes while the list shows", async () => {
+    const { user, queryClient } = await openBenchesPage();
+    await choose(user, "Sort cut list", "Title");
+    await screen.findByText("first page, by title");
+    await nextPage(user);
+    await screen.findByText("second page, by title");
+    act(() =>
+      queryClient.setQueryData(
+        ["project-integration", "web"],
+        makeIntegration({ effective: { plugin: "ghe" } }),
+      ),
+    );
+    expect(await screen.findByText("first page, by key")).toBeInTheDocument();
   });
 
   it("starts at the first page with no sort when the project got another integration", async () => {

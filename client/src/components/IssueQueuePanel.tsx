@@ -17,7 +17,7 @@ import CutListSortControl from "./CutListSortControl";
 import type { SortSelection } from "./CutListSortControl";
 import { groupItems, createEmptyGrouping, isGroupingActive } from "../lib/cut-list-groups";
 import type { GroupingState } from "../lib/cut-list-groups";
-import { createFirstPage } from "../lib/cut-list-paging";
+import { createFirstPage, integrationKey } from "../lib/cut-list-paging";
 import type { CollapsedGroups, CutListPaging } from "../lib/cut-list-paging";
 import { partitionUnblockedFirst } from "../lib/cut-list-order";
 import { formatLastUpdated, formatSnapshotAge } from "../lib/last-updated";
@@ -62,12 +62,13 @@ export default function IssueQueuePanel({
   // from cache. `pageIndex` is the zero-based offset into the stack. The sort
   // selection (CLI-FR-009/CLI-FR-010) is in the same value, because a sort
   // change resets paging to page 1 (CLI-FR-008).
-  const [paging, setPaging] = useState<CutListPaging>(() => initialPaging ?? createFirstPage());
+  const integrationQuery = useProjectIntegration(projectId);
+  const integration = useMemo(() => integrationKey(integrationQuery.data), [integrationQuery.data]);
+  const [paging, setPaging] = useState<CutListPaging>(
+    () => initialPaging ?? createFirstPage(integration),
+  );
   const { sort: sortSelection, cursorStack, pageIndex } = paging;
   const activeCursor = cursorStack[pageIndex] ?? null;
-  // Tells the parent after each change, also after a reset that comes from a
-  // change of the filters, so that it never keeps a cursor of the older filters.
-  useEffect(() => onPagingChange?.(projectId, paging), [projectId, paging, onPagingChange]);
   // Announced to screen readers via the polite live region on each page change.
   const [pageAnnouncement, setPageAnnouncement] = useState("");
 
@@ -95,7 +96,16 @@ export default function IssueQueuePanel({
     if (isRefetching) return;
     void refreshItems();
   }, [isRefetching, refreshItems]);
-  const integrationQuery = useProjectIntegration(projectId);
+
+  // Tells the parent after each change, also after a reset that comes from a
+  // change of the filters, so that it never keeps a cursor of the older filters.
+  // A page that does not load shows no pager and no sort control, so the panel
+  // must not come back to it: the first page is the way out.
+  const hasError = itemsError !== null;
+  useEffect(
+    () => onPagingChange?.(projectId, hasError ? createFirstPage(integration) : paging),
+    [projectId, paging, hasError, integration, onPagingChange],
+  );
 
   // IP-WU-050: loading the cut list triggers a fresh connection-status re-check
   // for every enabled plugin (IP-FR-054). Disabled plugins are not invalidated.
@@ -170,16 +180,22 @@ export default function IssueQueuePanel({
   const [lastResetSignature, setLastResetSignature] = useState(pagingResetSignature);
   if (pagingResetSignature !== lastResetSignature) {
     setLastResetSignature(pagingResetSignature);
-    setPaging(createFirstPage(sortSelection));
+    setPaging(createFirstPage(paging.integration, sortSelection));
     // Announce the reset-driven jump back to page 1 (NFR-007). Without this the
     // live region would keep the stale "Page N" text and the input-change page
     // change would go unannounced.
     setPageAnnouncement("Page 1");
   }
-  const updateSort = useCallback((sort: SortSelection | null) => {
-    setPaging(createFirstPage(sort));
+  // A cursor and a sort field belong to the integration that gave them. It can
+  // change while this panel shows, and while it is off the page.
+  if (integration !== null && integration !== paging.integration) {
+    setPaging(createFirstPage(integration));
+    if (pageIndex > 0) setPageAnnouncement("Page 1");
+  }
+  const updateSort = (sort: SortSelection | null) => {
+    setPaging(createFirstPage(paging.integration, sort));
     setPageAnnouncement("Page 1");
-  }, []);
+  };
 
   // Collapse state keyed by "${projectId}:${groupBy}": new project/dimension combos start expanded.
   // BenchDashboard keeps it like the filters and the grouping, because the pile of waiting benches
@@ -519,7 +535,11 @@ export default function IssueQueuePanel({
       )}
 
       {/* Cut list */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-2">
+      <div
+        // The scroll position is of this page only (pile/kept-scroll.ts).
+        data-scroll-key={queryShapeKey}
+        className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-2"
+      >
         {/* Error state */}
         {itemsError && (
           <GitHubErrorState

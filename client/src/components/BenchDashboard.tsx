@@ -131,24 +131,11 @@ export default function BenchDashboard() {
     setGroupingCache((prev) => new Map(prev).set(pid, grouping));
   }, []);
 
-  // A cursor and a sort field belong to the integration that gave them, and the user can change
-  // the integration in the settings of the project while the cut list is not on the page.
-  const integrationKey = useMemo(
-    () => JSON.stringify(integration?.effective ?? null),
-    [integration?.effective],
-  );
-  const [pagingCache, setPagingCache] = useState<
-    Map<string, { integrationKey: string; paging: CutListPaging }>
-  >(new Map());
-  const keptPaging = projectId ? pagingCache.get(projectId) : undefined;
-  const initialPaging =
-    keptPaging?.integrationKey === integrationKey ? keptPaging.paging : undefined;
-  const handlePagingChange = useCallback(
-    (pid: string, paging: CutListPaging) => {
-      setPagingCache((prev) => new Map(prev).set(pid, { integrationKey, paging }));
-    },
-    [integrationKey],
-  );
+  const [pagingCache, setPagingCache] = useState<Map<string, CutListPaging>>(new Map());
+  const initialPaging = projectId ? pagingCache.get(projectId) : undefined;
+  const handlePagingChange = useCallback((pid: string, paging: CutListPaging) => {
+    setPagingCache((prev) => new Map(prev).set(pid, paging));
+  }, []);
 
   // The collapsed groups are of the project that shows, because a project starts with expanded
   // groups each time that the user goes to it.

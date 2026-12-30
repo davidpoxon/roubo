@@ -3,7 +3,11 @@ export interface ScrollArea {
   /** Its place below `main`, as the index of a child on each level. */
   place: number[];
   top: number;
+  /** What it showed, from its `data-scroll-key`, when it can show more than one thing. */
+  key: string | null;
 }
+
+const keyOf = (area: Element) => area.getAttribute("data-scroll-key");
 
 /** The areas of `main` that are scrolled. */
 export function readScroll(main: Element): ScrollArea[] {
@@ -14,25 +18,26 @@ export function readScroll(main: Element): ScrollArea[] {
     for (let at = area; at !== main && at.parentElement; at = at.parentElement) {
       place.unshift([...at.parentElement.children].indexOf(at));
     }
-    return { place, top: area.scrollTop };
+    return { place, top: area.scrollTop, key: keyOf(area) };
   });
 }
 
-// What a user does to scroll. A press and a key also open another page of a list, whose rows
-// have nothing to do with the kept position.
+// What a user does to scroll, with a wheel, a finger, the scroll bar or a key.
 const USER_EVENTS = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
 
 /** A restore that `restoreScroll` started. */
 export interface ScrollRestore {
-  /** The areas that did not reach their position yet. There is none after `stop`. */
+  /** The areas that did not get their position yet. There is none after `stop`. */
   pending: () => ScrollArea[];
   stop: () => void;
 }
 
 /**
  * Scroll the areas of `main` to where they were. An area whose rows are not there yet cannot
- * scroll so far, so it gets its position again at each change of the page, until it is there.
- * The user comes first: a scroll, a press or a key ends the restore.
+ * scroll, so it gets its position again at each change of the page, until it scrolls. It then
+ * stays there, also when it has fewer rows than before. An area that shows something else now,
+ * such as another page of a list, gets no position. The user comes first: a scroll, a press or
+ * a key ends the restore.
  */
 export function restoreScroll(main: Element, areas: ScrollArea[]): ScrollRestore {
   let pending = areas;
@@ -43,12 +48,14 @@ export function restoreScroll(main: Element, areas: ScrollArea[]): ScrollRestore
     for (const type of USER_EVENTS) document.removeEventListener(type, stop, true);
   }
   function restore() {
-    pending = pending.filter(({ place, top }) => {
+    pending = pending.filter(({ place, top, key }) => {
       const area = place.reduce<Element | undefined>((at, index) => at?.children[index], main);
-      if (!area) return true;
+      const now = area ? keyOf(area) : null;
+      // While a list loads, another part of the page can be at its place.
+      if (!area || (key !== null && now === null)) return true;
+      if (now !== key) return false;
       area.scrollTop = top;
-      // A browser can round the position.
-      return Math.abs(area.scrollTop - top) >= 1;
+      return top > 0 && area.scrollTop === 0;
     });
     if (pending.length === 0) stop();
   }

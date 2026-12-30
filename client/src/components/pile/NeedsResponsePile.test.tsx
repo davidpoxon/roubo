@@ -389,6 +389,7 @@ describe("NeedsResponsePile", () => {
   // whole area is not on the page yet.
   describe("a list of the dashboard that loads again after Show benches", () => {
     let hasRows: boolean;
+    let listPage: number;
     let load: () => void;
     let navigate: NavigateFunction;
     function List() {
@@ -398,7 +399,7 @@ describe("NeedsResponsePile", () => {
         load = () => setIsLoaded(true);
         navigate = to;
       }, [to]);
-      return isLoaded ? <ul aria-label="Cuts" /> : null;
+      return isLoaded ? <ul aria-label="Cuts" data-scroll-key={listPage} /> : null;
     }
     const list = () => screen.getByRole("list", { name: "Cuts" });
     const showBenches = async () =>
@@ -406,6 +407,7 @@ describe("NeedsResponsePile", () => {
 
     beforeEach(async () => {
       hasRows = true;
+      listPage = 2;
       const page = (
         <NeedsResponsePile>
           <List />
@@ -425,7 +427,24 @@ describe("NeedsResponsePile", () => {
       await waitFor(() => expect(list().scrollTop).toBe(40));
     });
 
-    it("gets no position on another page", async () => {
+    it.each([
+      { act: "press", by: () => userEvent.click(document.body) },
+      { act: "key", by: () => userEvent.keyboard("{PageDown}") },
+    ])("gets no position after a $act of the user", async ({ by }) => {
+      await by();
+      act(load);
+      await nextFrame();
+      expect(list().scrollTop).toBe(0);
+    });
+
+    it("gets no position when it shows another page of its rows", async () => {
+      listPage = 1;
+      act(load);
+      await nextFrame();
+      expect(list().scrollTop).toBe(0);
+    });
+
+    it("gets no position on another page of the app", async () => {
       await act(async () => navigate("/other"));
       act(load);
       await nextFrame();
