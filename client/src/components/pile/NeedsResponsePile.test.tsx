@@ -313,7 +313,7 @@ describe("NeedsResponsePile", () => {
   });
 
   describe("after the first key of an answer", () => {
-    /** The top card, whose wait ended at the first key that the user typed. Then the benches are `next`. */
+    /** Type the first key of an answer in the top card, which ends its wait. Then the benches are `next`. */
     async function answer(user: UserEvent, ...next: ReturnType<typeof bench>[]) {
       const { change } = await showPile(["web", 1, wait("a", 9, "hook")]);
       await activeTab("My Project Bench 1");
@@ -338,7 +338,7 @@ describe("NeedsResponsePile", () => {
       expect(isDashboard()).toBe(true);
     });
 
-    it("MBI-TC-029 leaves when no key came for that time, and the next one comes up", async () => {
+    it("MBI-TC-029 leaves when no key came for the time of the hold, and the next one comes up", async () => {
       const next = bench("api", 2, wait("c", 1, "hook"));
       await answer(useFakeClockUser(), bench("web", 1), next);
       await passTime(TYPING_HOLD_MS);
