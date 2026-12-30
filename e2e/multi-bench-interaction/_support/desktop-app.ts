@@ -118,11 +118,17 @@ export const test = base.extend<{ desktop: Desktop }>({
     const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roubo-desktop-")));
     let app: ElectronApplication | undefined;
     let run: DesktopRun | undefined;
-    const quit = async () => {
+    let quitting = Promise.resolve();
+    // A second call waits for the first one: when a quit takes longer than the test, the
+    // home must stay until the app has ended.
+    const quit = () => {
       const [oldApp, oldRun] = [app, run];
       app = run = undefined;
-      await oldRun?.request.dispose();
-      await oldApp?.close();
+      quitting = quitting.then(async () => {
+        await oldRun?.request.dispose();
+        await oldApp?.close();
+      });
+      return quitting;
     };
     await use({
       writeHome: (bench, config = {}) => writeHome(home, bench, config),
