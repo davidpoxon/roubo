@@ -22,6 +22,7 @@ import {
   startAgent,
   terminalInput,
   tornOffBy,
+  watchActivations,
 } from "./_support/terminals.js";
 
 // MBI-TC-042: the five primary tasks with the keyboard only. The journey drives the built
@@ -132,6 +133,11 @@ const readPile = async (page: Page, top: string, other: string) => ({
   other: await titleBar(page, other).isVisible(),
 });
 
+// The reset removes the folders of the fixture project, which are not in the home of the app.
+test.afterEach(async ({ desktop }) => {
+  await desktop.run()?.request.post("/test/__reset", { data: {} });
+});
+
 test("MBI-TC-042 the keyboard alone answers a card, pops a bench out, splits it, tears a terminal off and hides the pile", async ({
   desktop,
 }) => {
@@ -187,20 +193,17 @@ test("MBI-TC-042 the keyboard alone answers a card, pops a bench out, splits it,
   });
 
   let popped = main;
-  // Not the window with the focus of the system now: another program can take that at any time.
-  const focusedWindows = await run.app.evaluateHandle(({ app }) => {
-    const windows: { getTitle: () => string }[] = [];
-    app.on("browser-window-focus", (_event, win) => windows.push(win));
-    return windows;
-  });
-  const readFocused = () => focusedWindows.evaluate((windows) => windows.at(-1)?.getTitle());
+  const readActivations = await watchActivations(run);
   await observeStep(observe, S002, "S002-O01", "A popped window opens and receives focus", {
     act: async () => {
       await pressUntil(main, "Tab", main.getByRole("button", { name: "Pop out" }));
       popped = await openedBy(run, () => main.keyboard.press("Enter"));
     },
-    read: async () => ({ windows: await countWindows(run), focused: await readFocused() }),
-    wanted: { windows: 2, focused: "Bench 1 (Roubo E2E Fixture)" },
+    read: async () => ({
+      windows: await countWindows(run),
+      active: (await readActivations()).at(-1)?.window,
+    }),
+    wanted: { windows: 2, active: "Bench 1 (Roubo E2E Fixture)" },
   });
 
   let shell = "";

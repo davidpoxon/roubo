@@ -135,9 +135,9 @@ const E2E_FIXTURE_BIN_DIR = path.resolve(__dirname, "e2e", "fixtures", "bin");
 //     a bench or a terminal in a window of its own, the split of the terminal area of a
 //     bench, and the pile of the benches that wait. MBI-TC-021, the split of one bench,
 //     is one of those on the usual server of the worker. A journey that needs a second
-//     window, or what only the desktop app saves, starts the built desktop app itself, on
-//     a server and a home of its own (_support/desktop-app.ts). On Linux it needs a
-//     display (`xvfb-run`).
+//     window, what only the desktop app saves, or its quit, starts the built desktop app
+//     itself, on a server and a home of its own (_support/desktop-app.ts). On Linux it
+//     needs a display (`xvfb-run`).
 //   - project-settings: same built-app surface, holds the IP-WU-068 specs
 //     (IP-TC-177/178/179/182). These rely on the `bundled-overlays/` stub
 //     plugins replacing the real github-com / ghe / jira-self-hosted under

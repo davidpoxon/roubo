@@ -552,7 +552,9 @@ if (!app.requestSingleInstanceLock()) {
     void shutdownWithTimeout({ handle: serverHandle, timeoutMs: SERVER_STOP_LIMIT_MS })
       .then(() => {
         serverHandle = null;
-        app.quit();
+        // Not in this task: a server with nothing to stop answers while Electron still sends
+        // this event, and Electron ignores a quit until the event is over.
+        setImmediate(() => app.quit());
       })
       .catch((err: unknown) => {
         console.error("[roubo] unexpected quit error:", err);

@@ -1,20 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import {
-  CLAUDE_PLUGIN_ID,
-  consentAgent,
-  CURSOR_PLUGIN_ID,
-  enablePlugin,
-  readBenchWorkspacePath,
-  waitForAvailableAgents,
-} from "../agent-plugins/_support/agent-env.js";
-import { sessionTab, terminalTab } from "../agent-plugins/_support/agent-launch.js";
+import { CURSOR_PLUGIN_ID, readBenchWorkspacePath } from "../agent-plugins/_support/agent-env.js";
+import { sessionTab } from "../agent-plugins/_support/agent-launch.js";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
-import { destroyAllSessions, type BenchRef } from "../e2e-flow/_support/benches.js";
+import type { BenchRef } from "../e2e-flow/_support/benches.js";
 import { registerFixtureProject } from "../e2e-flow/_support/scenario.js";
-import { test, type DesktopRun } from "./_support/desktop-app.js";
+import { test } from "./_support/desktop-app.js";
 import { observeStep } from "./_support/split-panes.js";
+import { AGENT_READY, openTerminals, startAgent, watchActivations } from "./_support/terminals.js";
 
 // MBI-TC-029: a bench that waits comes up in the pile, and the user answers it there. The
 // journey drives the built desktop app (./_support/desktop-app.ts), because the case says
@@ -35,8 +29,6 @@ const BENCH_B: BenchRef = { projectId: "project-b", benchId: 1 };
 const CARD_A = `${PROJECT_A} Bench 1`;
 /** Each fixture project has this display name. */
 const CARD_B = "Roubo E2E Fixture Bench 1";
-
-const AGENTS = [CLAUDE_PLUGIN_ID, CURSOR_PLUGIN_ID];
 
 const PILE = {
   title:
@@ -74,26 +66,10 @@ const assignedIssue = {
   title: "Answer a waiting bench",
 };
 
-const benchPage = ({ projectId, benchId }: BenchRef) => `/projects/${projectId}/benches/${benchId}`;
-
-/** Start the stub agent on the bench, and give its session and the name of its tab. */
-async function startAgent(
-  request: APIRequestContext,
-  bench: BenchRef,
-  agentPluginId = CLAUDE_PLUGIN_ID,
-) {
-  const res = await request.post(`/api${benchPage(bench)}/terminals`, {
-    data: { agentPluginId },
-  });
-  expect(res.status(), "precondition: POST an agent session").toBe(201);
-  const { sessionId, label } = (await res.json()) as { sessionId: string; label: string };
-  // A tab leaves out the name of the bench, which comes after the dash.
-  return { bench, sessionId, name: label.split(" - ")[0] };
-}
-type Agent = Awaited<ReturnType<typeof startAgent>>;
+type Terminal = Awaited<ReturnType<typeof startAgent>>;
 
 /** Send what the agent sends for a permission prompt, to the hook that its launch registered. */
-async function askPermission(request: APIRequestContext, { bench, sessionId }: Agent) {
+async function askPermission(request: APIRequestContext, { bench, sessionId }: Terminal) {
   const workspace = await readBenchWorkspacePath(request, bench.projectId, bench.benchId);
   const settings = JSON.parse(
     fs.readFileSync(path.join(workspace, ".claude", "settings.local.json"), "utf-8"),
@@ -124,12 +100,12 @@ const isDashboard = (page: Page) =>
 
 /** What the stub agent prints at its start, in the pane of its terminal. */
 const readyLine = (area: Page | Locator, name: string) =>
-  area.getByRole("group", { name, exact: true }).getByText("roubo-e2e-claude-stub ready");
+  area.getByRole("group", { name, exact: true }).getByText(AGENT_READY);
 
 // The reads below wait for no element, so that a card that never comes is reported as missing.
 
 /** Whether the live bench of the top card is `card`, with the terminal of the agent active. */
-const isLive = async (page: Page, card: string, { name }: Agent) =>
+const isLive = async (page: Page, card: string, { name }: Terminal) =>
   (await readyLine(page.getByRole("region", { name: card }), name).isVisible()) &&
   (await sessionTab(page, name)
     .and(page.getByRole("tab", { selected: true }))
@@ -178,38 +154,9 @@ async function answer(page: Page, text: string): Promise<void> {
   await expect(page.getByText(text, { exact: true })).toBeVisible();
 }
 
-/**
- * From now on, note each call of the app that makes a window the active one. The result of
- * the call would depend on what else runs on the machine, because each program can take the
- * focus of the system.
- */
-async function watchActivations({ app }: DesktopRun): Promise<() => Promise<string[]>> {
-  const seen = await app.evaluateHandle(({ app: electron, BrowserWindow }) => {
-    const calls: string[] = [];
-    const watch = <K extends string>(target: Record<K, (options?: never) => void>, names: K[]) => {
-      for (const name of names) {
-        const call = target[name].bind(target);
-        target[name] = (options) => {
-          calls.push(name);
-          call(options);
-        };
-      }
-    };
-    watch(electron, ["focus"]);
-    electron.on("browser-window-created", () => calls.push("new window"));
-    for (const win of BrowserWindow.getAllWindows()) {
-      watch(win, ["focus", "show", "restore", "moveTop"]);
-    }
-    return calls;
-  });
-  return () => seen.jsonValue();
-}
-
+// The reset removes the folders of the fixture project, which are not in the home of the app.
 test.afterEach(async ({ desktop }) => {
-  const request = desktop.run()?.request;
-  if (!request) return;
-  // Not a reset of the server: after one, the desktop app does not end when it quits.
-  for (const bench of [BENCH_A, BENCH_B]) await destroyAllSessions(request, bench);
+  await desktop.run()?.request.post("/test/__reset", { data: {} });
 });
 
 test("MBI-TC-029 a waiting bench comes up in the pile and is answered there, and then the next one", async ({
@@ -227,23 +174,17 @@ test("MBI-TC-029 a waiting bench comes up in the pile and is answered there, and
     projectId: BENCH_B.projectId,
     seedBenches: [{ assignedIssue }],
   });
-  for (const plugin of AGENTS) {
-    await enablePlugin(request, plugin);
-    await consentAgent(request, plugin);
-  }
-  await waitForAvailableAgents(request, AGENTS);
   // The bench of project A has one more agent, which works all the time. The stub of the
   // others is quiet, and the server infers a wait from 8 seconds of that.
-  const working = await startAgent(request, BENCH_A, CURSOR_PLUGIN_ID);
-  const agentA = await startAgent(request, BENCH_A);
-  const agentB = await startAgent(request, BENCH_B);
+  const working = await startAgent(run, BENCH_A, CURSOR_PLUGIN_ID);
+  const agentA = await startAgent(run, BENCH_A);
+  const agentB = await startAgent(run, BENCH_B);
   const titleA = `${CARD_A} ${agentA.name} · signalled <age>`;
   const titleB = `${CARD_B} ${agentB.name} · signalled <age>`;
 
   // What an agent prints ends its wait, so each one has to be ready before it asks.
   for (const { bench, name } of [agentB, agentA]) {
-    await main.goto(origin + benchPage(bench));
-    await terminalTab(main).click();
+    await openTerminals(run, bench);
     await sessionTab(main, name).click();
     await expect(readyLine(main, name)).toBeVisible();
   }
