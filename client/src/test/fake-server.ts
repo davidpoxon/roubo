@@ -39,8 +39,6 @@ const ROUTES = {
   "GET /marketplace/sources": "fetchMarketplaceSources",
   "POST /marketplace/sources": "registerMarketplaceSource",
   "DELETE /marketplace/sources/:id": "removeMarketplaceSource",
-  "POST /migration/banner/dismiss": "dismissMigrationBanner",
-  "GET /migration/status": "fetchMigrationStatus",
   "GET /plugins": "fetchPlugins",
   "DELETE /plugins/:pluginId": "uninstallPlugin",
   "GET /plugins/:pluginId/connection-status": "fetchConnectionStatus",

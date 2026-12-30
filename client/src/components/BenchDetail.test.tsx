@@ -897,7 +897,6 @@ describe("BenchDetail", () => {
       );
       // What the rest of the app reads. No test of this file is about it.
       server.hold("GET /system/status");
-      server.hold("GET /migration/status");
       server.hold("GET /marketplace/sources");
       server.hold("GET /settings");
       vi.mocked(useAllBenches).mockReturnValue({ data: [baseBench] } as never);

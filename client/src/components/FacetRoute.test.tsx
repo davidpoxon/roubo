@@ -156,7 +156,6 @@ describe("the window of a terminal", () => {
   it("shows the page of a link with the sidebar, which leads back to the terminal", async () => {
     document.title = "Roubo";
     server.hold("GET /system/status");
-    server.hold("GET /migration/status");
     renderWindow("main", "bench:shop:7");
     const followLink = async () => {
       await screen.findByRole("heading", { name: "Terminal 1, Bench 7 (Shop)" });
