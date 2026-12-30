@@ -13,6 +13,20 @@ describe("TerminalLaunches", () => {
     expect(launches.placeNow({ ...place, sessionId: "b" }, launchNumber).hadPane).toBeFalsy();
   });
 
+  it("follows a closed pane through a Retry, and forgets a close from before the launch", () => {
+    const launches = new TerminalLaunches();
+    launches.closePane("b");
+    const launchNumber = launches.begin({ kind: "command" });
+    launches.closePane("a");
+    launches.created("c", { sessionId: "a" });
+    launches.created("d", { sessionId: "b" });
+    const place = { sessionId: "a", side: "right" } as const;
+    expect(launches.placeNow(place, launchNumber)).toMatchObject({ sessionId: "c", hadPane: true });
+    const other = launches.placeNow({ ...place, sessionId: "b" }, launchNumber);
+    expect(other.sessionId).toBe("d");
+    expect(other.hadPane).toBeFalsy();
+  });
+
   it("knows a split of new sessions that are not in the list yet", () => {
     const launches = new TerminalLaunches();
     launches.list(["a"]);
@@ -27,7 +41,8 @@ describe("TerminalLaunches", () => {
     };
     expect(launches.paneInUse(tree)).toBeNull();
     launches.created("b");
-    launches.created("c");
+    // The place of a Retry whose answer is here, before the tree has the new session.
+    launches.created("d", { sessionId: "c" });
     expect(launches.paneInUse(tree)).toBe("b");
   });
 });

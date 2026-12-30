@@ -38,6 +38,8 @@ export class TerminalLaunches {
   readonly #seen = new Set<string>();
   /** The new sessions that are not in the list yet. */
   readonly #created = new Set<string>();
+  /** The sessions that a Retry of this page removed. */
+  readonly #retried = new Set<string>();
   /** Each session that a Retry replaced, with the new one. */
   readonly #replaced = new Map<string, string>();
   /** The sessions whose pane the user closed, with the number of launches of that moment. */
@@ -46,6 +48,7 @@ export class TerminalLaunches {
   begin(launch: Launch): number {
     this.count += 1;
     this.#pending.set(this.count, launch);
+    if (launch.place && !launch.place.side) this.#retried.add(launch.place.sessionId);
     return this.count;
   }
 
@@ -78,41 +81,50 @@ export class TerminalLaunches {
     this.#focusedPane = sessionId;
   }
 
-  /** Whether a Retry that runs, or that the user can repeat, puts a new session in this place. */
-  #isRetried(sessionId: string): boolean {
+  /** Whether a Retry of this page put a new session in this place, or still can. */
+  #hasRetry(sessionId: string): boolean {
+    if (this.#replaced.has(sessionId)) return true;
     return [...this.#pending.values(), this.#repeatable].some(
       (launch) => launch?.place?.sessionId === sessionId && !launch.place.side,
     );
   }
 
+  #isListed(sessionId: string): boolean {
+    return this.#listed?.has(sessionId) ?? true;
+  }
+
   /**
-   * Whether the session was in the list and is not there now, and no Retry needs its place. A
-   * session that was never in the list can be one that another window just opened.
+   * Whether a place is left over from a Retry of this page that was refused, and that the user
+   * cannot repeat. Another place with no session in the list can belong to another window: a
+   * Retry runs there, or it just opened the session.
    */
-  isGone(sessionId: string): boolean {
-    const listed = this.#listed?.has(sessionId) ?? true;
-    return !listed && this.#seen.has(sessionId) && !this.#isRetried(sessionId);
+  isLeftOver(sessionId: string): boolean {
+    return this.#retried.has(sessionId) && !this.#isListed(sessionId) && !this.#hasRetry(sessionId);
   }
 
   /** The place of a launch in the split of this moment. */
   placeNow(place: SessionPlace, launchNumber: number): SessionPlace {
     let { sessionId } = place;
-    for (let next; (next = this.#replaced.get(sessionId)) !== undefined;) sessionId = next;
-    const closed = (this.#closed.get(sessionId) ?? -1) >= launchNumber || this.isGone(sessionId);
-    return { ...place, sessionId, hadPane: place.hadPane || closed };
+    const isClosed = (id: string) => (this.#closed.get(id) ?? -1) >= launchNumber;
+    let closed = isClosed(sessionId);
+    for (let next; (next = this.#replaced.get(sessionId)) !== undefined;) {
+      sessionId = next;
+      closed ||= isClosed(sessionId);
+    }
+    const gone =
+      this.#seen.has(sessionId) && !this.#isListed(sessionId) && !this.#hasRetry(sessionId);
+    return { ...place, sessionId, hadPane: place.hadPane || closed || gone };
   }
 
   /**
    * The pane beside which a session that is not in the split goes, or null with no split: a
-   * saved tree whose sessions are gone, all or all but one, is no split.
+   * saved tree whose sessions are not in the list, all or all but one, is no split. That
+   * includes one that another window made since the last read of the list, and one in which a
+   * Retry of another window runs: this page cannot tell their places from unused ones.
    */
   paneInUse(tree: SplitTree | null): string | null {
     const panes = (tree ? paneSessions(tree.root) : []).filter(
-      (id) =>
-        this.#listed === null ||
-        this.#listed.has(id) ||
-        this.#created.has(id) ||
-        this.#isRetried(id),
+      (id) => this.#isListed(id) || this.#created.has(id) || this.#hasRetry(id),
     );
     if (panes.length < 2) return null;
     return panes.find((id) => id === this.#focusedPane) ?? panes[0];

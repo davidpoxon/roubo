@@ -380,8 +380,10 @@ export default function TerminalTabs({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      launches.list(null);
+      // The panel goes with the view. An answer that comes later must not touch the next one.
+      blockedLaunchRef.current = null;
       launches.canRepeat(null);
+      launches.list(null);
     };
   }, [launches]);
 
@@ -671,11 +673,11 @@ export default function TerminalTabs({
   /**
    * Save the sizes of the panes on the page. The split can have more places than these: that
    * of a Retry which waits, and that of a session which another window just opened. They stay.
-   * The place of a session that is gone goes, unless a Retry still needs it.
+   * Only the place of a refused Retry that the user cannot repeat goes.
    */
   const handleResize = (shown: SplitNode) =>
     changeSplitTree((tree) => {
-      const root = tree && keepPanes(tree.root, (id) => !launches.isGone(id));
+      const root = tree && keepPanes(tree.root, (id) => !launches.isLeftOver(id));
       return root && { version: 1, root: resizeShown(root, shown) };
     });
 

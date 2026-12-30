@@ -2490,6 +2490,46 @@ describe("TerminalTabs: split panes", () => {
       expect(savedPanes().sort()).toEqual(["session-1", "session-2", "session-3", "session-4"]);
     });
 
+    it.each(["away", "back, with the old list"])(
+      "keeps a split of another window when the answer comes while the user is %s",
+      async (where) => {
+        const { unmount } = await renderLive(1);
+        await choose(1, "Split right");
+        unmount();
+        saveSplit(2, 3);
+        server.hold(`GET ${TERMINALS}`);
+        if (where !== "away") await comeBack();
+        await act(async () => answers[0]({ sessionId: "session-4" }));
+        await waitFor(() => expect(savedPanes()).toHaveLength(4));
+        expect(savedPanes().sort()).toEqual(["session-1", "session-2", "session-3", "session-4"]);
+      },
+    );
+
+    it("keeps the Retry of the panel when a launch from before the user left gets its answer", async () => {
+      const { unmount } = await renderLive(3, 1, 2, 3);
+      const start = () => userEvent.click(screen.getByRole("button", { name: "New terminal" }));
+      await start();
+      await refuse(0, "refused", failure("The shell is missing."));
+      await start();
+      unmount();
+      await comeBack();
+      await retry(1);
+      await refuse(2, "refused", failure("The shell is missing."));
+      await accept(1, 4);
+      await userEvent.click(tab(3));
+      await moveFirstSeparator();
+      expect(savedPanes()).toEqual(["session-1", "session-2", "session-3"]);
+    });
+
+    it("keeps the place of a Retry that runs in another window when a separator moves", async () => {
+      await renderLive(3, 1, 2, 3);
+      sessions = sessions.filter(({ id }) => id !== "session-1");
+      act(() => void window.dispatchEvent(new Event("visibilitychange")));
+      await waitFor(() => expect(panes()).toEqual(["Terminal 2", "Terminal 3"]));
+      await moveFirstSeparator();
+      expect(savedPanes()).toEqual(["session-1", "session-2", "session-3"]);
+    });
+
     it.each(["To tab", "Close"])(
       "does not bring back a pane after %s when the user was away during the launch",
       async (action) => {
