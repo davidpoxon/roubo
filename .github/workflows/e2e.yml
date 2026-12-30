@@ -25,7 +25,7 @@ name: e2e
 # (#2170). So these tests run after the others, with one worker: the first shard and
 # the `reload-dev` job each call Playwright a second time for them.
 #
-# Two journeys of e2e/multi-bench-interaction/ start the built desktop app, which needs a
+# Three files of e2e/multi-bench-interaction/ start the built desktop app, which needs a
 # display on Linux.
 # So the shards run under `xvfb-run`. The other tests stay headless.
 #

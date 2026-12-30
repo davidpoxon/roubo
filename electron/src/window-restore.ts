@@ -1,6 +1,11 @@
 import type { Screen } from "electron";
 import type { WindowBounds, WindowLayout } from "./layout-file-store.js";
-import { benchWindowKey, benchWindowUrl, type WindowKey } from "./window-registry.js";
+import {
+  benchWindowKey,
+  benchWindowUrl,
+  facetWindowKey,
+  type WindowKey,
+} from "./window-registry.js";
 
 /** Long enough for a server that has just started. The main window does not wait for it. */
 const BENCHES_TIMEOUT_MS = 5000;
@@ -61,24 +66,26 @@ export interface RestoreDeps {
 }
 
 /**
- * Open the window of each bench that was open when Roubo quit. The record of a bench that
- * is gone leaves the layout, because the next bench can get the same number. When the
- * server does not say which benches there are, each window opens, and the page of a bench
- * that is gone closes its own window.
+ * Open each window of a bench, and of one of its terminals, that was open when Roubo quit.
+ * The record of a bench that is gone leaves the layout, because the next bench can get the
+ * same number. When the server does not say which benches there are, each window opens, and
+ * the page of a bench that is gone closes its own window. The page of a terminal shows a
+ * session that ended, and closes its window for one that is gone.
  */
 export async function restoreBenchWindows({ serverUrl, layout, open }: RestoreDeps): Promise<void> {
   const saved = layout.get().windows.flatMap(({ key }) => {
-    const [kind, projectId, id] = key.split(":");
+    const [kind, projectId, id, sessionId] = key.split(":");
     const benchId = Number(id);
     const url = benchWindowUrl(serverUrl, projectId, benchId);
-    // This leaves out the main window, which opens by itself, and the window of a terminal.
-    const isBench = kind === "bench" && benchWindowKey(projectId, benchId) === key;
-    return isBench && url ? [{ key: key as WindowKey, url }] : [];
+    const bench = benchWindowKey(projectId, benchId);
+    const valid = kind === "facet" ? facetWindowKey(projectId, benchId, sessionId) : bench;
+    // This leaves out the main window, which opens by itself.
+    return url && valid === key ? [{ key: valid, bench, url }] : [];
   });
   if (saved.length === 0) return;
   const existing = await readBenchKeys(serverUrl);
-  for (const { key, url } of saved) {
-    if (!existing || existing.has(key)) open(key, url);
+  for (const { key, bench, url } of saved) {
+    if (!existing || existing.has(bench)) open(key, url);
     else layout.removeWindow(key);
   }
 }

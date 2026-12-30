@@ -7,6 +7,7 @@ import { MemoryRouter } from "react-router";
 import { refusal, server } from "../test/fake-server";
 import { makeQueryClient, renderWithProviders } from "../test/renderWithProviders";
 import TerminalTabs from "./TerminalTabs";
+import WindowCapNotice from "./WindowCapNotice";
 
 vi.mock("../hooks/useTerminal");
 vi.mock("../hooks/useJigs");
@@ -2325,6 +2326,8 @@ describe("TerminalTabs: split panes", () => {
     vi.stubGlobal("roubo", {
       layout: { get: () => Promise.resolve({ "proj:1": { version: 1, root } }) },
       onLayoutChanged: () => () => {},
+      listWindows: () => Promise.resolve({ keys: ["main"] }),
+      onWindowsChanged: () => () => {},
     });
   }
 
@@ -2381,6 +2384,8 @@ describe("TerminalTabs: split panes", () => {
           listeners.set(key, tell);
           return () => listeners.delete(key);
         },
+        listWindows: () => Promise.resolve({ keys: ["main", "bench:proj:1"] }),
+        onWindowsChanged: () => () => {},
       });
       renderWithProviders(<section aria-label={key}>{tabs()}</section>);
       return within(screen.getByRole("region", { name: key }));
@@ -2399,6 +2404,154 @@ describe("TerminalTabs: split panes", () => {
         width: "50%",
       });
     }
+  });
+
+  describe("with a terminal in its own window", () => {
+    const FACET = "facet:proj:1:session-1";
+    const addToast = vi.fn();
+    const closeWindow = vi.fn();
+    const tearOffTerminal = vi.fn();
+    let keys: string[];
+    let tell: (windows: { keys: string[] }) => void;
+
+    /** The desktop app opened or closed a window. */
+    const showWindows = (...open: string[]) => {
+      keys = ["main", ...open];
+      tell({ keys });
+    };
+    const returnButton = () => screen.queryByRole("button", { name: "Return" });
+
+    /** The tabs of the main window, while the windows `open` are open too. */
+    async function renderInDesktopApp(count: number, ...open: string[]) {
+      renderTabs(count).unmount();
+      vi.mocked(useToast).mockReturnValue({ addToast, removeToast: vi.fn() });
+      keys = ["main", ...open];
+      let tree: unknown = null;
+      vi.stubGlobal("roubo", {
+        windowKey: "main",
+        layout: {
+          get: async () => ({ "proj:1": tree }),
+          setSplit: async (_benchKey: string, next: unknown) => void (tree = next),
+        },
+        onLayoutChanged: () => () => {},
+        listWindows: async () => ({ keys }),
+        onWindowsChanged: (callback: typeof tell) => {
+          tell = callback;
+          return () => {};
+        },
+        closeWindow,
+        tearOffTerminal,
+      });
+      const view = renderWithProviders(
+        <>
+          {tabs()}
+          <WindowCapNotice />
+        </>,
+      );
+      await screen.findByRole("button", { name: "Pane menu for Terminal 1" });
+      return view;
+    }
+
+    beforeEach(() => {
+      addToast.mockReset();
+      closeWindow.mockReset().mockImplementation(async () => act(() => showWindows()));
+      tearOffTerminal.mockReset().mockImplementation(async () => {
+        act(() => showWindows(FACET));
+        return { status: "opened", open: 1, cap: 8 };
+      });
+    });
+
+    it("shows a placeholder until the user returns the terminal, which then takes the focus", async () => {
+      await renderInDesktopApp(1);
+      await choose(1, "Tear off");
+      expect(tearOffTerminal.mock.calls).toEqual([["proj", 1, "session-1"]]);
+      expect(screen.getByText("Terminal 1 is in its own window")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Input of session-1")).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Return" }));
+      expect(closeWindow.mock.calls).toEqual([[FACET]]);
+      expect(returnButton()).not.toBeInTheDocument();
+      expect(input(1)).toHaveFocus();
+      expect(destroy).not.toHaveBeenCalled();
+    });
+
+    it("puts the terminal back when the user closes its window (MBI-TC-013)", async () => {
+      await renderInDesktopApp(1, FACET);
+      expect(returnButton()).toBeInTheDocument();
+      act(() => showWindows());
+      expect(returnButton()).not.toBeInTheDocument();
+      expect(input(1)).toBeInTheDocument();
+      expect(destroy).not.toHaveBeenCalled();
+    });
+
+    it("keeps the pane of the terminal in the split, and the focus where it is", async () => {
+      await renderInDesktopApp(1);
+      await choose(1, "Split right");
+      act(() => showWindows(FACET));
+      expect(within(pane(1)).getByRole("button", { name: "Return" })).toBeInTheDocument();
+      expect(pane(1)).toHaveStyle({ width: "50%" });
+
+      // The user picks the tab of that terminal, and closes its window some time after.
+      await userEvent.click(screen.getByRole("tab", { name: /^Terminal 1/ }));
+      act(() => showWindows());
+      expect(input(1)).not.toHaveFocus();
+      expect(panes()).toEqual(["Terminal 1", "Terminal 2"]);
+    });
+
+    it("refuses Tear off with eight windows open, and names the cap", async () => {
+      tearOffTerminal.mockReset().mockResolvedValue({ status: "refused", open: 8, cap: 8 });
+      await renderInDesktopApp(1);
+      await choose(1, "Tear off");
+      expect(await screen.findByText(/Roubo allows up to 8 windows/)).toBeInTheDocument();
+      expect(returnButton()).not.toBeInTheDocument();
+      expect(input(1)).toBeInTheDocument();
+    });
+
+    it("says that a window could not be opened or closed, and offers Return again", async () => {
+      tearOffTerminal.mockReset().mockRejectedValue(new Error("Roubo quits"));
+      closeWindow.mockReset().mockRejectedValue(new Error("Roubo quits"));
+      await renderInDesktopApp(1);
+      await choose(1, "Tear off");
+      act(() => showWindows(FACET));
+      for (let press = 0; press < 2; press++) {
+        await userEvent.click(screen.getByRole("button", { name: "Return" }));
+      }
+      expect(addToast.mock.calls.flat()).toEqual([
+        "The window could not be opened",
+        "The window could not be closed",
+        "The window could not be closed",
+      ]);
+    });
+
+    it("closes the window of a terminal that the user closes", async () => {
+      await renderInDesktopApp(2, FACET);
+      await userEvent.click(screen.getByRole("button", { name: "Close Terminal 2" }));
+      expect(closeWindow).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole("button", { name: "Close Terminal 1" }));
+      expect(closeWindow.mock.calls).toEqual([[FACET]]);
+    });
+
+    it("keeps the notification of a terminal that only its own window shows", async () => {
+      const dismiss = vi.fn();
+      const { rerender } = await renderInDesktopApp(1, FACET);
+      vi.mocked(useDismissNotification).mockReturnValue({
+        mutate: dismiss,
+      } as unknown as ReturnType<typeof useDismissNotification>);
+      const waiting = {
+        id: "n1",
+        type: "agent-waiting" as const,
+        priority: "action-needed" as const,
+        sourceSessionId: "session-1",
+        createdAt: "2024-01-01T00:00:00Z",
+      };
+      rerender(tabs([waiting]));
+      const mark = await screen.findByLabelText("Action needed");
+      expect(dismiss).not.toHaveBeenCalled();
+
+      act(() => showWindows());
+      expect(mark).not.toBeInTheDocument();
+      expect(dismiss).toHaveBeenCalledOnce();
+    });
   });
 
   // The session list, and the requests that start and end a session, are the real ones here:

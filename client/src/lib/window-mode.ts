@@ -5,6 +5,19 @@ export const windowKey = (): RouboWindowKey => window.roubo?.windowKey ?? "main"
 export const benchWindowKey = (projectId: string, benchId: number): RouboWindowKey =>
   `bench:${projectId}:${benchId}`;
 
+/** The key of the window of one terminal session. */
+export const facetWindowKey = (
+  projectId: string,
+  benchId: number,
+  sessionId: string,
+): RouboWindowKey => `facet:${projectId}:${benchId}:${sessionId}`;
+
+/** The terminal session that this window was opened for, or null in each other window. */
+export function ownFacet(): RouboSessionRef | null {
+  const [kind, projectId, benchId, sessionId] = windowKey().split(":");
+  return kind === "facet" ? { projectId, benchId: Number(benchId), sessionId } : null;
+}
+
 /** The bench that this window was opened for, or null in the main window. */
 export function ownBench(): { projectId: string; benchId: string; path: string } | null {
   const [kind, projectId, benchId] = windowKey().split(":");
@@ -24,10 +37,22 @@ export function onWindowAnswer(callback: (answer: RouboWindowOpened) => unknown)
   return () => void answerListeners.delete(callback);
 }
 
+const tellAnswer = (answer: RouboWindowOpened | undefined): void => {
+  if (answer) for (const listener of answerListeners) listener(answer);
+};
+
+/** Open the window of a terminal session. One that is open already comes to the front. */
+export async function showFacetWindow(
+  projectId: string,
+  benchId: number,
+  sessionId: string,
+): Promise<void> {
+  tellAnswer(await window.roubo?.tearOffTerminal(projectId, benchId, sessionId));
+}
+
 /** Open the window of a bench. One that is open already comes to the front, on its bench. */
 export async function showBenchWindow(projectId: string, benchId: number): Promise<void> {
-  const answer = await window.roubo?.openBenchWindow(projectId, benchId);
-  if (answer) for (const listener of answerListeners) listener(answer);
+  tellAnswer(await window.roubo?.openBenchWindow(projectId, benchId));
   const channel = new BroadcastChannel(SHOW_BENCH_CHANNEL);
   channel.postMessage(benchWindowKey(projectId, benchId));
   channel.close();

@@ -26,9 +26,13 @@ const THREE: SplitNode = {
 };
 
 /** The layout with a parent that keeps the tree, as the terminal tabs do. */
-function renderLayout(initial: SplitNode) {
+function renderLayout(
+  initial: SplitNode,
+  { tornOff = [], inBrowser = false }: { tornOff?: string[]; inBrowser?: boolean } = {},
+) {
   const onChange = vi.fn();
   const onSplit = vi.fn();
+  const onTearOff = vi.fn();
   const onToTab = vi.fn();
   function Parent() {
     const [root, setRoot] = useState(initial);
@@ -41,13 +45,15 @@ function renderLayout(initial: SplitNode) {
           onChange(next);
           setRoot(next);
         }}
+        tornOff={new Set(tornOff)}
         onSplit={onSplit}
+        onTearOff={inBrowser ? undefined : onTearOff}
         onToTab={onToTab}
         renderSession={(id) => <textarea aria-label={`Input ${id}`} />}
       />
     );
   }
-  return { ...renderWithProviders(<Parent />), onChange, onSplit, onToTab };
+  return { ...renderWithProviders(<Parent />), onChange, onSplit, onTearOff, onToTab };
 }
 
 const terminal = (id: string) => screen.getByRole("group", { name: `Terminal ${id}` });
@@ -181,7 +187,9 @@ describe("SplitLayout: separators by pointer", () => {
         sessions={SESSIONS}
         activeSessionId="1"
         onChange={onChange}
+        tornOff={new Set()}
         onSplit={vi.fn()}
+        onTearOff={undefined}
         onToTab={vi.fn()}
         renderSession={() => null}
       />
@@ -216,7 +224,7 @@ describe("SplitLayout: separators by pointer", () => {
 
 describe("SplitLayout: pane menu", () => {
   it("offers the four splits, Tear off and To tab, and has no axe finding", async () => {
-    const { onSplit, onToTab } = renderLayout(TWO);
+    const { onSplit, onTearOff, onToTab } = renderLayout(TWO);
     const open = () =>
       userEvent.click(screen.getByRole("button", { name: "Pane menu for Terminal 2" }));
 
@@ -227,17 +235,35 @@ describe("SplitLayout: pane menu", () => {
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
     ).toEqual(["Split left", "Split right", "Split up", "Split down", "Tear off", "To tab"]);
-    expect(screen.getByRole("menuitem", { name: "Tear off" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
     expectNoAxeFindings(await axe(menu));
 
     await userEvent.click(screen.getByRole("menuitem", { name: "Split up" }));
     expect(onSplit).toHaveBeenCalledExactlyOnceWith("2", "up");
     await open();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Tear off" }));
+    expect(onTearOff).toHaveBeenCalledExactlyOnceWith("2");
+    await open();
     await userEvent.click(screen.getByRole("menuitem", { name: "To tab" }));
     expect(onToTab).toHaveBeenCalledExactlyOnceWith("2");
+  });
+
+  it("has no Tear off in a browser, which has no windows of the app", async () => {
+    renderLayout(TWO, { inBrowser: true });
+    await userEvent.click(screen.getByRole("button", { name: "Pane menu for Terminal 2" }));
+    expect(screen.getByRole("menuitem", { name: "Tear off" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("has no separator beside the pane of a torn-off terminal, and keeps each other one", () => {
+    renderLayout(THREE, { tornOff: ["3"] });
+    expect(
+      screen
+        .getAllByRole("separator", { name: "Resize panes" })
+        .map((line) => line.getAttribute("aria-orientation")),
+    ).toEqual(["vertical"]);
+    expect(terminal("3")).toHaveStyle({ top: "50%", height: "50%" });
   });
 
   it("has no To tab for the only pane, and no menu for a session that is in no pane", async () => {

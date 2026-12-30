@@ -64,11 +64,13 @@ function PaneMenu({
   label,
   onlyPane,
   onSplit,
+  onTearOff,
   onToTab,
 }: {
   label: string;
   onlyPane: boolean;
   onSplit: (side: SplitSide) => void;
+  onTearOff: (() => void) | undefined;
   onToTab: () => void;
 }) {
   const itemClass = ({ isFocused, isDisabled }: { isFocused: boolean; isDisabled: boolean }) =>
@@ -100,8 +102,7 @@ function PaneMenu({
             </MenuItem>
           ))}
           <MenuSeparator className="my-1 border-t border-border" />
-          {/* A terminal cannot have a window of its own yet. */}
-          <MenuItem className={itemClass} isDisabled>
+          <MenuItem className={itemClass} isDisabled={!onTearOff} onAction={onTearOff}>
             {STRINGS.tearOff}
           </MenuItem>
           <MenuItem className={itemClass} isDisabled={onlyPane} onAction={onToTab}>
@@ -110,6 +111,21 @@ function PaneMenu({
         </Menu>
       </Popover>
     </MenuTrigger>
+  );
+}
+
+/** True for a separator with the pane of a torn-off terminal on one of its sides. */
+function isBesideTornOff(
+  root: SplitNode,
+  { path, index }: SeparatorPlace,
+  tornOff: ReadonlySet<string>,
+): boolean {
+  const split = path.reduce((node, at) => (node.type === "split" ? node.children[at] : node), root);
+  return (
+    split.type === "split" &&
+    split.children
+      .slice(index, index + 2)
+      .some((child) => child.type === "pane" && tornOff.has(child.sessionId))
   );
 }
 
@@ -133,17 +149,23 @@ export default function SplitLayout({
   root,
   sessions,
   activeSessionId,
+  tornOff,
   onChange,
   onSplit,
+  onTearOff,
   onToTab,
   renderSession,
 }: {
   root: SplitNode | null;
   sessions: Array<{ id: string; label: string }>;
   activeSessionId: string | null;
+  /** The sessions in a window of their own, whose pane has no terminal. */
+  tornOff: ReadonlySet<string>;
   /** The user moved a separator. In a drag it comes one time, on the release. */
   onChange: (root: SplitNode) => void;
   onSplit: (sessionId: string, side: SplitSide) => void;
+  /** Without it, a terminal cannot have a window of its own, as in a browser. */
+  onTearOff: ((sessionId: string) => void) | undefined;
   onToTab: (sessionId: string) => void;
   renderSession: (sessionId: string) => ReactNode;
 }) {
@@ -228,6 +250,7 @@ export default function SplitLayout({
     <div className="relative h-full w-full">
       {places.map((place) => {
         if (place.type === "separator") {
+          if (shownRoot && isBesideTornOff(shownRoot, place, tornOff)) return null;
           return (
             <div
               key={`separator-${[...place.path, place.index].join("-")}`}
@@ -281,6 +304,7 @@ export default function SplitLayout({
               label={label}
               onlyPane={panes.size === 1}
               onSplit={(side) => onSplit(sessionId, side)}
+              onTearOff={onTearOff && (() => onTearOff(sessionId))}
               onToTab={() => onToTab(sessionId)}
             />
           </div>
