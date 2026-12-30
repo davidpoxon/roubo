@@ -45,9 +45,11 @@ export default function App() {
   // The window of a bench has no sidebar and carries the name of the bench. A link can
   // lead to another page, such as the settings, and there the sidebar is the way back.
   const bench = ownBench();
-  // The window of a terminal has the address of its bench, and shows the terminal only.
-  const facet = ownFacet();
-  const isBenchWindow = !facet && bench?.path === location.pathname;
+  // The window of a terminal has the address of its bench, and shows only the terminal there.
+  // On another page it is as the window of a bench.
+  const isOwnPage = bench?.path === location.pathname;
+  const facet = isOwnPage ? ownFacet() : null;
+  const isBenchWindow = isOwnPage && !facet;
   const benchName = isBenchWindow ? `Bench ${bench.benchId} (${projectName})` : undefined;
   useEffect(() => {
     if (!benchName) return;
@@ -56,7 +58,7 @@ export default function App() {
     return () => void (document.title = before);
   }, [benchName]);
   const navigate = useNavigate();
-  const wayBack = isBenchWindow || facet ? undefined : bench?.path;
+  const wayBack = isOwnPage ? undefined : bench?.path;
   useEffect(() => {
     if (wayBack) return onShowBench(() => void navigate(wayBack));
   }, [wayBack, navigate]);

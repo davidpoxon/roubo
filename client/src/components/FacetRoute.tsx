@@ -13,6 +13,7 @@ import Button from "./ui/Button";
 const STRINGS = {
   return: "Return",
   notReturned: "The terminal could not be returned",
+  refused: (cap: number) => `Roubo allows up to ${cap} windows. Close one to return the terminal.`,
   gone: "This terminal session is closed",
 };
 
@@ -39,7 +40,9 @@ export default function FacetRoute({
   // A tab leaves out the name of the bench in the same way.
   const name = session ? `${session.label.split(" - ")[0]}, ${benchName}` : benchName;
   useEffect(() => {
+    const before = document.title;
     document.title = name;
+    return () => void (document.title = before);
   }, [name]);
 
   useDismissSeenNotifications(projectId, benchId, isShown ? sessionId : null, notifications);
@@ -62,8 +65,8 @@ export default function FacetRoute({
     const { keys } = await roubo.listWindows();
     // The terminal needs a window to go back to.
     if (!keys.includes("main") && !keys.includes(benchWindowKey(projectId, benchId))) {
-      const { status } = await roubo.openBenchWindow(projectId, benchId);
-      if (status === "refused") throw new Error("Too many windows are open");
+      const { status, cap } = await roubo.openBenchWindow(projectId, benchId);
+      if (status === "refused") return addToast(STRINGS.refused(cap));
     }
     await roubo.closeWindow();
   };

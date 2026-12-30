@@ -111,7 +111,7 @@ test("MBI-TC-012 a terminal goes to its own window, takes input there, and comes
   expect((await liveSessions(run.request, BENCH)).map(({ id }) => id)).toEqual([agent.sessionId]);
 });
 
-test("MBI-TC-017 closing the window of a shell and the one of its bench stops nothing", async ({
+test("MBI-TC-013 MBI-TC-017 closing the window of a shell returns it, and closing that of its bench too stops nothing", async ({
   desktop,
 }) => {
   desktop.writeHome(HOME_BENCH, {
@@ -138,7 +138,9 @@ test("MBI-TC-017 closing the window of a shell and the one of its bench stops no
   ]);
   await expect(popped).toHaveTitle(BENCH_NAME);
   expect(await countWindows(run)).toBe(3);
+  await expect(placeholder(main, shell.name)).toBeVisible();
   await closeWindow(run, torn);
+  await expect(placeholder(main, shell.name)).toHaveCount(0);
   await closeWindow(run, popped);
   await expect.poll(() => countWindows(run)).toBe(1);
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { Link, MemoryRouter } from "react-router";
 import { axe } from "vitest-axe";
 import type { Bench, BenchNotification, RegisteredProject, TerminalSession } from "@roubo/shared";
 import App from "../App";
@@ -17,9 +17,12 @@ vi.mock("./Terminal", () => ({
     <>
       <textarea aria-label={`Input of ${sessionId}`} />
       {waitingNotificationId !== undefined && <p>Waiting for your input</p>}
+      <Link to="/updates">A link of the terminal</Link>
     </>
   ),
 }));
+
+vi.mock("./UpdatesPage", () => ({ default: () => <p>The updates</p> }));
 
 const FACET = "facet:shop:7:s1";
 const BENCH = { id: 7, projectId: "shop", notifications: [] as BenchNotification[] } as Bench;
@@ -120,6 +123,18 @@ describe("the window of a terminal", () => {
     expect(openBenchWindow.mock.calls).toEqual(opened);
   });
 
+  it("shows the page of a link with the sidebar, and no longer the name of the terminal", async () => {
+    document.title = "Roubo";
+    server.hold("GET /system/status");
+    server.hold("GET /migration/status");
+    renderWindow("main");
+    await screen.findByRole("heading", { name: "Terminal 1, Bench 7 (Shop)" });
+    await userEvent.click(screen.getByRole("link", { name: "A link of the terminal" }));
+    expect(await screen.findByRole("navigation")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Input of s1")).not.toBeInTheDocument();
+    expect(document.title).toBe("Roubo");
+  });
+
   it("says that the terminal could not be returned", async () => {
     closeWindow.mockRejectedValue(new Error("Roubo quits"));
     renderWindow("main");
@@ -131,7 +146,7 @@ describe("the window of a terminal", () => {
     openBenchWindow.mockResolvedValue({ status: "refused", open: 8, cap: 8 });
     renderWindow("bench:shop:8");
     await userEvent.click(screen.getByRole("button", { name: "Return" }));
-    expect(await screen.findByText("The terminal could not be returned")).toBeInTheDocument();
+    expect(await screen.findByText(/^Roubo allows up to 8 windows/)).toBeInTheDocument();
     expect(closeWindow).not.toHaveBeenCalled();
   });
 

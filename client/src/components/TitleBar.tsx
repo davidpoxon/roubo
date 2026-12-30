@@ -12,7 +12,12 @@ export default function TitleBar({
   const isMac = window.roubo?.platform === "darwin";
 
   return (
-    <header className="h-10 shrink-0 flex items-center border-b border-border bg-bg-base drag-region">
+    <header
+      className={`h-10 shrink-0 flex items-center border-b border-border bg-bg-base drag-region ${
+        // The window buttons of Linux and Windows lie over this end, and take its clicks.
+        children && !isMac ? "pr-36" : ""
+      }`}
+    >
       <div className={`flex min-w-0 items-center gap-2.5 ${isMac ? "pl-[92px]" : "pl-5"}`}>
         {projectName ? (
           <h1 className="text-11 font-semibold text-text-primary truncate">{projectName}</h1>

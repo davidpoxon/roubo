@@ -302,6 +302,17 @@ export default function TerminalTabs({
   // xterm reads the keys from a text area.
   const terminalInput = (sessionId: string) =>
     sessionElements.current.get(sessionId)?.querySelector("textarea");
+  // A torn-off session has no terminal here. Its placeholder has one control, Return.
+  const focusReturn = (sessionId: string) =>
+    sessionElements.current.get(sessionId)?.querySelector("button")?.focus();
+  const focusReturnRef = useRef<string | null>(null);
+  useEffect(() => {
+    const sessionId = focusReturnRef.current;
+    focusReturnRef.current = null;
+    if (sessionId !== null && sessionId === activeTab && tornOff.has(sessionId)) {
+      focusReturn(sessionId);
+    }
+  });
   useEffect(() => {
     if (focusNextRef.current === null) return;
     // The user chose another session before this one was ready.
@@ -672,10 +683,12 @@ export default function TerminalTabs({
 
   /**
    * Give the focus to the terminal of a session as soon as it is on the page. A torn-off one
-   * comes back at a time that the user does not expect, so it does not take the focus then.
+   * comes back at a time that the user does not expect, so its placeholder gets the focus now.
    */
   const focusSoon = (sessionId: string | null) => {
-    focusNextRef.current = sessionId !== null && tornOff.has(sessionId) ? null : sessionId;
+    const isTornOff = sessionId !== null && tornOff.has(sessionId);
+    focusNextRef.current = isTornOff ? null : sessionId;
+    focusReturnRef.current = isTornOff ? sessionId : null;
   };
 
   /**

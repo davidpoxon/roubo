@@ -2475,7 +2475,7 @@ describe("TerminalTabs: split panes", () => {
       expect(destroy).not.toHaveBeenCalled();
     });
 
-    it("puts the terminal back when the user closes its window (MBI-TC-013)", async () => {
+    it("puts the terminal back when the user closes its window", async () => {
       await renderInDesktopApp(1, FACET);
       expect(returnButton()).toBeInTheDocument();
       act(() => showWindows());
@@ -2496,6 +2496,16 @@ describe("TerminalTabs: split panes", () => {
       act(() => showWindows());
       expect(input(1)).not.toHaveFocus();
       expect(panes()).toEqual(["Terminal 1", "Terminal 2"]);
+    });
+
+    it("gives the focus to Return when the pane beside a torn-off terminal goes to a tab", async () => {
+      await renderInDesktopApp(1);
+      await choose(1, "Split right");
+      act(() => showWindows(FACET));
+      await choose(2, "To tab");
+      await waitFor(() => expect(returnButton()).toHaveFocus());
+      act(() => showWindows());
+      expect(input(1)).not.toHaveFocus();
     });
 
     it("refuses Tear off with eight windows open, and names the cap", async () => {
