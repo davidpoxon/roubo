@@ -3,37 +3,55 @@
 // brings to the front is in electron/src/main.test.ts.
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Route, Routes } from "react-router";
+import { useState } from "react";
+import {
+  createMemoryRouter,
+  Link,
+  Route,
+  RouterProvider,
+  Routes,
+  useBlocker,
+  useNavigate,
+} from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { TerminalSession } from "@roubo/shared";
 import BenchDetail from "../components/BenchDetail";
 import NeedsResponsePile from "../components/pile/NeedsResponsePile";
 import { server } from "../test/fake-server";
 import { givePileServer, renderPile, wait, waitingBench as bench } from "../test/pile";
+import { renderWithProviders } from "../test/renderWithProviders";
+import { useAskedSession } from "./useAskedSession";
 import { useFocusSession } from "./useFocusSession";
 
+const DISMISS_NOTICES = "DELETE /projects/:projectId/benches/:benchId/notifications";
+const DISMISS = "DELETE /projects/:projectId/benches/:benchId/notifications/:notificationId";
 const TERMINALS = "GET /projects/:projectId/benches/:benchId/terminals";
 
 let clickNotification: (sessionId: string) => void;
 beforeEach(() => {
   givePileServer();
-  server.answer("DELETE /projects/:projectId/benches/:benchId/notifications", []);
-  server.answer("DELETE /projects/:projectId/benches/:benchId/notifications/:notificationId", []);
+  server.answer(DISMISS_NOTICES, []);
+  server.answer(DISMISS, []);
 });
 afterEach(() => vi.unstubAllGlobals());
 
 function Page() {
   useFocusSession();
+  const navigate = useNavigate();
   return (
-    <Routes>
-      <Route path="/" element={<NeedsResponsePile>The dashboard</NeedsResponsePile>} />
-      <Route path="/projects/:projectId/benches/:benchId" element={<BenchDetail />} />
-    </Routes>
+    <>
+      <Link to="/">Home</Link>
+      <button onClick={() => void navigate(-1)}>Back</button>
+      <Routes>
+        <Route path="/" element={<NeedsResponsePile>The dashboard</NeedsResponsePile>} />
+        <Route path="/projects/:projectId/benches/:benchId" element={<BenchDetail />} />
+      </Routes>
+    </>
   );
 }
 
-/** Show the window of `windowKey`. A click is on a notification of bench 1 of the project `web`. */
-function renderWindow(windowKey: RouboWindowKey, ...benches: Parameters<typeof bench>[]) {
+/** The desktop app of a window. A click is on a notification of bench 1 of the project `web`. */
+function stubDesktopApp(windowKey: RouboWindowKey) {
   vi.stubGlobal("roubo", {
     windowKey,
     onFocusSession: (callback: (session: RouboSessionRef) => void) => {
@@ -47,6 +65,10 @@ function renderWindow(windowKey: RouboWindowKey, ...benches: Parameters<typeof b
     layout: { get: async () => ({}), setSplit: async () => undefined },
     onLayoutChanged: () => () => undefined,
   });
+}
+
+function renderWindow(windowKey: RouboWindowKey, ...benches: Parameters<typeof bench>[]) {
+  stubDesktopApp(windowKey);
   return renderPile(<Page />, ...benches.map((args) => bench(...args)));
 }
 
@@ -73,14 +95,53 @@ it("shows it also when the user looks at another tab of the bench, on each click
   await activeTab(/^Shell a/);
   for (const session of ["b", "b"]) {
     await userEvent.click(screen.getByRole("tab", { name: "Components" }));
+    const visits = server.requests(DISMISS_NOTICES).length;
     clickNotification(session);
     expect(await activeTab(/^Terminal/)).toBeInTheDocument();
+    await waitFor(() => expect(server.requests(DISMISS_NOTICES)).toHaveLength(visits + 1));
     expect(await activeTab(/^Shell b/)).toBeInTheDocument();
     await waitFor(() => expect(terminalB()).toHaveFocus());
   }
-  // The click is over, so the tab that the user chooses now stays.
+});
+
+it("keeps the terminal that the user chose after the click, on the way back to the page", async () => {
+  await renderWindow("main", ["web", 1]);
+  clickNotification("b");
+  await activeTab(/^Shell b/);
   await userEvent.click(screen.getByRole("tab", { name: /^Shell c/ }));
+  await userEvent.click(screen.getByRole("link", { name: "Home" }));
+  expect(screen.getByText("The dashboard")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(await activeTab(/^Shell c/)).toBeInTheDocument();
+});
+
+it("asks for nothing on a later visit when an unsaved form kept the user on its page", async () => {
+  stubDesktopApp("main");
+  function Form() {
+    useFocusSession();
+    const [isDirty, setIsDirty] = useState(true);
+    const blocker = useBlocker(isDirty);
+    const save = () => {
+      blocker.reset?.();
+      setIsDirty(false);
+    };
+    return (
+      <>
+        {blocker.state === "blocked" && <button onClick={save}>Stay and save</button>}
+        <Link to="/projects/web/benches/1">Open the bench</Link>
+      </>
+    );
+  }
+  const BenchPage = () => <p>{`Asked for ${useAskedSession().asked?.sessionId ?? "nothing"}`}</p>;
+  const router = createMemoryRouter([
+    { path: "/", element: <Form /> },
+    { path: "/projects/web/benches/1", element: <BenchPage /> },
+  ]);
+  renderWithProviders(<RouterProvider router={router} />);
+  clickNotification("b");
+  await userEvent.click(await screen.findByRole("button", { name: "Stay and save" }));
+  await userEvent.click(screen.getByRole("link", { name: "Open the bench" }));
+  expect(await screen.findByText("Asked for nothing")).toBeInTheDocument();
 });
 
 it("shows no other terminal until the list has the one that waits", async () => {
@@ -94,8 +155,11 @@ it("shows no other terminal until the list has the one that waits", async () => 
   expect(await activeTab(/^Shell new/)).toBeInTheDocument();
 });
 
-it("shows another terminal of the bench when the one of the notification is closed", async () => {
-  await renderWindow("main", ["web", 1]);
+it("keeps the terminal in use when the one of the notification is closed", async () => {
+  await renderWindow("main", ["web", 1, wait("a", 5)]);
+  clickNotification("c");
+  await activeTab(/^Shell c/);
   clickNotification("closed");
-  expect(await activeTab(/^Shell a/)).toBeInTheDocument();
+  expect(await activeTab(/^Shell c/)).toBeInTheDocument();
+  expect(server.requests(DISMISS)).toEqual([]);
 });

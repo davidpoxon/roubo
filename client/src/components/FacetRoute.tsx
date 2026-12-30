@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 import type { BenchNotification } from "@roubo/shared";
+import { useAskedSession } from "../hooks/useAskedSession";
 import { useBenchDetail } from "../hooks/useBenches";
 import { useDismissSeenNotifications } from "../hooks/useDismissSeenNotifications";
 import { useTerminalSessions } from "../hooks/useTerminal";
 import { useToast } from "../hooks/useToast";
-import { endAsk, useAskedSession } from "../lib/asked-session";
 import { waitingNotificationId } from "../lib/notifications";
 import { benchWindowKey } from "../lib/window-mode";
 import Terminal from "./Terminal";
@@ -60,12 +60,12 @@ export default function FacetRoute({
   useEffect(() => {
     if (isShown) focusTerminal();
   }, [isShown]);
-  const asked = useAskedSession(projectId, benchId);
+  const { asked, endAsk } = useAskedSession();
   useEffect(() => {
     if (!asked || !isShown) return;
     focusTerminal();
-    endAsk(asked);
-  }, [asked, isShown]);
+    endAsk();
+  }, [asked, endAsk, isShown]);
 
   const returnToBench = async () => {
     const { roubo } = window;

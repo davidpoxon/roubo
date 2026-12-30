@@ -1,8 +1,9 @@
 import { useEffect } from "react";
-import { useVisitBench } from "./useVisitBench";
+import { useNavigate } from "react-router";
+import { benchWindowKey, showBenchWindow, windowKey } from "../lib/window-mode";
 
 export function useDeepLink(): void {
-  const visitBench = useVisitBench();
+  const navigate = useNavigate();
   useEffect(() => {
     if (!window.roubo) return;
     return window.roubo.onDeepLink((url) => {
@@ -19,12 +20,18 @@ export function useDeepLink(): void {
             ID_RE.test(parts[0]) &&
             ID_RE.test(parts[2])
           ) {
-            visitBench(parts[0], parts[2]);
+            const [projectId, , benchId] = parts;
+            navigate(`/projects/${projectId}/benches/${benchId}`);
+            // The window of the bench can show that page already, and then the page does not
+            // see a new visit. This request clears the notifications of the bench there.
+            if (windowKey() === benchWindowKey(projectId, Number(benchId))) {
+              showBenchWindow(projectId, Number(benchId)).catch(() => undefined);
+            }
           }
         }
       } catch {
         // ignore malformed URLs
       }
     });
-  }, [visitBench]);
+  }, [navigate]);
 }

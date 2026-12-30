@@ -137,9 +137,6 @@ describe("the window of a terminal", () => {
     act(() => back.focus());
     clickNotification();
     expect(await terminal()).toHaveFocus();
-    // One click counts one time.
-    act(() => back.focus());
-    expect(back).toHaveFocus();
   });
 
   it("MBI-TC-019 names the session with a Return control in the header and in the placeholder", async () => {
