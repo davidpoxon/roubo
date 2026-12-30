@@ -233,7 +233,7 @@ describe("the window of a terminal", () => {
     expect(closeWindow).not.toHaveBeenCalled();
   });
 
-  it("shows that the session waits, and dismisses only its notifications", async () => {
+  it("shows that the session waits, also after it marked that wait as seen", async () => {
     const waiting = (id: string, sourceSessionId: string): BenchNotification => ({
       id,
       type: "agent-waiting",
@@ -241,19 +241,32 @@ describe("the window of a terminal", () => {
       sourceSessionId,
       createdAt: "2026-01-01T00:00:00Z",
     });
-    const DISMISS =
-      "DELETE /projects/:projectId/benches/:benchId/notifications/:notificationId" as const;
+    const SEEN =
+      "POST /projects/:projectId/benches/:benchId/notifications/:notificationId/seen" as const;
     server.answer("GET /projects/:projectId/benches/:benchId", {
       ...BENCH,
       notifications: [waiting("n0", "s0"), waiting("n1", "s1")],
     });
-    server.answer(DISMISS, []);
+    server.answer(SEEN, () => {
+      server.answer("GET /projects/:projectId/benches/:benchId", {
+        ...BENCH,
+        notifications: [
+          waiting("n0", "s0"),
+          { ...waiting("n1", "s1"), seenAt: "2026-01-01T00:01:00Z" },
+        ],
+      });
+      return [];
+    });
     renderWindow("main");
     expect(await screen.findByText("Waiting for your input")).toBeInTheDocument();
     await waitFor(() =>
-      expect(server.requests(DISMISS)).toEqual([
-        { path: "/projects/shop/benches/7/notifications/n1" },
+      expect(server.requests(SEEN)).toEqual([
+        { path: "/projects/shop/benches/7/notifications/n1/seen" },
       ]),
     );
+    await waitFor(() =>
+      expect(server.requests("GET /projects/:projectId/benches/:benchId")).toHaveLength(2),
+    );
+    expect(screen.getByText("Waiting for your input")).toBeInTheDocument();
   });
 });

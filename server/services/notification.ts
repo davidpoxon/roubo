@@ -132,6 +132,9 @@ export function createNotification(
     (n) => n.type === type && n.sourceSessionId === sourceSessionId,
   );
   const waiting = WAITING_NOTIFICATION_TYPES.has(type);
+  // A new report of the agent about a wait that the user has seen asks for attention
+  // again. The windows and the desktop app know a new alert by its new id.
+  const alertsAgain = existing?.seenAt !== undefined && metadata?.origin === "hook";
   if (waiting) metadata = waitingMetadata(metadata, existing, sourceSessionId);
   if (existing) {
     // A repeat that carries a payload replaces the whole payload, so a later
@@ -142,7 +145,12 @@ export function createNotification(
     if (metadata === undefined && redactedFailure === undefined && unexpectedExit === undefined) {
       return existing;
     }
+    if (alertsAgain) {
+      existing.id = randomUUID();
+      delete existing.seenAt;
+    }
     const changed =
+      alertsAgain ||
       JSON.stringify(existing.metadata) !== JSON.stringify(metadata) ||
       JSON.stringify(existing.launchFailure) !== JSON.stringify(redactedFailure) ||
       JSON.stringify(existing.unexpectedExit) !== JSON.stringify(unexpectedExit);
@@ -221,6 +229,25 @@ export function dismissOne(bench: Bench, notificationId: string): void {
       notifications: bench.notifications,
     });
   }
+}
+
+/**
+ * Note that the user saw a wait in its terminal. The session still waits, so the
+ * notification stays until output, input, the exit or a dismissal ends the wait.
+ */
+export function markWaitSeen(bench: Bench, notificationId: string): void {
+  const wait = bench.notifications.find(
+    ({ id, type }) => id === notificationId && WAITING_NOTIFICATION_TYPES.has(type),
+  );
+  if (!wait || wait.seenAt !== undefined) return;
+  wait.seenAt = new Date().toISOString();
+  persistBench(bench);
+  sseService.broadcast({
+    type: "notifications",
+    projectId: bench.projectId,
+    benchId: bench.id,
+    notifications: bench.notifications,
+  });
 }
 
 // Dismiss every notification of a session, because input was written into it.

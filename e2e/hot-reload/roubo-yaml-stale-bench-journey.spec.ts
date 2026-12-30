@@ -419,6 +419,8 @@ test("HR-TC-002: a roubo.yaml save leaves a running bench on its definition, mar
   await test.step("S003: look at the bench card", async () => {
     const res = await page.goto(`/projects/${PROJECT_ID}`);
     expect(res?.status(), `GET /projects/${PROJECT_ID}`).toBe(200);
+    // The quiet terminal of S001 waits for the user, so the pile is in place of the cards.
+    await page.getByRole("button", { name: "Show benches" }).click();
     const card = benchCard(page, benchId);
     await shows(card);
 

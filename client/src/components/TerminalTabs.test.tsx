@@ -60,7 +60,7 @@ import { isLeaveTerminalKey } from "../lib/leave-terminal-key";
 import { useTerminalSessions, useCreateTerminal, useDestroyTerminal } from "../hooks/useTerminal";
 import { useJigs, useInjectJig } from "../hooks/useJigs";
 import { useSettings } from "../hooks/useSettings";
-import { useDismissNotification } from "../hooks/useBenches";
+import { useDismissNotification, useMarkWaitSeen } from "../hooks/useBenches";
 import { useToast } from "../hooks/useToast";
 import { useAgentPresets } from "../hooks/useAgentTools";
 import { useProjectAgents } from "../hooks/useProjectAgents";
@@ -188,6 +188,9 @@ function setupMocks({
     isLoading,
     updateSettings: vi.fn(),
   } as unknown as ReturnType<typeof useSettings>);
+  vi.mocked(useMarkWaitSeen).mockReturnValue({
+    mutate: vi.fn(),
+  } as unknown as ReturnType<typeof useMarkWaitSeen>);
   vi.mocked(useDismissNotification).mockReturnValue({
     mutate: vi.fn(),
   } as unknown as ReturnType<typeof useDismissNotification>);
@@ -1216,10 +1219,15 @@ describe("TerminalTabs: agent-generic session tabs", () => {
 
 describe("TerminalTabs: tab-switch dismiss behaviour", () => {
   const mockDismissNotificationMutate = vi.fn();
+  const mockMarkWaitSeenMutate = vi.fn();
 
   beforeEach(() => {
     localStorage.clear();
     mockDismissNotificationMutate.mockClear();
+    mockMarkWaitSeenMutate.mockClear();
+    vi.mocked(useMarkWaitSeen).mockReturnValue({
+      mutate: mockMarkWaitSeenMutate,
+    } as unknown as ReturnType<typeof useMarkWaitSeen>);
     vi.mocked(useDismissNotification).mockReturnValue({
       mutate: mockDismissNotificationMutate,
     } as unknown as ReturnType<typeof useDismissNotification>);
@@ -1294,6 +1302,7 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
     expect(mockDismissNotificationMutate.mock.calls).toEqual([
       [{ projectId: "proj", benchId: 1, notificationId: "n-exit" }],
     ]);
+    expect(mockMarkWaitSeenMutate).not.toHaveBeenCalled();
   });
 
   it("has no session in place of the one that the pile shows while the list lacks it", () => {
@@ -1319,7 +1328,7 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
     expect(mockDismissNotificationMutate).not.toHaveBeenCalled();
   });
 
-  it("dismisses the initially-active session notifications on mount", () => {
+  it("marks the wait of the initially-active session as seen on mount, and dismisses none", () => {
     const notifications = [
       {
         id: "n-a",
@@ -1346,17 +1355,18 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
       />,
     );
 
-    // session-a is the active tab on mount: its notification should be dismissed immediately
-    expect(mockDismissNotificationMutate).toHaveBeenCalledWith({
+    // session-a is the active tab on mount: its wait should be marked as seen immediately
+    expect(mockMarkWaitSeenMutate).toHaveBeenCalledWith({
       projectId: "proj",
       benchId: 1,
       notificationId: "n-a",
     });
-    expect(mockDismissNotificationMutate).not.toHaveBeenCalledWith({
+    expect(mockMarkWaitSeenMutate).not.toHaveBeenCalledWith({
       projectId: "proj",
       benchId: 1,
       notificationId: "n-b",
     });
+    expect(mockDismissNotificationMutate).not.toHaveBeenCalled();
   });
 
   it("never dismisses the notice for an agent that died unexpectedly, though its tab is active", () => {
@@ -1386,16 +1396,15 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
       />,
     );
 
-    // The ordinary notice on the active tab is still cleared; the death notice stays
+    // The wait on the active tab is still marked as seen; the death notice stays
     // until the bench view's own dismiss button clears it.
-    expect(mockDismissNotificationMutate).toHaveBeenCalledWith({
+    expect(mockMarkWaitSeenMutate).toHaveBeenCalledWith({
       projectId: "proj",
       benchId: 1,
       notificationId: "n-wait",
     });
-    expect(mockDismissNotificationMutate).not.toHaveBeenCalledWith(
-      expect.objectContaining({ notificationId: "n-dead" }),
-    );
+    expect(mockMarkWaitSeenMutate).toHaveBeenCalledOnce();
+    expect(mockDismissNotificationMutate).not.toHaveBeenCalled();
   });
 
   it("marks only the tab whose agent died unexpectedly", () => {
@@ -1440,7 +1449,7 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
     expect(icons[0]).toHaveAccessibleName("Ended unexpectedly");
   });
 
-  it("dismisses notifications for newly-active session when switching tabs", async () => {
+  it("marks the wait of the newly-active session as seen when switching tabs", async () => {
     const notifications = [
       {
         id: "n-b",
@@ -1460,20 +1469,20 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
       />,
     );
 
-    // session-a has no notification so mount does not dismiss
-    mockDismissNotificationMutate.mockClear();
+    // session-a has no notification so mount marks none
+    mockMarkWaitSeenMutate.mockClear();
 
     await userEvent.click(screen.getByText("Terminal 2"));
 
-    expect(mockDismissNotificationMutate).toHaveBeenCalledTimes(1);
-    expect(mockDismissNotificationMutate).toHaveBeenCalledWith({
+    expect(mockMarkWaitSeenMutate).toHaveBeenCalledTimes(1);
+    expect(mockMarkWaitSeenMutate).toHaveBeenCalledWith({
       projectId: "proj",
       benchId: 1,
       notificationId: "n-b",
     });
   });
 
-  it("does not call dismiss when switching to a tab with no notifications", async () => {
+  it("marks nothing as seen when switching to a tab with no notifications", async () => {
     // session-a has a notification; session-b has none
     const notifications = [
       {
@@ -1494,15 +1503,15 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
       />,
     );
 
-    // Clear the mount dismissal for session-a; we only want to test the tab-click behaviour
-    mockDismissNotificationMutate.mockClear();
+    // Clear the mark of the mount for session-a; we only want to test the tab-click behaviour
+    mockMarkWaitSeenMutate.mockClear();
 
     await userEvent.click(screen.getByText("Terminal 2"));
 
-    expect(mockDismissNotificationMutate).not.toHaveBeenCalled();
+    expect(mockMarkWaitSeenMutate).not.toHaveBeenCalled();
   });
 
-  it("does not re-dismiss when clicking the already-active tab", async () => {
+  it("marks no wait as seen again when clicking the already-active tab", async () => {
     const notifications = [
       {
         id: "n-a",
@@ -1522,14 +1531,14 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
       />,
     );
 
-    // Clear mount dismissal; clicking the already-active tab should not trigger another dismiss
-    mockDismissNotificationMutate.mockClear();
+    // Clear the mark of the mount; clicking the already-active tab should not send another
+    mockMarkWaitSeenMutate.mockClear();
     await userEvent.click(screen.getByText("Terminal 1"));
 
-    expect(mockDismissNotificationMutate).not.toHaveBeenCalled();
+    expect(mockMarkWaitSeenMutate).not.toHaveBeenCalled();
   });
 
-  it("does not re-dismiss when notifications prop gets a new array reference (poll re-render)", () => {
+  it("marks no wait as seen again when notifications prop gets a new array reference (poll re-render)", () => {
     const notification = {
       id: "n-a",
       type: "agent-waiting" as const,
@@ -1547,8 +1556,8 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
       />,
     );
 
-    // Clear the initial mount dismissal
-    mockDismissNotificationMutate.mockClear();
+    // Clear the mark of the mount
+    mockMarkWaitSeenMutate.mockClear();
 
     // Re-render with a new array reference containing the same notification (simulates a poll)
     act(() => {
@@ -1563,10 +1572,10 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
       );
     });
 
-    expect(mockDismissNotificationMutate).not.toHaveBeenCalled();
+    expect(mockMarkWaitSeenMutate).not.toHaveBeenCalled();
   });
 
-  it("keeps the notifications while the page has no focus, and dismisses those of the active session once when it gets it", () => {
+  it("marks no wait as seen while the page has no focus, and that of the active session once when it gets it", () => {
     const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
     const notifications = ["session-a", "session-b"].map((sourceSessionId) => ({
       id: `n-${sourceSessionId}`,
@@ -1586,12 +1595,12 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
     );
     const { rerender } = renderWithProviders(tabs([]));
     rerender(tabs(notifications));
-    expect(mockDismissNotificationMutate).not.toHaveBeenCalled();
+    expect(mockMarkWaitSeenMutate).not.toHaveBeenCalled();
 
     hasFocus.mockReturnValue(true);
     act(() => void window.dispatchEvent(new Event("focus")));
     act(() => void window.dispatchEvent(new Event("focus")));
-    expect(mockDismissNotificationMutate.mock.calls).toEqual([
+    expect(mockMarkWaitSeenMutate.mock.calls).toEqual([
       [{ projectId: "proj", benchId: 1, notificationId: "n-session-a" }],
     ]);
   });
@@ -2437,12 +2446,12 @@ describe("TerminalTabs: split panes", () => {
     expect(panes()).toEqual(["Terminal 2", "Terminal 3"]);
   });
 
-  it("dismisses no notification of the first session before the split is known", async () => {
+  it("marks no wait of the first session as seen before the split is known", async () => {
     renderTabs(3).unmount();
-    const dismiss = vi.fn();
-    vi.mocked(useDismissNotification).mockReturnValue({
-      mutate: dismiss,
-    } as unknown as ReturnType<typeof useDismissNotification>);
+    const markSeen = vi.fn();
+    vi.mocked(useMarkWaitSeen).mockReturnValue({
+      mutate: markSeen,
+    } as unknown as ReturnType<typeof useMarkWaitSeen>);
     const waiting = (n: number) => ({
       id: `n${n}`,
       type: "agent-waiting" as const,
@@ -2454,10 +2463,10 @@ describe("TerminalTabs: split panes", () => {
     renderWithProviders(tabs([waiting(1), waiting(2)]));
 
     await screen.findByRole("separator", { name: "Resize panes" });
-    // An effect sends the dismissal, and it can run after the separator shows. A dismissal of
+    // An effect sends the mark, and it can run after the separator shows. A mark of
     // n1 stays in the list, so it fails the test also when n2 follows it.
     await waitFor(() =>
-      expect(dismiss.mock.calls.map(([{ notificationId }]) => notificationId)).toEqual(["n2"]),
+      expect(markSeen.mock.calls.map(([{ notificationId }]) => notificationId)).toEqual(["n2"]),
     );
   });
 
@@ -2637,12 +2646,12 @@ describe("TerminalTabs: split panes", () => {
       expect(closeWindow.mock.calls).toEqual([[FACET]]);
     });
 
-    it("keeps the notification of a terminal that only its own window shows", async () => {
-      const dismiss = vi.fn();
+    it("marks no wait of a terminal as seen that only its own window shows", async () => {
+      const markSeen = vi.fn();
       const { rerender } = await renderInDesktopApp(1, FACET);
-      vi.mocked(useDismissNotification).mockReturnValue({
-        mutate: dismiss,
-      } as unknown as ReturnType<typeof useDismissNotification>);
+      vi.mocked(useMarkWaitSeen).mockReturnValue({
+        mutate: markSeen,
+      } as unknown as ReturnType<typeof useMarkWaitSeen>);
       const waiting = {
         id: "n1",
         type: "agent-waiting" as const,
@@ -2652,11 +2661,11 @@ describe("TerminalTabs: split panes", () => {
       };
       rerender(tabs([waiting]));
       const mark = await screen.findByLabelText("Action needed");
-      expect(dismiss).not.toHaveBeenCalled();
+      expect(markSeen).not.toHaveBeenCalled();
 
       act(() => showWindows());
       expect(mark).not.toBeInTheDocument();
-      expect(dismiss).toHaveBeenCalledOnce();
+      expect(markSeen).toHaveBeenCalledOnce();
     });
   });
 

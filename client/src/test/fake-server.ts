@@ -95,6 +95,7 @@ const ROUTES = {
   "GET /projects/:projectId/benches/:benchId/terminals": "fetchTerminals",
   "POST /projects/:projectId/benches/:benchId/terminals": "createTerminal",
   "DELETE /projects/:projectId/benches/:benchId/terminals/:sessionId": "destroyTerminal",
+  "POST /projects/:projectId/benches/:benchId/notifications/:notificationId/seen": "markWaitSeen",
   "PUT /projects/:projectId/benches/:benchId/testbench/cases/:caseId/lifecycle": "setCaseLifecycle",
   "POST /projects/:projectId/benches/:benchId/testbench/cases/:caseId/notes": "appendNote",
   "PUT /projects/:projectId/benches/:benchId/testbench/cases/:caseId/observations/:observationId":

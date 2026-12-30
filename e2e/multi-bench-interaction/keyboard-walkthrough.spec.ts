@@ -155,8 +155,6 @@ test("MBI-TC-042 the keyboard alone answers a card, pops a bench out, splits it,
     await expect(main.getByText(AGENT_READY)).toBeVisible();
     agents.push(agent);
   }
-  // A page with the bench would dismiss its wait.
-  await main.goto(`${origin}/settings`);
   for (const { sessionId } of agents) {
     const res = await request.post("/api/hooks/claude-notification", {
       data: { session_id: sessionId, notification_type: "permission_prompt" },
@@ -261,11 +259,12 @@ test("MBI-TC-042 the keyboard alone answers a card, pops a bench out, splits it,
   const badge = main.getByRole("navigation").getByRole("button", { name: /^Needs a response/ });
   const readMain = async () => ({
     dashboard: await main.getByRole("region", { name: /^Roubo E2E Fixture \d+$/ }).isVisible(),
-    pile: (await readPile(main, CARDS.last, CARDS.last)).top,
+    // The agent of this bench has no answer yet, although the user looked at its terminal.
+    pile: (await readPile(main, CARDS.next, CARDS.last)).top,
   });
   await observeStep(observe, S005, "S005-O01", "The dashboard shows", {
     act: async () => {
-      // Pop out was in the card that is gone, and Show benches comes before all cards.
+      // Show benches comes before all cards.
       await pressUntil(main, "Shift+Tab", main.getByRole("button", { name: "Show benches" }));
       await main.keyboard.press("Enter");
       await expect(badge).toBeFocused();

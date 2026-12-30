@@ -1087,10 +1087,20 @@ describe("Terminal: waiting affordance (#1119)", () => {
     expect(screen.getByText("Waiting for your input")).toBeInTheDocument();
   });
 
-  it("keeps the strip after the waiting notification goes, since the active tab's is dismissed on poll", () => {
+  it("hides the strip when the wait ends elsewhere, such as with a dismissal in the pile", () => {
     const { rerender } = render(<Terminal sessionId="sess-1" active waitingNotificationId="n1" />);
     rerender(<Terminal sessionId="sess-1" active />);
-    expect(screen.getByText("Waiting for your input")).toBeInTheDocument();
+    expect(screen.queryByText("Waiting for your input")).not.toBeInTheDocument();
+  });
+
+  it("does not show an ended wait again for a read from before its end", () => {
+    const captured = captureConnection();
+    const { rerender } = render(<Terminal sessionId="sess-1" active waitingNotificationId="n1" />);
+    act(() => captured.onMessage({ type: "output", data: "working..." }));
+    rerender(<Terminal sessionId="sess-1" active />);
+    act(() => captured.onMessage({ type: "output", data: "more" }));
+    rerender(<Terminal sessionId="sess-1" active waitingNotificationId="n1" />);
+    expect(screen.queryByText("Waiting for your input")).not.toBeInTheDocument();
   });
 
   it("re-arms when a fresh waiting notification replaces the old one inside one poll gap", () => {

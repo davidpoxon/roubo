@@ -584,6 +584,14 @@ DELETE /api/projects/:projectId/benches/:id/notifications/:notificationId
 
 The first clears all bench-level notifications; the second dismisses one. Both return the remaining `BenchNotification[]`.
 
+### Mark a wait as seen
+
+```
+POST /api/projects/:projectId/benches/:id/notifications/:notificationId/seen
+```
+
+Notes that the user saw a waiting notification (`agent-waiting`, `terminal-waiting`) in its terminal, and returns the `BenchNotification[]` of the bench. The notification gets `seenAt`, the time of the first look (ISO 8601), and stays, because the session still waits. A client then shows no mark, badge or desktop notification for it, but it still shows the waiting strip of the terminal and the card of [the pile](architecture.md#the-needs-response-pile). When the agent reports the wait again, `seenAt` goes and the notification gets a new `id`, so that it alerts again. An id of no waiting notification changes nothing.
+
 ### Report that a session is waiting (agent hook)
 
 ```
@@ -597,7 +605,7 @@ The endpoint an AI coding agent calls to say it is waiting on the user, raising 
 
 `session_id` is the correlation key and must be the id Roubo minted for the session. It is honoured only when that session is still live and its agent declared hook wiring in its launch descriptor. Everything else is rejected and logged, raising no notification: an id for a session that never existed, one whose session has since exited or was restored after a server restart (its token is spent), and one for a session with no hook wiring. The endpoint keeps its historical path because shipped plugin manifests already point at it; nothing about the handler is agent-specific.
 
-Returns `{ "status": "ok" }`. Repeat calls for one session are safe: they collapse into a single waiting notification.
+Returns `{ "status": "ok" }`. Repeat calls for one session are safe: they collapse into a single waiting notification. A call for a wait that the user [has seen](#mark-a-wait-as-seen) alerts again.
 
 | Status | Reason                                                                      |
 | ------ | --------------------------------------------------------------------------- |

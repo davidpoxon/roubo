@@ -702,6 +702,21 @@ router.delete("/:projectId/benches/:id/notifications/:notificationId", (req, res
   }
 });
 
+router.post("/:projectId/benches/:id/notifications/:notificationId/seen", (req, res) => {
+  try {
+    const benchId = parseIntParam(req.params.id, "bench id");
+    const bench = benchManager.getBench(req.params.projectId, benchId);
+    if (!bench) {
+      res.status(404).json({ error: "Bench not found" });
+      return;
+    }
+    notificationService.markWaitSeen(bench, req.params.notificationId);
+    res.json(notificationService.getNotifications(bench));
+  } catch (err) {
+    handleBenchError(res, err);
+  }
+});
+
 // ── Container assignment routes ──
 
 router.post("/:projectId/benches/:id/assign-container", async (req, res) => {

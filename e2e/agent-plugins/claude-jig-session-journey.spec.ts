@@ -13,7 +13,6 @@ import {
   setDefaultAgent,
   waitForAvailableAgents,
   waitForBenchNotification,
-  waitForNoBenchNotification,
 } from "./_support/agent-env.js";
 import { listSessions, destroyAllSessions } from "../e2e-flow/_support/benches.js";
 import type { TerminalSession } from "@roubo/shared";
@@ -343,17 +342,18 @@ test("AP-TC-055: a jig-driven agent session injects its prompt and raises waitin
   await clickIfPresent(agentTab);
   await waitingDot.waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});
   const clearedDotCount = await waitingDot.count();
-  const afterFocus = await waitForNoBenchNotification(request, {
+  const afterFocus = await waitForBenchNotification(request, {
     projectId: PROJECT_ID,
     benchId: BENCH_ID,
     type: "agent-waiting",
     sessionId,
+    seen: true,
   });
   observe(
     STEPS.S004,
     "S004-O01",
-    clearedDotCount === 0 && !afterFocus.found,
-    "the waiting indicator on the tab clears once the session is focused, and the notification behind it is dismissed",
+    clearedDotCount === 0 && afterFocus.found,
+    "the waiting indicator on the tab clears once the session is focused, and the notification behind it is marked as seen",
     `waiting indicators on the tab: ${clearedDotCount}; bench notifications: ${afterFocus.seen}`,
   );
 

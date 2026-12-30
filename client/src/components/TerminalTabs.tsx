@@ -432,7 +432,7 @@ export default function TerminalTabs({
 
   // The user sees a torn-off session in its own window, which dismisses its notifications.
   const seenSession = openWindows && activeTab && !tornOff.has(activeTab) ? activeTab : null;
-  // A wait stays in the pile: its card would go before the user has answered.
+  // The user did not choose the terminal on top of the pile, so its wait is not seen there.
   const seenNotifications = useMemo(
     () => (inPile ? notifications.filter((n) => !isWaiting(n)) : notifications),
     [inPile, notifications],
@@ -1151,10 +1151,8 @@ export default function TerminalTabs({
                       <Terminal
                         sessionId={sessionId}
                         active={activeTab === sessionId}
-                        // The tab dot is suppressed on the active tab, and that tab's
-                        // notifications are dismissed while the page has the focus, so the
-                        // pane is the only surface left for the session the user is looking
-                        // at. `Terminal` keeps this, which survives that dismissal (#1119).
+                        // The active tab has no dot, so the pane is the only surface for the
+                        // wait of the session that the user is looking at (#1119).
                         waitingNotificationId={waitingNotificationId(notifications, sessionId)}
                         onRetry={() => handleRetrySession(session)}
                         // The controls of the panes come after the tabs, so Tab goes on to them.

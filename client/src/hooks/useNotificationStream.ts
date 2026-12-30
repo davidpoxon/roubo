@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { Bench, BenchNotification, BenchStatus, InputChangedEvent } from "@roubo/shared";
 import type { DeliveryStreamFrame } from "@roubo/shared/delivery-bench";
-import { formatNotification } from "../lib/notifications";
+import { formatNotification, isUnseen } from "../lib/notifications";
 import { fetchAllBenches } from "../lib/api";
 import {
   allInputQueryKeys,
@@ -67,7 +67,7 @@ export function useNotificationStream(): void {
     const showNew = (projectId: string, benchId: number, notifications: BenchNotification[]) => {
       if (!window.roubo?.showNotification) return;
       for (const n of notifications) {
-        if (n.priority === "action-needed" && !firedIds.current.has(n.id)) {
+        if (n.priority === "action-needed" && isUnseen(n) && !firedIds.current.has(n.id)) {
           firedIds.current.add(n.id);
           const { title, body } = formatNotification(n);
           const routeTo = `roubo://project/${projectId}/bench/${String(benchId)}`;

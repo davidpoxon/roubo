@@ -235,6 +235,16 @@ describe("useNotificationStream", () => {
     expect(showNotification).not.toHaveBeenCalled();
   });
 
+  it("does not fire showNotification for a wait that the user has seen, until it alerts again", () => {
+    renderHookWithProviders(() => useNotificationStream());
+    const fire = (...notifications: unknown[]) =>
+      mockSource._fire({ type: "notifications", projectId: "p1", benchId: 1, notifications });
+    fire({ ...makeNotification("action-needed", "n1"), seenAt: "2026-01-01T00:00:00Z" });
+    expect(showNotification).not.toHaveBeenCalled();
+    fire(makeNotification("action-needed", "n2"));
+    expect(showNotification).toHaveBeenCalledOnce();
+  });
+
   it("does not re-fire showNotification for the same notification id", () => {
     renderHookWithProviders(() => useNotificationStream());
     const payload = {
@@ -501,11 +511,17 @@ describe("useNotificationStream", () => {
       expect(queryClient.getQueryState(digest)?.isInvalidated).toBe(false);
     });
 
-    it("shows a notification that was raised meanwhile, and none from before the window opened", async () => {
+    it("shows a notification that was raised meanwhile, and none that was seen or is from before the window opened", async () => {
       renderHookWithProviders(() => useNotificationStream());
       const missed = { ...makeNotification("action-needed", "new"), createdAt: "2999-01-01" };
       server.answer("GET /benches", [
-        makeClientBench({ notifications: [makeNotification("action-needed", "old"), missed] }),
+        makeClientBench({
+          notifications: [
+            makeNotification("action-needed", "old"),
+            { ...missed, id: "seen", seenAt: "2999-01-01" },
+            missed,
+          ],
+        }),
       ]);
       resume();
       await waitFor(() => expect(showNotification).toHaveBeenCalled());

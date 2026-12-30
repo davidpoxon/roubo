@@ -241,3 +241,23 @@ export function useDismissNotification() {
     },
   });
 }
+
+/** Note that the user saw a wait in its terminal. The wait itself goes on. */
+export function useMarkWaitSeen() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      projectId,
+      benchId,
+      notificationId,
+    }: {
+      projectId: string;
+      benchId: number;
+      notificationId: string;
+    }) => api.markWaitSeen(projectId, benchId, notificationId),
+    onSuccess: (_, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["benches"] });
+      queryClient.invalidateQueries({ queryKey: ["bench", vars.projectId, vars.benchId] });
+    },
+  });
+}

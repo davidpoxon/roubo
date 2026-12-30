@@ -138,6 +138,7 @@ describe("a request that names no bench", () => {
     ["delete", "/assign-container/backend", undefined],
     ["delete", "/notifications", undefined],
     ["delete", "/notifications/n1", undefined],
+    ["post", "/notifications/n1/seen", undefined],
   ] as const;
 
   it.each([...routes, ["get", "/components/backend/logs"], ["get", "/audit-log"]] as const)(
@@ -1658,5 +1659,13 @@ describe("the notifications of a bench", () => {
     expect((await dismiss("/n2")).body).toEqual([ofBench]);
     expect(drops).toHaveLength(1);
     expect(live.persisted("p1", 1)?.notifications).toEqual([ofBench]);
+  });
+
+  it("stay for a wait that the user has seen, and take no mark on another one", async () => {
+    const see = (id: string) => request(app).post(`${url}/notifications/${id}/seen`).expect(200);
+    const seen = { ...ofSession, seenAt: expect.any(String) };
+    expect((await see("n2")).body).toEqual([ofBench, seen]);
+    expect((await see("n1")).body).toEqual([ofBench, seen]);
+    expect(live.persisted("p1", 1)?.notifications).toEqual([ofBench, seen]);
   });
 });
