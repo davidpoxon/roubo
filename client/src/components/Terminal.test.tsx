@@ -896,6 +896,49 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
       expect(mockTerminalInstance.resize).not.toHaveBeenCalled();
     });
 
+    /** Give each new state of the connection, on which the page renders the terminal again. */
+    function connectInSteps() {
+      const ws = { readyState: WebSocket.OPEN, send: vi.fn() };
+      const captured = {} as Captured;
+      let state = "connecting";
+      mockUseTerminalConnection.mockImplementation(((callbacks: Captured) => {
+        Object.assign(captured, callbacks);
+        return { wsRef: { current: ws }, state, attempt: 0, retry: vi.fn() };
+      }) as never);
+      const { container, rerender } = render(<Terminal isShownByPile active={false} />);
+      const host = container.firstChild?.firstChild as HTMLElement;
+      const input = host.appendChild(document.createElement("textarea"));
+      const reach = (next: string) => {
+        state = next;
+        rerender(<Terminal isShownByPile active={false} />);
+      };
+      const replay = () =>
+        captured.onReplay([], undefined, undefined, undefined, { ...PTY, sizedByView: true });
+      return { ws, captured, input, reach, replay };
+    }
+
+    it("sends its own size when the replay of a raised card comes before the page knows of the connection", () => {
+      const { ws, captured, input, reach, replay } = connectInSteps();
+      act(() => input.focus());
+      ws.send.mockClear();
+      captured.onOpen();
+      replay();
+      reach("connected");
+      expect(sentFrames(ws, "resize")).toEqual([OWN]);
+    });
+
+    it("keeps the size of another viewer after a new connection while the user is in another window", () => {
+      const { ws, captured, input, reach, replay } = connectInSteps();
+      act(() => input.focus());
+      vi.spyOn(document, "hasFocus").mockReturnValue(false);
+      ws.send.mockClear();
+      captured.onOpen();
+      reach("connected");
+      replay();
+      expect(sentFrames(ws, "resize")).toEqual([]);
+      expect(mockTerminalInstance.resize).toHaveBeenCalledWith(164, 29);
+    });
+
     it("sends its own size on a key with the size of another viewer", async () => {
       const { ws, replay } = await showCard();
       replay(true);

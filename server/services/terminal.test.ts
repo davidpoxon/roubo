@@ -903,6 +903,21 @@ describe("handleWebSocket", () => {
       expect(card._sent.at(-1)).toBe(restored(80, 24));
     });
 
+    it("comes from a viewer that told its size once the user can see none with the present one", async () => {
+      const { pty, viewers, attach } = await sizedViewers([120, 40]);
+      const card = attach();
+      view(card, { hidden: false, cols: 80, rows: 24 });
+      vi.advanceTimersByTime(RESTORE_DELAY);
+      expect(pty.resize).not.toHaveBeenCalled();
+
+      view(viewers[0], { hidden: true });
+      view(card, { hidden: false, cols: 90, rows: 20 });
+      expect(pty.resize).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(RESTORE_DELAY);
+      expect(pty).toMatchObject({ cols: 90, rows: 20 });
+      expect(card._sent.at(-1)).toBe(restored(90, 20));
+    });
+
     it("does not change when the page of the viewer in use reloads", async () => {
       const { pty, viewers, attach } = await sizedViewers([80, 24], [100, 30], [120, 40]);
       const [a, other, b] = viewers;

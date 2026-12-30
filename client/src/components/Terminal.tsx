@@ -210,8 +210,8 @@ export default function Terminal({
   // container again. The container has the attribute `data-adopted` for as long,
   // and scrolls, because that size can be larger than the container.
   const adoptedRef = useRef(false);
-  // Whether another viewer gave the PTY its size, or null until the replay of this
-  // connection says so.
+  // Whether another viewer gave the PTY its size and the user has not taken this terminal
+  // in use since. Null until the replay of this connection.
   const sizedByOtherRef = useRef<boolean | null>(null);
   // How many `resize-applied` frames this connection has received.
   const resizesSeenRef = useRef(0);
@@ -234,15 +234,16 @@ export default function Terminal({
   const reportViewRef = useRef<(size?: PtySize) => void>(() => {});
 
   // Whether this terminal must leave the size of the PTY as it is. Before the replay it does
-  // not know, but a user who gave it the focus takes it in use.
-  const mustYield = useCallback(
-    () =>
-      isShownByPile &&
-      (sizedByOtherRef.current ?? !containerRef.current?.contains(document.activeElement)),
-    [isShownByPile],
-  );
-  // Tells the server the size that this terminal would have, which resizes nothing. The PTY
-  // gets it when the viewers in use have closed.
+  // not know, but a user who gave it the focus takes it in use. A window that lost the focus
+  // keeps its active element, and the user can then be in another one.
+  const mustYield = useCallback(() => {
+    if (!isShownByPile) return false;
+    const hasFocus = () =>
+      document.hasFocus() && containerRef.current?.contains(document.activeElement) === true;
+    return sizedByOtherRef.current ?? !hasFocus();
+  }, [isShownByPile]);
+  // Tells the server the size that this terminal would have. The PTY gets it a moment later
+  // only when it has the size of no other viewer that the user can see.
   const offerSize = useCallback(() => {
     const el = containerRef.current;
     const own = el && canFit(el) ? fitRef.current?.proposeDimensions() : undefined;
@@ -537,7 +538,7 @@ export default function Terminal({
       const el = containerRef.current;
       if (el && sizeUnsentRef.current) {
         const yields = mustYield();
-        sizedByOtherRef.current = size?.sizedByView === true;
+        sizedByOtherRef.current = yields && size?.sizedByView === true;
         if (!canFit(el)) adoptPtySize(size);
         else if (!pageVisible() || yields) {
           if (size?.sizedByView) adoptPtySize(size);

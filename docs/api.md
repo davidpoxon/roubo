@@ -661,7 +661,7 @@ A view of one terminal session of a bench. It is outside the scope of typical AI
 - `resize-applied`: the view sets its terminal to `cols` by `rows` and sends no `resize` for it. The server sends it in three cases:
   1. Another view resized: each view but the sender receives it.
   2. The resize of a view crossed such a frame that was still on its way to it (see `resizesSeen`): the sender receives it too.
-  3. A view left and the process has the size of none of the views that count. Those are the visible views that gave a size, or all that gave one when none is visible. Two seconds after the view left, the process gets the size that one of them sent last in a `resize`, or one that a view only gave in a `view` when there is none, and each view receives the frame with `restored: true`. A `resize` in those two seconds cancels this.
+  3. A view left, or gave its size in a `view`, and the process has the size of none of the views that count. Those are the visible views that gave a size, or all that gave one when none is visible. Two seconds later, the process gets the size that one of them sent last in a `resize`, or one that a view only gave in a `view` when there is none, and each view receives the frame with `restored: true`. A `resize` in those two seconds cancels this.
 
 ### Messages from the client
 
@@ -669,7 +669,7 @@ A view of one terminal session of a bench. It is outside the scope of typical AI
 | -------- | ------------------------------ | -------------------------------------------------------------------------- |
 | `input`  | `data`                         | Written to the process                                                     |
 | `resize` | `cols`, `rows`, `resizesSeen?` | The process takes the size. With several views, the last one wins          |
-| `view`   | `hidden`, `cols?`, `rows?`     | Says whether the user can see the view. It resizes nothing                 |
+| `view`   | `hidden`, `cols?`, `rows?`     | Says whether the user can see the view. It resizes nothing at once         |
 | `pong`   |                                | The answer to `ping`. With none in 10 seconds, the server drops the socket |
 
 - `input`: a report of a look (the terminal gained or lost focus, or the mouse moved, scrolled or let a button go) and a reply to a terminal query go to the process, but do not count as input of the user.

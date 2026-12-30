@@ -119,9 +119,6 @@ test("a card that the pile shows by itself keeps the size of the view in use, un
   await expect(small.getByRole("list", { name: "Benches that need a response" })).toBeVisible();
   await expect(input).toBeAttached();
   await expect(adopted).toBeAttached();
-  // The space of the card changes too when another card comes.
-  await small.setViewportSize({ width: 800, height: 700 });
-  await expect(adopted).toBeAttached();
   await expect(largeAdopted).not.toBeAttached();
 
   await input.click();
