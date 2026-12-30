@@ -95,7 +95,7 @@ export async function watchActivations({ app }: DesktopRun) {
       process.nextTick(() => (created.activates &&= win.isVisible()));
       const showInactive = win.showInactive.bind(win);
       win.showInactive = () => {
-        created.activates = false;
+        if (!win.isVisible()) created.activates = false;
         showInactive();
       };
     });

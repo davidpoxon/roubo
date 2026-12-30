@@ -133,6 +133,11 @@ const readPile = async (page: Page, top: string, other: string) => ({
   other: await titleBar(page, other).isVisible(),
 });
 
+// The reset removes the folders of the fixture project, which are not in the home of the app.
+test.afterEach(async ({ desktop }) => {
+  await desktop.run()?.request.post("/test/__reset", { data: {} });
+});
+
 test("MBI-TC-042 the keyboard alone answers a card, pops a bench out, splits it, tears a terminal off and hides the pile", async ({
   desktop,
 }) => {
