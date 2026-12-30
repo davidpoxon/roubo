@@ -223,8 +223,9 @@ function showMainWindow(): void {
  * window: the window of a bench keeps the page of its bench.
  */
 function openMenuPage(path: string): void {
-  // The user picked this page after the link.
+  // The user picked this page after the link, or after the session.
   pendingLinks.delete(MAIN_WINDOW_KEY);
+  pendingFocus.delete(MAIN_WINDOW_KEY);
   if (!registry.main()?.isFocused()) showMainWindow();
   if (menuListens) registry.main()?.webContents.send("menu-navigate", path);
   else pendingMenuPath = path;
@@ -242,16 +243,27 @@ function openWindow(key: WindowKey | null, url: string | null): RouboWindowOpene
   return answer;
 }
 
-function focusSession(projectId: unknown, benchId: unknown, sessionId: unknown): void {
+/**
+ * Show a terminal session in its own window, else in the one of its bench, else in the main
+ * one. False for what does not name a session, because a page sent it.
+ */
+function focusSession(ref: unknown): boolean {
+  const { projectId, benchId, sessionId } = (ref ?? {}) as Record<string, unknown>;
   const facet = facetWindowKey(projectId, benchId, sessionId);
   const bench = benchWindowKey(projectId, benchId);
-  if (!facet || !bench) throw new Error("Not a session of a bench");
+  if (!facet || !bench) return false;
   const key = [facet, bench].find((candidate) => registry.reveal(candidate)) ?? MAIN_WINDOW_KEY;
-  if (key === MAIN_WINDOW_KEY) showMainWindow();
+  // The user asked for the session after the link, and after the page of the menu.
+  pendingLinks.delete(key);
+  if (key === MAIN_WINDOW_KEY) {
+    pendingMenuPath = null;
+    showMainWindow();
+  }
   // `facetWindowKey` accepted the ids.
   const session = { projectId, benchId, sessionId } as RouboSessionRef;
   if (focusListeners.has(key)) registry.get(key)?.webContents.send("focus-session", session);
   else pendingFocus.set(key, session);
+  return true;
 }
 
 // The window that flashes. The page of each window sends its count for the same event, so
@@ -274,9 +286,10 @@ function flashWindow(on: boolean): void {
 
 const attentionGate = new AttentionGate({
   isFocused: () => registry.isAnyFocused(),
-  notify: ({ title, body, routeTo }) => {
+  notify: ({ title, body, routeTo, session }) => {
     const notification = new Notification({ title, body });
     notification.on("click", () => {
+      if (focusSession(session)) return;
       if (!routeTo || !dispatchDeepLink(routeTo)) showMainWindow();
     });
     notification.show();
@@ -302,8 +315,9 @@ export function handleShowNotification(req: unknown): void {
     typeof (req as Record<string, unknown>).body !== "string"
   )
     return;
-  const { id, title, body, routeTo } = req as AttentionRequest;
-  attentionGate.request({ id: typeof id === "string" ? id : undefined, title, body, routeTo });
+  const { id: sentId, title, body, routeTo, session } = req as AttentionRequest;
+  const id = typeof sentId === "string" ? sentId : undefined;
+  attentionGate.request({ id, title, body, routeTo, session });
 }
 
 /**
@@ -351,7 +365,8 @@ export function handleDeepLink(url: string): void {
 export function dispatchDeepLink(url: string): boolean {
   const key = windowOfLink(url);
   if (!key) return false;
-  // The link came after the page that the user picked in the menu.
+  // The link came after the session, and after the page that the user picked in the menu.
+  pendingFocus.delete(key);
   if (key === MAIN_WINDOW_KEY) pendingMenuPath = null;
   if (linkListeners.has(key)) {
     handleDeepLink(url);
@@ -460,10 +475,6 @@ if (!app.requestSingleInstanceLock()) {
     closingWindows.add(win);
     win.close();
   });
-
-  ipcMain.handle("focus-session", (_event, projectId: unknown, benchId: unknown, id: unknown) =>
-    focusSession(projectId, benchId, id),
-  );
 
   ipcMain.handle("list-windows", () => ({ keys: registry.keys() }));
 

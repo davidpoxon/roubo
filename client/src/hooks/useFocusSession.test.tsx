@@ -1,0 +1,101 @@
+// A click on the desktop notification of a session, in the main window and in the window of
+// its bench. The window of one terminal is in FacetRoute.test.tsx, and which window the click
+// brings to the front is in electron/src/main.test.ts.
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Route, Routes } from "react-router";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { TerminalSession } from "@roubo/shared";
+import BenchDetail from "../components/BenchDetail";
+import NeedsResponsePile from "../components/pile/NeedsResponsePile";
+import { server } from "../test/fake-server";
+import { givePileServer, renderPile, wait, waitingBench as bench } from "../test/pile";
+import { useFocusSession } from "./useFocusSession";
+
+const TERMINALS = "GET /projects/:projectId/benches/:benchId/terminals";
+
+let clickNotification: (sessionId: string) => void;
+beforeEach(() => {
+  givePileServer();
+  server.answer("DELETE /projects/:projectId/benches/:benchId/notifications", []);
+  server.answer("DELETE /projects/:projectId/benches/:benchId/notifications/:notificationId", []);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function Page() {
+  useFocusSession();
+  return (
+    <Routes>
+      <Route path="/" element={<NeedsResponsePile>The dashboard</NeedsResponsePile>} />
+      <Route path="/projects/:projectId/benches/:benchId" element={<BenchDetail />} />
+    </Routes>
+  );
+}
+
+/** Show the window of `windowKey`. A click is on a notification of bench 1 of the project `web`. */
+function renderWindow(windowKey: RouboWindowKey, ...benches: Parameters<typeof bench>[]) {
+  vi.stubGlobal("roubo", {
+    windowKey,
+    onFocusSession: (callback: (session: RouboSessionRef) => void) => {
+      clickNotification = (sessionId) =>
+        act(() => callback({ projectId: "web", benchId: 1, sessionId }));
+      return () => undefined;
+    },
+    openBenchWindow: async () => ({ status: "focused", open: 1, cap: 8 }),
+    listWindows: async () => ({ keys: [windowKey] }),
+    onWindowsChanged: () => () => undefined,
+    layout: { get: async () => ({}), setSplit: async () => undefined },
+    onLayoutChanged: () => () => undefined,
+  });
+  return renderPile(<Page />, ...benches.map((args) => bench(...args)));
+}
+
+const activeTab = (name: RegExp) => screen.findByRole("tab", { name, selected: true });
+/** The field that takes the keys of the terminal `b`. The other terminals stay on the page too. */
+const terminalB = () =>
+  within(screen.getByRole("group", { name: /^Shell b/ })).getByRole("textbox", {
+    name: "Terminal input",
+  });
+const pile = () => screen.queryByRole("list", { name: "Benches that need a response" });
+
+it("shows the terminal that waits on the page of its bench, in place of the pile", async () => {
+  await renderWindow("main", ["api", 2, wait("c", 9)], ["web", 1, wait("a", 5), wait("b", 2)]);
+  await screen.findByRole("list", { name: "Benches that need a response" });
+  clickNotification("b");
+  expect(pile()).not.toBeInTheDocument();
+  expect(await activeTab(/^Shell b/)).toBeInTheDocument();
+  await waitFor(() => expect(terminalB()).toHaveFocus());
+});
+
+it("shows it also when the user looks at another tab of the bench, on each click", async () => {
+  await renderWindow("bench:web:1", ["web", 1]);
+  clickNotification("a");
+  await activeTab(/^Shell a/);
+  for (const session of ["b", "b"]) {
+    await userEvent.click(screen.getByRole("tab", { name: "Components" }));
+    clickNotification(session);
+    expect(await activeTab(/^Terminal/)).toBeInTheDocument();
+    expect(await activeTab(/^Shell b/)).toBeInTheDocument();
+    await waitFor(() => expect(terminalB()).toHaveFocus());
+  }
+  // The click is over, so the tab that the user chooses now stays.
+  await userEvent.click(screen.getByRole("tab", { name: /^Shell c/ }));
+  expect(await activeTab(/^Shell c/)).toBeInTheDocument();
+});
+
+it("shows no other terminal until the list has the one that waits", async () => {
+  await renderWindow("main", ["web", 1]);
+  clickNotification("new");
+  expect(await screen.findByRole("tab", { name: /^Shell a/ })).toBeInTheDocument();
+  const session = { id: "new", label: "Shell new - Web #1", status: "live" } as TerminalSession;
+  server.answer(TERMINALS, [session]);
+  clickNotification("new");
+  expect(screen.queryByRole("tab", { name: /^Shell/, selected: true })).not.toBeInTheDocument();
+  expect(await activeTab(/^Shell new/)).toBeInTheDocument();
+});
+
+it("shows another terminal of the bench when the one of the notification is closed", async () => {
+  await renderWindow("main", ["web", 1]);
+  clickNotification("closed");
+  expect(await activeTab(/^Shell a/)).toBeInTheDocument();
+});

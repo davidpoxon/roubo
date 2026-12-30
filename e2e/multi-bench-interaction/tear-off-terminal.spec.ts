@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { sessionTab } from "../agent-plugins/_support/agent-launch.js";
+import { sessionTab, terminalTab } from "../agent-plugins/_support/agent-launch.js";
 import { liveSessions, readBenches } from "../e2e-flow/_support/benches.js";
 import { enableProcessPlugin } from "../hot-reload/_support/input-changes.js";
 import { PROMPT, test, type DesktopRun } from "./_support/desktop-app.js";
@@ -52,6 +52,23 @@ async function print(page: Page, word: string): Promise<void> {
 /** Close a window as its close control does. */
 const closeWindow = async ({ app }: DesktopRun, page: Page) =>
   (await app.browserWindow(page)).evaluate((win) => win.close());
+
+/**
+ * Click the desktop notification of the next session that waits, as if no window had the focus.
+ * A shell waits when it is quiet for 2 seconds.
+ */
+async function clickNextNotification({ app }: DesktopRun): Promise<void> {
+  // The test cannot click a notification of the system, so the main process sends the click.
+  await app.evaluate(({ BrowserWindow, Notification }) => {
+    BrowserWindow.prototype.isFocused = () => false;
+    return new Promise<void>((clicked) => {
+      Notification.prototype.show = function (this: Electron.Notification) {
+        this.emit("click");
+        clicked();
+      };
+    });
+  });
+}
 
 test("MBI-TC-013 MBI-TC-017 closing the window of a shell returns it, and closing that of its bench too stops nothing", async ({
   desktop,
@@ -119,4 +136,34 @@ test("MBI-TC-020 a torn-off terminal is in its own window again after a relaunch
   await expect.poll(() => countWindows(second)).toBe(1);
   await expect(placeholder(second.main, shell.name)).toHaveCount(0);
   await expect(second.main.getByText(PROMPT)).toBeVisible();
+});
+
+test("a click on the notification of a torn-off terminal goes to its own window", async ({
+  desktop,
+}) => {
+  desktop.writeHome(HOME_BENCH);
+  const run = await desktop.start();
+  const shell = await startTerminal(run, BENCH);
+  await openTerminals(run, BENCH);
+  const torn = await tearOff(run, shell.name);
+  await run.main.getByRole("tab", { name: "Components" }).click();
+  await expect(torn.getByText(PROMPT)).toBeVisible();
+  await print(torn, "more-output");
+  await returnButton(torn).focus();
+  await clickNextNotification(run);
+  await expect(terminalInput(torn)).toBeFocused();
+  await expect(terminalTab(run.main)).toHaveAttribute("aria-selected", "false");
+});
+
+test("a click on the notification of a terminal with no window goes to it in the main window", async ({
+  desktop,
+}) => {
+  desktop.writeHome(HOME_BENCH);
+  const run = await desktop.start();
+  const clicked = clickNextNotification(run);
+  await startTerminal(run, BENCH);
+  await clicked;
+  // The bench opens on its Components tab when nobody asks for a terminal.
+  await expect(run.main).toHaveURL(run.origin + benchPage(BENCH));
+  await expect(terminalInput(run.main)).toBeFocused();
 });

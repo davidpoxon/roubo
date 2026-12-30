@@ -4,6 +4,8 @@ export interface AttentionRequest {
   title: string;
   body: string;
   routeTo?: string;
+  /** The terminal session that raised the notification. A click shows it. */
+  session?: RouboSessionRef;
 }
 
 export interface AttentionEffects {

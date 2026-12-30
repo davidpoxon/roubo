@@ -537,6 +537,13 @@ describe("the windows of the app", () => {
     return exposeInMainWorld.mock.calls[0][1];
   }
 
+  /** A session waits, and the user clicks the notification that `page` sends for it. */
+  function clickNotification(page: NonNullable<Window["roubo"]>, sessionId = SESSION) {
+    const session = { projectId: "shop", benchId: 7, sessionId };
+    page.showNotification({ title: "Ready", body: "It waits", routeTo: LINK, session });
+    mockNotificationClickHandler?.();
+  }
+
   beforeEach(() => {
     windows = [];
     folder = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-windows-"));
@@ -678,7 +685,7 @@ describe("the windows of the app", () => {
     expect(await bench.openBenchWindow("shop", 8)).toMatchObject({ status: "opened" });
   });
 
-  it("shows a session in its own window, else in the one of its bench, else in the main one", async () => {
+  it("shows the session of a clicked notification in its own window, else in the one of its bench, else in the main one", async () => {
     const page = await pageOf(await startApp());
     await page.openBenchWindow("shop", 7);
     await page.tearOffTerminal("shop", 7, SESSION);
@@ -688,12 +695,23 @@ describe("the windows of the app", () => {
       onFocusSession(({ sessionId }) => shown.push(`${windowKey} ${sessionId}`));
     }
     for (const key of [FACET_KEY, "bench:shop:7"] as const) {
-      await page.focusSession("shop", 7, SESSION);
+      clickNotification(page);
       await page.closeWindow(key);
     }
-    await page.focusSession("shop", 7, SESSION);
+    expect(windows[0].focus).not.toHaveBeenCalled();
+    clickNotification(page);
     expect(shown).toEqual([FACET_KEY, "bench:shop:7", "main"].map((key) => `${key} ${SESSION}`));
-    await expect(page.focusSession("shop", 7, "s1")).rejects.toThrow("Not a session of a bench");
+    for (const win of windows) expect(win.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the link of a clicked notification whose session has no valid id", async () => {
+    const page = await pageOf(await startApp());
+    const [focus, opened] = [vi.fn(), vi.fn()];
+    page.onFocusSession(focus);
+    page.onDeepLink(opened);
+    clickNotification(page, "s1");
+    expect(opened.mock.calls).toEqual([[LINK]]);
+    expect(focus).not.toHaveBeenCalled();
   });
 
   it("opens the main window again for a session, and gives it the session once it listens", async () => {
@@ -702,7 +720,7 @@ describe("the windows of the app", () => {
     await page.openBenchWindow("shop", 8);
     const bench = await pageOf(windows[1]);
     await page.closeWindow();
-    await bench.focusSession("shop", 7, SESSION);
+    clickNotification(bench);
     expect(windows).toHaveLength(3);
     const focus = vi.fn();
     const reopened = await pageOf(windows[2]);
@@ -718,7 +736,7 @@ describe("the windows of the app", () => {
     page.onFocusSession(vi.fn());
     main.inbox.removeAllListeners();
     main.webContents.emit("did-navigate");
-    await page.focusSession("shop", 7, SESSION);
+    clickNotification(page);
     const focus = vi.fn();
     (await pageOf(main)).onFocusSession(focus);
     expect(focus).toHaveBeenCalledTimes(1);
@@ -796,10 +814,9 @@ describe("the windows of the app", () => {
   it("forgets a page of the menu when the main window closes before it listens", async () => {
     const page = await pageOf(await startApp());
     await page.openBenchWindow("shop", 8);
-    const bench = await pageOf(windows[1]);
     pickInMenu("/settings");
     await page.closeWindow();
-    await bench.focusSession("shop", 7, SESSION);
+    handler(app.on, "second-instance")({}, ["roubo"]);
     const navigate = vi.fn();
     (await pageOf(windows[2])).onNavigate(navigate);
     expect(navigate).not.toHaveBeenCalled();
@@ -823,6 +840,33 @@ describe("the windows of the app", () => {
     await listen();
     expect(link.mock.calls).toEqual([[LINK]]);
     expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows only the last one of a session, a link and a page of the menu that wait", async () => {
+    const main = await startApp();
+    const page = await pageOf(main);
+    const ask = {
+      session: () => clickNotification(page),
+      link: () => handler(app.on, "open-url")({ preventDefault: vi.fn() }, LINK),
+      menu: () => pickInMenu("/settings"),
+    };
+    const shownAfter = async (...asked: (keyof typeof ask)[]) => {
+      for (const name of asked) ask[name]();
+      const shown: string[] = [];
+      const { onFocusSession, onDeepLink, onNavigate } = await pageOf(main);
+      for (const stop of [
+        onFocusSession(() => shown.push("session")),
+        onDeepLink(() => shown.push("link")),
+        onNavigate(() => shown.push("menu")),
+      ]) {
+        stop();
+      }
+      return shown;
+    };
+    expect(await shownAfter("link", "session")).toEqual(["session"]);
+    expect(await shownAfter("menu", "session")).toEqual(["session"]);
+    expect(await shownAfter("session", "link")).toEqual(["link"]);
+    expect(await shownAfter("session", "menu")).toEqual(["menu"]);
   });
 
   it("keeps a split tree, and tells each window but the one that sent it", async () => {

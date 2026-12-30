@@ -57,8 +57,6 @@ const api: NonNullable<Window["roubo"]> = {
       sessionId,
     ) as Promise<RouboWindowOpened>,
   closeWindow: (key) => ipcRenderer.invoke("close-window", key) as Promise<void>,
-  focusSession: (projectId, benchId, sessionId) =>
-    ipcRenderer.invoke("focus-session", projectId, benchId, sessionId) as Promise<void>,
   onFocusSession: (callback) => subscribeToWaiting("focus-session", callback),
   listWindows: () => ipcRenderer.invoke("list-windows") as Promise<{ keys: RouboWindowKey[] }>,
   onWindowsChanged: (callback) => subscribe("windows-changed", callback),

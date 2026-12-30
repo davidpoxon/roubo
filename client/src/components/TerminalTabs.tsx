@@ -50,6 +50,7 @@ import type {
   TerminalSession,
 } from "@roubo/shared";
 import { ApiError } from "../lib/api";
+import { endAsk, type AskedSession } from "../lib/asked-session";
 import { isWaiting, waitingNotificationId } from "../lib/notifications";
 import { facetWindowKey, showFacetWindow } from "../lib/window-mode";
 import {
@@ -198,6 +199,7 @@ export default function TerminalTabs({
   hasAssignedIssue,
   notifications = [],
   pile,
+  asked = null,
 }: {
   projectId: string;
   benchId: number;
@@ -209,8 +211,14 @@ export default function TerminalTabs({
    * the user chose on the page of the bench, and that choice stays as it is.
    */
   pile?: PileView;
+  /** The session that the user asked for outside this page. It becomes the active one. */
+  asked?: AskedSession | null;
 }) {
-  const { data: sessions, isFetchedAfterMount } = useTerminalSessions(projectId, benchId);
+  const {
+    data: sessions,
+    dataUpdatedAt,
+    isFetchedAfterMount,
+  } = useTerminalSessions(projectId, benchId);
   const { mutateAsync: createSession } = useCreateTerminal();
   const destroyTerminal = useDestroyTerminal();
   const injectJig = useInjectJig();
@@ -232,15 +240,19 @@ export default function TerminalTabs({
     benchId,
   );
 
+  // The session that the page has to show, whatever tab the user chose before.
+  const wantedSession = pile?.sessionId ?? asked?.sessionId;
+  // A new number gives the terminal of that session the focus.
+  const wantedFocus = pile?.raises ?? asked?.turn ?? 0;
   const [userSelectedTab, setUserSelectedTab] = useState<string | null>(
-    () => pile?.sessionId ?? activeTerminalSessionId ?? null,
+    () => wantedSession ?? activeTerminalSessionId ?? null,
   );
   const inPile = pile !== undefined;
-  const pileTurn = pile && `${pile.sessionId}:${pile.raises}`;
-  const [shownPileTurn, setShownPileTurn] = useState(pileTurn);
-  if (pileTurn !== shownPileTurn) {
-    setShownPileTurn(pileTurn);
-    if (pile) setUserSelectedTab(pile.sessionId);
+  const wantedTurn = wantedSession && `${wantedSession}:${wantedFocus}`;
+  const [shownTurn, setShownTurn] = useState(wantedTurn);
+  if (wantedTurn !== shownTurn) {
+    setShownTurn(wantedTurn);
+    if (wantedSession) setUserSelectedTab(wantedSession);
   }
   const [justCreated, setJustCreated] = useState<string[]>([]);
   // A launch refused BEFORE any session existed (below-floor CLI, missing
@@ -299,8 +311,8 @@ export default function TerminalTabs({
       return userSelectedTab;
     }
     if (splitTree === undefined) return null;
-    // The list can be older than the session of the card, which another one must not replace.
-    if (userSelectedTab && userSelectedTab === pile?.sessionId) return null;
+    // The list can be older than the wanted session, which another one must not replace.
+    if (userSelectedTab && userSelectedTab === wantedSession) return null;
     if (splitPanes.length > 0) return splitPanes.find((id) => id === lastPane) ?? splitPanes[0];
     return currentSessions.length > 0 ? currentSessions[0].id : null;
   }, [
@@ -310,7 +322,7 @@ export default function TerminalTabs({
     splitTree,
     splitPanes,
     lastPane,
-    pile?.sessionId,
+    wantedSession,
   ]);
 
   // An active session that is in no pane of the split, such as a new one, shows alone. A
@@ -331,7 +343,7 @@ export default function TerminalTabs({
 
   // The session whose terminal gets the focus as soon as it is on the page.
   const focusNextRef = useRef<string | null>(null);
-  const seenRaisesRef = useRef(0);
+  const seenFocusRef = useRef(0);
   const sessionElements = useRef(new Map<string, HTMLElement>());
   // xterm reads the keys from a text area.
   const terminalInput = (sessionId: string) =>
@@ -362,11 +374,19 @@ export default function TerminalTabs({
   const isReady = activeTab !== null && splitTree !== undefined && openWindows !== undefined;
   useEffect(() => {
     // Before that, it is not known whether the session has a terminal here or a placeholder.
-    if (!pile || !isReady || pile.raises === seenRaisesRef.current) return;
-    seenRaisesRef.current = pile.raises;
+    if (!wantedSession || !isReady || wantedFocus === seenFocusRef.current) return;
+    seenFocusRef.current = wantedFocus;
     // The user can have chosen another tab since then.
-    if (activeTab === pile.sessionId) focusSoon(pile.sessionId);
+    if (activeTab === wantedSession) focusSoon(wantedSession);
   });
+  // A list that came after the user asked, and that lacks the session, shows that it is gone.
+  const isAskedGone =
+    asked !== null &&
+    dataUpdatedAt >= asked.askedAt &&
+    !currentSessions.some(({ id }) => id === asked.sessionId);
+  useEffect(() => {
+    if (asked && (isReady || isAskedGone)) endAsk(asked);
+  }, [asked, isReady, isAskedGone]);
   useEffect(() => {
     const sessionId = focusReturnRef.current;
     focusReturnRef.current = null;

@@ -66,6 +66,7 @@ import { stepIcon, stepTextColor, phaseIcon, phaseTextColor } from "../lib/provi
 import Spinner from "./Spinner";
 import NotificationIndicator from "./NotificationIndicator";
 import { useBenchViewState, type BenchTabId } from "../hooks/useBenchViewState";
+import { useAskedSession } from "../lib/asked-session";
 import { benchWindowKey, onShowBench, showBenchWindow, windowKey } from "../lib/window-mode";
 import { isDirtyBenchError, isMissingPluginError, isConsentError } from "../lib/api";
 import ClearBenchDirtyDialog from "./ClearBenchDirtyDialog";
@@ -467,6 +468,7 @@ function RegisteredBenchDetail({ pile }: { pile?: PileView }) {
   const projectId = pile?.projectId ?? params.projectId ?? "";
   const benchId = pile?.benchId ?? parseInt(params.benchId ?? "", 10);
   const inPile = pile !== undefined;
+  const asked = useAskedSession(projectId, benchId);
   const navigate = useNavigate();
 
   const { data: bench, isLoading, isError } = useBenchDetail(projectId, benchId);
@@ -1161,6 +1163,7 @@ function RegisteredBenchDetail({ pile }: { pile?: PileView }) {
               hasAssignedIssue={!!bench.assignedIssue}
               notifications={bench.notifications}
               pile={pile}
+              asked={inPile ? null : asked}
             />
           </TabPanel>
 

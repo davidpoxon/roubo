@@ -207,6 +207,23 @@ describe("useNotificationStream", () => {
     );
   });
 
+  it("sends the session that raised the notification, so that a click can show it", () => {
+    renderHookWithProviders(() => useNotificationStream());
+    mockSource._fire({
+      type: "notifications",
+      projectId: "p1",
+      benchId: 1,
+      notifications: [
+        { ...makeNotification("action-needed", "n1"), sourceSessionId: "s1" },
+        makeNotification("action-needed", "n2"),
+      ],
+    });
+    expect(showNotification.mock.calls.map(([sent]) => sent.session)).toEqual([
+      { projectId: "p1", benchId: 1, sessionId: "s1" },
+      undefined,
+    ]);
+  });
+
   it("does not fire showNotification for info notifications", () => {
     renderHookWithProviders(() => useNotificationStream());
     mockSource._fire({
