@@ -1801,10 +1801,16 @@ describe("TerminalTabs: launch-failure surface", () => {
 
   // The failure panel links to plugin settings with a react-router `Link`, so
   // this block needs a router even though the rest of the file does not.
-  function renderTabs() {
+  function renderTabs(pile?: PileView) {
     return renderWithProviders(
       <MemoryRouter>
-        <TerminalTabs projectId="project1" benchId={1} projectName="Project" hasAssignedIssue />
+        <TerminalTabs
+          projectId="project1"
+          benchId={1}
+          projectName="Project"
+          hasAssignedIssue
+          pile={pile}
+        />
       </MemoryRouter>,
     );
   }
@@ -1831,6 +1837,15 @@ describe("TerminalTabs: launch-failure surface", () => {
     // AP-NFR-003: the refusal has a surface of its own, so it is not demoted to
     // a toast that disappears on its own.
     expect(addToast).not.toHaveBeenCalled();
+  });
+
+  it("raises a toast beside the panel in the pile, where the panel can go with its card", async () => {
+    renderTabs({ projectId: "project1", benchId: 1, sessionId: "session-a", raises: 0 });
+
+    await userEvent.click(screen.getByRole("button", { name: "Claude Code" }));
+
+    expect(screen.getByTestId("agent-launch-failure")).toBeInTheDocument();
+    expect(addToast.mock.calls).toEqual([[BELOW_FLOOR.message]]);
   });
 
   it("falls through to a toast when the refusal carries no launchFailure", async () => {

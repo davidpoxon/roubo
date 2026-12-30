@@ -143,6 +143,17 @@ describe("NeedsResponsePile", () => {
     await waitFor(() => expect(within(card).getByRole("button", { name: "Return" })).toHaveFocus());
   });
 
+  it("leaves the focus in the terminal of a tab that the user chose while the raised one was not listed", async () => {
+    const user = userEvent.setup();
+    // Its wait is newer than the list, which can therefore lack it.
+    const unlisted = wait("new", -1, "hook");
+    await showPile(["web", 1, wait("a", 9, "hook")], ["api", 2, unlisted]);
+    await user.click(titleBar(/^api/));
+    const card = await screen.findByRole("region", { name: "api Bench 2" });
+    await user.click(await within(card).findByRole("tab", { name: "Shell b" }));
+    await waitFor(() => expect(terminal("b")).toHaveFocus());
+  });
+
   it("gives the terminal of the top card the focus on a press on its title bar", async () => {
     const user = userEvent.setup();
     await showPile(["web", 1, wait("b", 9, "hook")]);

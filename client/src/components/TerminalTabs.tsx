@@ -364,7 +364,8 @@ export default function TerminalTabs({
     // Before that, it is not known whether the session has a terminal here or a placeholder.
     if (!pile || !isReady || pile.raises === seenRaisesRef.current) return;
     seenRaisesRef.current = pile.raises;
-    focusSoon(pile.sessionId);
+    // The user can have chosen another tab since then.
+    if (activeTab === pile.sessionId) focusSoon(pile.sessionId);
   });
   useEffect(() => {
     const sessionId = focusReturnRef.current;
@@ -466,7 +467,8 @@ export default function TerminalTabs({
   /**
    * Show a refused launch in the panel (AP-TC-058, AP-TC-071), or in a toast when it carries
    * no structured failure. It is a toast too when the panel cannot show it: the user left the
-   * bench, or the panel has the failure of a launch that ran beside this one.
+   * bench, or the panel has the failure of a launch that ran beside this one. In the pile it is
+   * both: the card can leave as soon as the launch has ended, and the panel goes with it.
    */
   const showRefusal = useCallback(
     (launchNumber: number, launch: Launch, err: unknown) => {
@@ -474,7 +476,7 @@ export default function TerminalTabs({
       const blocked = blockedLaunchRef.current;
       if (failure && mountedRef.current && !(blocked && launchNumber <= blocked.begun)) {
         showBlockedLaunch({ launch, failure, begun: launches.count });
-        return;
+        if (!inPile) return;
       }
       const fallback =
         launch.kind === "agent"
@@ -482,7 +484,7 @@ export default function TerminalTabs({
           : "Terminal could not be started";
       addToast(failure?.message ?? (err instanceof Error ? err.message : fallback));
     },
-    [launches, addToast, showBlockedLaunch],
+    [launches, addToast, showBlockedLaunch, inPile],
   );
 
   const startLaunch = useCallback(
