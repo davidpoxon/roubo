@@ -116,6 +116,7 @@ export async function renderPile(page: ReactNode, ...initial: Bench[]) {
   // An answer that is on its way would take the place of a later change.
   await waitFor(() => expect(queryClient.getQueryData(["benches"])).toBeDefined());
   return {
+    queryClient,
     /** Change the benches, as a frame of the notification stream does. */
     change: (...next: Bench[]) =>
       act(async () => {

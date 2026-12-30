@@ -242,6 +242,26 @@ describe("NeedsResponsePile", () => {
     expect(live("api Bench 2")).toBeVisible();
   });
 
+  it("stays while a request of the card runs, so that the card shows its result", async () => {
+    const { queryClient, change } = await showPile(["web", 1, wait("a", 9, "hook")]);
+    await activeTab("My Project Bench 1");
+    let refuse: (reason: Error) => void = () => undefined;
+    const mutationFn = () => new Promise((_, reject) => (refuse = reject));
+    const request = queryClient.getMutationCache().build(queryClient, { mutationFn });
+    useFakeClock();
+    let running: Promise<unknown> = Promise.resolve();
+    act(() => void (running = request.execute(undefined).catch(() => undefined)));
+    await change(bench("web", 1));
+    await passTime(TYPING_HOLD_MS);
+    expect(live("My Project Bench 1")).toBeVisible();
+
+    refuse(new Error("Uncommitted work"));
+    await act(() => running);
+    await passTime(LEAVE_MS);
+    await passTime(LEAVE_MS);
+    expect(isDashboard()).toBe(true);
+  });
+
   describe("after the first key of an answer", () => {
     /** The top card, whose wait ended at the first key that the user typed in it. */
     async function answer(user: UserEvent) {

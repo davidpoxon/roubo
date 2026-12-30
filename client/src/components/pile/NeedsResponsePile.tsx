@@ -7,8 +7,8 @@ import BenchDetail from "../BenchDetail";
 import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
 import { usePileCards, type PileCard } from "./pile-selector";
-import { useIsDialogOpen, useIsInUse } from "./useIsInUse";
 import { useTopCard } from "./useTopCard";
+import { useIsBusy, useIsInTextField } from "./work-in-progress";
 
 const STRINGS = {
   pile: "Benches that need a response",
@@ -91,8 +91,8 @@ const NO_CARDS: PileCard[] = [];
  * DESIGN.md Pile card: every bench that waits for the user, in place of `children`, which is
  * the dashboard. The top card holds the live bench. A lower card shows only its title bar, and
  * a press on it raises the card. The pile is in the main window only, and with `isOff` it does
- * not show. It waits while a dialog is open and while the user is at work in the dashboard:
- * useIsInUse finds that, and `isHeld` adds what only the dashboard knows.
+ * not show. It waits for the work in the dashboard that would be lost (work-in-progress.ts), and
+ * `isHeld` adds what only the dashboard knows.
  *
  * All title bars come before the live bench on the page, because a terminal takes the Tab key
  * for its program, so Tab does not go from it to a control after it.
@@ -109,10 +109,10 @@ export default function NeedsResponsePile({
   const waiting = usePileCards();
   const cards = isOff || windowKey() !== "main" ? NO_CARDS : waiting;
   const [dashboard, setDashboard] = useState<HTMLElement | null>(null);
-  const isInUse = useIsInUse(dashboard);
+  const isInTextField = useIsInTextField(dashboard);
   const { top, isLeaving, raise, noteTyping, stopTyping } = useTopCard(cards, {
-    isDashboardInUse: isInUse || isHeld,
-    isDialogOpen: useIsDialogOpen(),
+    isDashboardInUse: isInTextField || isHeld,
+    isBusy: useIsBusy(),
   });
   const liveRef = useRef<HTMLElement>(null);
 

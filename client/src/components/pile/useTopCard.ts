@@ -26,12 +26,12 @@ const topOf = (card: PileCard): TopCard => ({
  * wait is on top.
  *
  * The first key of an answer ends the wait on the server. So the card and its terminal also
- * stay while the user types in the card, and while a dialog is open, which can be one of the
- * card. A dialog also keeps a first card away, as `isDashboardInUse` does.
+ * stay while the user types in the card, and while the page `isBusy`, which can be with a
+ * dialog or a request of the card. That also keeps a first card away, as `isDashboardInUse` does.
  */
 export function useTopCard(
   cards: PileCard[],
-  { isDashboardInUse, isDialogOpen }: { isDashboardInUse: boolean; isDialogOpen: boolean },
+  { isDashboardInUse, isBusy }: { isDashboardInUse: boolean; isBusy: boolean },
 ) {
   const [top, setTop] = useState<TopCard | null>(null);
   const [isTyping, setIsTyping] = useState(false);
@@ -39,7 +39,7 @@ export function useTopCard(
   const [gone, setGone] = useState<TopCard | null>(null);
 
   const current = cards.find(({ key }) => key === top?.card.key);
-  const isCardInUse = isTyping || isDialogOpen;
+  const isCardInUse = isTyping || isBusy;
   const isLeaving = top !== null && !current && !isCardInUse;
 
   let next = top;
@@ -50,7 +50,7 @@ export function useTopCard(
       const sessionId = keepsTerminal ? top.sessionId : current.waiting[0].sessionId;
       next = { ...top, card: current, sessionId };
     }
-  } else if (top ? isLeaving && gone === top : !isDashboardInUse && !isDialogOpen) {
+  } else if (top ? isLeaving && gone === top : !isDashboardInUse && !isBusy) {
     next = cards.length > 0 ? topOf(cards[0]) : null;
   }
   if (next !== top) setTop(next);

@@ -544,7 +544,11 @@ export default function BenchDashboard() {
   // the place of the layout only, so this component keeps its filters and shows its dialogs.
   const projectName = currentProject?.config?.project?.displayName ?? currentProject?.id;
   return (
-    <DndContext onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+    <DndContext
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
+      onDragCancel={() => setDraggingIssue(null)}
+    >
       <NeedsResponsePile isOff={isOnSettings || !hasConfig} isHeld={draggingIssue !== null}>
         <div className="flex flex-col h-full">
           <nav aria-label="Breadcrumb" className="px-8 pt-5 text-12 text-text-secondary">

@@ -56,19 +56,23 @@ vi.mock("./project-settings/useSettingsOverviewDraft", () => ({
 const dndCallbacks = vi.hoisted(() => ({
   onDragStart: undefined as ((event: unknown) => void) | undefined,
   onDragEnd: undefined as ((event: unknown) => void) | undefined,
+  onDragCancel: undefined as (() => void) | undefined,
 }));
 vi.mock("@dnd-kit/core", () => ({
   DndContext: ({
     children,
     onDragStart,
     onDragEnd,
+    onDragCancel,
   }: {
     children: React.ReactNode;
     onDragStart: (e: unknown) => void;
     onDragEnd: (e: unknown) => void;
+    onDragCancel: () => void;
   }) => {
     dndCallbacks.onDragStart = onDragStart;
     dndCallbacks.onDragEnd = onDragEnd;
+    dndCallbacks.onDragCancel = onDragCancel;
     return <>{children}</>;
   },
   DragOverlay: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -1705,12 +1709,17 @@ describe("BenchDashboard", () => {
       expect(within(pile).getAllByText(text)[0]).toBeInTheDocument();
     });
 
-    it("waits while the user drags an issue to a bench", () => {
+    it.each([
+      { end: "drops it", finish: () => dndCallbacks.onDragEnd?.({ over: null }) },
+      { end: "cancels the drag", finish: () => dndCallbacks.onDragCancel?.() },
+    ])("waits while the user drags an issue to a bench, until the user $end", ({ finish }) => {
       stubDefaults({ projects: [makeProject()], benches: [] });
       renderDashboard("/projects/proj-1");
       const issue = { externalId: "EXT-5", title: "Dragged issue" };
       act(() => dndCallbacks.onDragStart?.({ active: { data: { current: { issue } } } }));
       expect(screen.getByRole("complementary", { name: "Held pile" })).toBeInTheDocument();
+      act(finish);
+      expect(screen.getByRole("complementary", { name: "Pile" })).toBeInTheDocument();
     });
 
     it.each([
