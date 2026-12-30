@@ -25,9 +25,9 @@ name: e2e
 # (#2170). So these tests run after the others, with one worker: the first shard and
 # the `reload-dev` job each call Playwright a second time for them.
 #
-# Three files of e2e/multi-bench-interaction/ start the built desktop app, which needs a
-# display on Linux.
-# So the shards run under `xvfb-run`. The other tests stay headless.
+# The journeys of e2e/multi-bench-interaction/ that use `_support/desktop-app.ts` start the
+# built desktop app, which needs a display on Linux. So the shards run under `xvfb-run`.
+# The other tests stay headless.
 #
 # The duration is the sum of the `npx playwright test` steps of the shards, not
 # the wait for the result, which is about the time of the slowest shard.

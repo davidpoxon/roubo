@@ -7,7 +7,7 @@ import {
 } from "../agent-plugins/_support/agent-env.js";
 import { sessionTab, terminalTab } from "../agent-plugins/_support/agent-launch.js";
 import { formatDivergence, type JourneyStep } from "../component-plugins/_support/step-runner.js";
-import { destroyAllSessions, liveSessions, readBenches } from "../e2e-flow/_support/benches.js";
+import { liveSessions, readBenches } from "../e2e-flow/_support/benches.js";
 import { enableProcessPlugin } from "../hot-reload/_support/input-changes.js";
 import { PROMPT, test } from "./_support/desktop-app.js";
 
@@ -98,14 +98,6 @@ async function runCommand(page: Page, word: string): Promise<void> {
   await page.keyboard.press("Enter");
   await expect(page.getByText(`${word}-output`, { exact: true })).toBeVisible();
 }
-
-test.afterEach(async ({ desktop }) => {
-  const request = desktop.run()?.request;
-  if (!request) return;
-  // A component outlives the app, and on Linux it then holds the output of the app open.
-  await destroyAllSessions(request, BENCH);
-  await request.post(`/api${BENCH_PAGE}/stop`, { data: {} });
-});
 
 test("MBI-TC-001 a bench pops out into its own window, and closing it stops nothing", async ({
   desktop,
