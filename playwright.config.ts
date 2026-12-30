@@ -131,12 +131,13 @@ const E2E_FIXTURE_BIN_DIR = path.resolve(__dirname, "e2e", "fixtures", "bin");
 //     component starts only in a spec that enables and consents the overlay
 //     before it sets up a bench. HR-TC-039 and HR-TC-048 put a copy of it in the
 //     user plugins folder, because they also update it.
-//   - multi-bench-interaction: the journeys of work in more than one bench at a
-//     time. Three files start the built desktop app themselves, on a server and a home
-//     of their own: MBI-TC-001 and a torn-off terminal, because only that app opens a
-//     second window, and the relaunch of a split layout, because only that app keeps
-//     the layout in a file.
-//     On Linux they need a display (`xvfb-run`).
+//   - multi-bench-interaction: the journeys of the terminals and the windows of benches:
+//     a bench or a terminal in a window of its own, the split of the terminal area of a
+//     bench, and the pile of the benches that wait. MBI-TC-021, the split of one bench,
+//     is one of those on the usual server of the worker. A journey that needs a second
+//     window, or what only the desktop app saves, starts the built desktop app itself, on
+//     a server and a home of its own (_support/desktop-app.ts). On Linux it needs a
+//     display (`xvfb-run`).
 //   - project-settings: same built-app surface, holds the IP-WU-068 specs
 //     (IP-TC-177/178/179/182). These rely on the `bundled-overlays/` stub
 //     plugins replacing the real github-com / ghe / jira-self-hosted under

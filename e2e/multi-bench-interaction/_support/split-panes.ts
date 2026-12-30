@@ -74,8 +74,21 @@ export const readSeparators = (page: Page) =>
     })),
   );
 
+/** The button that opens the menu of a pane, and an action in that menu. */
+export function paneMenu(page: Page, pane: string, action: string) {
+  const name = `Pane menu for ${pane}`;
+  return {
+    button: page.getByRole("button", { name, exact: true }),
+    // The menu of another pane can still be on the page, on its way out.
+    item: page
+      .getByRole("menu", { name, exact: true })
+      .getByRole("menuitem", { name: action, exact: true }),
+  };
+}
+
 /** Choose an action in the menu of a pane. */
 export async function choose(page: Page, pane: string, action: string): Promise<void> {
-  await page.getByRole("button", { name: `Pane menu for ${pane}`, exact: true }).click();
-  await page.getByRole("menuitem", { name: action, exact: true }).click();
+  const { button, item } = paneMenu(page, pane, action);
+  await button.click();
+  await item.click();
 }

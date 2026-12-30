@@ -951,7 +951,8 @@ describe("BenchDetail", () => {
       document.title = "Roubo";
       openPageOf("bench:proj-1:1");
       const { unmount } = renderApp();
-      expect(document.title).toBe("Bench 1 (My App)");
+      // The title of the window is the second step of MBI-TC-041 (NeedsResponsePile.test.tsx).
+      expect(document.title).toMatchInlineSnapshot(`"Bench 1 (My App)"`);
       expect(screen.getByRole("banner")).toHaveTextContent("Bench 1 (My App)");
       expect(screen.getByRole("tab", { name: /terminal/i })).toBeInTheDocument();
       expect(screen.getByRole("tab", { name: /components/i })).toBeInTheDocument();
