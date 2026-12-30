@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { terminalTab } from "../agent-plugins/_support/agent-launch.js";
 import { waitUntil } from "../agent-plugins/_support/tolerated-wait.js";
 import { makeObserve, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import { registerFixtureProject } from "../e2e-flow/_support/scenario.js";
@@ -347,7 +348,7 @@ test("HR-TC-002: a roubo.yaml save leaves a running bench on its definition, mar
     const res = await page.goto(`/projects/${PROJECT_ID}/benches/${benchId}`);
     expect(res?.status(), "GET the bench detail page").toBe(200);
     await stream;
-    const tab = page.getByRole("tab", { name: "Terminal" });
+    const tab = terminalTab(page);
     await expect(tab, "the bench detail view has a Terminal tab").toBeVisible();
     await tab.click();
 

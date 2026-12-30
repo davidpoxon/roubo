@@ -104,22 +104,19 @@ const STEPS: Record<string, JourneyStep> = {
 
 /**
  * The rendered tab-bar text of every agent session tab, once `count` of them are
- * present (or after 15s). The tab bar renders each session as a plain div with
- * no ARIA tab role, so an agent tab is identified by the `session-agent-icon`
- * only agent sessions render, and its label is read from the enclosing div.
- * #1110 audited these surfaces and left the tab bar without tab semantics, so
- * this structural read is current intended state, not a regression.
+ * present (or after 15s). An agent tab is identified by the `session-agent-icon`
+ * that only agent sessions render, and its label is the text of the tab.
  */
 async function readAgentTabLabels(page: Page, count: number): Promise<string[]> {
-  const icons = page.getByTestId("session-agent-icon");
+  const tabs = page.getByRole("tab").filter({ has: page.getByTestId("session-agent-icon") });
   for (let attempt = 0; attempt < 60; attempt += 1) {
-    if ((await icons.count()) >= count) break;
+    if ((await tabs.count()) >= count) break;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   const labels: string[] = [];
-  const seen = await icons.count();
+  const seen = await tabs.count();
   for (let i = 0; i < seen; i += 1) {
-    labels.push(((await icons.nth(i).locator("xpath=..").textContent()) ?? "").trim());
+    labels.push(((await tabs.nth(i).textContent()) ?? "").trim());
   }
   return labels;
 }

@@ -1,4 +1,11 @@
-import { useState, useCallback, useMemo, useEffect, useRef } from "react";
+import {
+  useState,
+  useCallback,
+  useMemo,
+  useEffect,
+  useRef,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Button,
@@ -23,6 +30,7 @@ import NotificationIndicator from "./NotificationIndicator";
 import AgentLaunchMenu from "./AgentLaunchMenu";
 import AgentLaunchFailurePanel from "./AgentLaunchFailurePanel";
 import LaunchOverridesDialog, { type LaunchOverridesSelection } from "./LaunchOverridesDialog";
+import { focusRing } from "./ui/focus-ring";
 import { agentLaunchBlocker, resolveLaunchTarget } from "./settings/agents/agent-launchability";
 import { agentTextClass } from "./settings/agents/agent-color";
 import {
@@ -63,6 +71,9 @@ import { useToast } from "../hooks/useToast";
 function sessionAgentId(session: TerminalSession): string | undefined {
   return session.agentPluginId;
 }
+
+/** The id of the tab of a session, by which the tab list owns it. */
+const tabId = (sessionId: string) => `session-tab-${sessionId}`;
 
 function SourceBadge({ source }: { source: JigMeta["source"] }) {
   if (source === "app") return null;
@@ -700,6 +711,32 @@ export default function TerminalTabs({
     focusNextRef.current = sessionId;
   };
 
+  const tabStripRef = useRef<HTMLDivElement>(null);
+  /**
+   * The keys of a tab. An arrow key moves only the focus, because the selection of a tab can
+   * put its session into the split.
+   */
+  const handleTabKey = (event: ReactKeyboardEvent<HTMLElement>, sessionId: string) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === "Enter" || event.key === " ") {
+      // The terminal can get the focus now, and would then take this key as input.
+      event.preventDefault();
+      handleSelectTab(sessionId);
+      return;
+    }
+    const tabs = [...(tabStripRef.current?.querySelectorAll<HTMLElement>("[role=tab]") ?? [])];
+    const at = tabs.indexOf(event.currentTarget);
+    const target = {
+      ArrowLeft: tabs.at(at - 1),
+      ArrowRight: tabs[(at + 1) % tabs.length],
+      Home: tabs[0],
+      End: tabs.at(-1),
+    }[event.key];
+    if (!target) return;
+    event.preventDefault();
+    target.focus();
+  };
+
   /** Close the pane of a session. The session goes on, and only its tab is left. */
   const handleToTab = (sessionId: string) => {
     const next = activeTab === sessionId ? (paneBeside(sessionId) ?? null) : activeTab;
@@ -795,11 +832,20 @@ export default function TerminalTabs({
 
       {/* Tab bar */}
       <div className="flex items-center border-b border-border shrink-0">
-        <div className="flex items-center gap-0.5 overflow-x-auto px-1 py-1">
+        {/* A tab list can hold only tabs. So it owns the tabs by their ids, and the Close
+            button beside each tab stays out of it. */}
+        {currentSessions.length > 0 && (
+          <div
+            role="tablist"
+            aria-label="Terminal sessions"
+            aria-owns={currentSessions.map(({ id }) => tabId(id)).join(" ")}
+          />
+        )}
+        <div ref={tabStripRef} className="flex items-center gap-0.5 overflow-x-auto px-1 py-1">
           {currentSessions.map((session) => (
             <div
               key={session.id}
-              className={`group flex items-center gap-1.5 px-3 py-1.5 rounded-md text-12 cursor-default transition-colors ${
+              className={`group relative shrink-0 rounded-md text-12 cursor-default transition-colors ${
                 session.status === "ended"
                   ? activeTab === session.id
                     ? "bg-bg-pressed text-text-body"
@@ -808,37 +854,47 @@ export default function TerminalTabs({
                     ? "bg-bg-pressed text-text-primary"
                     : "text-text-secondary hover:text-text-primary hover:bg-bg-hover"
               }`}
-              onClick={() => handleSelectTab(session.id)}
             >
-              {sessionAgentId(session) !== undefined && (
-                <Bot
-                  size={12}
-                  data-testid="session-agent-icon"
-                  className={`shrink-0 ${agentTextClass(sessionAgentId(session))}`}
-                />
-              )}
-              <span className="whitespace-nowrap">{shortLabel(session.label)}</span>
-              {splitRoot && hasPane(splitRoot, session.id) && (
-                <Columns2 size={12} role="img" aria-label="In split" className="shrink-0" />
-              )}
-              {session.unexpectedExit && (
-                <OctagonAlert
-                  size={12}
-                  role="img"
-                  aria-label="Ended unexpectedly"
-                  data-testid="session-unexpected-exit-icon"
-                  className="shrink-0 text-danger-text"
-                />
-              )}
-              {activeTab !== session.id && (
-                <NotificationIndicator
-                  notifications={notifications.filter((n) => n.sourceSessionId === session.id)}
-                />
-              )}
+              {/* The padding on the right is the place of the Close button. */}
+              <div
+                id={tabId(session.id)}
+                role="tab"
+                tabIndex={0}
+                aria-selected={activeTab === session.id}
+                className={`flex items-center gap-1.5 pl-3 pr-9 py-1.5 rounded-md ${focusRing}`}
+                onClick={() => handleSelectTab(session.id)}
+                onKeyDown={(event) => handleTabKey(event, session.id)}
+              >
+                {sessionAgentId(session) !== undefined && (
+                  <Bot
+                    size={12}
+                    data-testid="session-agent-icon"
+                    className={`shrink-0 ${agentTextClass(sessionAgentId(session))}`}
+                  />
+                )}
+                <span className="whitespace-nowrap">{shortLabel(session.label)}</span>
+                {splitRoot && hasPane(splitRoot, session.id) && (
+                  <Columns2 size={12} role="img" aria-label="In split" className="shrink-0" />
+                )}
+                {session.unexpectedExit && (
+                  <OctagonAlert
+                    size={12}
+                    role="img"
+                    aria-label="Ended unexpectedly"
+                    data-testid="session-unexpected-exit-icon"
+                    className="shrink-0 text-danger-text"
+                  />
+                )}
+                {activeTab !== session.id && (
+                  <NotificationIndicator
+                    notifications={notifications.filter((n) => n.sourceSessionId === session.id)}
+                  />
+                )}
+              </div>
               <Button
                 aria-label={`Close ${shortLabel(session.label)}`}
                 onPress={() => handleClose(session.id)}
-                className="ml-0.5 p-0.5 rounded-control opacity-0 group-hover:opacity-100 data-[focus-visible]:opacity-100 hover:bg-bg-pressed hover:text-text-primary transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 rounded-control opacity-0 group-hover:opacity-100 data-[focus-visible]:opacity-100 hover:bg-bg-pressed hover:text-text-primary transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <X size={12} />
               </Button>

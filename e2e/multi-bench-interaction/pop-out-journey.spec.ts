@@ -17,7 +17,7 @@ import {
   enablePlugin,
   waitForAvailableAgents,
 } from "../agent-plugins/_support/agent-env.js";
-import { sessionTab } from "../agent-plugins/_support/agent-launch.js";
+import { sessionTab, terminalTab } from "../agent-plugins/_support/agent-launch.js";
 import { formatDivergence, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import { destroyAllSessions, liveSessions, readBenches } from "../e2e-flow/_support/benches.js";
 import { enableProcessPlugin } from "../hot-reload/_support/input-changes.js";
@@ -261,7 +261,7 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
         popped.getByRole("tabpanel").getByText(COMPONENT, { exact: true }),
       ).toBeVisible();
       await expect(popped.getByRole("button", { name: TOOL })).toBeVisible();
-      await popped.getByRole("tab", { name: "Terminal" }).click();
+      await terminalTab(popped).click();
       await expect(sessionTab(popped, agentLabel)).toBeVisible();
       await expect(sessionTab(popped, terminalLabel)).toBeVisible();
       // The main window shows that this finds the sidebar.
@@ -294,7 +294,7 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
     async () => {
       await main.getByRole("navigation").getByRole("button", { name: BRANCH }).click();
       await expect(main).toHaveURL(origin + BENCH_PAGE);
-      await main.getByRole("tab", { name: "Terminal" }).click();
+      await terminalTab(main).click();
       await sessionTab(main, agentLabel).click();
       await expect(main.getByText("roubo-e2e-claude-stub ready")).toBeVisible();
       await sessionTab(main, terminalLabel).click();
