@@ -19,6 +19,7 @@ import { useNotificationStream } from "./hooks/useNotificationStream";
 import { useAppBadge } from "./hooks/useAppBadge";
 import { useMenuNav } from "./hooks/useMenuNav";
 import { useDeepLink } from "./hooks/useDeepLink";
+import { useFocusSession } from "./hooks/useFocusSession";
 import { RegisterProjectModalProvider } from "./components/RegisterProjectModalProvider";
 import { DeclinedSourceOffersProvider } from "./components/DeclinedSourceOffersProvider";
 import ProjectDeclaredSourceOffer from "./components/marketplace/ProjectDeclaredSourceOffer";
@@ -34,6 +35,7 @@ export default function App() {
   useNotificationStream();
   useAppBadge();
   useDeepLink();
+  useFocusSession();
   useMenuNav();
   const projectMatch = useMatch({ path: "/projects/:projectId", end: false });
   const projectId = projectMatch?.params.projectId;

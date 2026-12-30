@@ -71,7 +71,14 @@ export function useNotificationStream(): void {
           firedIds.current.add(n.id);
           const { title, body } = formatNotification(n);
           const routeTo = `roubo://project/${projectId}/bench/${String(benchId)}`;
-          window.roubo.showNotification({ id: n.id, title, body, routeTo });
+          const session = n.sourceSessionId && { projectId, benchId, sessionId: n.sourceSessionId };
+          window.roubo.showNotification({
+            id: n.id,
+            title,
+            body,
+            routeTo,
+            ...(session && { session }),
+          });
         }
       }
     };

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { BenchNotification } from "@roubo/shared";
+import { useAskedSession } from "../hooks/useAskedSession";
 import { useBenchDetail } from "../hooks/useBenches";
 import { useDismissSeenNotifications } from "../hooks/useDismissSeenNotifications";
 import { useTerminalSessions } from "../hooks/useTerminal";
@@ -54,10 +55,15 @@ export default function FacetRoute({
 
   const returnRef = useRef<HTMLButtonElement>(null);
   const terminalRef = useRef<HTMLDivElement>(null);
+  // xterm reads the keys from a text area.
+  const focusTerminal = () => terminalRef.current?.querySelector("textarea")?.focus();
   useEffect(() => {
-    // xterm reads the keys from a text area.
-    if (isShown) terminalRef.current?.querySelector("textarea")?.focus();
+    if (isShown) focusTerminal();
   }, [isShown]);
+  const { asked } = useAskedSession();
+  useEffect(() => {
+    if (asked && isShown) focusTerminal();
+  }, [asked, isShown]);
 
   const returnToBench = async () => {
     const { roubo } = window;

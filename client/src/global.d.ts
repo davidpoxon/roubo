@@ -29,7 +29,15 @@ interface Window {
     setBadgeCount: (count: number) => void;
     writeClipboard: (text: string) => Promise<boolean>;
     /** With an id, the desktop app shows the notification one time for all windows. */
-    showNotification: (req: { id?: string; title: string; body: string; routeTo?: string }) => void;
+    showNotification: (req: {
+      id?: string;
+      title: string;
+      body: string;
+      /** The link that a click opens, when there is no `session`. */
+      routeTo?: string;
+      /** The session that a click shows, in the window that has it. */
+      session?: RouboSessionRef;
+    }) => void;
     /** The key of the window that shows this page. */
     windowKey: RouboWindowKey;
     /**
@@ -52,8 +60,7 @@ interface Window {
      * because Roubo quits without one.
      */
     closeWindow: (key?: RouboWindowKey) => Promise<void>;
-    /** Bring the window that has the session to the front, and tell its page. */
-    focusSession: (projectId: string, benchId: number, sessionId: string) => Promise<void>;
+    /** The user asked for a session, and this window came to the front to show it. */
     onFocusSession: (callback: (session: RouboSessionRef) => void) => () => void;
     listWindows: () => Promise<{ keys: RouboWindowKey[] }>;
     onWindowsChanged: (callback: (windows: { keys: RouboWindowKey[] }) => void) => () => void;

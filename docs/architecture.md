@@ -143,7 +143,7 @@ A process has one terminal size, so the views share it. The last resize of any v
 
 Pop out and Tear off are in the desktop app only, and Pop out is in its main window only. The main process of Electron holds each window under a key: `main`, `bench:<projectId>:<benchId>` or `facet:<projectId>:<benchId>:<sessionId>` for one terminal. A request for a window that is open brings it to the front. At most eight bench and terminal windows can be open, the main window not counted: the fourth one opens with a notice, and a ninth does not open. The windows of a bench close when the bench is cleared.
 
-All windows of the app get the same bench notifications. The app shows one desktop notification for each one that needs an action, and none while a window of Roubo has the focus. A `roubo://project/<projectId>/bench/<benchId>` link, also the one behind a click on a notification, opens in the window of that bench while there is one, else in the main window.
+All windows of the app get the same bench notifications. The app shows one desktop notification for each one that needs an action, and none while a window of Roubo has the focus. A `roubo://project/<projectId>/bench/<benchId>` link opens in the window of that bench while there is one, else in the main window. A click on the notification of a terminal goes to that terminal: in its own window while it is torn off, else on the page of its bench, in the window that opens the link. The main window then shows that page in place of [the pile](#the-needs-response-pile). A click on another notification opens the link of its bench.
 
 ### Window layout
 

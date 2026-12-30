@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter } from "react-router";
 import { axe } from "vitest-axe";
@@ -59,6 +59,8 @@ const SESSION: TerminalSession = {
 describe("the window of a terminal", () => {
   const closeWindow = vi.fn();
   const openBenchWindow = vi.fn();
+  /** The user clicks the desktop notification of the session. */
+  let clickNotification: () => void;
 
   /** The page of that window, while the windows `others` are open too. */
   function renderWindow(...others: RouboWindowKey[]) {
@@ -70,6 +72,11 @@ describe("the window of a terminal", () => {
       listWindows: async () => ({ keys: [...others, FACET] }),
       onWindowsChanged: () => () => undefined,
       onDeepLink: () => () => undefined,
+      onFocusSession: (callback: (session: RouboSessionRef) => void) => {
+        clickNotification = () =>
+          act(() => callback({ projectId: "shop", benchId: 7, sessionId: "s1" }));
+        return () => undefined;
+      },
       onNavigate: () => () => undefined,
       setTitleBarOverlayTheme: vi.fn(),
       setBadgeCount: vi.fn(),
@@ -123,6 +130,15 @@ describe("the window of a terminal", () => {
     expect(screen.getByRole("button", { name: "Return" })).toHaveFocus();
   });
 
+  it("gives the focus back to the terminal on a click on its notification", async () => {
+    renderWindow("main");
+    await terminal();
+    const back = screen.getByRole("button", { name: "Return" });
+    act(() => back.focus());
+    clickNotification();
+    expect(await terminal()).toHaveFocus();
+  });
+
   it("MBI-TC-019 names the session with a Return control in the header and in the placeholder", async () => {
     const { unmount } = renderWindow("main");
     const header = within(screen.getByRole("banner"));
@@ -170,6 +186,10 @@ describe("the window of a terminal", () => {
     await followLink();
     await showFacetWindow("shop", 7, "s1");
     expect(await terminal()).toBeInTheDocument();
+    // So does a click on the notification of the terminal.
+    await followLink();
+    clickNotification();
+    expect(await terminal()).toHaveFocus();
     expect(openBenchWindow).not.toHaveBeenCalled();
   });
 

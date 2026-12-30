@@ -882,6 +882,7 @@ describe("BenchDetail", () => {
         listWindows: () => (keys ? Promise.resolve({ keys }) : new Promise(() => undefined)),
         onWindowsChanged: () => () => undefined,
         onDeepLink: () => () => undefined,
+        onFocusSession: () => () => undefined,
         onNavigate: () => () => undefined,
         setTitleBarOverlayTheme: vi.fn(),
         setBadgeCount: vi.fn(),

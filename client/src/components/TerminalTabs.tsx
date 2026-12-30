@@ -64,6 +64,7 @@ import {
 } from "../lib/split-layout";
 import { terminalLaunches, type Launch, type SessionPlace } from "../lib/terminal-launches";
 import { isLeaveTerminalKey } from "../lib/leave-terminal-key";
+import type { AskedSession } from "../hooks/useAskedSession";
 import { useBenchViewState } from "../hooks/useBenchViewState";
 import { useLayoutHydrator } from "../hooks/useLayoutHydrator";
 import { useToast } from "../hooks/useToast";
@@ -198,6 +199,8 @@ export default function TerminalTabs({
   hasAssignedIssue,
   notifications = [],
   pile,
+  asked = null,
+  onAskEnd,
 }: {
   projectId: string;
   benchId: number;
@@ -209,8 +212,16 @@ export default function TerminalTabs({
    * the user chose on the page of the bench, and that choice stays as it is.
    */
   pile?: PileView;
+  /** The session that the user asked for outside this page, which becomes the active one. */
+  asked?: AskedSession | null;
+  /** The page shows the asked session, or it is closed, or the user chose another one. */
+  onAskEnd?: () => void;
 }) {
-  const { data: sessions, isFetchedAfterMount } = useTerminalSessions(projectId, benchId);
+  const {
+    data: sessions,
+    dataUpdatedAt,
+    isFetchedAfterMount,
+  } = useTerminalSessions(projectId, benchId);
   const { mutateAsync: createSession } = useCreateTerminal();
   const destroyTerminal = useDestroyTerminal();
   const injectJig = useInjectJig();
@@ -255,6 +266,17 @@ export default function TerminalTabs({
   const [overridesOpen, setOverridesOpen] = useState(false);
   const [overridesKey, setOverridesKey] = useState(0);
   const currentSessions = useMemo(() => sessions ?? [], [sessions]);
+  // The list can be older than the asked session. Until it has that one, or the user chooses a
+  // tab, no other session is active. The choice from before stays: it holds again when the
+  // asked one is closed.
+  const isAskedListed = asked !== null && currentSessions.some(({ id }) => id === asked.sessionId);
+  const [takenAsk, setTakenAsk] = useState<AskedSession | null>(null);
+  const awaitsAsked = asked !== null && asked !== takenAsk && !isAskedListed;
+  const isAskedClosed = awaitsAsked && dataUpdatedAt >= asked.askedAt;
+  if (isAskedListed && asked !== takenAsk) {
+    setTakenAsk(asked);
+    setUserSelectedTab(asked.sessionId);
+  }
   // A new session is not in the list until the list is read again. After that, a session
   // that is not in the list is gone.
   const unlisted = justCreated.filter((id) => !currentSessions.some((s) => s.id === id));
@@ -292,6 +314,7 @@ export default function TerminalTabs({
   // Until the split is known there is no fallback: an active tab counts as seen, and it would
   // be the wrong one.
   const activeTab = useMemo(() => {
+    if (awaitsAsked) return null;
     if (userSelectedTab && currentSessions.some((s) => s.id === userSelectedTab)) {
       return userSelectedTab;
     }
@@ -304,6 +327,7 @@ export default function TerminalTabs({
     if (splitPanes.length > 0) return splitPanes.find((id) => id === lastPane) ?? splitPanes[0];
     return currentSessions.length > 0 ? currentSessions[0].id : null;
   }, [
+    awaitsAsked,
     userSelectedTab,
     justCreated,
     currentSessions,
@@ -367,6 +391,13 @@ export default function TerminalTabs({
     // The user can have chosen another tab since then.
     if (activeTab === pile.sessionId) focusSoon(pile.sessionId);
   });
+  const endedAskRef = useRef<AskedSession | null>(null);
+  useEffect(() => {
+    if (!asked || asked === endedAskRef.current || !(isReady || isAskedClosed)) return;
+    endedAskRef.current = asked;
+    if (activeTab === asked.sessionId) focusSoon(activeTab);
+    onAskEnd?.();
+  });
   useEffect(() => {
     const sessionId = focusReturnRef.current;
     focusReturnRef.current = null;
@@ -394,10 +425,10 @@ export default function TerminalTabs({
   // that came since then.
   const chosenTab = activeTab === userSelectedTab ? activeTab : null;
   useEffect(() => {
-    if (sessions !== undefined && !inPile) {
+    if (sessions !== undefined && !inPile && !awaitsAsked) {
       setActiveTerminalSessionId(chosenTab);
     }
-  }, [chosenTab, sessions, setActiveTerminalSessionId, inPile]);
+  }, [chosenTab, sessions, setActiveTerminalSessionId, inPile, awaitsAsked]);
 
   // The user sees a torn-off session in its own window, which dismisses its notifications.
   const seenSession = openWindows && activeTab && !tornOff.has(activeTab) ? activeTab : null;
@@ -765,6 +796,7 @@ export default function TerminalTabs({
    * session that has no pane gets one first, beside the pane that was in use last.
    */
   const handleSelectTab = (sessionId: string) => {
+    setTakenAsk(asked);
     setUserSelectedTab(sessionId);
     if (splitRoot && !hasPane(splitRoot, sessionId) && focusedPane !== null) {
       const place: SessionPlace = { sessionId: focusedPane, side: "right" };

@@ -65,6 +65,7 @@ import AssignContainerModal from "./AssignContainerModal";
 import { stepIcon, stepTextColor, phaseIcon, phaseTextColor } from "../lib/provisioning";
 import Spinner from "./Spinner";
 import NotificationIndicator from "./NotificationIndicator";
+import { useAskedSession } from "../hooks/useAskedSession";
 import { useBenchViewState, type BenchTabId } from "../hooks/useBenchViewState";
 import { benchWindowKey, onShowBench, showBenchWindow, windowKey } from "../lib/window-mode";
 import { isDirtyBenchError, isMissingPluginError, isConsentError } from "../lib/api";
@@ -467,6 +468,7 @@ function RegisteredBenchDetail({ pile }: { pile?: PileView }) {
   const projectId = pile?.projectId ?? params.projectId ?? "";
   const benchId = pile?.benchId ?? parseInt(params.benchId ?? "", 10);
   const inPile = pile !== undefined;
+  const { asked, endAsk } = useAskedSession();
   const navigate = useNavigate();
 
   const { data: bench, isLoading, isError } = useBenchDetail(projectId, benchId);
@@ -682,8 +684,19 @@ function RegisteredBenchDetail({ pile }: { pile?: PileView }) {
     setShownPileTurn(pileTurn);
     setPileTab("terminal");
   }
-  const activeTab = inPile ? pileTab : savedTab;
-  const setActiveTab = inPile ? setPileTab : saveActiveTab;
+  const activeTab = inPile ? pileTab : asked ? "terminal" : savedTab;
+  const chooseTab = (tab: BenchTabId) => {
+    saveActiveTab(tab);
+    // The user goes on to something else before the page has the session.
+    if (asked) endAsk();
+  };
+  const setActiveTab = inPile ? setPileTab : chooseTab;
+  useEffect(() => {
+    if (!asked) return;
+    saveActiveTab("terminal");
+    // This is a new visit, also when the page showed the bench already.
+    dismissBenchNotifications({ projectId, benchId });
+  }, [asked, saveActiveTab, dismissBenchNotifications, projectId, benchId]);
   // A TestBench (#467) surfaces a dedicated "testbench" tab as the first tab so a
   // freshly created TestBench opens on it. The review surface itself ships in #466
   // via TestBenchPanel.
@@ -1161,6 +1174,8 @@ function RegisteredBenchDetail({ pile }: { pile?: PileView }) {
               hasAssignedIssue={!!bench.assignedIssue}
               notifications={bench.notifications}
               pile={pile}
+              asked={asked}
+              onAskEnd={endAsk}
             />
           </TabPanel>
 
