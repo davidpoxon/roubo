@@ -105,6 +105,9 @@ export function useNotificationStream(): void {
         return;
       }
 
+      // The frame has all notifications of the bench, so the page shows them at once. The
+      // reads after it bring what the frame does not have, such as a new bench.
+      patchBench(queryClient, data.projectId, data.benchId, { notifications: data.notifications });
       queryClient.invalidateQueries({ queryKey: ["benches"] });
       queryClient.invalidateQueries({
         queryKey: ["bench", data.projectId, data.benchId],
