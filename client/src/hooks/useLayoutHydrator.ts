@@ -32,6 +32,8 @@ export function readSplitTree(saved: unknown): SplitTree | null {
 
 const storageKey = (benchKey: string) => `roubo-split-layout:${benchKey}`;
 
+type TreeChange = (tree: SplitTree | null) => SplitTree | null;
+
 function readStorage(benchKey: string): SplitTree | null {
   try {
     return readSplitTree(JSON.parse(localStorage.getItem(storageKey(benchKey)) ?? "null"));
@@ -50,6 +52,34 @@ async function save(benchKey: string, tree: SplitTree | null): Promise<void> {
   }
 }
 
+/** The hook that is on the page for each bench, by the function that changes its tree. */
+const hooksOnPage = new Map<string, (change: TreeChange) => void>();
+let savedChanges = Promise.resolve();
+
+/**
+ * Change the tree of a bench whose view the user left, such as for a session that the server
+ * created after that. When the bench is on the page again, its hook makes the change.
+ */
+function changeSavedTree(benchKey: string, change: TreeChange): void {
+  // One after the other, so that no change starts from a tree that lacks the one before it.
+  savedChanges = savedChanges.then(async () => {
+    try {
+      const tree = window.roubo
+        ? readSplitTree((await window.roubo.layout.get())[benchKey])
+        : readStorage(benchKey);
+      const changeOnPage = hooksOnPage.get(benchKey);
+      if (changeOnPage) {
+        changeOnPage(change);
+        return;
+      }
+      const next = change(tree);
+      if (next !== tree) await save(benchKey, next);
+    } catch (err) {
+      console.warn("[roubo] split layout not changed:", err);
+    }
+  });
+}
+
 /**
  * The saved split tree of a bench. The desktop app holds one tree for each bench, which all
  * its windows share. A plain browser keeps the tree in `localStorage`.
@@ -63,7 +93,10 @@ export function useLayoutHydrator(projectId: string, benchId: number) {
   const [tree, setTree] = useState<SplitTree | null | undefined>(() =>
     window.roubo ? undefined : readStorage(benchKey),
   );
-  const latestRef = useRef(tree ?? null);
+  const latestRef = useRef(tree);
+  const mountedRef = useRef(false);
+  // The changes that came before the desktop app gave the tree.
+  const waitingRef = useRef<TreeChange[]>([]);
   // Each read and each change has a number, so that an answer that comes after a later
   // change does not replace it.
   const turnRef = useRef(0);
@@ -73,18 +106,46 @@ export function useLayoutHydrator(projectId: string, benchId: number) {
     setTree(next);
   }, []);
 
+  const changeOnPage = useCallback(
+    (change: TreeChange) => {
+      if (latestRef.current === undefined) {
+        waitingRef.current.push(change);
+        return;
+      }
+      const next = change(latestRef.current);
+      if (next === latestRef.current) return;
+      turnRef.current += 1;
+      show(next);
+      void save(benchKey, next);
+    },
+    [benchKey, show],
+  );
+
+  useEffect(() => {
+    const waiting = waitingRef.current;
+    mountedRef.current = true;
+    hooksOnPage.set(benchKey, changeOnPage);
+    return () => {
+      mountedRef.current = false;
+      if (hooksOnPage.get(benchKey) === changeOnPage) hooksOnPage.delete(benchKey);
+      for (const change of waiting.splice(0)) changeSavedTree(benchKey, change);
+    };
+  }, [benchKey, changeOnPage]);
+
   useEffect(() => {
     const { roubo } = window;
     if (!roubo) return;
     const read = async () => {
       const turn = ++turnRef.current;
-      let next = latestRef.current;
+      let next = latestRef.current ?? null;
       try {
         next = readSplitTree((await roubo.layout.get())[benchKey]);
       } catch (err) {
         console.warn("[roubo] split layout not read:", err);
       }
-      if (turn === turnRef.current) show(next);
+      if (turn !== turnRef.current) return;
+      show(next);
+      waitingRef.current.splice(0).forEach(changeOnPage);
     };
     const stop = roubo.onLayoutChanged((change) => {
       if (change.benchKey !== benchKey) return;
@@ -97,18 +158,18 @@ export function useLayoutHydrator(projectId: string, benchId: number) {
       turnRef.current += 1;
       stop();
     };
-  }, [benchKey, projectId, benchId, queryClient, show]);
+  }, [benchKey, projectId, benchId, queryClient, show, changeOnPage]);
 
-  /** Change the tree and save it. `change` gets the tree of this moment. */
+  /**
+   * Change the tree and save it. `change` gets the tree of this moment. It also works after
+   * the user left the bench.
+   */
   const changeTree = useCallback(
-    (change: (tree: SplitTree | null) => SplitTree | null) => {
-      const next = change(latestRef.current);
-      if (next === latestRef.current) return;
-      turnRef.current += 1;
-      show(next);
-      void save(benchKey, next);
+    (change: TreeChange) => {
+      if (mountedRef.current) changeOnPage(change);
+      else changeSavedTree(benchKey, change);
     },
-    [benchKey, show],
+    [benchKey, changeOnPage],
   );
 
   return { tree, changeTree };

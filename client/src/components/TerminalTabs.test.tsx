@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { screen, act, within } from "@testing-library/react";
+import { screen, act, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { renderWithProviders } from "../test/renderWithProviders";
+import { refusal, server } from "../test/fake-server";
+import { makeQueryClient, renderWithProviders } from "../test/renderWithProviders";
 import TerminalTabs from "./TerminalTabs";
 
 vi.mock("../hooks/useTerminal");
@@ -149,7 +150,10 @@ function setupMocks({
     mutate: vi.fn(),
   } as unknown as ReturnType<typeof useDestroyTerminal>);
   vi.mocked(useCreateTerminal).mockReturnValue({
-    mutate: mockCreateMutate,
+    mutateAsync: (vars: unknown) =>
+      new Promise((resolve, reject) =>
+        mockCreateMutate(vars, { onSuccess: resolve, onError: reject }),
+      ),
   } as unknown as ReturnType<typeof useCreateTerminal>);
   vi.mocked(useJigs).mockReturnValue({
     data: JIGS,
@@ -2081,7 +2085,7 @@ describe("TerminalTabs: split panes", () => {
     );
     await choose(1, "Split down");
     await choose(1, "To tab");
-    act(() => answer());
+    await act(async () => answer());
     expect(panes()).toEqual(["Terminal 2", "Terminal 3", "Terminal 4"]);
   });
 
@@ -2118,7 +2122,7 @@ describe("TerminalTabs: split panes", () => {
     await userEvent.click(screen.getByRole("button", { name: "Retry session-1" }));
     expect(panes()).toEqual(["Terminal 2", "Terminal 3"]);
     await choose(2, "To tab");
-    act(() => finish());
+    await act(async () => finish());
     expect(panes()).toEqual(["Terminal 4", "Terminal 3"]);
   });
 
@@ -2259,5 +2263,387 @@ describe("TerminalTabs: split panes", () => {
         width: "50%",
       });
     }
+  });
+
+  // The session list, and the requests that start and end a session, are the real ones here:
+  // a callback of `mutate` runs only for the latest request, and a stand-in hides that.
+  describe("with launches that wait for the server", () => {
+    const TERMINALS = "/projects/:projectId/benches/:benchId/terminals" as const;
+    const addToast = vi.fn();
+    // The app keeps its client when the user leaves the bench.
+    let queryClient: ReturnType<typeof makeQueryClient>;
+    let answers: Array<(answer: { sessionId: string } | ReturnType<typeof refusal>) => void>;
+
+    /** A saved split of these sessions, side by side, also of one that is in no list yet. */
+    const saveSplit = (...numbers: number[]) =>
+      localStorage.setItem(
+        "roubo-split-layout:proj:1",
+        JSON.stringify({
+          version: 1,
+          root: {
+            type: "split",
+            dir: "row",
+            sizes: numbers.map(() => 1 / numbers.length),
+            children: numbers.map((n) => ({ type: "pane", sessionId: `session-${n}` })),
+          },
+        }),
+      );
+    const savedPanes = () =>
+      localStorage.getItem("roubo-split-layout:proj:1")?.match(/session-\d/g) ?? [];
+
+    async function renderLive(count: number, ...split: number[]) {
+      const real =
+        await vi.importActual<typeof import("../hooks/useTerminal")>("../hooks/useTerminal");
+      localStorage.clear();
+      if (split.length > 0) saveSplit(...split);
+      setupMocks({ autoInject: false });
+      vi.mocked(useTerminalSessions).mockImplementation(real.useTerminalSessions);
+      vi.mocked(useCreateTerminal).mockImplementation(real.useCreateTerminal);
+      vi.mocked(useDestroyTerminal).mockImplementation(real.useDestroyTerminal);
+      addToast.mockReset();
+      vi.mocked(useToast).mockReturnValue({ addToast, removeToast: vi.fn() });
+      sessions = Array.from({ length: count }, (_, i) => session(i + 1));
+      answers = [];
+      server.answer(`GET ${TERMINALS}`, () => sessions as never);
+      server.answer(
+        `POST ${TERMINALS}`,
+        () => new Promise((resolve) => answers.push(resolve as (answer: unknown) => void)),
+      );
+      server.answer(`DELETE ${TERMINALS}/:sessionId`, ({ params }) => {
+        sessions = sessions.filter(({ id }) => id !== params.sessionId);
+      });
+      queryClient = makeQueryClient();
+      const view = renderWithProviders(tabs(), { queryClient });
+      await screen.findByRole("button", { name: "Close Terminal 1" });
+      return view;
+    }
+
+    async function comeBack() {
+      renderWithProviders(tabs(), { queryClient });
+      await screen.findByRole("button", { name: "Close Terminal 1" });
+    }
+
+    /** The server answers a launch, by its number from 0, with a new session. */
+    async function accept(launch: number, n: number) {
+      sessions = [...sessions, session(n)];
+      await act(async () => answers[launch]({ sessionId: `session-${n}` }));
+      await screen.findByRole("button", { name: `Close Terminal ${n}` });
+    }
+
+    const refuse = (launch: number, message: string, launchFailure?: AgentLaunchFailure) =>
+      act(async () => answers[launch](refusal(409, { error: message, launchFailure })));
+
+    const failure = (message: string): AgentLaunchFailure => ({
+      class: "missing-binary",
+      message,
+      actions: ["retry"],
+    });
+
+    const retry = (n: number) =>
+      userEvent.click(screen.getByRole("button", { name: `Retry session-${n}` }));
+
+    async function moveFirstSeparator() {
+      const [separator] = screen.getAllByRole("separator", { name: "Resize panes" });
+      act(() => separator.focus());
+      await userEvent.keyboard("{ArrowLeft}");
+    }
+
+    it.each([
+      { order: "in order", first: 0, second: 1, expected: [1, 3, 2] },
+      { order: "in the other order", first: 1, second: 0, expected: [1, 2, 3] },
+    ])(
+      "gives each of two splits its pane, and the later one the focus, with answers $order",
+      async ({ first, second, expected }) => {
+        await renderLive(1);
+        await choose(1, "Split right");
+        await choose(1, "Split down");
+        // The launch 0 gets session 2, and the launch 1 gets session 3.
+        await accept(first, first + 2);
+        await accept(second, second + 2);
+
+        expect(panes()).toEqual(expected.map((n) => `Terminal ${n}`));
+        expect(pane(2).style.left).toBe("50%");
+        expect(pane(3).style.top).toBe("50%");
+        await waitFor(() => expect(input(3)).toHaveFocus());
+      },
+    );
+
+    it("keeps the pane of a split when the user starts a new terminal before the answer", async () => {
+      await renderLive(1);
+      await choose(1, "Split right");
+      await userEvent.click(screen.getByRole("button", { name: "New terminal" }));
+      await accept(0, 2);
+      await accept(1, 3);
+      expect(panes()).toEqual(["Terminal 3"]);
+      expect(markedTabs()).toEqual(["Terminal 1", "Terminal 2"]);
+    });
+
+    it("does not bring back a pane that the user closed while a second split of it waited", async () => {
+      await renderLive(1);
+      await choose(1, "Split right");
+      await choose(1, "Split right");
+      await accept(0, 2);
+      await choose(1, "To tab");
+      await accept(1, 3);
+      expect(panes()).toEqual(["Terminal 3"]);
+      expect(savedPanes()).toEqual(["session-2"]);
+    });
+
+    it("keeps the failure of the first launch when the second one starts a session", async () => {
+      await renderLive(1);
+      await choose(1, "Split right");
+      await userEvent.click(screen.getByRole("button", { name: "New terminal" }));
+      await refuse(0, "refused", failure("The shell is missing."));
+      await accept(1, 2);
+      expect(screen.getByRole("alert")).toHaveTextContent("The shell is missing.");
+
+      // Retry repeats the launch of the failure, and not the latest one.
+      await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await accept(2, 3);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(panes()).toEqual(["Terminal 1", "Terminal 3"]);
+    });
+
+    it("shows each of two refused launches", async () => {
+      await renderLive(1);
+      const add = screen.getByRole("button", { name: "New terminal" });
+      for (let launch = 0; launch < 3; launch += 1) await userEvent.click(add);
+      await refuse(0, "The server is busy");
+      await refuse(1, "refused", failure("The shell is missing."));
+      await refuse(2, "refused", failure("The shell is too old."));
+      expect(screen.getByRole("alert")).toHaveTextContent("The shell is missing.");
+      expect(addToast.mock.calls).toEqual([["The server is busy"], ["The shell is too old."]]);
+    });
+
+    it("puts the new session of a Retry in its place after the user moved a separator", async () => {
+      await renderLive(3, 1, 2, 3);
+      await retry(1);
+      await waitFor(() => expect(panes()).toEqual(["Terminal 2", "Terminal 3"]));
+      await moveFirstSeparator();
+      expect(pane(2)).toHaveStyle({ width: "48%" });
+      await accept(0, 4);
+      expect(panes()).toEqual(["Terminal 4", "Terminal 2", "Terminal 3"]);
+      expect(Number.parseFloat(pane(2).style.width)).toBeCloseTo(32);
+      expect(savedPanes()).toEqual(["session-4", "session-2", "session-3"]);
+    });
+
+    it("drops the place of a refused Retry that the user cannot repeat, on the next move", async () => {
+      await renderLive(3, 1, 2, 3);
+      await retry(1);
+      await waitFor(() => expect(panes()).toEqual(["Terminal 2", "Terminal 3"]));
+      await refuse(0, "The server is busy");
+      await moveFirstSeparator();
+      expect(savedPanes()).toEqual(["session-2", "session-3"]);
+    });
+
+    it.each([
+      { order: "in order", first: 0, second: 1 },
+      { order: "in the other order", first: 1, second: 0 },
+    ])(
+      "keeps the split over a Retry in each of its two panes, with answers $order",
+      async ({ first, second }) => {
+        await renderLive(2, 1, 2);
+        await retry(1);
+        await retry(2);
+        await waitFor(() => expect(screen.getByText("No terminal sessions")).toBeInTheDocument());
+        await accept(first, first + 3);
+        await accept(second, second + 3);
+        expect(panes()).toEqual(["Terminal 3", "Terminal 4"]);
+      },
+    );
+
+    it("puts a split beside the new session when a Retry replaced the one that was split", async () => {
+      await renderLive(1);
+      await choose(1, "Split right");
+      await retry(1);
+      await accept(1, 3);
+      await accept(0, 2);
+      expect(panes()).toEqual(["Terminal 3", "Terminal 2"]);
+    });
+
+    it.each([
+      { back: "after", expected: "before the user is back" },
+      { back: "before", expected: "after the user is back" },
+    ])("gives a new session its pane when the answer comes $expected", async ({ back }) => {
+      const { unmount } = await renderLive(1);
+      await choose(1, "Split right");
+      unmount();
+      if (back === "before") await comeBack();
+      sessions = [...sessions, session(2)];
+      await act(async () => answers[0]({ sessionId: "session-2" }));
+      await waitFor(() => expect(savedPanes()).toEqual(["session-1", "session-2"]));
+      if (back === "after") await comeBack();
+      await screen.findByRole("button", { name: "Close Terminal 2" });
+      expect(panes()).toEqual(["Terminal 1", "Terminal 2"]);
+    });
+
+    it("keeps a split that the user made after coming back, before a late answer", async () => {
+      const { unmount } = await renderLive(1);
+      await choose(1, "Split right");
+      unmount();
+      await comeBack();
+      await userEvent.click(screen.getByRole("button", { name: "New terminal" }));
+      await accept(1, 2);
+      await choose(2, "Split right");
+      await accept(2, 3);
+      await accept(0, 4);
+      expect(savedPanes().sort()).toEqual(["session-1", "session-2", "session-3", "session-4"]);
+    });
+
+    it.each(["away", "back, with the old list"])(
+      "keeps a split of another window when the answer comes while the user is %s",
+      async (where) => {
+        const { unmount } = await renderLive(1);
+        await choose(1, "Split right");
+        unmount();
+        saveSplit(2, 3);
+        server.hold(`GET ${TERMINALS}`);
+        if (where !== "away") await comeBack();
+        await act(async () => answers[0]({ sessionId: "session-4" }));
+        await waitFor(() => expect(savedPanes()).toHaveLength(4));
+        expect(savedPanes().sort()).toEqual(["session-1", "session-2", "session-3", "session-4"]);
+      },
+    );
+
+    it("keeps the Retry of the panel when a launch from before the user left gets its answer", async () => {
+      const { unmount } = await renderLive(3, 1, 2, 3);
+      const start = () => userEvent.click(screen.getByRole("button", { name: "New terminal" }));
+      await start();
+      await refuse(0, "refused", failure("The shell is missing."));
+      await start();
+      unmount();
+      await comeBack();
+      await retry(1);
+      await refuse(2, "refused", failure("The shell is missing."));
+      await accept(1, 4);
+      await userEvent.click(tab(3));
+      await moveFirstSeparator();
+      expect(savedPanes()).toEqual(["session-1", "session-2", "session-3"]);
+    });
+
+    it("keeps the place of a Retry that runs in another window when a separator moves", async () => {
+      await renderLive(3, 1, 2, 3);
+      sessions = sessions.filter(({ id }) => id !== "session-1");
+      act(() => void window.dispatchEvent(new Event("visibilitychange")));
+      await waitFor(() => expect(panes()).toEqual(["Terminal 2", "Terminal 3"]));
+      await moveFirstSeparator();
+      expect(savedPanes()).toEqual(["session-1", "session-2", "session-3"]);
+    });
+
+    it.each(["To tab", "Close"])(
+      "does not bring back a pane after %s when the user was away during the launch",
+      async (action) => {
+        const { unmount } = await renderLive(1);
+        await choose(1, "Split right");
+        await choose(1, "Split right");
+        await accept(0, 2);
+        unmount();
+        await comeBack();
+        if (action === "To tab") await choose(1, action);
+        else await userEvent.click(screen.getByRole("button", { name: "Close Terminal 1" }));
+        await accept(1, 3);
+        expect(savedPanes()).toEqual(["session-2"]);
+      },
+    );
+
+    it.each([
+      { dead: "of a refused Retry", split: [2, 3] },
+      { dead: "from an earlier visit", split: [9, 3] },
+    ])(
+      "starts a new split when a place $dead leaves one pane of the old one",
+      async ({ split }) => {
+        await renderLive(3, ...split);
+        let launch = 0;
+        if (split[0] === 2) {
+          await retry(2);
+          await refuse(launch++, "The server is busy");
+        }
+        await userEvent.click(tab(1));
+        await choose(1, "Split right");
+        await accept(launch, 4);
+        expect(panes()).toEqual(["Terminal 1", "Terminal 4"]);
+        expect(savedPanes()).toEqual(["session-1", "session-4"]);
+      },
+    );
+
+    it("keeps the places of two pending Retries when the user splits another session", async () => {
+      await renderLive(3, 2, 3);
+      await retry(2);
+      await retry(3);
+      await choose(1, "Split right");
+      await accept(2, 4);
+      await accept(0, 5);
+      await accept(1, 6);
+      expect(panes()).toEqual(["Terminal 5", "Terminal 1", "Terminal 4", "Terminal 6"]);
+    });
+
+    it("keeps the place of a Retry that the failure panel can repeat when a separator moves", async () => {
+      await renderLive(3, 1, 2, 3);
+      await retry(1);
+      await refuse(0, "refused", failure("The shell is missing."));
+      await waitFor(() => expect(panes()).toEqual(["Terminal 2", "Terminal 3"]));
+      await moveFirstSeparator();
+      await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await accept(1, 4);
+      expect(panes()).toEqual(["Terminal 4", "Terminal 2", "Terminal 3"]);
+    });
+
+    it("gives a new session one pane when the user opened its tab before the answer", async () => {
+      await renderLive(2, 1, 2);
+      await choose(1, "Split right");
+      sessions = [...sessions, session(3)];
+      act(() => void window.dispatchEvent(new Event("visibilitychange")));
+      await screen.findByRole("button", { name: "Close Terminal 3" });
+      await userEvent.click(tab(3));
+      await act(async () => answers[0]({ sessionId: "session-3" }));
+      expect(savedPanes().sort()).toEqual(["session-1", "session-2", "session-3"]);
+    });
+
+    it("says in a toast that a launch was refused after the user left the bench", async () => {
+      const { unmount } = await renderLive(1);
+      await userEvent.click(screen.getByRole("button", { name: "New terminal" }));
+      unmount();
+      await refuse(0, "refused", failure("The shell is missing."));
+      await waitFor(() => expect(addToast.mock.calls).toEqual([["The shell is missing."]]));
+    });
+
+    it("keeps the pane of a session that is not in the list yet when a separator moves", async () => {
+      // Another window has just opened session 9.
+      await renderLive(2, 1, 9, 2);
+      await waitFor(() => expect(panes()).toEqual(["Terminal 1", "Terminal 2"]));
+      await moveFirstSeparator();
+      expect(savedPanes()).toEqual(["session-1", "session-9", "session-2"]);
+    });
+
+    it("leaves no place in the saved split for a session that the user closes", async () => {
+      await renderLive(3, 1, 2, 3);
+      await userEvent.click(screen.getByRole("button", { name: "Close Terminal 2" }));
+      expect(savedPanes()).toEqual(["session-1", "session-3"]);
+    });
+
+    it.each(["here", "in another window"])(
+      "goes back to the pane in use last when the session that shows alone is closed %s",
+      async (where) => {
+        await renderLive(3, 2, 3);
+        await userEvent.click(input(3));
+        await userEvent.click(screen.getByRole("button", { name: "New terminal" }));
+        await accept(0, 4);
+        expect(panes()).toEqual(["Terminal 4"]);
+
+        if (where === "here") {
+          await userEvent.click(screen.getByRole("button", { name: "Close Terminal 4" }));
+        } else {
+          sessions = sessions.filter(({ id }) => id !== "session-4");
+          // The list is read again when the page gets the focus.
+          act(() => void window.dispatchEvent(new Event("visibilitychange")));
+        }
+        await waitFor(() => expect(panes()).toEqual(["Terminal 2", "Terminal 3"]));
+        await userEvent.click(screen.getByRole("button", { name: "Inject jig" }));
+        await userEvent.click(screen.getByRole("menuitem", { name: "Feature Dev" }));
+        expect(mockInjectMutate).toHaveBeenLastCalledWith(
+          expect.objectContaining({ sessionId: "session-3" }),
+        );
+      },
+    );
   });
 });

@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Button,
   TooltipTrigger,
@@ -44,11 +45,12 @@ import {
   keepPanes,
   paneSessions,
   replacePane,
+  resizeShown,
   splitPane,
   type SplitNode,
-  type SplitSide,
   type SplitTree,
 } from "../lib/split-layout";
+import { terminalLaunches, type Launch, type SessionPlace } from "../lib/terminal-launches";
 import { useBenchViewState } from "../hooks/useBenchViewState";
 import { useLayoutHydrator } from "../hooks/useLayoutHydrator";
 import { useToast } from "../hooks/useToast";
@@ -111,39 +113,56 @@ function JigMenu({ jigs, onSelect }: { jigs: JigMeta[]; onSelect: (id: string) =
   );
 }
 
-/** Where a new session goes: beside the pane of a session, or with no `side` in its place. */
-interface SessionPlace {
-  sessionId: string;
-  side?: SplitSide;
-  /** The session was in the split at the launch. When it is not there now, the user closed its pane. */
-  hadPane?: boolean;
+/** A launch that the server refused, and the number of launches that had begun by then. */
+interface BlockedLaunch {
+  launch: Launch;
+  failure: AgentLaunchFailure;
+  begun: number;
 }
 
 /**
  * The split with `newSessionId` in its place. A `sessionId` that is not in the split first
- * gets a pane there, on the right of `focusedPane`. When the bench has no split, `focusedPane`
- * is null, and the two sessions start a new one. A pane that the user closed since the launch
- * does not come back: the new session goes beside `focusedPane`, or shows alone.
+ * gets a pane there, on the right of `paneInUse`. When the bench has no split, `paneInUse` is
+ * null, and the two sessions start a new one. A pane that the user closed since the launch
+ * does not come back: the new session goes beside `paneInUse`, or shows alone.
  */
 function placeSession(
   tree: SplitTree | null,
   { sessionId, side, hadPane }: SessionPlace,
   newSessionId: string,
-  focusedPane: string | null,
+  paneInUse: string | null,
 ): SplitTree | null {
-  if (!side) return tree && { ...tree, root: replacePane(tree.root, sessionId, newSessionId) };
+  // The list can have the new session before the answer, and then a click gave it a pane.
+  if (tree && hasPane(tree.root, newSessionId)) return side ? tree : withoutPane(tree, sessionId);
+  const inTree = tree !== null && hasPane(tree.root, sessionId);
+  if (!side) {
+    return inTree ? { ...tree, root: replacePane(tree.root, sessionId, newSessionId) } : tree;
+  }
   let root: SplitNode = { type: "pane", sessionId };
   let beside = sessionId;
-  if (tree && hasPane(tree.root, sessionId)) {
+  if (inTree) {
     root = tree.root;
   } else if (hadPane) {
-    if (!tree || focusedPane === null) return tree;
+    if (!tree || paneInUse === null) return tree;
     root = tree.root;
-    beside = focusedPane;
-  } else if (tree && focusedPane !== null) {
-    root = splitPane(tree.root, focusedPane, "right", sessionId);
+    beside = paneInUse;
+  } else if (tree && paneInUse !== null) {
+    root = splitPane(tree.root, paneInUse, "right", sessionId);
   }
   return { version: 1, root: splitPane(root, beside, side, newSessionId) };
+}
+
+/** The split without the pane of a session. */
+function withoutPane(tree: SplitTree | null, sessionId: string): SplitTree | null {
+  const root = tree && keepPanes(tree.root, (id) => id !== sessionId);
+  return root === tree?.root ? tree : root && { version: 1, root };
+}
+
+/** The structured failure a refused launch carries, when it carries one. */
+function readLaunchFailure(err: unknown): AgentLaunchFailure | null {
+  if (!(err instanceof ApiError) || !err.details || typeof err.details !== "object") return null;
+  const failure = (err.details as { launchFailure?: AgentLaunchFailure }).launchFailure;
+  return failure && typeof failure.message === "string" ? failure : null;
 }
 
 export default function TerminalTabs({
@@ -159,8 +178,8 @@ export default function TerminalTabs({
   hasAssignedIssue: boolean;
   notifications?: BenchNotification[];
 }) {
-  const { data: sessions } = useTerminalSessions(projectId, benchId);
-  const createTerminal = useCreateTerminal();
+  const { data: sessions, isFetchedAfterMount } = useTerminalSessions(projectId, benchId);
+  const { mutateAsync: createSession } = useCreateTerminal();
   const destroyTerminal = useDestroyTerminal();
   const { mutate: dismissNotification } = useDismissNotification();
   const injectJig = useInjectJig();
@@ -185,12 +204,12 @@ export default function TerminalTabs({
   const [userSelectedTab, setUserSelectedTab] = useState<string | null>(
     () => activeTerminalSessionId ?? null,
   );
-  const [justCreated, setJustCreated] = useState<string | null>(null);
+  const [justCreated, setJustCreated] = useState<string[]>([]);
   // A launch refused BEFORE any session existed (below-floor CLI, missing
   // binary): there is no terminal to render the error inside, so the panel takes
   // the terminal pane itself. Without this the only surface would be a toast,
   // which is exactly the silent-failure shape AP-NFR-003 rules out.
-  const [blockedLaunch, setBlockedLaunch] = useState<AgentLaunchFailure | null>(null);
+  const [blockedLaunch, setBlockedLaunch] = useState<BlockedLaunch | null>(null);
   // The per-launch override dialog (#1072). The counter is the remount key:
   // each open mounts a fresh form, so a cancelled draft is unrecoverable rather
   // than merely hidden, which is what makes "nothing is persisted" structural
@@ -200,36 +219,39 @@ export default function TerminalTabs({
   const currentSessions = useMemo(() => sessions ?? [], [sessions]);
   // A new session is not in the list until the list is read again. After that, a session
   // that is not in the list is gone.
-  if (justCreated !== null && currentSessions.some((s) => s.id === justCreated)) {
-    setJustCreated(null);
-  }
+  const unlisted = justCreated.filter((id) => !currentSessions.some((s) => s.id === id));
+  if (unlisted.length < justCreated.length) setJustCreated(unlisted);
 
   // The split of this bench, or null with no split. A session that is gone keeps its
-  // place in it, where Retry puts the new session, until the user moves a separator.
+  // place in it, where Retry puts the new session.
   const { tree: splitTree, changeTree: changeSplitTree } = useLayoutHydrator(projectId, benchId);
   const splitRoot = useMemo(() => {
     const root =
       splitTree &&
       keepPanes(
         splitTree.root,
-        (id) => id === justCreated || currentSessions.some((s) => s.id === id),
+        (id) => justCreated.includes(id) || currentSessions.some((s) => s.id === id),
       );
     return root?.type === "split" ? root : null;
   }, [splitTree, justCreated, currentSessions]);
-  // Derive activeTab: prefer user selection if valid. Else fall back to the first pane of the
-  // split, so that the split shows, or to the first session with no split. Until the split is
-  // known there is no fallback: an active tab counts as seen, and it would be the wrong one.
+  const splitPanes = useMemo(() => (splitRoot ? paneSessions(splitRoot) : []), [splitRoot]);
+  // The pane of the split that was in use last, or null with no split.
+  const [lastPane, setLastPane] = useState<string | null>(null);
+  // Derive activeTab: prefer user selection if valid. Else fall back to the pane that was in
+  // use last, or the first one, so that the split shows, or to the first session with no split.
+  // Until the split is known there is no fallback: an active tab counts as seen, and it would
+  // be the wrong one.
   const activeTab = useMemo(() => {
     if (userSelectedTab && currentSessions.some((s) => s.id === userSelectedTab)) {
       return userSelectedTab;
     }
-    if (userSelectedTab && userSelectedTab === justCreated) {
+    if (userSelectedTab && justCreated.includes(userSelectedTab)) {
       return userSelectedTab;
     }
     if (splitTree === undefined) return null;
-    if (splitRoot) return paneSessions(splitRoot)[0];
+    if (splitPanes.length > 0) return splitPanes.find((id) => id === lastPane) ?? splitPanes[0];
     return currentSessions.length > 0 ? currentSessions[0].id : null;
-  }, [userSelectedTab, justCreated, currentSessions, splitTree, splitRoot]);
+  }, [userSelectedTab, justCreated, currentSessions, splitTree, splitPanes, lastPane]);
 
   // An active session that is in no pane of the split, such as a new one, shows alone. A
   // click on a tab brings the split back.
@@ -239,16 +261,13 @@ export default function TerminalTabs({
     return { type: "pane", sessionId: activeTab };
   }, [splitRoot, activeTab]);
 
-  // The pane of the split that was in use last, or null with no split. A session that shows
-  // alone does not change it. When that pane goes, the first one takes its place.
-  const focusedPaneRef = useRef<string | null>(null);
-  useEffect(() => {
-    const panes = splitRoot ? paneSessions(splitRoot) : [];
-    focusedPaneRef.current =
-      [activeTab, focusedPaneRef.current].find((id) => id !== null && panes.includes(id)) ??
-      panes[0] ??
-      null;
-  }, [activeTab, splitRoot]);
+  // A session that shows alone does not change the pane that was in use last. When that pane
+  // goes, the first one takes its place.
+  const focusedPane =
+    [activeTab, lastPane].find((id) => id !== null && splitPanes.includes(id)) ??
+    splitPanes[0] ??
+    null;
+  if (focusedPane !== lastPane) setLastPane(focusedPane);
 
   // The session whose terminal gets the focus as soon as it is on the page.
   const focusNextRef = useRef<string | null>(null);
@@ -335,64 +354,139 @@ export default function TerminalTabs({
     [notifications],
   );
 
-  /** The structured failure a refused launch carries, when it carries one. */
-  const readLaunchFailure = (err: unknown): AgentLaunchFailure | null => {
-    if (!(err instanceof ApiError) || !err.details || typeof err.details !== "object") return null;
-    const failure = (err.details as { launchFailure?: AgentLaunchFailure }).launchFailure;
-    return failure && typeof failure.message === "string" ? failure : null;
-  };
+  const queryClient = useQueryClient();
+  const [launches] = useState(() => terminalLaunches(queryClient, `${projectId}:${benchId}`));
+  const lastShownLaunchRef = useRef(0);
+  const blockedLaunchRef = useRef<BlockedLaunch | null>(null);
+  const mountedRef = useRef(false);
 
-  // The most recent launch attempt, so the failure panel's Retry re-runs the same
-  // launch rather than a generic one (AP-TC-075). Discriminated because the two
-  // launch paths are genuinely different calls: a bare command goes through
-  // `handleCreate`, an agent through `launchAgent`.
-  const lastLaunchRef = useRef<
-    | { kind: "command"; command?: string; jigId?: string; place?: SessionPlace }
-    | {
-        kind: "agent";
-        agentPluginId: string;
-        agentName: string;
-        jigId?: string;
-        presetOverrides?: Record<string, unknown>;
-        perLaunchOverrides?: Record<string, unknown>;
-        place?: SessionPlace;
-      }
-    | null
-  >(null);
-
-  const showNewSession = useCallback(
-    (sessionId: string, place?: SessionPlace) => {
-      setBlockedLaunch(null);
-      setJustCreated(sessionId);
-      setUserSelectedTab(sessionId);
-      if (!place) return;
-      const focusedPane = focusedPaneRef.current;
-      changeSplitTree((tree) => placeSession(tree, place, sessionId, focusedPane));
-      if (place.side) focusNextRef.current = sessionId;
+  const showBlockedLaunch = useCallback(
+    (blocked: BlockedLaunch | null) => {
+      blockedLaunchRef.current = blocked;
+      launches.canRepeat(blocked?.launch ?? null);
+      setBlockedLaunch(blocked);
     },
-    [changeSplitTree],
+    [launches],
   );
 
-  const handleCreate = useCallback(
-    (command?: string, jigId?: string, place?: SessionPlace) => {
-      lastLaunchRef.current = { kind: "command", command, jigId, place };
-      createTerminal.mutate(
-        { projectId, benchId, command, jigId },
-        {
-          onSuccess: (response) => showNewSession(response.sessionId, place),
-          onError: (err) => {
-            const failure = readLaunchFailure(err);
-            if (failure) {
-              setBlockedLaunch(failure);
-              return;
-            }
-            const message = err instanceof Error ? err.message : "Terminal could not be started";
-            addToast(message);
-          },
+  useEffect(() => {
+    launches.focusPane(focusedPane);
+  }, [launches, focusedPane]);
+  // A list from before the user left the bench can lack a session of another window.
+  useEffect(() => {
+    launches.list(isFetchedAfterMount ? currentSessions.map(({ id }) => id) : null);
+  }, [launches, currentSessions, isFetchedAfterMount]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      // The panel goes with the view. An answer that comes later must not touch the next one.
+      blockedLaunchRef.current = null;
+      launches.canRepeat(null);
+      launches.list(null);
+    };
+  }, [launches]);
+
+  const showNewSession = useCallback(
+    (launchNumber: number, sessionId: string, place?: SessionPlace) => {
+      // The panel of a launch that ran beside this one stays: the user has not seen it yet.
+      const blocked = blockedLaunchRef.current;
+      if (blocked && launchNumber > blocked.begun) showBlockedLaunch(null);
+      launches.created(sessionId, place);
+      setJustCreated((ids) => [...ids, sessionId]);
+      if (place) {
+        changeSplitTree((tree) => {
+          // A Retry goes in the place that it was for. The session of a split can have changed.
+          const now = place.side ? launches.placeNow(place, launchNumber) : place;
+          return placeSession(tree, now, sessionId, launches.paneInUse(tree));
+        });
+      }
+      // The session of the latest launch is the active one, also when its answer came first.
+      if (launchNumber < lastShownLaunchRef.current) return;
+      lastShownLaunchRef.current = launchNumber;
+      setUserSelectedTab(sessionId);
+      if (place?.side) focusNextRef.current = sessionId;
+    },
+    [launches, changeSplitTree, showBlockedLaunch],
+  );
+
+  /**
+   * Show a refused launch in the panel (AP-TC-058, AP-TC-071), or in a toast when it carries
+   * no structured failure. It is a toast too when the panel cannot show it: the user left the
+   * bench, or the panel has the failure of a launch that ran beside this one.
+   */
+  const showRefusal = useCallback(
+    (launchNumber: number, launch: Launch, err: unknown) => {
+      const failure = readLaunchFailure(err);
+      const blocked = blockedLaunchRef.current;
+      if (failure && mountedRef.current && !(blocked && launchNumber <= blocked.begun)) {
+        showBlockedLaunch({ launch, failure, begun: launches.count });
+        return;
+      }
+      const fallback =
+        launch.kind === "agent"
+          ? "Agent session could not be started"
+          : "Terminal could not be started";
+      addToast(failure?.message ?? (err instanceof Error ? err.message : fallback));
+    },
+    [launches, addToast, showBlockedLaunch],
+  );
+
+  const startLaunch = useCallback(
+    (launch: Launch) => {
+      const { jigId, place } = launch;
+      const launchNumber = launches.begin(launch);
+      const request =
+        launch.kind === "command"
+          ? { command: launch.command }
+          : {
+              agentPluginId: launch.agentPluginId,
+              ...(launch.presetOverrides && { presetOverrides: launch.presetOverrides }),
+              ...(launch.perLaunchOverrides && { perLaunchOverrides: launch.perLaunchOverrides }),
+            };
+      // The promise belongs to this request. A callback of `mutate` runs only for the latest
+      // request, and only while the component is on the page.
+      createSession({ projectId, benchId, jigId, ...request }).then(
+        ({ sessionId }) => {
+          launches.end(launchNumber);
+          showNewSession(launchNumber, sessionId, place);
+          if (launch.kind === "command") return;
+          // AP-TC-017 S001-O03: the toast names the agent that actually
+          // resolved, not the button that was pressed, so a default-bound
+          // launch says which agent the default currently is.
+          //
+          // AP-TC-028 S003-O02 asks it to say the launch carried one-off
+          // overrides as well, because that is the one thing about the
+          // session a user cannot read back anywhere: the draft is transient
+          // by design and no screen keeps it. The suffix is conditioned on a
+          // NON-EMPTY draft rather than on the dialog having been used, since
+          // a dialog launch that overrode nothing resolves exactly as the
+          // plain one did and should not claim otherwise.
+          const hasPerLaunch = Object.keys(launch.perLaunchOverrides ?? {}).length > 0;
+          addToast(
+            hasPerLaunch
+              ? `${launch.agentName} session started with overrides`
+              : `${launch.agentName} session started`,
+          );
+        },
+        (err: unknown) => {
+          launches.end(launchNumber);
+          showRefusal(launchNumber, launch, err);
         },
       );
     },
-    [projectId, benchId, createTerminal, addToast, showNewSession],
+    [projectId, benchId, launches, createSession, addToast, showNewSession, showRefusal],
+  );
+
+  const handleCreate = useCallback(
+    (command?: string, place?: SessionPlace) => startLaunch({ kind: "command", command, place }),
+    [startLaunch],
+  );
+
+  const launchAgent = useCallback(
+    (launch: Omit<Extract<Launch, { kind: "agent" }>, "kind">) =>
+      startLaunch({ kind: "agent", ...launch }),
+    [startLaunch],
   );
 
   /**
@@ -413,82 +507,6 @@ export default function TerminalTabs({
       return presetJig;
     },
     [settings, hasAssignedIssue],
-  );
-
-  const launchAgent = useCallback(
-    ({
-      agentPluginId,
-      agentName,
-      jigId,
-      presetOverrides,
-      perLaunchOverrides,
-      place,
-    }: {
-      agentPluginId: string;
-      agentName: string;
-      jigId?: string;
-      presetOverrides?: Record<string, unknown>;
-      perLaunchOverrides?: Record<string, unknown>;
-      place?: SessionPlace;
-    }) => {
-      lastLaunchRef.current = {
-        kind: "agent",
-        agentPluginId,
-        agentName,
-        jigId,
-        ...(presetOverrides !== undefined && { presetOverrides }),
-        ...(perLaunchOverrides !== undefined && { perLaunchOverrides }),
-        place,
-      };
-      createTerminal.mutate(
-        {
-          projectId,
-          benchId,
-          jigId,
-          agentPluginId,
-          ...(presetOverrides !== undefined && { presetOverrides }),
-          ...(perLaunchOverrides !== undefined && { perLaunchOverrides }),
-        },
-        {
-          onSuccess: (response) => {
-            showNewSession(response.sessionId, place);
-            // AP-TC-017 S001-O03: the toast names the agent that actually
-            // resolved, not the button that was pressed, so a default-bound
-            // launch says which agent the default currently is.
-            //
-            // AP-TC-028 S003-O02 asks it to say the launch carried one-off
-            // overrides as well, because that is the one thing about the
-            // session a user cannot read back anywhere: the draft is transient
-            // by design and no screen keeps it. The suffix is conditioned on a
-            // NON-EMPTY draft rather than on the dialog having been used, since
-            // a dialog launch that overrode nothing resolves exactly as the
-            // plain one did and should not claim otherwise.
-            const hasPerLaunch =
-              perLaunchOverrides !== undefined && Object.keys(perLaunchOverrides).length > 0;
-            addToast(
-              hasPerLaunch
-                ? `${agentName} session started with overrides`
-                : `${agentName} session started`,
-            );
-          },
-          onError: (err) => {
-            // A refused agent launch is where the structured failure classes
-            // arrive (below-floor CLI, missing binary), and this is the path the
-            // agent buttons take, so the panel has to be raised from here too
-            // (AP-TC-058, AP-TC-071). Anything unstructured stays a toast.
-            const failure = readLaunchFailure(err);
-            if (failure) {
-              setBlockedLaunch(failure);
-              return;
-            }
-            const message =
-              err instanceof Error ? err.message : "Agent session could not be started";
-            addToast(message);
-          },
-        },
-      );
-    },
-    [projectId, benchId, createTerminal, addToast, showNewSession],
   );
 
   /**
@@ -635,14 +653,33 @@ export default function TerminalTabs({
       destroyTerminal.mutate({ projectId, benchId, sessionId });
       if (activeTab === sessionId) {
         const other = currentSessions.find((s) => s.id !== sessionId);
-        setUserSelectedTab(paneBeside(sessionId) ?? other?.id ?? null);
+        setUserSelectedTab(paneBeside(sessionId) ?? focusedPane ?? other?.id ?? null);
       }
     },
-    [projectId, benchId, destroyTerminal, activeTab, currentSessions, paneBeside],
+    [projectId, benchId, destroyTerminal, activeTab, currentSessions, paneBeside, focusedPane],
   );
 
-  const handleChangeSplit = (root: SplitNode | null) =>
-    changeSplitTree(() => root && { version: 1, root });
+  const closePane = (sessionId: string) => {
+    launches.closePane(sessionId);
+    changeSplitTree((tree) => withoutPane(tree, sessionId));
+  };
+
+  /** End a session for good. A Retry keeps the place of its session in the split. */
+  const handleClose = (sessionId: string) => {
+    handleDestroy(sessionId);
+    closePane(sessionId);
+  };
+
+  /**
+   * Save the sizes of the panes on the page. The split can have more places than these: that
+   * of a Retry which waits, and that of a session which another window just opened. They stay.
+   * Only the place of a refused Retry that the user cannot repeat goes.
+   */
+  const handleResize = (shown: SplitNode) =>
+    changeSplitTree((tree) => {
+      const root = tree && keepPanes(tree.root, (id) => !launches.isLeftOver(id));
+      return root && { version: 1, root: resizeShown(root, shown) };
+    });
 
   /**
    * Show the session of a tab. With no split, it takes the place of the one that shows. With
@@ -652,10 +689,9 @@ export default function TerminalTabs({
   const handleSelectTab = (sessionId: string) => {
     setUserSelectedTab(sessionId);
     if (!splitRoot) return;
-    const beside = focusedPaneRef.current;
-    if (!hasPane(splitRoot, sessionId) && beside !== null) {
-      const place: SessionPlace = { sessionId: beside, side: "right" };
-      changeSplitTree((tree) => placeSession(tree, place, sessionId, beside));
+    if (!hasPane(splitRoot, sessionId) && focusedPane !== null) {
+      const place: SessionPlace = { sessionId: focusedPane, side: "right" };
+      changeSplitTree((tree) => placeSession(tree, place, sessionId, focusedPane));
     } else if (sessionId === activeTab) {
       // Nothing changes on the page, so no render gives the focus.
       terminalInput(sessionId)?.focus();
@@ -667,22 +703,11 @@ export default function TerminalTabs({
   /** Close the pane of a session. The session goes on, and only its tab is left. */
   const handleToTab = (sessionId: string) => {
     const next = activeTab === sessionId ? (paneBeside(sessionId) ?? null) : activeTab;
-    handleChangeSplit(splitTree ? keepPanes(splitTree.root, (id) => id !== sessionId) : null);
+    closePane(sessionId);
     setUserSelectedTab(next);
     // The menu that had the focus goes with the pane.
     focusNextRef.current = next;
   };
-
-  /** Re-run the launch that failed, down the same path it took the first time. */
-  const handleRetryLastLaunch = useCallback(() => {
-    const last = lastLaunchRef.current;
-    if (!last) return;
-    if (last.kind === "agent") {
-      launchAgent(last);
-      return;
-    }
-    handleCreate(last.command, last.jigId, last.place);
-  }, [handleCreate, launchAgent]);
 
   /**
    * Retry a session that spawned and then died: the dead tab goes away and the
@@ -702,7 +727,7 @@ export default function TerminalTabs({
         });
         return;
       }
-      handleCreate(session.command, undefined, { sessionId: session.id });
+      handleCreate(session.command, { sessionId: session.id });
     },
     [agents, handleDestroy, handleCreate, launchAgent],
   );
@@ -812,7 +837,7 @@ export default function TerminalTabs({
               )}
               <Button
                 aria-label={`Close ${shortLabel(session.label)}`}
-                onPress={() => handleDestroy(session.id)}
+                onPress={() => handleClose(session.id)}
                 className="ml-0.5 p-0.5 rounded-control opacity-0 group-hover:opacity-100 data-[focus-visible]:opacity-100 hover:bg-bg-pressed hover:text-text-primary transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <X size={12} />
@@ -892,7 +917,10 @@ export default function TerminalTabs({
         }`}
       >
         {blockedLaunch && (
-          <AgentLaunchFailurePanel failure={blockedLaunch} onRetry={handleRetryLastLaunch} />
+          <AgentLaunchFailurePanel
+            failure={blockedLaunch.failure}
+            onRetry={() => startLaunch(blockedLaunch.launch)}
+          />
         )}
         {currentSessions.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full gap-4">
@@ -932,10 +960,10 @@ export default function TerminalTabs({
             root={shownRoot}
             sessions={currentSessions.map(({ id, label }) => ({ id, label: shortLabel(label) }))}
             activeSessionId={activeTab}
-            onChange={handleChangeSplit}
+            onChange={handleResize}
             onSplit={(sessionId, side) => {
               const hadPane = splitRoot !== null && hasPane(splitRoot, sessionId);
-              handleCreate(undefined, undefined, { sessionId, side, hadPane });
+              handleCreate(undefined, { sessionId, side, hadPane });
             }}
             onToTab={handleToTab}
             renderSession={(sessionId) => {

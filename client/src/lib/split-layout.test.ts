@@ -6,6 +6,7 @@ import {
   paneSessions,
   placeSplit,
   replacePane,
+  resizeShown,
   splitPane,
   type SplitDirection,
   type SplitNode,
@@ -101,6 +102,32 @@ describe("moveSeparator", () => {
     };
     expect(sizes(-3)).toEqual([0.1, 0.9]);
     expect(sizes(3)[1]).toBeCloseTo(0.1);
+  });
+});
+
+describe("resizeShown", () => {
+  /** Move the first separator of the panes of `node` that are in `shown`, and keep the rest. */
+  const resize = (node: SplitNode, shown: string, size: number) => {
+    const kept = keepPanes(node, (id) => shown.includes(id));
+    return kept && resizeShown(node, moveSeparator(kept, [], 0, size));
+  };
+
+  it("keeps the place and the share of a pane that is not shown", () => {
+    const row = split("row", [0.5, 0.125, 0.375], pane("a"), pane("b"), pane("c"));
+    expect(resize(row, "bc", 0.5)).toEqual(
+      split("row", [0.5, 0.25, 0.25], pane("a"), pane("b"), pane("c")),
+    );
+  });
+
+  it("finds a split that shows alone below its parent", () => {
+    expect(resize(THREE, "bc", 0.5)).toEqual(
+      split("row", [0.4, 0.6], pane("a"), split("column", [0.5, 0.5], pane("b"), pane("c"))),
+    );
+  });
+
+  it("changes nothing for the panes of another tree", () => {
+    const other = split("row", [0.2, 0.8], pane("x"), pane("y"));
+    expect(resizeShown(THREE, other)).toBe(THREE);
   });
 });
 

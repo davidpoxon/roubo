@@ -2,7 +2,7 @@ import { act, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TerminalSession } from "@roubo/shared";
 import { expectConsole } from "../../../shared/test/console.js";
-import type { SplitTree } from "../lib/split-layout";
+import { paneSessions, type SplitTree } from "../lib/split-layout";
 import { makeQueryClient, renderHookWithProviders } from "../test/renderWithProviders";
 import { useLayoutHydrator } from "./useLayoutHydrator";
 
@@ -81,6 +81,69 @@ describe("useLayoutHydrator in the desktop app", () => {
     get.mockRejectedValue(new Error("gone"));
     const { result } = render();
     await waitFor(() => expect(result.current.tree).toBeNull());
+  });
+
+  describe("for a change after the user left the bench", () => {
+    /** The app with a store, as the main process has it: it answers in the order of the calls. */
+    let store: Record<string, unknown>;
+    beforeEach(() => {
+      store = { "shop:7": SAVED };
+      get.mockImplementation(() => Promise.resolve({ ...store }));
+      setSplit.mockImplementation(async (benchKey, tree) => {
+        store[benchKey] = tree;
+      });
+    });
+    const add = (sessionId: string) => (tree: SplitTree | null) =>
+      treeOf(...(tree ? paneSessions(tree.root) : []), sessionId);
+
+    it("adds each change to the tree that is saved at that moment", async () => {
+      const { result, unmount } = render();
+      await waitFor(() => expect(result.current.tree).toEqual(SAVED));
+      unmount();
+      store = { "shop:7": OTHER };
+      result.current.changeTree(add("d"));
+      result.current.changeTree(add("e"));
+      await waitFor(() => expect(store).toEqual({ "shop:7": treeOf("a", "c", "d", "e") }));
+    });
+
+    it("makes the change on the page when the user is back, also before the tree is known", async () => {
+      const { result, unmount } = render();
+      await waitFor(() => expect(result.current.tree).toEqual(SAVED));
+      unmount();
+      result.current.changeTree(add("d"));
+      const { result: back } = render();
+      await waitFor(() => expect(back.current.tree).toEqual(treeOf("a", "b", "d")));
+      expect(store).toEqual({ "shop:7": treeOf("a", "b", "d") });
+    });
+
+    it("keeps a change that waits for the tree when the user leaves again", async () => {
+      const { result, unmount } = render();
+      await waitFor(() => expect(result.current.tree).toEqual(SAVED));
+      unmount();
+      // The read of the change gets an answer, and the read of the view after it gets none.
+      let answer = () => {};
+      get
+        .mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve(store))))
+        .mockReturnValueOnce(new Promise(() => {}));
+      result.current.changeTree(add("d"));
+      await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+      const back = render();
+      await act(async () => answer());
+      expect(setSplit).not.toHaveBeenCalled();
+      back.unmount();
+      await waitFor(() => expect(store).toEqual({ "shop:7": treeOf("a", "b", "d") }));
+    });
+
+    it("changes nothing when the app cannot give the tree", async () => {
+      expectConsole("warn", "[roubo] split layout not changed:");
+      const { result, unmount } = render();
+      await waitFor(() => expect(result.current.tree).toEqual(SAVED));
+      unmount();
+      get.mockRejectedValueOnce(new Error("gone"));
+      result.current.changeTree(add("d"));
+      result.current.changeTree(add("e"));
+      await waitFor(() => expect(store).toEqual({ "shop:7": treeOf("a", "b", "e") }));
+    });
   });
 
   it("keeps the change on the page when the app cannot save it", async () => {

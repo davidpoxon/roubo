@@ -126,6 +126,38 @@ export function keepPanes(node: SplitNode, keep: (sessionId: string) => boolean)
   };
 }
 
+/**
+ * The tree `node` with the sizes of `shown`, which is `node` with only some of its panes, as
+ * `keepPanes` gives it. The other panes keep their place and their share. When `shown` does
+ * not come from this tree, it returns `node` as it is.
+ */
+export function resizeShown(node: SplitNode, shown: SplitNode): SplitNode {
+  if (node.type === "pane") return node;
+  const panes = new Set(paneSessions(shown));
+  const at = node.children.flatMap((child, i) =>
+    paneSessions(child).some((sessionId) => panes.has(sessionId)) ? [i] : [],
+  );
+  if (at.length === 1) {
+    return {
+      ...node,
+      children: node.children.map((child, i) => (i === at[0] ? resizeShown(child, shown) : child)),
+    };
+  }
+  if (shown.type === "pane" || shown.dir !== node.dir || shown.children.length !== at.length) {
+    return node;
+  }
+  const total = at.reduce((sum, i) => sum + node.sizes[i], 0);
+  return {
+    ...node,
+    sizes: node.sizes.map((size, i) =>
+      at.includes(i) ? shown.sizes[at.indexOf(i)] * total : size,
+    ),
+    children: node.children.map((child, i) =>
+      at.includes(i) ? resizeShown(child, shown.children[at.indexOf(i)]) : child,
+    ),
+  };
+}
+
 /** Give the pane of `sessionId` to another session. */
 export function replacePane(node: SplitNode, sessionId: string, newSessionId: string): SplitNode {
   if (node.type === "split") {
