@@ -2,7 +2,7 @@
 // The tabs, the terminals and xterm are the real ones here, because the browser gives the
 // repeats of a held key to the terminal, and xterm reads them.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { TerminalSession } from "@roubo/shared";
 import { server } from "../test/fake-server";
@@ -127,6 +127,28 @@ describe.each([
     await user.keyboard(`{Enter}${"{ArrowDown}".repeat(downs)}`);
     expect(screen.getByRole("menuitem", { name: action })).toHaveFocus();
     await expectNoInputUntilRelease(user, n);
+  });
+
+  it.each([
+    { place: "the active tab", n: 1 },
+    { place: "another tab", n: 2 },
+  ])("gives Return the focus, and does not press it, from $place", async ({ n }) => {
+    const closeWindow = vi.fn();
+    const keys = ["main", `facet:proj:1:session-${n}`];
+    vi.stubGlobal("roubo", {
+      closeWindow,
+      listWindows: async () => ({ keys }),
+      onWindowsChanged: () => () => {},
+      layout: { get: async () => ({}) },
+      onLayoutChanged: () => () => {},
+    });
+    const user = userEvent.setup();
+    await renderTabs();
+    await waitFor(() => expect(tab(1)).toHaveAttribute("aria-selected", "true"));
+    act(() => tab(n).focus());
+    await user.keyboard(`[${key}>10/]`);
+    expect(screen.getByRole("button", { name: "Return" })).toHaveFocus();
+    expect(closeWindow).not.toHaveBeenCalled();
   });
 
   it("gives the program no input when it had the same key before the focus left it", async () => {

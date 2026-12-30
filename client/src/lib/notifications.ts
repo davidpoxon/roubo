@@ -24,6 +24,22 @@ export function collectActionNeeded(benches: Bench[]): BenchNotification[] {
 }
 
 /**
+ * The id of the waiting notification of a session, for the strip of its terminal (#1119).
+ * The id rather than a boolean, so a dismissal and a fresh waiting notification that both
+ * land inside one poll gap still read as a change and show the strip again.
+ */
+export function waitingNotificationId(
+  notifications: BenchNotification[],
+  sessionId: string,
+): string | undefined {
+  return notifications.find(
+    (n) =>
+      n.sourceSessionId === sessionId &&
+      (n.type === "agent-waiting" || n.type === "terminal-waiting"),
+  )?.id;
+}
+
+/**
  * What says that the session waits. For a waiting notification only
  * (`agent-waiting`, `terminal-waiting`): the origin of each other type has no
  * meaning. A record with no origin reads as inferred from a quiet terminal.

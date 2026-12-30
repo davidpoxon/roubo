@@ -27,7 +27,8 @@ import SystemStatusBanner from "./components/SystemStatusBanner";
 import InputChangeNotices from "./components/InputChangeNotices";
 import WindowCapNotice from "./components/WindowCapNotice";
 import { fetchAllBenches } from "./lib/api";
-import { onShowBench, ownBench } from "./lib/window-mode";
+import FacetRoute from "./components/FacetRoute";
+import { onShowBench, ownBench, ownFacet } from "./lib/window-mode";
 
 export default function App() {
   useThemeSync();
@@ -44,7 +45,11 @@ export default function App() {
   // The window of a bench has no sidebar and carries the name of the bench. A link can
   // lead to another page, such as the settings, and there the sidebar is the way back.
   const bench = ownBench();
-  const isBenchWindow = bench?.path === location.pathname;
+  // The window of a terminal has the address of its bench, and shows only the terminal there.
+  // On another page it is as the window of a bench.
+  const isOwnPage = bench?.path === location.pathname;
+  const facet = isOwnPage ? ownFacet() : null;
+  const isBenchWindow = isOwnPage && !facet;
   const benchName = isBenchWindow ? `Bench ${bench.benchId} (${projectName})` : undefined;
   useEffect(() => {
     if (!benchName) return;
@@ -53,12 +58,13 @@ export default function App() {
     return () => void (document.title = before);
   }, [benchName]);
   const navigate = useNavigate();
-  const wayBack = isBenchWindow ? undefined : bench?.path;
+  const wayBack = isOwnPage ? undefined : bench?.path;
   useEffect(() => {
     if (wayBack) return onShowBench(() => void navigate(wayBack));
   }, [wayBack, navigate]);
-  // The window of a bench goes with its bench, on each of its pages, because the next
-  // bench can get the same number. A read that failed says nothing about the bench.
+  // The window of a bench or of its terminal goes with the bench, on each of its pages,
+  // because the next bench can get the same number. A read that failed says nothing about
+  // the bench.
   // This read also goes on while the window is hidden, as the other reads do not. It has
   // no retry, because a retry waits until the window is shown and holds up each next read.
   const { data: benches } = useQuery({
@@ -81,6 +87,13 @@ export default function App() {
   useEffect(() => {
     if (projectOfCleared) void navigate(`/projects/${projectOfCleared}`);
   }, [projectOfCleared, navigate]);
+  if (facet) {
+    return (
+      <ErrorBoundary>
+        <FacetRoute facet={facet} benchName={`Bench ${facet.benchId} (${projectName})`} />
+      </ErrorBoundary>
+    );
+  }
   return (
     <DeclinedSourceOffersProvider>
       <RegisterProjectModalProvider>

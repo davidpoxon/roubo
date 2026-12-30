@@ -1037,11 +1037,6 @@ describe("BenchDetail", () => {
 
     it.each<{ name: string; key: RouboWindowKey; benches: Bench[] | null }>([
       { name: "whose bench is there", key: "bench:proj-1:1", benches: [SERVED] },
-      {
-        name: "of a terminal of that bench",
-        key: "facet:proj-1:1:s",
-        benches: [SERVED],
-      },
       { name: "that could not read the benches", key: "bench:proj-1:1", benches: null },
       { name: "that is the main one", key: "main", benches: [] },
     ])("closes no window $name", async ({ key, benches }) => {

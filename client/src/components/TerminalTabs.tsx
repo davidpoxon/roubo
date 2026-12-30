@@ -20,12 +20,14 @@ import { Plus, Bot, X, ChevronDown, Columns2, OctagonAlert } from "lucide-react"
 import { useTerminalSessions, useCreateTerminal, useDestroyTerminal } from "../hooks/useTerminal";
 import { useJigs, useInjectJig } from "../hooks/useJigs";
 import { useSettings } from "../hooks/useSettings";
-import { useDismissNotification } from "../hooks/useBenches";
+import { useDismissSeenNotifications } from "../hooks/useDismissSeenNotifications";
+import { useOpenWindows } from "../hooks/useOpenWindows";
 import { useAgentPresets } from "../hooks/useAgentTools";
 import { useProjectAgents } from "../hooks/useProjectAgents";
 import { useProjectDefaultJig } from "../hooks/useProjectDefaultJig";
 import Terminal from "./Terminal";
 import SplitLayout from "./SplitLayout";
+import TornOffPlaceholder from "./TornOffPlaceholder";
 import NotificationIndicator from "./NotificationIndicator";
 import AgentLaunchMenu from "./AgentLaunchMenu";
 import AgentLaunchFailurePanel from "./AgentLaunchFailurePanel";
@@ -48,6 +50,8 @@ import type {
   TerminalSession,
 } from "@roubo/shared";
 import { ApiError } from "../lib/api";
+import { waitingNotificationId } from "../lib/notifications";
+import { facetWindowKey, showFacetWindow } from "../lib/window-mode";
 import {
   hasPane,
   keepPanes,
@@ -193,7 +197,6 @@ export default function TerminalTabs({
   const { data: sessions, isFetchedAfterMount } = useTerminalSessions(projectId, benchId);
   const { mutateAsync: createSession } = useCreateTerminal();
   const destroyTerminal = useDestroyTerminal();
-  const { mutate: dismissNotification } = useDismissNotification();
   const injectJig = useInjectJig();
   const { data: jigs } = useJigs(projectId);
   const { settings } = useSettings();
@@ -233,6 +236,18 @@ export default function TerminalTabs({
   // that is not in the list is gone.
   const unlisted = justCreated.filter((id) => !currentSessions.some((s) => s.id === id));
   if (unlisted.length < justCreated.length) setJustCreated(unlisted);
+
+  // The sessions in a window of their own. A placeholder has the place of their terminal.
+  const openWindows = useOpenWindows();
+  const tornOff = useMemo(
+    () =>
+      new Set(
+        currentSessions
+          .map(({ id }) => id)
+          .filter((id) => openWindows?.includes(facetWindowKey(projectId, benchId, id))),
+      ),
+    [currentSessions, openWindows, projectId, benchId],
+  );
 
   // The split of this bench, or null with no split. A session that is gone keeps its
   // place in it, where Retry puts the new session.
@@ -287,6 +302,26 @@ export default function TerminalTabs({
   // xterm reads the keys from a text area.
   const terminalInput = (sessionId: string) =>
     sessionElements.current.get(sessionId)?.querySelector("textarea");
+  // A torn-off session has no terminal here. Its placeholder has one control, Return.
+  const focusReturn = (sessionId: string) =>
+    sessionElements.current.get(sessionId)?.querySelector("button")?.focus();
+  const focusReturnRef = useRef<string | null>(null);
+  // The session of the placeholder that got the focus last. When the placeholder goes with the
+  // focus, the terminal that takes its place gets it.
+  const focusedPlaceholderRef = useRef<string | null>(null);
+  useEffect(() => {
+    const returned = focusedPlaceholderRef.current;
+    if (returned === null || tornOff.has(returned)) return;
+    focusedPlaceholderRef.current = null;
+    if (document.activeElement === document.body) focusNextRef.current = returned;
+  }, [tornOff]);
+  useEffect(() => {
+    const sessionId = focusReturnRef.current;
+    focusReturnRef.current = null;
+    if (sessionId !== null && sessionId === activeTab && tornOff.has(sessionId)) {
+      focusReturn(sessionId);
+    }
+  });
   useEffect(() => {
     if (focusNextRef.current === null) return;
     // The user chose another session before this one was ready.
@@ -312,59 +347,9 @@ export default function TerminalTabs({
     }
   }, [chosenTab, sessions, setActiveTerminalSessionId]);
 
-  // Dismiss session-scoped notifications for the active tab. A ref tracks
-  // already-dismissed IDs so each notification is dismissed exactly once per
-  // mount even though `notifications` gets a new array reference on every poll.
-  // The set clears when activeTab changes so switching back re-dismisses any
-  // new notifications that arrived on the tab in the interim.
-  // A dismissal holds for every window, so it waits until this page has the focus:
-  // another window can cover this one, and then the user has not seen the notice.
-  const dismissedNotifIds = useRef(new Set<string>());
-  useEffect(() => {
-    dismissedNotifIds.current.clear();
-  }, [activeTab]);
-  useEffect(() => {
-    const dismissSeen = () => {
-      if (!activeTab || !document.hasFocus()) return;
-      // An agent that died unexpectedly is the one notice that must outlive looking
-      // at its tab: a tab is the active one by default, so dismissing it here
-      // would clear the record within a poll of it being raised. It is dismissed
-      // from the bench view's own notice instead.
-      for (const notif of notifications.filter(
-        (n: BenchNotification) =>
-          n.sourceSessionId === activeTab && n.type !== "agent-exited-unexpectedly",
-      )) {
-        if (!dismissedNotifIds.current.has(notif.id)) {
-          dismissedNotifIds.current.add(notif.id);
-          dismissNotification({ projectId, benchId, notificationId: notif.id });
-        }
-      }
-    };
-    dismissSeen();
-    window.addEventListener("focus", dismissSeen);
-    return () => window.removeEventListener("focus", dismissSeen);
-  }, [activeTab, projectId, benchId, dismissNotification, notifications]);
-
-  /**
-   * The id of the waiting notification a session carries, for the pane strip
-   * (#1119). The tab dot is suppressed on the active tab and the effect above
-   * dismisses that tab's notifications while the page has the focus, so the pane is the
-   * only surface left for the session the user is actually looking at.
-   * `Terminal` keeps this, which is what survives that dismissal.
-   *
-   * The id rather than a boolean, so a dismissal and a fresh waiting
-   * notification that both land inside one poll gap still read as a change and
-   * show the strip again.
-   */
-  const waitingNotificationId = useCallback(
-    (sessionId: string) =>
-      notifications.find(
-        (n) =>
-          n.sourceSessionId === sessionId &&
-          (n.type === "agent-waiting" || n.type === "terminal-waiting"),
-      )?.id,
-    [notifications],
-  );
+  // The user sees a torn-off session in its own window, which dismisses its notifications.
+  const seenSession = openWindows && activeTab && !tornOff.has(activeTab) ? activeTab : null;
+  useDismissSeenNotifications(projectId, benchId, seenSession, notifications);
 
   const queryClient = useQueryClient();
   const [launches] = useState(() => terminalLaunches(queryClient, `${projectId}:${benchId}`));
@@ -680,6 +665,39 @@ export default function TerminalTabs({
   const handleClose = (sessionId: string) => {
     handleDestroy(sessionId);
     closePane(sessionId);
+    // Its window would close by itself only once its page has read the sessions again.
+    if (tornOff.has(sessionId)) closeFacetWindow(sessionId).catch(() => undefined);
+  };
+
+  const closeFacetWindow = async (sessionId: string) =>
+    window.roubo?.closeWindow(facetWindowKey(projectId, benchId, sessionId));
+
+  /** Give a terminal its own window, or bring that window to the front. */
+  const handleTearOff = (sessionId: string) => {
+    showFacetWindow(projectId, benchId, sessionId).catch(() =>
+      addToast("The window could not be opened"),
+    );
+  };
+
+  /** Close the window of a terminal. The terminal comes back once that window is gone. */
+  const handleReturn = async (sessionId: string) => {
+    focusNextRef.current = sessionId;
+    try {
+      await closeFacetWindow(sessionId);
+    } catch (err) {
+      addToast("The window could not be closed");
+      throw err;
+    }
+  };
+
+  /**
+   * Give the focus to the terminal of a session as soon as it is on the page. The
+   * placeholder of a torn-off one gets the focus in its place.
+   */
+  const focusSoon = (sessionId: string | null) => {
+    const isTornOff = sessionId !== null && tornOff.has(sessionId);
+    focusNextRef.current = isTornOff ? null : sessionId;
+    focusReturnRef.current = isTornOff ? sessionId : null;
   };
 
   /**
@@ -694,9 +712,9 @@ export default function TerminalTabs({
     });
 
   /**
-   * Show the session of a tab, and give its terminal the focus. With no split, it takes the
-   * place of the one that shows. With a split, a session that has no pane gets one first,
-   * beside the pane that was in use last.
+   * Show the session of a tab, and give the focus to its terminal, or to the placeholder of a
+   * torn-off one. With no split, it takes the place of the one that shows. With a split, a
+   * session that has no pane gets one first, beside the pane that was in use last.
    */
   const handleSelectTab = (sessionId: string) => {
     setUserSelectedTab(sessionId);
@@ -705,10 +723,11 @@ export default function TerminalTabs({
       changeSplitTree((tree) => placeSession(tree, place, sessionId, focusedPane));
     } else if (sessionId === activeTab) {
       // Nothing changes on the page, so no render gives the focus.
-      terminalInput(sessionId)?.focus();
+      if (tornOff.has(sessionId)) focusReturn(sessionId);
+      else terminalInput(sessionId)?.focus();
       return;
     }
-    focusNextRef.current = sessionId;
+    focusSoon(sessionId);
   };
 
   const tabStripRef = useRef<HTMLDivElement>(null);
@@ -747,7 +766,7 @@ export default function TerminalTabs({
     closePane(sessionId);
     setUserSelectedTab(next);
     // The menu that had the focus goes with the pane.
-    focusNextRef.current = next;
+    focusSoon(next);
   };
 
   /**
@@ -889,7 +908,7 @@ export default function TerminalTabs({
                     className="shrink-0 text-danger-text"
                   />
                 )}
-                {activeTab !== session.id && (
+                {(activeTab !== session.id || tornOff.has(session.id)) && (
                   <NotificationIndicator
                     notifications={notifications.filter((n) => n.sourceSessionId === session.id)}
                   />
@@ -1015,16 +1034,18 @@ export default function TerminalTabs({
               </div>
             </div>
           </div>
-        ) : splitTree === undefined ? null : (
+        ) : splitTree === undefined || openWindows === undefined ? null : (
           <SplitLayout
             root={shownRoot}
             sessions={currentSessions.map(({ id, label }) => ({ id, label: shortLabel(label) }))}
             activeSessionId={activeTab}
+            tornOff={tornOff}
             onChange={handleResize}
             onSplit={(sessionId, side) => {
               const hadPane = splitRoot !== null && hasPane(splitRoot, sessionId);
               handleCreate(undefined, { sessionId, side, hadPane });
             }}
+            onTearOff={window.roubo && handleTearOff}
             onToTab={handleToTab}
             renderSession={(sessionId) => {
               const session = currentSessions.find(({ id }) => id === sessionId);
@@ -1036,16 +1057,30 @@ export default function TerminalTabs({
                       else sessionElements.current.delete(sessionId);
                     }}
                     className="h-full w-full"
-                    onFocus={() => setUserSelectedTab(sessionId)}
+                    onFocus={() => {
+                      setUserSelectedTab(sessionId);
+                      focusedPlaceholderRef.current = tornOff.has(sessionId) ? sessionId : null;
+                    }}
                   >
-                    <Terminal
-                      sessionId={sessionId}
-                      active={activeTab === sessionId}
-                      waitingNotificationId={waitingNotificationId(sessionId)}
-                      onRetry={() => handleRetrySession(session)}
-                      // The controls of the panes come after the tabs, so Tab goes on to them.
-                      onLeave={() => document.getElementById(tabId(sessionId))?.focus()}
-                    />
+                    {tornOff.has(sessionId) ? (
+                      <TornOffPlaceholder
+                        label={shortLabel(session.label)}
+                        onReturn={() => handleReturn(sessionId)}
+                      />
+                    ) : (
+                      <Terminal
+                        sessionId={sessionId}
+                        active={activeTab === sessionId}
+                        // The tab dot is suppressed on the active tab, and that tab's
+                        // notifications are dismissed while the page has the focus, so the
+                        // pane is the only surface left for the session the user is looking
+                        // at. `Terminal` keeps this, which survives that dismissal (#1119).
+                        waitingNotificationId={waitingNotificationId(notifications, sessionId)}
+                        onRetry={() => handleRetrySession(session)}
+                        // The controls of the panes come after the tabs, so Tab goes on to them.
+                        onLeave={() => document.getElementById(tabId(sessionId))?.focus()}
+                      />
+                    )}
                   </div>
                 )
               );

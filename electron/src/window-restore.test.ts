@@ -100,10 +100,19 @@ describe("restoreBenchWindows", () => {
     expect(removed).toEqual([]);
   });
 
-  it("leaves alone each record that is not the window of a bench", async () => {
+  it("opens the window of a terminal again, and forgets the one of a bench that is gone", async () => {
+    const facet = (benchId: number) => `facet:shop:${benchId}:0b0f6a3e-7a55-4c1e-9d43-1f6f1b1f0a01`;
+    const { opened, removed } = await restore([facet(7), facet(9)], benches);
+    // The window of a terminal has the address of its bench.
+    expect(opened).toEqual([`${facet(7)} ${SERVER}/projects/shop/benches/7`]);
+    expect(removed).toEqual([facet(9)]);
+  });
+
+  it("leaves alone each record that is not a window of a bench", async () => {
     const keys = [
       "main",
-      "facet:shop:7:0b0f6a3e-7a55-4c1e-9d43-1f6f1b1f0a01",
+      "facet:shop:7:s1",
+      "facet:shop:7",
       "bench:../shop:7",
       "bench:shop:07",
       "bench:shop:",
