@@ -104,15 +104,20 @@ async function startTerminal(request: APIRequestContext, benchId: number, data =
   return sessionId;
 }
 
-/** What the title bar of the card of the bench says, or null when the bench has no card. */
+/**
+ * What the title bar of the card of the bench says, or null when the bench has no card. No
+ * read here waits for an element: one that did would wait without end for a card that leaves.
+ */
 async function readCard(page: Page, benchId: number) {
   const card = page
     .getByRole("list", { name: "Benches that need a response" })
     .getByRole("listitem")
     .filter({ hasText: `Bench ${benchId}` });
-  if ((await card.count()) === 0) return null;
+  const texts = await card.allTextContents();
+  if (texts.length > 1) throw new Error(`Bench ${benchId} has ${texts.length} cards, not 1`);
+  if (texts.length === 0) return null;
   return {
-    origin: /· (inferred|signalled)/.exec((await card.textContent()) ?? "")?.[1],
+    origin: /· (inferred|signalled)/.exec(texts[0])?.[1],
     dismiss: await card.getByRole("button", { name: /^Dismiss/ }).isVisible(),
   };
 }
