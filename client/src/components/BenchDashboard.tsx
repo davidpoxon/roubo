@@ -492,7 +492,7 @@ export default function BenchDashboard() {
   // layout below so the user can reach Settings and unregister.
   if (!projectId || !currentProject) {
     return (
-      <NeedsResponsePile>
+      <NeedsResponsePile isOff={projectId !== undefined}>
         <div className="p-8 max-w-[1200px]">
           <div className="flex items-start justify-between mb-8">
             <div>
@@ -545,7 +545,7 @@ export default function BenchDashboard() {
   const projectName = currentProject?.config?.project?.displayName ?? currentProject?.id;
   return (
     <DndContext onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-      <NeedsResponsePile isOff={isOnSettings}>
+      <NeedsResponsePile isOff={isOnSettings || !hasConfig} isHeld={draggingIssue !== null}>
         <div className="flex flex-col h-full">
           <nav aria-label="Breadcrumb" className="px-8 pt-5 text-12 text-text-secondary">
             <Link

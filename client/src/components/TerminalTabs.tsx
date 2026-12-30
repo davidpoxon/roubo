@@ -299,9 +299,19 @@ export default function TerminalTabs({
       return userSelectedTab;
     }
     if (splitTree === undefined) return null;
+    // The list can be older than the session of the card, which another one must not replace.
+    if (userSelectedTab && userSelectedTab === pile?.sessionId) return null;
     if (splitPanes.length > 0) return splitPanes.find((id) => id === lastPane) ?? splitPanes[0];
     return currentSessions.length > 0 ? currentSessions[0].id : null;
-  }, [userSelectedTab, justCreated, currentSessions, splitTree, splitPanes, lastPane]);
+  }, [
+    userSelectedTab,
+    justCreated,
+    currentSessions,
+    splitTree,
+    splitPanes,
+    lastPane,
+    pile?.sessionId,
+  ]);
 
   // An active session that is in no pane of the split, such as a new one, shows alone. A
   // click on a tab brings the split back.

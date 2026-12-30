@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { useMutation } from "@tanstack/react-query";
+import { createPortal } from "react-dom";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
-import { passTime, useFakeClockUser } from "../../test/fake-clock";
+import { passTime, useFakeClock, useFakeClockUser } from "../../test/fake-clock";
 import { server } from "../../test/fake-server";
 import { givePileServer, renderPile, wait, waitingBench as bench } from "../../test/pile";
 import NeedsResponsePile from "./NeedsResponsePile";
@@ -50,6 +52,15 @@ const terminal = (id: string) =>
   within(screen.getByRole("group", { name: new RegExp(`^Shell ${id}`) })).getByRole("textbox", {
     name: "Terminal input",
   });
+
+/** A dialog over the page, as each modal of the app puts it there. */
+async function openDialog() {
+  const dialog = document.createElement("div");
+  dialog.setAttribute("role", "dialog");
+  document.body.append(dialog);
+  await act(async () => {});
+  return dialog;
+}
 
 describe("NeedsResponsePile", () => {
   it("MBI-TC-029 takes the place of the dashboard while a bench waits, and gives it back", async () => {
@@ -216,6 +227,21 @@ describe("NeedsResponsePile", () => {
     expect(live("My Project Bench 1")).toBeVisible();
   });
 
+  it("stays while a dialog is open, on one and the same terminal, and leaves when it closes", async () => {
+    const { change } = await showPile(["web", 1, wait("a", 9, "hook")], ["api", 2, wait("c", 1)]);
+    await activeTab("My Project Bench 1");
+    const input = terminal("a");
+    const dialog = await openDialog();
+    useFakeClock();
+    await change(bench("web", 1), bench("api", 2, wait("c", 1)));
+    await passTime(TYPING_HOLD_MS);
+    expect(terminal("a")).toBe(input);
+    dialog.remove();
+    await passTime(LEAVE_MS);
+    await passTime(LEAVE_MS);
+    expect(live("api Bench 2")).toBeVisible();
+  });
+
   describe("after the first key of an answer", () => {
     /** The top card, whose wait ended at the first key that the user typed in it. */
     async function answer(user: UserEvent) {
@@ -293,14 +319,48 @@ describe("NeedsResponsePile", () => {
 
     it("waits while a dialog is open, and shows when it closes", async () => {
       const { change } = await renderPile(pile, bench("web", 1));
-      const dialog = document.createElement("div");
-      dialog.setAttribute("role", "dialog");
-      document.body.append(dialog);
-      await act(async () => {});
+      const dialog = await openDialog();
       await change(first);
       expect(cards()).toEqual([]);
       dialog.remove();
       await waitFor(() => expect(cards()).toHaveLength(1));
+    });
+
+    it("waits for a request of the dashboard, and for the dialog that shows its result", async () => {
+      const user = userEvent.setup();
+      let refuse: (reason: Error) => void = () => undefined;
+      function Clear() {
+        const { mutate, isError } = useMutation({
+          mutationFn: () => new Promise((_, reject) => (refuse = reject)),
+        });
+        return (
+          <>
+            <button onClick={() => mutate()}>Clear</button>
+            {isError && createPortal(<div role="dialog">Clear anyway?</div>, document.body)}
+          </>
+        );
+      }
+      const page = (
+        <NeedsResponsePile>
+          <Clear />
+        </NeedsResponsePile>
+      );
+      const { change } = await renderPile(page, bench("web", 1));
+      await user.click(screen.getByRole("button", { name: "Clear" }));
+      await change(first);
+      expect(cards()).toEqual([]);
+      useFakeClock();
+      refuse(new Error("Uncommitted work"));
+      await passTime(1_000);
+      expect(screen.getByRole("dialog")).toHaveTextContent("Clear anyway?");
+      expect(cards()).toEqual([]);
+    });
+
+    it("waits while the dashboard holds it", async () => {
+      const page = <NeedsResponsePile isHeld>{dashboard}</NeedsResponsePile>;
+      await renderPile(page, first);
+      expect(isDashboard()).toBe(true);
+      expect(cards()).toEqual([]);
     });
 
     it("does not wait for a button that has the focus", async () => {

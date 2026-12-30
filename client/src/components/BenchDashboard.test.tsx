@@ -117,8 +117,15 @@ vi.mock("../hooks/useProjectDefaultJig", () => ({
   })),
 }));
 vi.mock("./pile/NeedsResponsePile", () => ({
-  default: ({ isOff, children }: { isOff?: boolean; children: React.ReactNode }) =>
-    isOff ? children : <aside aria-label="Pile">{children}</aside>,
+  default: ({
+    isOff,
+    isHeld,
+    children,
+  }: {
+    isOff?: boolean;
+    isHeld?: boolean;
+    children: React.ReactNode;
+  }) => (isOff ? children : <aside aria-label={isHeld ? "Held pile" : "Pile"}>{children}</aside>),
 }));
 vi.mock("./BenchCard", () => ({
   default: ({ bench }: { bench: Bench }) => <div data-testid="bench-card">{bench.id}</div>,
@@ -1698,8 +1705,19 @@ describe("BenchDashboard", () => {
       expect(within(pile).getAllByText(text)[0]).toBeInTheDocument();
     });
 
-    it("is off on the settings pages of a project", () => {
+    it("waits while the user drags an issue to a bench", () => {
       stubDefaults({ projects: [makeProject()], benches: [] });
+      renderDashboard("/projects/proj-1");
+      const issue = { externalId: "EXT-5", title: "Dragged issue" };
+      act(() => dndCallbacks.onDragStart?.({ active: { data: { current: { issue } } } }));
+      expect(screen.getByRole("complementary", { name: "Held pile" })).toBeInTheDocument();
+    });
+
+    it.each([
+      { when: "", projects: [makeProject()] },
+      { when: " while the projects load", projects: undefined },
+    ])("is off on the settings pages of a project$when", ({ projects }) => {
+      stubDefaults({ projects, projectsLoading: !projects, benches: [] });
       renderDashboard("/projects/proj-1/settings");
       expect(screen.queryByRole("complementary", { name: "Pile" })).not.toBeInTheDocument();
     });

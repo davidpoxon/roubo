@@ -1296,6 +1296,29 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
     ]);
   });
 
+  it("has no session in place of the one that the pile shows while the list lacks it", () => {
+    renderWithProviders(
+      <TerminalTabs
+        projectId="proj"
+        benchId={1}
+        projectName="Project"
+        hasAssignedIssue={false}
+        pile={{ projectId: "proj", benchId: 1, sessionId: "session-new", raises: 0 }}
+        notifications={[
+          {
+            id: "n-exit",
+            type: "agent-exited",
+            priority: "action-needed",
+            sourceSessionId: "session-a",
+            createdAt: "2024-01-01T00:00:00Z",
+          },
+        ]}
+      />,
+    );
+    expect(screen.queryByRole("tab", { selected: true })).not.toBeInTheDocument();
+    expect(mockDismissNotificationMutate).not.toHaveBeenCalled();
+  });
+
   it("dismisses the initially-active session notifications on mount", () => {
     const notifications = [
       {
