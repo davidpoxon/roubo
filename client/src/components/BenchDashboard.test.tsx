@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, act } from "@testing-library/react";
+import { render, screen, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route, Navigate, createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
@@ -115,6 +115,10 @@ vi.mock("../hooks/useProjectDefaultJig", () => ({
     isPending: false,
     isError: false,
   })),
+}));
+vi.mock("./pile/NeedsResponsePile", () => ({
+  default: ({ isOff, children }: { isOff?: boolean; children: React.ReactNode }) =>
+    isOff ? children : <aside aria-label="Pile">{children}</aside>,
 }));
 vi.mock("./BenchCard", () => ({
   default: ({ bench }: { bench: Bench }) => <div data-testid="bench-card">{bench.id}</div>,
@@ -1680,6 +1684,24 @@ describe("BenchDashboard", () => {
         getCapturedOptions().onError?.(new Error("nope"));
       });
       expect(addToast).toHaveBeenCalledWith("nope", expect.objectContaining({ duration: 8000 }));
+    });
+  });
+
+  describe("the pile of waiting benches", () => {
+    it.each([
+      { page: "the projects overview", path: "/projects", text: "Projects" },
+      { page: "the Benches page of a project", path: "/projects/proj-1", text: "Benches" },
+    ])("can take the place of $page", ({ path, text }) => {
+      stubDefaults({ projects: [makeProject()], benches: [] });
+      renderDashboard(path);
+      const pile = screen.getByRole("complementary", { name: "Pile" });
+      expect(within(pile).getAllByText(text)[0]).toBeInTheDocument();
+    });
+
+    it("is off on the settings pages of a project", () => {
+      stubDefaults({ projects: [makeProject()], benches: [] });
+      renderDashboard("/projects/proj-1/settings");
+      expect(screen.queryByRole("complementary", { name: "Pile" })).not.toBeInTheDocument();
     });
   });
 });

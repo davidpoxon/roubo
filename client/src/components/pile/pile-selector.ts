@@ -4,7 +4,7 @@ import type { Bench, NotificationOrigin, RegisteredProject, TerminalSession } fr
 import { useAllBenches } from "../../hooks/useBenches";
 import { useProjects } from "../../hooks/useProjects";
 import * as api from "../../lib/api";
-import { getNotificationOrigin } from "../../lib/notifications";
+import { getNotificationOrigin, isWaiting } from "../../lib/notifications";
 
 /** One terminal of a bench that waits for the user. */
 export interface PileWait {
@@ -52,7 +52,7 @@ function waitsOf(bench: Bench, list: SessionList | undefined): PileWait[] {
   const waits = new Map<string, PileWait>();
   for (const notification of bench.notifications) {
     const { id, type, sourceSessionId, createdAt, metadata } = notification;
-    if (type !== "agent-waiting" && type !== "terminal-waiting") continue;
+    if (!isWaiting(notification)) continue;
     if (sourceSessionId === undefined) continue;
     const session = list?.sessions.find((s) => s.id === sourceSessionId);
     // A list from before the notification can lack a terminal that has started since.
@@ -111,18 +111,8 @@ export function selectPile(
     .sort((a, b) => byAge(a.oldestAt, b.oldestAt));
 }
 
-/**
- * The cards with `topKey` first. The card on top stays there when another one has waited
- * longer, so that the terminal in use does not change under the user. When its bench waits no
- * more, the longest wait is on top.
- */
-export function withTop(cards: PileCard[], topKey: string | null): PileCard[] {
-  const top = cards.find(({ key }) => key === topKey);
-  return top ? [top, ...cards.filter((card) => card !== top)] : cards;
-}
-
 /** The cards of the pile, kept up to date. */
-export function usePile(): PileCard[] {
+export function usePileCards(): PileCard[] {
   const { data: benches } = useAllBenches();
   const { data: projects } = useProjects();
   // Only a bench with a wait needs the list of its terminals.

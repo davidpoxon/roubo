@@ -6,7 +6,7 @@ import { expectNoAxeFindings } from "../test/axe";
 import { MemoryRouter } from "react-router";
 import { refusal, server } from "../test/fake-server";
 import { makeQueryClient, renderWithProviders } from "../test/renderWithProviders";
-import TerminalTabs from "./TerminalTabs";
+import TerminalTabs, { type PileView } from "./TerminalTabs";
 import WindowCapNotice from "./WindowCapNotice";
 
 vi.mock("../hooks/useTerminal");
@@ -1269,6 +1269,33 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
     } as unknown as ReturnType<typeof useTerminalSessions>);
   });
 
+  it("keeps the waits of the session that the pile shows, and dismisses its other notifications", () => {
+    const seen = (id: string, type: BenchNotification["type"]): BenchNotification => ({
+      id,
+      type,
+      priority: "action-needed",
+      sourceSessionId: "session-b",
+      createdAt: "2024-01-01T00:00:00Z",
+    });
+    renderWithProviders(
+      <TerminalTabs
+        projectId="proj"
+        benchId={1}
+        projectName="Project"
+        hasAssignedIssue={false}
+        pile={{ projectId: "proj", benchId: 1, sessionId: "session-b", raises: 0 }}
+        notifications={[
+          seen("n-hook", "agent-waiting"),
+          seen("n-quiet", "terminal-waiting"),
+          seen("n-exit", "agent-exited"),
+        ]}
+      />,
+    );
+    expect(mockDismissNotificationMutate.mock.calls).toEqual([
+      [{ projectId: "proj", benchId: 1, notificationId: "n-exit" }],
+    ]);
+  });
+
   it("dismisses the initially-active session notifications on mount", () => {
     const notifications = [
       {
@@ -1673,6 +1700,37 @@ describe("TerminalTabs: terminal session persistence", () => {
     // Terminal 2 is gone; Terminal 1 is the only available session (fallback)
     expect(screen.queryByText("Terminal 2")).not.toBeInTheDocument();
     expect(screen.getByText("Terminal 1")).toBeInTheDocument();
+  });
+
+  it("does not take a session that the pile shows as the choice of the user", async () => {
+    setupSessionMocks([
+      { id: "session-a", label: "Terminal 1" },
+      { id: "session-b", label: "Terminal 2" },
+      { id: "session-c", label: "Terminal 3" },
+    ]);
+    const tabs = (pile?: PileView) =>
+      renderWithProviders(
+        <TerminalTabs
+          projectId="proj"
+          benchId={1}
+          projectName="Project"
+          hasAssignedIssue={false}
+          pile={pile}
+        />,
+      );
+    const selected = () => screen.getByRole("tab", { selected: true });
+    const page = tabs();
+    await userEvent.click(screen.getByRole("tab", { name: "Terminal 2" }));
+    page.unmount();
+
+    const pile = tabs({ projectId: "proj", benchId: 1, sessionId: "session-c", raises: 0 });
+    expect(selected()).toHaveAccessibleName("Terminal 3");
+    await userEvent.click(screen.getByRole("tab", { name: "Terminal 1" }));
+    expect(selected()).toHaveAccessibleName("Terminal 1");
+    pile.unmount();
+
+    tabs();
+    expect(selected()).toHaveAccessibleName("Terminal 2");
   });
 });
 

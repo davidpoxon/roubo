@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Bench, BenchNotification, TerminalSession } from "@roubo/shared";
 import { makeBench, makeProject } from "../../test/projects";
-import { selectPile, withTop, type SessionList } from "./pile-selector";
+import { selectPile, type SessionList } from "./pile-selector";
 
 const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 9, minute)).toISOString();
 
@@ -126,21 +126,5 @@ describe("selectPile", () => {
       const [card] = selectPile([bench("web", 1, wait("a", 5, over))], [], new Map());
       expect(card.waiting[0].sessionLabel).toBe(label);
     });
-  });
-});
-
-describe("withTop", () => {
-  const cards = selectPile(
-    [bench("web", 1, wait("a", 1)), bench("web", 2, wait("b", 2)), bench("web", 3, wait("c", 3))],
-    [],
-    new Map(),
-  );
-
-  it("puts the chosen card on top, and keeps the order of the others", () => {
-    expect(keys(withTop(cards, "web:3"))).toEqual(["web:3", "web:1", "web:2"]);
-  });
-
-  it.each([null, "web:9"])("has the longest wait on top when the chosen card is %s", (top) => {
-    expect(keys(withTop(cards, top))).toEqual(["web:1", "web:2", "web:3"]);
   });
 });

@@ -23,6 +23,10 @@ export function collectActionNeeded(benches: Bench[]): BenchNotification[] {
   return benches.flatMap((b) => b.notifications.filter((n) => n.priority === "action-needed"));
 }
 
+/** Whether a notification says that its session waits for the user. */
+export const isWaiting = ({ type }: Pick<BenchNotification, "type">): boolean =>
+  type === "agent-waiting" || type === "terminal-waiting";
+
 /**
  * The id of the waiting notification of a session, for the strip of its terminal (#1119).
  * The id rather than a boolean, so a dismissal and a fresh waiting notification that both
@@ -32,11 +36,7 @@ export function waitingNotificationId(
   notifications: BenchNotification[],
   sessionId: string,
 ): string | undefined {
-  return notifications.find(
-    (n) =>
-      n.sourceSessionId === sessionId &&
-      (n.type === "agent-waiting" || n.type === "terminal-waiting"),
-  )?.id;
+  return notifications.find((n) => n.sourceSessionId === sessionId && isWaiting(n))?.id;
 }
 
 /**

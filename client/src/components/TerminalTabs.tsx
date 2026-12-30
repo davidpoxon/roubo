@@ -50,7 +50,7 @@ import type {
   TerminalSession,
 } from "@roubo/shared";
 import { ApiError } from "../lib/api";
-import { waitingNotificationId } from "../lib/notifications";
+import { isWaiting, waitingNotificationId } from "../lib/notifications";
 import { facetWindowKey, showFacetWindow } from "../lib/window-mode";
 import {
   hasPane,
@@ -174,6 +174,16 @@ function withoutPane(tree: SplitTree | null, sessionId: string): SplitTree | nul
   return root === tree?.root ? tree : root && { version: 1, root };
 }
 
+/** What the pile of waiting benches shows in its top card (DESIGN.md Pile card). */
+export interface PileView {
+  projectId: string;
+  benchId: number;
+  /** The terminal that waits for the user. */
+  sessionId: string;
+  /** How many times the user raised the card. Each time gives its terminal the focus. */
+  raises: number;
+}
+
 /** The structured failure a refused launch carries, when it carries one. */
 function readLaunchFailure(err: unknown): AgentLaunchFailure | null {
   if (!(err instanceof ApiError) || !err.details || typeof err.details !== "object") return null;
@@ -187,12 +197,18 @@ export default function TerminalTabs({
   projectName,
   hasAssignedIssue,
   notifications = [],
+  pile,
 }: {
   projectId: string;
   benchId: number;
   projectName: string;
   hasAssignedIssue: boolean;
   notifications?: BenchNotification[];
+  /**
+   * Set in the top card of the pile. The session of the card is then the active one, whatever
+   * the user chose on the page of the bench, and that choice stays as it is.
+   */
+  pile?: PileView;
 }) {
   const { data: sessions, isFetchedAfterMount } = useTerminalSessions(projectId, benchId);
   const { mutateAsync: createSession } = useCreateTerminal();
@@ -217,8 +233,15 @@ export default function TerminalTabs({
   );
 
   const [userSelectedTab, setUserSelectedTab] = useState<string | null>(
-    () => activeTerminalSessionId ?? null,
+    () => pile?.sessionId ?? activeTerminalSessionId ?? null,
   );
+  const inPile = pile !== undefined;
+  const pileTurn = pile && `${pile.sessionId}:${pile.raises}`;
+  const [shownPileTurn, setShownPileTurn] = useState(pileTurn);
+  if (pileTurn !== shownPileTurn) {
+    setShownPileTurn(pileTurn);
+    if (pile) setUserSelectedTab(pile.sessionId);
+  }
   const [justCreated, setJustCreated] = useState<string[]>([]);
   // A launch refused BEFORE any session existed (below-floor CLI, missing
   // binary): there is no terminal to render the error inside, so the panel takes
@@ -298,6 +321,7 @@ export default function TerminalTabs({
 
   // The session whose terminal gets the focus as soon as it is on the page.
   const focusNextRef = useRef<string | null>(null);
+  const seenRaisesRef = useRef(0);
   const sessionElements = useRef(new Map<string, HTMLElement>());
   // xterm reads the keys from a text area.
   const terminalInput = (sessionId: string) =>
@@ -323,7 +347,12 @@ export default function TerminalTabs({
     }
   });
   useEffect(() => {
-    if (focusNextRef.current === null) return;
+    if (pile && pile.raises !== seenRaisesRef.current) {
+      seenRaisesRef.current = pile.raises;
+      focusNextRef.current = pile.sessionId;
+    }
+    // With no active tab, the sessions are not read yet.
+    if (focusNextRef.current === null || activeTab === null) return;
     // The user chose another session before this one was ready.
     if (focusNextRef.current !== activeTab) {
       focusNextRef.current = null;
@@ -342,14 +371,19 @@ export default function TerminalTabs({
   // that came since then.
   const chosenTab = activeTab === userSelectedTab ? activeTab : null;
   useEffect(() => {
-    if (sessions !== undefined) {
+    if (sessions !== undefined && !inPile) {
       setActiveTerminalSessionId(chosenTab);
     }
-  }, [chosenTab, sessions, setActiveTerminalSessionId]);
+  }, [chosenTab, sessions, setActiveTerminalSessionId, inPile]);
 
   // The user sees a torn-off session in its own window, which dismisses its notifications.
   const seenSession = openWindows && activeTab && !tornOff.has(activeTab) ? activeTab : null;
-  useDismissSeenNotifications(projectId, benchId, seenSession, notifications);
+  // A wait stays in the pile: its card would go before the user has answered.
+  const seenNotifications = useMemo(
+    () => (inPile ? notifications.filter((n) => !isWaiting(n)) : notifications),
+    [inPile, notifications],
+  );
+  useDismissSeenNotifications(projectId, benchId, seenSession, seenNotifications);
 
   const queryClient = useQueryClient();
   const [launches] = useState(() => terminalLaunches(queryClient, `${projectId}:${benchId}`));

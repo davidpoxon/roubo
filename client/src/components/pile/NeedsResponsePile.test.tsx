@@ -1,146 +1,324 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { axe } from "vitest-axe";
-import type { Bench, BenchNotification, NotificationOrigin } from "@roubo/shared";
 import { expectNoAxeFindings } from "../../test/axe";
+import { passTime, useFakeClockUser } from "../../test/fake-clock";
 import { server } from "../../test/fake-server";
-import { makeBench, makeProject } from "../../test/projects";
-import { makeQueryClient, renderWithProviders } from "../../test/renderWithProviders";
+import { givePileServer, renderPile, wait, waitingBench as bench } from "../../test/pile";
 import NeedsResponsePile from "./NeedsResponsePile";
-import { usePile } from "./pile-selector";
+import { LEAVE_MS, TYPING_HOLD_MS } from "./useTopCard";
 
 const NOTIFICATION = "/projects/:projectId/benches/:benchId/notifications/:notificationId";
 
-/** A terminal that began to wait `minutes` ago. With no origin, the record is an old one. */
-function wait(sessionId: string, minutes: number, origin?: NotificationOrigin): BenchNotification {
-  return {
-    id: `wait-${sessionId}`,
-    type: origin === "hook" ? "agent-waiting" : "terminal-waiting",
-    priority: "action-needed",
-    sourceSessionId: sessionId,
-    createdAt: new Date(Date.now() - minutes * 60_000 - 5_000).toISOString(),
-    metadata: { label: `Shell ${sessionId} - Web #1`, ...(origin && { origin }) },
-  };
-}
-
-const bench = (projectId: string, id: number, ...notifications: BenchNotification[]): Bench =>
-  makeBench({ projectId, id, notifications });
-
-function Pile() {
-  return (
-    <NeedsResponsePile
-      cards={usePile()}
-      renderBench={({ key }) => <button type="button">{`Live view of ${key}`}</button>}
-    />
-  );
-}
-
-/** Show the pile, and give a function that changes the benches as a frame of the server does. */
-async function renderPile(...benches: Bench[]) {
-  const queryClient = makeQueryClient();
-  server.answer("GET /benches", benches);
-  renderWithProviders(<Pile />, { queryClient });
-  await screen.findByRole("list", { name: "Benches that need a response" });
-  return (...next: Bench[]) => queryClient.setQueryData(["benches"], next);
-}
-
-const cards = () => screen.queryAllByRole("listitem").map((card) => card.textContent);
-const live = () => screen.getByRole("button", { name: /^Live view/ }).textContent;
-const titleBar = (name: RegExp) => screen.getByRole("button", { name });
-
+let typed: Map<string, string>;
 beforeEach(() => {
-  // A project with no config, such as one whose folder is gone, has only its id.
-  server.answer("GET /projects", [
-    makeProject({ id: "web" }),
-    makeProject({ id: "api", config: undefined }),
-  ]);
-  server.hold("GET /projects/:projectId/benches/:benchId/terminals");
+  typed = givePileServer();
+});
+afterEach(async () => {
+  // jsdom gives no more frames when the one it waits for stays behind on the fake clock.
+  if (vi.isFakeTimers()) await passTime(20);
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
-describe("NeedsResponsePile", () => {
-  it("names the project, the bench, the terminal, the origin and the age on a title bar", async () => {
-    await renderPile(
-      bench("web", 1, wait("a", 9, "hook")),
-      bench("api", 2, wait("b", 4, "quiescence")),
-    );
-    expect(titleBar(/^api/)).toHaveAccessibleName("api Bench 2 Shell b · inferred 4m 5s");
-    expect(cards()[0]).toMatch(/^My Project Bench 1 Shell a · signalled 9m 5s/);
+const dashboard = (
+  <>
+    <h2>The dashboard</h2>
+    <input aria-label="Filter" />
+    <button type="button">A button</button>
+  </>
+);
+const pile = <NeedsResponsePile>{dashboard}</NeedsResponsePile>;
+const showPile = async (...benches: Parameters<typeof bench>[]) => {
+  const page = await renderPile(pile, ...benches.map((args) => bench(...args)));
+  await screen.findByRole("list", { name: "Benches that need a response" });
+  return page;
+};
+const isDashboard = () => screen.queryByRole("heading", { name: "The dashboard" }) !== null;
+const cards = () => screen.queryAllByRole("listitem").map((card) => card.textContent);
+/** The live bench of the top card, whose name is that of its project and its number. */
+const live = (name: string) => screen.getByRole("region", { name });
+const titleBar = (name: RegExp) => screen.getByRole("button", { name });
+const activeTab = async (name: string) =>
+  within(await screen.findByRole("region", { name })).findByRole("tab", {
+    name: /^Shell/,
+    selected: true,
+  });
+/** The field that takes the keys for a terminal, by the id of the terminal. */
+const terminal = (id: string) =>
+  within(screen.getByRole("group", { name: new RegExp(`^Shell ${id}`) })).getByRole("textbox", {
+    name: "Terminal input",
   });
 
-  it("raises a lower card with a click, and with Enter", async () => {
-    const user = userEvent.setup();
-    await renderPile(
-      bench("web", 1, wait("a", 9, "hook")),
-      bench("web", 2, wait("b", 5, "hook")),
-      bench("api", 1, wait("c", 1, "hook")),
-    );
-    expect(live()).toBe("Live view of web:1");
+describe("NeedsResponsePile", () => {
+  it("MBI-TC-029 takes the place of the dashboard while a bench waits, and gives it back", async () => {
+    const { change } = await renderPile(pile, bench("web", 1), bench("api", 2));
+    expect(isDashboard()).toBe(true);
+    expect(cards()).toEqual([]);
 
+    const [first, second] = [
+      bench("web", 1, wait("b", 2, "hook")),
+      bench("api", 2, wait("c", 1, "hook")),
+    ];
+    await change(first, bench("api", 2));
+    expect(isDashboard()).toBe(false);
+    expect(await activeTab("My Project Bench 1")).toHaveAccessibleName("Shell b");
+    expect(document.body).toHaveFocus();
+
+    await change(first, second);
+    expect(cards()).toEqual([
+      expect.stringMatching(/^My Project Bench 1/),
+      expect.stringMatching(/^api Bench 2 Shell c · signalled 1m \ds$/),
+    ]);
+    expect(live("My Project Bench 1")).toBeVisible();
+
+    await change(bench("web", 1), bench("api", 2));
+    await waitFor(() => expect(isDashboard()).toBe(true));
+    expect(cards()).toEqual([]);
+  });
+
+  it("MBI-TC-041 names the project, the bench, the terminal, the origin and the age on a title bar", async () => {
+    await showPile(["web", 1, wait("a", 9, "hook")], ["api", 2, wait("b", 4, "quiescence")]);
+    expect(titleBar(/^api/)).toHaveAccessibleName(/^api Bench 2 Shell b · inferred 4m \ds$/);
+    expect(cards()[0]).toMatch(/^My Project Bench 1 Shell a · signalled 9m \ds$/);
+  });
+
+  it("MBI-TC-030 raises a lower card with a click, and with Enter, and gives its terminal the focus", async () => {
+    const user = userEvent.setup();
+    await showPile(
+      ["web", 1, wait("a", 9, "hook")],
+      ["web", 2, wait("b", 5, "hook")],
+      ["api", 1, wait("c", 1, "hook")],
+    );
     await user.click(titleBar(/^api Bench 1/));
-    expect(live()).toBe("Live view of api:1");
+    expect(await activeTab("api Bench 1")).toHaveAccessibleName("Shell c");
+    await waitFor(() => expect(terminal("c")).toHaveFocus());
 
     act(() => titleBar(/^My Project Bench 2/).focus());
     await user.keyboard("{Enter}");
-    expect(live()).toBe("Live view of web:2");
+    expect(await activeTab("My Project Bench 2")).toHaveAccessibleName("Shell b");
+    await waitFor(() => expect(terminal("b")).toHaveFocus());
   });
 
-  it("keeps the card on top when another bench has waited longer, and puts that one on top after it", async () => {
-    const [first, second] = [bench("web", 1, wait("a", 5)), bench("web", 2, wait("b", 9))];
-    const change = await renderPile(first);
-    change(first, second);
-    await waitFor(() => expect(cards()).toHaveLength(2));
-    expect(live()).toBe("Live view of web:1");
+  it.each([
+    { key: "Enter", text: "\r" },
+    { key: "Space", text: " " },
+  ])("gives the program no input from a held $key that raises a card", async ({ key, text }) => {
+    const user = userEvent.setup();
+    await showPile(["web", 1, wait("a", 9, "hook")], ["api", 2, wait("b", 4, "hook")]);
+    act(() => titleBar(/^api/).focus());
+    await user.keyboard(`[${key}>10/]`);
+    await activeTab("api Bench 2");
+    await waitFor(() => expect(terminal("b")).toHaveFocus());
+    expect([...typed.values()].join("")).toBe("");
 
-    change(second);
-    await waitFor(() => expect(live()).toBe("Live view of web:2"));
-    change();
-    await waitFor(() => expect(cards()).toEqual([]));
+    await user.keyboard(`[${key}]`);
+    expect(typed.get("b")).toBe(text);
+  });
+
+  it("gives the terminal of the top card the focus on a press on its title bar", async () => {
+    const user = userEvent.setup();
+    await showPile(["web", 1, wait("b", 9, "hook")]);
+    const card = live("My Project Bench 1");
+    await activeTab("My Project Bench 1");
+    await user.click(within(card).getByRole("tab", { name: "Shell a" }));
+    await user.click(within(card).getByRole("tab", { name: "Info" }));
+
+    await user.click(titleBar(/^My Project Bench 1/));
+    expect(await activeTab("My Project Bench 1")).toHaveAccessibleName("Shell b");
+    await waitFor(() => expect(terminal("b")).toHaveFocus());
   });
 
   it("MBI-TC-032 keeps one card for a bench with two waiting terminals until both resume", async () => {
-    const change = await renderPile(bench("web", 1, wait("a", 9, "hook"), wait("b", 5, "hook")));
+    const { change } = await showPile(["web", 1, wait("a", 9, "hook"), wait("b", 5, "hook")]);
     expect(cards()).toEqual([expect.stringMatching(/Shell a · signalled, Shell b · signalled/)]);
+    expect(await activeTab("My Project Bench 1")).toHaveAccessibleName("Shell a");
 
-    change(bench("web", 1, wait("b", 5, "hook")));
-    await waitFor(() => expect(cards()).toEqual([expect.not.stringContaining("Shell a")]));
-    expect(cards()).toEqual([expect.stringContaining("Shell b · signalled")]);
+    await change(bench("web", 1, wait("b", 5, "hook")));
+    expect(cards()).toEqual([expect.stringMatching(/^My Project Bench 1 Shell b · signalled/)]);
+    expect(await activeTab("My Project Bench 1")).toHaveAccessibleName("Shell b");
 
-    change(bench("web", 1));
+    await change(bench("web", 1));
     await waitFor(() => expect(cards()).toEqual([]));
+  });
+
+  it("keeps the card on top when another bench has waited longer", async () => {
+    const { change } = await showPile(["web", 1, wait("a", 5)]);
+    await change(bench("web", 1, wait("a", 5)), bench("web", 2, wait("b", 9)));
+    expect(cards()).toHaveLength(2);
+    expect(live("My Project Bench 1")).toBeVisible();
+  });
+
+  it("MBI-TC-035 moves no focus, scroll or tab when a card comes or goes", async () => {
+    const user = userEvent.setup();
+    const first = bench("web", 1, wait("a", 9, "hook"));
+    const { change } = await showPile(["web", 1, wait("a", 9, "hook")]);
+    const tab = await activeTab("My Project Bench 1");
+    await user.click(terminal("a"));
+    const [caret, card] = [terminal("a"), live("My Project Bench 1")];
+    card.scrollTop = 40;
+
+    const expectNoMove = () => {
+      expect(caret).toHaveFocus();
+      expect(card).toBeInTheDocument();
+      expect(card.scrollTop).toBe(40);
+      expect(tab).toHaveAttribute("aria-selected", "true");
+    };
+    await change(first, bench("api", 2, wait("b", 4, "hook")));
+    expect(cards()).toHaveLength(2);
+    expectNoMove();
+    await change(first, bench("api", 2));
+    expect(cards()).toHaveLength(1);
+    expectNoMove();
+  });
+
+  it("keeps the focus on the title bar of a card that comes to the top", async () => {
+    const second = bench("api", 2, wait("b", 4, "hook"));
+    const { change } = await showPile(["web", 1, wait("a", 9, "hook")], ["api", 2, wait("b", 4)]);
+    act(() => titleBar(/^api/).focus());
+    await change(bench("web", 1), second);
+    expect(await activeTab("api Bench 2")).toHaveAccessibleName("Shell b");
+    expect(titleBar(/^api/)).toHaveFocus();
+  });
+
+  it("MBI-TC-036 has no axe findings, and Tab reaches each title bar before the live bench", async () => {
+    const user = userEvent.setup();
+    await showPile(
+      ["web", 1, wait("a", 9, "hook")],
+      ["web", 2, wait("b", 5, "hook")],
+      ["api", 1, wait("c", 1, "hook")],
+    );
+    await activeTab("My Project Bench 1");
+    expectNoAxeFindings(await axe(document.body));
+    for (const name of [/^My Project Bench 1/, /^My Project Bench 2/, /^api Bench 1/]) {
+      await user.tab();
+      expect(titleBar(name)).toHaveFocus();
+    }
+    await user.tab();
+    expect(live("My Project Bench 1")).toContainElement(document.activeElement as HTMLElement);
   });
 
   it("dismisses the inferred waits of a card, and offers that on no signalled one", async () => {
     const user = userEvent.setup();
     server.answer(`DELETE ${NOTIFICATION}`, []);
-    await renderPile(
-      bench("web", 1, wait("a", 9, "hook")),
-      bench("web", 2, wait("b", 5, "hook"), wait("c", 4, "quiescence"), wait("d", 3)),
+    await showPile(
+      ["web", 1, wait("a", 9, "hook")],
+      ["web", 2, wait("b", 5, "hook"), wait("c", 4, "quiescence"), wait("d", 3)],
     );
-    const dismiss = screen.getAllByRole("button", { name: /^Dismiss/ });
-    expect(dismiss.map((button) => button.getAttribute("aria-label"))).toEqual([
-      "Dismiss My Project Bench 2",
-    ]);
-    await user.click(dismiss[0]);
+    const dismiss = screen.getByRole("button", { name: /^Dismiss/ });
+    expect(dismiss).toHaveAccessibleName("Dismiss My Project Bench 2");
+    await user.click(dismiss);
     await waitFor(() => expect(server.requests(`DELETE ${NOTIFICATION}`)).toHaveLength(2));
     expect(
       server.requests(`DELETE ${NOTIFICATION}`).map(({ path }) => path.split("/").at(-1)),
     ).toEqual(["wait-c", "wait-d"]);
-    expect(live()).toBe("Live view of web:1");
+    expect(live("My Project Bench 1")).toBeVisible();
   });
 
-  it("has no axe findings, and Tab reaches each title bar in order", async () => {
-    const user = userEvent.setup();
-    await renderPile(
-      bench("web", 1, wait("a", 9, "hook")),
-      bench("web", 2, wait("b", 5, "hook")),
-      bench("api", 1, wait("c", 1, "hook")),
-    );
-    const pile = screen.getByRole("list");
-    expectNoAxeFindings(await axe(pile));
-    for (const name of [/^Live view/, /^My Project Bench 2/, /^api Bench 1/]) {
-      await user.tab();
-      expect(within(pile).getByRole("button", { name })).toHaveFocus();
+  describe("after the first key of an answer", () => {
+    /** The top card, whose wait ended at the first key that the user typed in it. */
+    async function answer(user: UserEvent) {
+      const other = bench("api", 2, wait("c", 1, "hook"));
+      const { change } = await showPile(
+        ["web", 1, wait("a", 9, "hook")],
+        ["api", 2, wait("c", 1, "hook")],
+      );
+      await activeTab("My Project Bench 1");
+      await user.click(terminal("a"));
+      await user.keyboard("y");
+      await change(bench("web", 1), other);
+      return { change, other };
     }
+
+    it("MBI-TC-029 stays until no key came for the time of the hold, and then the next one comes up", async () => {
+      const user = useFakeClockUser();
+      await answer(user);
+      const input = terminal("a");
+      await passTime(TYPING_HOLD_MS - 100);
+      await user.keyboard("e");
+      await passTime(TYPING_HOLD_MS - 100);
+      expect(input).toHaveFocus();
+      expect(typed.get("a")).toBe("ye");
+      await passTime(100);
+      await passTime(LEAVE_MS);
+      expect(live("api Bench 2")).toBeVisible();
+      expect(document.body).toHaveFocus();
+    });
+
+    it("offers no Dismiss for a wait that is over", async () => {
+      const user = useFakeClockUser();
+      const { change } = await showPile(["web", 1, wait("a", 9)]);
+      expect(screen.getByRole("button", { name: /^Dismiss/ })).toBeVisible();
+      await activeTab("My Project Bench 1");
+      await user.click(terminal("a"));
+      await user.keyboard("y");
+      await change(bench("web", 1));
+      expect(live("My Project Bench 1")).toBeVisible();
+      expect(screen.queryByRole("button", { name: /^Dismiss/ })).not.toBeInTheDocument();
+    });
+
+    it("leaves at once when the focus leaves it", async () => {
+      const user = useFakeClockUser();
+      await answer(user);
+      await passTime(LEAVE_MS * 2);
+      expect(live("My Project Bench 1")).toBeVisible();
+      await user.click(document.body);
+      await passTime(LEAVE_MS + 10);
+      expect(live("api Bench 2")).toBeVisible();
+    });
+
+    it("keeps the terminal in use when another one of the bench still waits", async () => {
+      const { change, other } = await answer(useFakeClockUser());
+      await change(bench("web", 1, wait("b", 5, "hook")), other);
+      expect(await activeTab("My Project Bench 1")).toHaveAccessibleName("Shell a");
+      await passTime(TYPING_HOLD_MS);
+      expect(await activeTab("My Project Bench 1")).toHaveAccessibleName("Shell b");
+    });
+  });
+
+  describe("when the first card comes", () => {
+    const first = bench("web", 1, wait("a", 5, "hook"));
+
+    it("waits while the focus is in a text field, and shows when it leaves", async () => {
+      const user = userEvent.setup();
+      const { change } = await renderPile(pile, bench("web", 1));
+      await user.type(screen.getByRole("textbox", { name: "Filter" }), "abc");
+      await change(first);
+      await screen.findByDisplayValue("abc");
+      expect(cards()).toEqual([]);
+      act(() => screen.getByRole("textbox", { name: "Filter" }).blur());
+      await waitFor(() => expect(cards()).toHaveLength(1));
+    });
+
+    it("waits while a dialog is open, and shows when it closes", async () => {
+      const { change } = await renderPile(pile, bench("web", 1));
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      document.body.append(dialog);
+      await act(async () => {});
+      await change(first);
+      expect(cards()).toEqual([]);
+      dialog.remove();
+      await waitFor(() => expect(cards()).toHaveLength(1));
+    });
+
+    it("does not wait for a button that has the focus", async () => {
+      const { change } = await renderPile(pile, bench("web", 1));
+      act(() => screen.getByRole("button", { name: "A button" }).focus());
+      await change(first);
+      expect(cards()).toHaveLength(1);
+    });
+  });
+
+  it.each([
+    { where: "in the window of a bench", windowKey: "bench:web:1", isOff: false },
+    { where: "when it is off", windowKey: "main", isOff: true },
+  ])("shows the dashboard $where", async ({ windowKey, isOff }) => {
+    vi.stubGlobal("roubo", { windowKey });
+    const page = <NeedsResponsePile isOff={isOff}>{dashboard}</NeedsResponsePile>;
+    await renderPile(page, bench("web", 1, wait("a", 5, "hook")));
+    expect(isDashboard()).toBe(true);
+    expect(cards()).toEqual([]);
   });
 });
