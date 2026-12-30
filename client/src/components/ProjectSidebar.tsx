@@ -38,7 +38,7 @@ const BENCH_STATUS_TONE: Record<BenchStatus, StatusTone> = {
 
 /**
  * The way back to the hidden pile, with the DESIGN.md Count badge: how many benches wait. It is
- * a part of its own, because only a hidden pile needs the terminals of the benches here.
+ * a part of its own, because only a pile that is away needs the terminals of the benches here.
  */
 function HiddenPileItem({
   isRail = false,
@@ -99,7 +99,10 @@ export default function ProjectSidebar() {
   const isBenchActive = (projectId: string, benchId: number) =>
     location.pathname === `/projects/${projectId}/benches/${benchId}`;
 
-  const { isHidden } = usePileVisibility();
+  const { isHidden, topKey } = usePileVisibility();
+  // The pile can wait for the work in the dashboard before it comes back, such as a request
+  // that runs. Its badge stays until then, so that one of the two is always there.
+  const isPileAway = isHidden || topKey !== null;
   const pileItemRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     // The control that hid the pile had the focus and is gone, so the way back gets it.
@@ -142,7 +145,7 @@ export default function ProjectSidebar() {
           >
             <Layers size={16} />
           </NavItem>
-          {isHidden && <HiddenPileItem isRail onPress={returnToPile} itemRef={pileItemRef} />}
+          {isPileAway && <HiddenPileItem isRail onPress={returnToPile} itemRef={pileItemRef} />}
           <NavItem
             onPress={() => navigate("/projects")}
             aria-label="Projects"
@@ -192,7 +195,7 @@ export default function ProjectSidebar() {
           </span>
           <NotificationIndicator notifications={collectActionNeeded(allBenches ?? [])} />
         </NavItem>
-        {isHidden && <HiddenPileItem onPress={returnToPile} itemRef={pileItemRef} />}
+        {isPileAway && <HiddenPileItem onPress={returnToPile} itemRef={pileItemRef} />}
 
         <div className="mt-6">
           {/* The section label doubles as the destination for the projects

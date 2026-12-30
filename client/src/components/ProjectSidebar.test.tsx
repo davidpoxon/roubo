@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, renderHook, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, MemoryRouter, RouterProvider, useBlocker } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -12,7 +12,7 @@ import type { RegisteredProject, Bench } from "@roubo/shared";
 import { server } from "../test/fake-server";
 import { wait, waitingBench } from "../test/pile";
 import { renderWithProviders } from "../test/renderWithProviders";
-import { endReturn, hidePile } from "./pile/usePileVisibility";
+import { endReturn, hidePile, usePileVisibility } from "./pile/usePileVisibility";
 
 vi.mock("../hooks/useProjects");
 vi.mock("../hooks/useBenches");
@@ -556,12 +556,16 @@ describe("ProjectSidebar", () => {
       { from: "/projects/broken", to: /^All Benches/ },
       { from: "/projects", to: "Projects" },
       { from: "/projects/proj-1", to: /^My Project/ },
-    ])("leads from $from to a page that shows the pile", async ({ from, to }) => {
+    ])("leads from $from to a page that shows the pile, and goes when it shows", async (way) => {
+      const { from, to } = way;
       renderWith(1, from);
       act(() => hidePile("proj-1:1"));
       await userEvent.click(badge(1));
-      expect(queryBadge()).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: to, current: "page" })).toBeInTheDocument();
+      expect(renderHook(usePileVisibility).result.current.isHidden).toBe(false);
+      expect(badge(1)).toBeInTheDocument();
+      act(endReturn);
+      expect(queryBadge()).not.toBeInTheDocument();
     });
 
     it("stays when the page keeps the user because of unsaved changes", async () => {

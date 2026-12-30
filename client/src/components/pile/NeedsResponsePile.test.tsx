@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, type QueryClient } from "@tanstack/react-query";
 import { createPortal } from "react-dom";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
 import { passTime, useFakeClock, useFakeClockUser } from "../../test/fake-clock";
-import { server } from "../../test/fake-server";
+import { refusal, server } from "../../test/fake-server";
 import { givePileServer, renderPile, wait, waitingBench as bench } from "../../test/pile";
 import ProjectSidebar from "../ProjectSidebar";
 import { RegisterProjectModalProvider } from "../RegisterProjectModalProvider";
@@ -57,6 +57,19 @@ const terminal = (id: string) =>
     name: "Terminal input",
   });
 
+/** Start a request that changes something, and give the function that ends it with an error. */
+function startRequest(queryClient: QueryClient) {
+  let refuse: (reason: Error) => void = () => undefined;
+  const mutationFn = () => new Promise((_, reject) => (refuse = reject));
+  const request = queryClient.getMutationCache().build(queryClient, { mutationFn });
+  let running: Promise<unknown> = Promise.resolve();
+  act(() => void (running = request.execute(undefined).catch(() => undefined)));
+  return () => {
+    refuse(new Error("Uncommitted work"));
+    return act(() => running);
+  };
+}
+
 /** A dialog over the page, as each modal of the app puts it there. */
 async function openDialog() {
   const dialog = document.createElement("div");
@@ -67,7 +80,7 @@ async function openDialog() {
 }
 
 describe("NeedsResponsePile", () => {
-  it("MBI-TC-029 takes the place of the dashboard when a bench waits", async () => {
+  it("takes the place of the dashboard when a bench waits", async () => {
     const { change } = await renderPile(pile, bench("web", 1), bench("api", 2));
     expect(isDashboard()).toBe(true);
     expect(cards()).toEqual([]);
@@ -78,7 +91,7 @@ describe("NeedsResponsePile", () => {
     expect(document.body).toHaveFocus();
   });
 
-  it("MBI-TC-029 puts the next bench that waits under the first one", async () => {
+  it("puts the next bench that waits under the first one", async () => {
     const first = bench("web", 1, wait("b", 2, "hook"));
     const { change } = await showPile(["web", 1, wait("b", 2, "hook")]);
     await change(first, bench("api", 2, wait("c", 1, "hook")));
@@ -89,7 +102,7 @@ describe("NeedsResponsePile", () => {
     expect(live("My Project Bench 1")).toBeVisible();
   });
 
-  it("MBI-TC-029 gives the dashboard back when no bench waits", async () => {
+  it("gives the dashboard back when no bench waits", async () => {
     const { change } = await showPile(["web", 1, wait("b", 2, "hook")]);
     expect(isDashboard()).toBe(false);
     await change(bench("web", 1));
@@ -314,6 +327,23 @@ describe("NeedsResponsePile", () => {
       await waitFor(() => expect(terminal("b")).toHaveFocus());
     });
 
+    it("keeps its badge until a request of the dashboard ends and the pile shows", async () => {
+      const user = useFakeClockUser();
+      const { queryClient } = await renderPile(page, first, second);
+      await screen.findByRole("list", { name: "Benches that need a response" });
+      await hide(user);
+      const end = startRequest(queryClient);
+      await user.click(badge(2));
+      await passTime(1_000);
+      expect(isDashboard()).toBe(true);
+      expect(badge(2)).toBeInTheDocument();
+
+      await end();
+      await waitFor(() => expect(inPile()).toEqual(["Bench 1", "Bench 2"]));
+      expect(screen.queryByRole("button", { name: /^Needs a response/ })).not.toBeInTheDocument();
+      await waitFor(() => expect(terminal("a")).toHaveFocus());
+    });
+
     it("puts the longest wait on top when the bench that was there waits no more", async () => {
       const user = useFakeClockUser();
       const { change } = await renderPile(page, first, second, third);
@@ -387,21 +417,47 @@ describe("NeedsResponsePile", () => {
   it("stays while a request of the card runs, so that the card shows its result", async () => {
     const { queryClient, change } = await showPile(["web", 1, wait("a", 9, "hook")]);
     await activeTab("My Project Bench 1");
-    let refuse: (reason: Error) => void = () => undefined;
-    const mutationFn = () => new Promise((_, reject) => (refuse = reject));
-    const request = queryClient.getMutationCache().build(queryClient, { mutationFn });
     useFakeClock();
-    let running: Promise<unknown> = Promise.resolve();
-    act(() => void (running = request.execute(undefined).catch(() => undefined)));
+    const end = startRequest(queryClient);
     await change(bench("web", 1));
     await passTime(TYPING_HOLD_MS);
     expect(live("My Project Bench 1")).toBeVisible();
 
-    refuse(new Error("Uncommitted work"));
-    await act(() => running);
+    await end();
     await passTime(LEAVE_MS);
     await passTime(LEAVE_MS);
     expect(isDashboard()).toBe(true);
+  });
+
+  it.each([
+    { what: "Show benches", name: "Show benches" },
+    { what: "a press on a lower card", name: /^api Bench 2/ },
+  ])("shows the answer to Clear after $what while the request runs", async ({ name }) => {
+    const user = userEvent.setup();
+    await showPile(["web", 1, wait("a", 9, "hook")], ["api", 2, wait("b", 4, "hook")]);
+    const { release } = server.hold("DELETE /projects/:projectId/benches/:benchId");
+    await user.click(await screen.findByRole("button", { name: /^Clear/ }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Clear" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    const control = screen.getByRole("button", { name });
+    await user.click(control);
+    release(
+      refusal(409, {
+        error: "dirty",
+        code: "bench-dirty",
+        reasons: [{ kind: "stash", location: "workspace", detail: "2 stashes" }],
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: /uncommitted work detected/i });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(control).not.toHaveAttribute("aria-disabled"));
+    await user.click(control);
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "My Project Bench 1" })).not.toBeInTheDocument(),
+    );
   });
 
   describe("after the first key of an answer", () => {
@@ -414,7 +470,7 @@ describe("NeedsResponsePile", () => {
       await change(...next);
     }
 
-    it("MBI-TC-029 starts the time of the hold again at each key", async () => {
+    it("starts the time of the hold again at each key", async () => {
       const user = useFakeClockUser();
       await answer(user, bench("web", 1));
       const input = terminal("a");
@@ -430,7 +486,7 @@ describe("NeedsResponsePile", () => {
       expect(isDashboard()).toBe(true);
     });
 
-    it("MBI-TC-029 leaves when no key came for the time of the hold, and the next one comes up", async () => {
+    it("leaves when no key came for the time of the hold, and the next one comes up", async () => {
       const next = bench("api", 2, wait("c", 1, "hook"));
       await answer(useFakeClockUser(), bench("web", 1), next);
       await passTime(TYPING_HOLD_MS);
