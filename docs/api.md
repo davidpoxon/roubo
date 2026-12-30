@@ -564,6 +564,17 @@ A `plugin` event names the plugin by id. A swap or a marketplace update that app
 
 Reconnect on close; the server does not currently send `retry:` or `id:` directives.
 
+### Waiting notifications and their origin
+
+An `agent-waiting` or `terminal-waiting` notification says that a terminal session, its `sourceSessionId`, waits for the user. Each one carries `metadata.origin` (`NotificationOrigin` in [`shared/types.ts`](../shared/types.ts)), in `Bench.notifications` as in the `notifications` event:
+
+| `origin`     | Meaning                                                                                                                                                             |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hook`       | The agent reported the wait, through [its hook](#report-that-a-session-is-waiting-agent-hook) or [its notifier](#report-a-turn-complete-agent-notifier). Signalled. |
+| `quiescence` | Roubo inferred the wait from a quiet terminal. Inferred.                                                                                                            |
+
+Read a notification with no `origin` as `quiescence`. A report of the agent also holds for a later wait that Roubo infers, until the session gets input or ends: an agent that draws its screen again after its report drops the notification, and the quiet that follows raises it again with `hook`. A repeat never turns a `hook` record into `quiescence`. A notification that Roubo inferred also carries `metadata.label`, the label of the session.
+
 ### Dismiss notifications
 
 ```
@@ -582,7 +593,7 @@ Content-Type: application/json
 { "session_id": "550e8400-e29b-41d4-a716-446655440000" }
 ```
 
-The endpoint an AI coding agent calls to say it is waiting on the user, raising a waiting notification on the bench that owns the session. It is meant to be called by the agent process, not by an integrator: Roubo configures the agent to call it at launch, substituting the real session id and its own bound port. The body is the event of the agent. Its `notification_type` sets what the session asks of the operator, from one table in the terminal service: `permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog` and `agent_needs_input` give "asks", and `idle_prompt` and `agent_completed` give idle. Each other type, and no type, gives neither. Each call raises the waiting notification, except an idle one from the host session of a live delivery of contract 3: an idle host waits for the kernel, and the Delivery tab shows what waits for the operator. Other fields (`message`, `title`) are accepted and ignored.
+The endpoint an AI coding agent calls to say it is waiting on the user, raising a waiting notification with the [origin](#waiting-notifications-and-their-origin) `hook` on the bench that owns the session. It is meant to be called by the agent process, not by an integrator: Roubo configures the agent to call it at launch, substituting the real session id and its own bound port. The body is the event of the agent. Its `notification_type` sets what the session asks of the operator, from one table in the terminal service: `permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog` and `agent_needs_input` give "asks", and `idle_prompt` and `agent_completed` give idle. Each other type, and no type, gives neither. Each call raises the waiting notification, except an idle one from the host session of a live delivery of contract 3: an idle host waits for the kernel, and the Delivery tab shows what waits for the operator. Other fields (`message`, `title`) are accepted and ignored.
 
 `session_id` is the correlation key and must be the id Roubo minted for the session. It is honoured only when that session is still live and its agent declared hook wiring in its launch descriptor. Everything else is rejected and logged, raising no notification: an id for a session that never existed, one whose session has since exited or was restored after a server restart (its token is spent), and one for a session with no hook wiring. The endpoint keeps its historical path because shipped plugin manifests already point at it; nothing about the handler is agent-specific.
 
@@ -594,7 +605,7 @@ Returns `{ "status": "ok" }`. Repeat calls for one session are safe: they collap
 | `400`  | `session_id` missing or not a string; or the session is not live hook-wired |
 | `404`  | No such session, or its bench no longer exists                              |
 
-Waiting notifications clear themselves when the session produces fresh output or receives input, so there is no matching "no longer waiting" call. A look at the terminal is no input: a focus report, and a report that the mouse moved, scrolled or let a button go. A click is input, except the one that gives the terminal the focus when the agent asks for focus reports. A reply of the terminal to a query is no input either. The redraw that follows a resize or a look is no fresh output.
+Waiting notifications clear themselves when the session produces fresh output, receives input or ends, and when the server restarts, so there is no matching "no longer waiting" call. A look at the terminal is no input: a focus report, and a report that the mouse moved, scrolled or let a button go. A click is input, except the one that gives the terminal the focus when the agent asks for focus reports. A reply of the terminal to a query is no input either. The redraw that follows a resize or a look is no fresh output.
 
 ### Report a turn complete (agent notifier)
 
@@ -625,7 +636,46 @@ Returns `{ "status": "ok" }`, and repeat calls collapse into one notification.
 WS /ws/terminal/:sessionId
 ```
 
-Bidirectional terminal session for a bench's workspace. Outside the scope of typical AI-coding-tool integrations; documented separately when the terminal API stabilises.
+A view of one terminal session of a bench. It is outside the scope of typical AI-coding-tool integrations: the frames serve the Roubo client. Several sockets can attach to one session, each gets the output and any of them can send input, and one that closes leaves the session and the others as they are (see [Windows and sessions](./architecture.md#windows-and-sessions)). An unknown session id gets `404` on the upgrade. Each frame is a JSON object with a `type`.
+
+### Frames from the server
+
+| `type`           | Fields                                                                                      | Sent                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `replay`         | `lines`, `exitCode?`, `launchFailure?`, `unexpectedExit?`, `cols?`, `rows?`, `sizedByView?` | First, to each socket that attaches                           |
+| `output`         | `data`, `redraw?`                                                                           | For each piece of output of the process                       |
+| `exit`           | `code`, `launchFailure?`, `unexpectedExit?`                                                 | When the process ends. The socket stays open                  |
+| `resize-applied` | `cols`, `rows`, `restored?`                                                                 | When the size of the process is one that the view did not set |
+| `ping`           |                                                                                             | Every 30 seconds                                              |
+
+- `replay`: `lines` is the buffered output, in order. `cols` and `rows` are the size of the process; a session restored after a restart has none. `sizedByView` is `true` when an attached view has sent a size, and is left out otherwise. A view in a background page that can fit its container sends its own size on connect only when the field is absent, so that it does not take the size from a view in use.
+- `output`: `redraw: true` marks output that is only a redraw, so a view does not take it as a sign that the session went on. The server sets it when all of these hold: the output comes within one second after a new size or a report of a look, the session reported a wait that no input has answered, and several views share the session, now or at the time of that size or report.
+- `resize-applied`: the view sets its terminal to `cols` by `rows` and sends no `resize` for it. The server sends it in three cases:
+  1. Another view resized: each view but the sender receives it.
+  2. The resize of a view crossed such a frame that was still on its way to it (see `resizesSeen`): the sender receives it too.
+  3. A view left and the process has the size of none of the views that count. Those are the visible views that sent a size, or all that sent one when none is visible. Two seconds after the view left, the process gets the size that one of them sent last, and each view receives the frame with `restored: true`. A `resize` in those two seconds cancels this.
+
+### Messages from the client
+
+| `type`   | Fields                         | Effect                                                                     |
+| -------- | ------------------------------ | -------------------------------------------------------------------------- |
+| `input`  | `data`                         | Written to the process                                                     |
+| `resize` | `cols`, `rows`, `resizesSeen?` | The process takes the size. With several views, the last one wins          |
+| `view`   | `hidden`, `cols?`, `rows?`     | Says whether the user can see the view. It resizes nothing                 |
+| `pong`   |                                | The answer to `ping`. With none in 10 seconds, the server drops the socket |
+
+- `input`: a report of a look (the terminal gained or lost focus, or the mouse moved, scrolled or let a button go) and a reply to a terminal query go to the process, but do not count as input of the user.
+- `resize`: `resizesSeen` is the number of `resize-applied` frames that this socket has received, counted from zero on each new connection. Leave it out while it is zero. The server reads a missing value, or one that is not a number, as zero.
+- `view`: a view is visible until it says `hidden: true`, such as in a hidden panel or a background page. A view that took the size of the process as its own, because it fits its container, gives it in `cols` and `rows`.
+
+### Close codes
+
+| Code   | Reason                                                                                                |
+| ------ | ----------------------------------------------------------------------------------------------------- |
+| `4004` | Session not found                                                                                     |
+| `4410` | The session has no process, because it was restored after a restart. Sent after `replay`; stay closed |
+
+When Roubo ends a session or quits, it closes each socket with no code of its own.
 
 ---
 
