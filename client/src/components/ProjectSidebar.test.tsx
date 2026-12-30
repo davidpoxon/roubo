@@ -1,7 +1,8 @@
+import { useEffect } from "react";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { createMemoryRouter, MemoryRouter, RouterProvider, useBlocker } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ProjectSidebar from "./ProjectSidebar";
 import { RegisterProjectModalProvider } from "./RegisterProjectModalProvider";
@@ -10,6 +11,7 @@ import type { Answer } from "../hooks/useHeldAnswer";
 import type { RegisteredProject, Bench } from "@roubo/shared";
 import { server } from "../test/fake-server";
 import { wait, waitingBench } from "../test/pile";
+import { renderWithProviders } from "../test/renderWithProviders";
 import { endReturn, hidePile } from "./pile/usePileVisibility";
 
 vi.mock("../hooks/useProjects");
@@ -37,6 +39,13 @@ function renderSidebar(initialPath = "/") {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+/** A page with unsaved changes, whose user always chooses to stay. */
+function UnsavedPage() {
+  const blocker = useBlocker(true);
+  useEffect(() => blocker.reset?.(), [blocker]);
+  return null;
 }
 
 function stubNoData() {
@@ -502,16 +511,20 @@ describe("ProjectSidebar", () => {
       screen.getByRole("button", { name: `Needs a response: ${count}` });
     const queryBadge = () => screen.queryByRole("button", { name: /^Needs a response/ });
 
-    /** The sidebar with a dashboard page and a settings page, and `waiting` benches that wait. */
-    function renderWith(waiting: number, path = "/") {
+    /** Two projects, one of which has no config, and `waiting` benches that wait. */
+    function giveWaiting(waiting: number) {
       server.hold("GET /projects/:projectId/benches/:benchId/terminals");
-      mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
+      const projects = [makeProject(), makeProject({ id: "broken", config: undefined })];
+      mockedUseProjects.mockReturnValue({ data: projects } as unknown as UseQueryResult<
         RegisteredProject[]
       >);
       const benches = [1, 2, 3].map((id) =>
         waitingBench("proj-1", id, ...(id <= waiting ? [wait(`s${id}`, 0, "hook")] : [])),
       );
       mockedUseAllBenches.mockReturnValue({ data: benches } as unknown as Answer<Bench[]>);
+    }
+    function renderWith(waiting: number, path = "/") {
+      giveWaiting(waiting);
       renderSidebar(path);
     }
     afterEach(() => act(endReturn));
@@ -540,6 +553,7 @@ describe("ProjectSidebar", () => {
     it.each([
       { from: "/settings", to: /^All Benches/ },
       { from: "/projects/proj-1/benches/1", to: /^All Benches/ },
+      { from: "/projects/broken", to: /^All Benches/ },
       { from: "/projects", to: "Projects" },
       { from: "/projects/proj-1", to: /^My Project/ },
     ])("leads from $from to a page that shows the pile", async ({ from, to }) => {
@@ -548,6 +562,26 @@ describe("ProjectSidebar", () => {
       await userEvent.click(badge(1));
       expect(queryBadge()).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: to, current: "page" })).toBeInTheDocument();
+    });
+
+    it("stays when the page keeps the user because of unsaved changes", async () => {
+      giveWaiting(1);
+      const page = (
+        <RegisterProjectModalProvider>
+          <ProjectSidebar />
+          <UnsavedPage />
+        </RegisterProjectModalProvider>
+      );
+      renderWithProviders(
+        <RouterProvider
+          router={createMemoryRouter([{ path: "*", element: page }], {
+            initialEntries: ["/jigs/new"],
+          })}
+        />,
+      );
+      act(() => hidePile("proj-1:1"));
+      await userEvent.click(badge(1));
+      expect(badge(1)).toBeInTheDocument();
     });
   });
 

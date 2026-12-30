@@ -273,9 +273,13 @@ describe("NeedsResponsePile", () => {
         {pile}
       </RegisterProjectModalProvider>
     );
-    const showBenches = () => screen.getByRole("button", { name: "Show benches" });
     const badge = (count: number) =>
       screen.getByRole("button", { name: `Needs a response: ${count}` });
+    /** Hide the pile, and wait until it no longer has its top card. */
+    const hide = async (user: UserEvent) => {
+      await user.click(screen.getByRole("button", { name: "Show benches" }));
+      await passTime(LEAVE_MS);
+    };
     const [first, second, third] = [
       bench("web", 1, wait("a", 9, "hook")),
       bench("api", 2, wait("b", 5, "hook")),
@@ -287,12 +291,12 @@ describe("NeedsResponsePile", () => {
         .map((bar) => /Bench \d/.exec(bar.textContent)?.[0]);
 
     it("MBI-TC-034 hides the pile behind a sidebar badge, which brings it back in the same order", async () => {
-      const user = userEvent.setup();
+      const user = useFakeClockUser();
       const { change } = await renderPile(page, first, second, bench("web", 3));
       await user.click(await screen.findByRole("button", { name: /^api Bench 2/ }));
       expect(inPile()).toEqual(["Bench 2", "Bench 1"]);
 
-      await user.click(showBenches());
+      await hide(user);
       expect(isDashboard()).toBe(true);
       expect(badge(2)).toHaveTextContent("2");
 
@@ -307,13 +311,40 @@ describe("NeedsResponsePile", () => {
     });
 
     it("puts the longest wait on top when the bench that was there waits no more", async () => {
-      const user = userEvent.setup();
+      const user = useFakeClockUser();
       const { change } = await renderPile(page, first, second, third);
       await screen.findByRole("list", { name: "Benches that need a response" });
-      await user.click(showBenches());
+      await hide(user);
       await change(bench("web", 1), second, third);
       await user.click(badge(2));
       await waitFor(() => expect(inPile()).toEqual(["Bench 2", "Bench 3"]));
+    });
+
+    it("stays hidden when a bench begins to wait after all the others got their answer", async () => {
+      const user = useFakeClockUser();
+      const { change } = await renderPile(page, first, second);
+      await screen.findByRole("list", { name: "Benches that need a response" });
+      await hide(user);
+      await change(bench("web", 1), bench("api", 2));
+      expect(screen.queryByRole("button", { name: /^Needs a response/ })).not.toBeInTheDocument();
+      await change(first, bench("api", 2));
+      expect(badge(1)).toBeInTheDocument();
+      expect(isDashboard()).toBe(true);
+    });
+
+    it("comes back with no change of the focus when the user moved on in the meantime", async () => {
+      const user = useFakeClockUser();
+      await renderPile(page, first, second);
+      await screen.findByRole("list", { name: "Benches that need a response" });
+      await hide(user);
+      const dialog = await openDialog();
+      await user.click(badge(2));
+      const projects = screen.getByRole("button", { name: "Projects" });
+      act(() => projects.focus());
+      dialog.remove();
+      await waitFor(() => expect(isDashboard()).toBe(false));
+      await activeTab("My Project Bench 1");
+      expect(projects).toHaveFocus();
     });
   });
 

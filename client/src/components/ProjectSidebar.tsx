@@ -105,14 +105,25 @@ export default function ProjectSidebar() {
     // The control that hid the pile had the focus and is gone, so the way back gets it.
     if (isHidden) pileItemRef.current?.focus();
   }, [isHidden]);
-  const returnToPile = () => {
+  // A page with unsaved changes can stop the way to the pile, so the pile stays hidden, with its
+  // badge, until this navigation arrives. The count leaves out an older entry of the history.
+  const wayBack = useRef({ count: 0, isOpen: false });
+  const arrivedBy = (location.state as { pileReturn?: number } | null)?.pileReturn;
+  useEffect(() => {
+    if (!wayBack.current.isOpen || arrivedBy !== wayBack.current.count) return;
+    wayBack.current.isOpen = false;
     showPile();
+  }, [arrivedBy]);
+  const returnToPile = () => {
     // The dashboards show the pile. The page of a project without a config does not.
     const isOnDashboard =
       isActive("/") ||
       isActive("/projects") ||
       projects?.some(({ id, config }) => config && isProjectActive(id));
-    if (!isOnDashboard) void navigate("/");
+    if (isOnDashboard) return showPile();
+    const pileReturn = wayBack.current.count + 1;
+    wayBack.current = { count: pileReturn, isOpen: true };
+    void navigate("/", { state: { pileReturn } });
   };
 
   if (collapsed) {
