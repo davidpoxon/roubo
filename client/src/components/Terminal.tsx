@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -28,6 +29,7 @@ import AgentUnexpectedExitPanel from "./AgentUnexpectedExitPanel";
 import { describeExitCause } from "../lib/unexpected-exit";
 import { parseOsc52 } from "../lib/osc52";
 import { writeClipboard } from "../lib/clipboard";
+import { LEAVE_TERMINAL_KEY, isLeaveTerminalKey } from "../lib/leave-terminal-key";
 
 // Every colour is a DESIGN.md terminal role. design-tokens/semantic-dark.css
 // switches each variable under `.dark`, but xterm parses its theme colours
@@ -114,6 +116,10 @@ function exitLine(code: number | undefined, unexpected?: SessionUnexpectedExit):
   return `\r\n\x1b[90m[Process exited with code ${code}]\x1b[0m\r\n`;
 }
 
+const STRINGS = {
+  leave: `${LEAVE_TERMINAL_KEY} to leave`,
+};
+
 // How far the pointer may move between press and release and still click a link.
 const LINK_CLICK_SLOP_PX = 4;
 // How long after a click a second one still makes it a double click.
@@ -125,6 +131,7 @@ export default function Terminal({
   waitingNotificationId,
   launchFailure: initialLaunchFailure,
   onRetry,
+  onLeave,
 }: {
   sessionId: string;
   active: boolean;
@@ -148,6 +155,11 @@ export default function Terminal({
    */
   launchFailure?: AgentLaunchFailure;
   onRetry?: () => void;
+  /**
+   * Moves the focus to a control outside the terminal, from where Tab goes on. The terminal
+   * keeps Tab for its program, so without this the keyboard could not get out of it.
+   */
+  onLeave: () => void;
 }) {
   const [socketFailure, setSocketFailure] = useState<AgentLaunchFailure | null>(null);
   const launchFailure = socketFailure ?? initialLaunchFailure;
@@ -218,6 +230,12 @@ export default function Terminal({
   const toldSizeRef = useRef<PtySize | null>(null);
   const toldHiddenRef = useRef(false);
   const reportViewRef = useRef<(size?: PtySize) => void>(() => {});
+
+  const leaveHintId = useId();
+  const onLeaveRef = useRef(onLeave);
+  useLayoutEffect(() => {
+    onLeaveRef.current = onLeave;
+  }, [onLeave]);
 
   // Initialize xterm instance
   useEffect(() => {
@@ -291,6 +309,16 @@ export default function Terminal({
     term.loadAddon(webLinks);
 
     term.open(containerRef.current);
+    term.textarea?.setAttribute("aria-describedby", leaveHintId);
+
+    // `false` keeps each event of the key from xterm, and so from the program.
+    term.attachCustomKeyEventHandler((event) => {
+      if (!isLeaveTerminalKey(event)) return true;
+      // Browsers have a command on this key too.
+      event.preventDefault();
+      if (event.type === "keydown") onLeaveRef.current();
+      return false;
+    });
 
     // xterm's core registers OSC handlers for 0, 1, 2, 4, 8, 10-12, 104 and
     // 110-112, but not 52, so an agent's `OSC 52 ; c ; <base64>` clipboard
@@ -373,7 +401,7 @@ export default function Terminal({
       adoptedRef.current = false;
       container.removeAttribute("data-adopted");
     };
-  }, [sessionId]);
+  }, [sessionId, leaveHintId]);
 
   // A terminal mounted under display:none (an inactive session tab, or the
   // force-mounted Terminal panel while another bench tab is open) cannot fit
@@ -732,6 +760,8 @@ export default function Terminal({
   // Both strips are absolutely positioned at the top of the pane, so the
   // connection state wins and they never stack.
   const showWaiting = waiting && !showBanner;
+  // The strip of a lost connection can have a Retry button at the place of the hint.
+  const showLeaveHint = state !== "reconnecting";
 
   // The free space and the waiting strip look like a part of the terminal, so a
   // press there must not take the focus from it.
@@ -746,9 +776,16 @@ export default function Terminal({
   // the container of the terminal, because FitAddon counts the padding of the
   // container as space for rows. The pane has no minimum height: the area around it
   // cuts off what does not fit, so in a short window the last rows would be hidden.
+  //
+  // While the terminal has the focus, the hint is in that space too, left of the pane menu.
+  // In a narrow pane it covers the end of the name or of the text of a strip, which stays on
+  // one line: a second one would hide a row. The hint is always on the page, because it also
+  // describes the terminal to a screen reader.
   return (
     <div
-      className="relative h-full w-full px-1 pt-9 pb-1"
+      className={`group/terminal relative h-full w-full px-1 pt-9 pb-1 ${
+        showLeaveHint ? "[&_[role=status]]:overflow-hidden [&_[role=status]]:whitespace-nowrap" : ""
+      }`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) focusTerminal(event);
       }}
@@ -756,6 +793,14 @@ export default function Terminal({
       <ReconnectBanner state={state} attempt={attempt} onRetry={retry} />
       {showWaiting && <WaitingBanner onMouseDown={focusTerminal} />}
       <div ref={containerRef} className="h-full w-full data-adopted:overflow-auto" />
+      <span
+        id={leaveHintId}
+        className={`pointer-events-none invisible absolute top-1.5 right-10 z-20 max-w-[calc(100%-2.5rem)] truncate rounded-control bg-bg-surface px-1.5 py-0.5 text-12 text-text-secondary ${
+          showLeaveHint ? "group-has-[textarea:focus]/terminal:visible" : ""
+        }`}
+      >
+        {STRINGS.leave}
+      </span>
       {unexpectedExit && !unexpectedExitDismissed && (
         <AgentUnexpectedExitPanel
           exit={unexpectedExit}

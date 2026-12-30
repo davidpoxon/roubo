@@ -222,7 +222,8 @@ export default function SplitLayout({
   };
 
   // The controls of all panes come before the terminals, because a terminal takes the Tab
-  // key for its program: with the keyboard, no control after a terminal is in reach.
+  // key for its program. The key that leaves a terminal goes to its tab, which is before the
+  // controls, so Tab reaches each of them with no terminal on the way.
   return (
     <div className="relative h-full w-full">
       {places.map((place) => {

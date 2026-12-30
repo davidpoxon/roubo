@@ -59,6 +59,7 @@ import {
   type SplitTree,
 } from "../lib/split-layout";
 import { terminalLaunches, type Launch, type SessionPlace } from "../lib/terminal-launches";
+import { isLeaveTerminalKey } from "../lib/leave-terminal-key";
 import { useBenchViewState } from "../hooks/useBenchViewState";
 import { useLayoutHydrator } from "../hooks/useLayoutHydrator";
 import { useToast } from "../hooks/useToast";
@@ -717,6 +718,9 @@ export default function TerminalTabs({
    * put its session into the split.
    */
   const handleTabKey = (event: ReactKeyboardEvent<HTMLElement>, sessionId: string) => {
+    // The key that left the terminal repeats here while the user holds it. A browser has a
+    // command on it, such as the search for the text before.
+    if (isLeaveTerminalKey(event)) event.preventDefault();
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key === "Enter" || event.key === " ") {
       // The terminal can get the focus now, and would then take this key as input.
@@ -1039,6 +1043,8 @@ export default function TerminalTabs({
                       active={activeTab === sessionId}
                       waitingNotificationId={waitingNotificationId(sessionId)}
                       onRetry={() => handleRetrySession(session)}
+                      // The controls of the panes come after the tabs, so Tab goes on to them.
+                      onLeave={() => document.getElementById(tabId(sessionId))?.focus()}
                     />
                   </div>
                 )
