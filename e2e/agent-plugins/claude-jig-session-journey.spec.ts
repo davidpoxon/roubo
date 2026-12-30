@@ -364,8 +364,10 @@ test("AP-TC-055: a jig-driven agent session injects its prompt and raises waitin
   // race: the focused tab auto-dismisses its session's notifications, so an
   // exited notification raised while the agent tab is on screen can be cleared
   // before it is ever read. Navigating away also unmounts the pane's own socket,
-  // so this one is uncontested.
-  await page.goto("/");
+  // so this one is uncontested. The settings page, and not a page of benches: the
+  // agent still waits, so there the pile would show its terminal and dismiss the
+  // exited notification too.
+  await page.goto("/settings");
   await page.evaluate(
     async ({ id, frames }) => {
       await new Promise<void>((resolve, reject) => {
