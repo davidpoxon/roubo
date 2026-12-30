@@ -1,16 +1,4 @@
-import fs from "node:fs";
-import { createRequire } from "node:module";
-import os from "node:os";
-import path from "node:path";
-import {
-  _electron,
-  expect,
-  test,
-  type APIRequestContext,
-  type ElectronApplication,
-  type Page,
-} from "@playwright/test";
-import type { PersistedBench } from "@roubo/shared";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import {
   CLAUDE_PLUGIN_ID,
   consentAgent,
@@ -21,11 +9,11 @@ import { sessionTab, terminalTab } from "../agent-plugins/_support/agent-launch.
 import { formatDivergence, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import { destroyAllSessions, liveSessions, readBenches } from "../e2e-flow/_support/benches.js";
 import { enableProcessPlugin } from "../hot-reload/_support/input-changes.js";
+import { PROMPT, test } from "./_support/desktop-app.js";
 
 // MBI-TC-001: pop a bench out into its own window, and close that window without
 // stopping anything. The journey drives the built desktop app, because only its main
-// process opens a window: the built server, client, preload script and window registry
-// run together, and nothing stands in for one of them. It does not use the server that
+// process opens a window (./_support/desktop-app.ts). It does not use the server that
 // Playwright starts for the worker.
 //
 // The agent is the stub of the other agent journeys, and the component is a `sleep`.
@@ -34,16 +22,30 @@ import { enableProcessPlugin } from "../hot-reload/_support/input-changes.js";
 // expected and found there, and the slice that owns it (the contract of FR-020, in
 // ../component-plugins/_support/step-runner.ts).
 
-const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const BENCH = { projectId: "roubo", benchId: 1 };
 const BENCH_PAGE = `/projects/${BENCH.projectId}/benches/${BENCH.benchId}`;
 const BENCH_NAME = `Bench ${BENCH.benchId} (${BENCH.projectId})`;
 const BRANCH = "issue-1421";
 const COMPONENT = "web";
 const TOOL = "Web App";
-// A terminal drops a key that comes before its socket is open, and the prompt comes
-// through that socket.
-const PROMPT = "journey-ready>";
+const PORT = 41_421;
+const HOME_BENCH = {
+  id: BENCH.benchId,
+  projectId: BENCH.projectId,
+  branch: BRANCH,
+  ports: { [COMPONENT]: PORT },
+  assignedIssue: {
+    number: 1421,
+    integrationId: "github-com",
+    externalId: "1421",
+    title: "Work in more than one bench",
+  },
+};
+const CONFIG = {
+  components: { [COMPONENT]: { plugin: { id: "process" }, config: { command: "sleep 300" } } },
+  ports: { [COMPONENT]: { base: PORT } },
+  tools: [{ name: TOOL, icon: "globe", type: "browser", url: `http://127.0.0.1:${PORT}` }],
+};
 
 const OWNERS = [{ title: "Pop a bench out into its own window" }];
 const STEPS = {
@@ -77,77 +79,6 @@ async function observe<T>(
   }
 }
 
-/** Write the state of a user who has the bench of the case, in a home of its own. */
-function writeHome(home: string): void {
-  const repoPath = path.join(home, BENCH.projectId);
-  const state = path.join(home, ".roubo");
-  const workspacePath = path.join(state, "workspaces", BENCH.projectId, "bench-1");
-  for (const dir of [path.join(repoPath, ".roubo"), workspacePath]) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  fs.writeFileSync(path.join(home, ".profile"), `PS1='${PROMPT} '\n`);
-  // JSON is YAML too.
-  const config = {
-    project: { name: BENCH.projectId, displayName: BENCH.projectId, type: "web" },
-    layout: { type: "single-repo" },
-    components: { [COMPONENT]: { plugin: { id: "process" }, config: { command: "sleep 300" } } },
-    ports: { [COMPONENT]: { base: 41_421 } },
-    tools: [{ name: TOOL, icon: "globe", type: "browser", url: "http://127.0.0.1:41421" }],
-    benches: { max: 1 },
-  };
-  fs.writeFileSync(path.join(repoPath, ".roubo", "roubo.yaml"), JSON.stringify(config));
-  const bench: PersistedBench = {
-    id: BENCH.benchId,
-    projectId: BENCH.projectId,
-    branch: BRANCH,
-    workspacePath,
-    ports: { [COMPONENT]: 41_421 },
-    createdAt: "2026-01-01T00:00:00.000Z",
-    assignedIssue: {
-      number: 1421,
-      integrationId: "github-com",
-      externalId: "1421",
-      title: "Work in more than one bench",
-    },
-  };
-  fs.writeFileSync(
-    path.join(state, "projects.json"),
-    JSON.stringify({ projects: [{ id: BENCH.projectId, repoPath }] }),
-  );
-  fs.writeFileSync(path.join(state, "state.json"), JSON.stringify({ benches: [bench] }));
-}
-
-/** Start the built desktop app on the state in `home`. */
-function launchApp(home: string): Promise<ElectronApplication> {
-  // The app makes itself the handler of `roubo://` links for the account, not for the
-  // home. Without this, a run would take the links from an installed Roubo.
-  const keepLinks = path.join(home, "keep-links.cjs");
-  fs.writeFileSync(
-    keepLinks,
-    'require("electron").app.setAsDefaultProtocolClient = () => false;\n',
-  );
-  const { PATH = "", DISPLAY, XAUTHORITY, TMPDIR = os.tmpdir() } = process.env;
-  return _electron.launch({
-    executablePath: createRequire(import.meta.url)("electron") as string,
-    args: ["-r", keepLinks, path.join(ROOT, "electron")],
-    // Nothing else of the terminal that runs this test, such as ROUBO_PORT (#877).
-    env: {
-      HOME: home,
-      // Electron on macOS reads this one for its profile.
-      CFFIXED_USER_HOME: home,
-      PATH: [path.join(ROOT, "e2e", "fixtures", "bin"), PATH].join(path.delimiter),
-      SHELL: "/bin/sh",
-      TMPDIR,
-      ...(DISPLAY !== undefined && { DISPLAY }),
-      ...(XAUTHORITY !== undefined && { XAUTHORITY }),
-      // The app runs as a release does. These two let its server run on a test home only.
-      ROUBO_E2E: "1",
-      ROUBO_E2E_PACKAGED: "1",
-      ROUBO_BUNDLED_PLUGINS_DIR: path.join(ROOT, "e2e", "fixtures", "bundled-overlays"),
-    },
-  });
-}
-
 /** Start a session on the bench: the one of an agent, or a plain terminal. */
 async function startSession(request: APIRequestContext, data: object): Promise<string> {
   const res = await request.post(`/api${BENCH_PAGE}/terminals`, { data });
@@ -168,42 +99,19 @@ async function runCommand(page: Page, word: string): Promise<void> {
   await expect(page.getByText(`${word}-output`, { exact: true })).toBeVisible();
 }
 
-let home: string;
-let app: ElectronApplication | undefined;
-let request: APIRequestContext | undefined;
-
-test.beforeEach(() => {
-  home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roubo-pop-out-")));
-});
-
-test.afterEach(async () => {
+test.afterEach(async ({ desktop }) => {
+  const request = desktop.run()?.request;
+  if (!request) return;
   // A component outlives the app, and on Linux it then holds the output of the app open.
-  if (request) {
-    await destroyAllSessions(request, BENCH);
-    await request.post(`/api${BENCH_PAGE}/stop`, { data: {} });
-    await request.dispose();
-  }
-  await app?.close();
-  app = request = undefined;
-  fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  await destroyAllSessions(request, BENCH);
+  await request.post(`/api${BENCH_PAGE}/stop`, { data: {} });
 });
 
 test("MBI-TC-001 a bench pops out into its own window, and closing it stops nothing", async ({
-  playwright,
+  desktop,
 }) => {
-  // CI must run this, so without a display it fails there and does not skip.
-  test.skip(
-    process.platform === "linux" && !process.env.DISPLAY && !process.env.CI,
-    "The desktop app needs a display: run this file under `xvfb-run`",
-  );
-  writeHome(home);
-  const desktop = await launchApp(home);
-  app = desktop;
-  const main = await desktop.firstWindow();
-  await main.waitForURL(/^http:/);
-  const { origin } = new URL(main.url());
-  const api = await playwright.request.newContext({ baseURL: origin });
-  request = api;
+  desktop.writeHome(HOME_BENCH, CONFIG);
+  const { app, main, origin, request: api } = await desktop.start();
 
   // Precondition: a bench with one running agent session. It also has a component that
   // runs, and a terminal for the command.
@@ -225,7 +133,7 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
     expect(await readComponent(api)).toMatchObject({ status: "running", pid });
   };
   const countWindows = () =>
-    desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
   // A tab leaves out the name of the bench, which comes after the dash.
   const labelOf = (session: string) =>
     before.find(({ id }) => id === session)?.label.split(" - ")[0] ?? "";
@@ -240,10 +148,10 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
       await main.goto(origin + BENCH_PAGE);
       // The limit is below the one of the test, so that the failure says what is missing.
       const [popped] = await Promise.all([
-        desktop.waitForEvent("window", { timeout: 10_000 }),
+        app.waitForEvent("window", { timeout: 10_000 }),
         main.getByRole("button", { name: "Pop out" }).click(),
       ]);
-      const poppedWindow = await desktop.browserWindow(popped);
+      const poppedWindow = await app.browserWindow(popped);
       await expect(popped).toHaveURL(origin + BENCH_PAGE);
       await expect.poll(() => poppedWindow.evaluate((win) => win.getTitle())).toBe(BENCH_NAME);
       expect(await poppedWindow.evaluate((win) => win.isVisible())).toBe(true);
