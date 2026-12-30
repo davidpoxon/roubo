@@ -25,7 +25,8 @@ name: e2e
 # (#2170). So these tests run after the others, with one worker: the first shard and
 # the `reload-dev` job each call Playwright a second time for them.
 #
-# The journey MBI-TC-001 starts the built desktop app, which needs a display on Linux.
+# Two journeys of e2e/multi-bench-interaction/ start the built desktop app, which needs a
+# display on Linux.
 # So the shards run under `xvfb-run`. The other tests stay headless.
 #
 # The duration is the sum of the `npx playwright test` steps of the shards, not
@@ -87,7 +88,7 @@ jobs:
       # what that option adds here is fonts, from a mirror that can be slow
       # (#1943).
       - run: npx playwright install --only-shell chromium
-      # The desktop app of MBI-TC-001 runs on this binary. `npm ci` does not get it:
+      # The journeys on the desktop app run on this binary. `npm ci` does not get it:
       # Electron downloads it on first use, which would be in the time of the test.
       - run: npx --no install-electron
       # The marketplace-registration e2e (CPHMTP-TC-002) POSTs a credential that
