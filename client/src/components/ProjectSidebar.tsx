@@ -106,12 +106,12 @@ export default function ProjectSidebar() {
     if (isHidden) pileItemRef.current?.focus();
   }, [isHidden]);
   // A page with unsaved changes can stop the way to the pile, so the pile stays hidden, with its
-  // badge, until this navigation arrives. The count leaves out an older entry of the history.
-  const wayBack = useRef({ count: 0, isOpen: false });
-  const arrivedBy = (location.state as { pileReturn?: number } | null)?.pileReturn;
+  // badge, until this navigation arrives. Its id leaves out an older entry of the history.
+  const wayBack = useRef<string>(null);
+  const arrivedBy = (location.state as { pileReturn?: string } | null)?.pileReturn;
   useEffect(() => {
-    if (!wayBack.current.isOpen || arrivedBy !== wayBack.current.count) return;
-    wayBack.current.isOpen = false;
+    if (arrivedBy === undefined || arrivedBy !== wayBack.current) return;
+    wayBack.current = null;
     showPile();
   }, [arrivedBy]);
   const returnToPile = () => {
@@ -121,9 +121,8 @@ export default function ProjectSidebar() {
       isActive("/projects") ||
       projects?.some(({ id, config }) => config && isProjectActive(id));
     if (isOnDashboard) return showPile();
-    const pileReturn = wayBack.current.count + 1;
-    wayBack.current = { count: pileReturn, isOpen: true };
-    void navigate("/", { state: { pileReturn } });
+    wayBack.current = crypto.randomUUID();
+    void navigate("/", { state: { pileReturn: wayBack.current } });
   };
 
   if (collapsed) {
