@@ -196,7 +196,7 @@ export default function Terminal({
   // can answer with a redraw, which does not end the wait. The server then keeps
   // the notification, so no fresh id would show the strip again. The server leaves
   // out a size that the PTY had already, which this terminal does not always know.
-  // A redraw that only another viewer asked for has a mark on its frames (`redraw`).
+  // A redraw that another viewer or the server caused has a mark on its frames (`redraw`).
   const redrawAskedAtRef = useRef<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);

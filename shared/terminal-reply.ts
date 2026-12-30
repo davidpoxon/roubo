@@ -39,10 +39,11 @@ const FOCUS_CLICK_MS = 250;
 /**
  * What one chunk of terminal data is:
  *
- * - `input`: the user typed, pasted or pressed a button of the mouse.
+ * - `input`: the user typed, pasted or clicked in a terminal that has the focus.
  * - `look`: the user only looked at the terminal. It gained or lost focus, or the
  *   mouse moved, scrolled or let a button go. The click that gives the focus is a
- *   look too. An agent can draw its screen again when it gets one.
+ *   look too, and so is each click when the program asks for no focus reports. An
+ *   agent can draw its screen again when it gets one.
  * - `reply`: the terminal answered a query of the program.
  *
  * The program must get each of them, but only `input` answers a wait.
@@ -53,22 +54,26 @@ export type TerminalDataKind = "input" | "look" | "reply";
  * Make the function that says what each chunk of one terminal is. Give it all the
  * chunks of that terminal in their order, because only the focus report before it
  * shows that a click gave the focus. A program that does not ask for focus reports
- * (DECSET 1004) therefore gets that click as input.
+ * (DECSET 1004) gives no such sign, so no click in it reads as an answer: when one is,
+ * the program goes on, and its output says so. xterm.js sends a report as soon as a
+ * program asks for them, so a program that does is known before the first click.
  *
  * F3 with a modifier sends the same bytes as a cursor on the first row, and reads
  * as a reply.
  */
 export function createTerminalDataReader(): (data: string) => TerminalDataKind {
+  let reportsFocus = false;
   let focusedAt: number | null = null;
   return (data) => {
     if (data === "\u001b[I" || data === "\u001b[O") {
+      reportsFocus = true;
       focusedAt = data === "\u001b[I" ? Date.now() : null;
       return "look";
     }
     const mouse = MOUSE_REPORT.exec(data);
     if (!mouse) return REPLY.test(data) ? "reply" : "input";
     const isPress = mouse[2] === "M" && !(Number(mouse[1]) & (MOUSE_MOVED | MOUSE_WHEEL));
-    if (!isPress) return "look";
+    if (!isPress || !reportsFocus) return "look";
     const gaveFocus = focusedAt !== null && Date.now() - focusedAt < FOCUS_CLICK_MS;
     focusedAt = null;
     return gaveFocus ? "look" : "input";

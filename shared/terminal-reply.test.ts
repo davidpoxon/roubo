@@ -30,6 +30,8 @@ describe("createTerminalDataReader", () => {
     ["a scroll up", "\x1b[<64;10;5M"],
     ["a scroll down with Ctrl", "\x1b[<81;10;5M"],
     ["a button that goes up", "\x1b[<0;10;5m"],
+    // It can be the click that gave the focus.
+    ["a click, when the program asks for no focus reports", PRESS],
   ])("takes %s as a look", (_, data) => {
     expect(createTerminalDataReader()(data)).toBe("look");
   });
@@ -43,13 +45,20 @@ describe("createTerminalDataReader", () => {
     ["Shift+Tab", "\x1b[Z"],
     ["F3", "\x1bOR"],
     ["Alt+I", "\x1bI"],
-    ["a click", PRESS],
-    ["a click of the right button with Ctrl", "\x1b[<18;10;5M"],
     ["a bracketed paste", "\x1b[200~y\x1b[201~"],
     ["a paste that holds a report", "see \x1b[I"],
     ["a report with text after it", "\x1b[Iy"],
   ])("takes %s as input", (_, data) => {
     expect(createTerminalDataReader()(data)).toBe("input");
+  });
+
+  it.each([
+    ["a click", PRESS],
+    ["a click of the right button with Ctrl", "\x1b[<18;10;5M"],
+  ])("takes %s as input, when the program asks for focus reports", (_, data) => {
+    const read = createTerminalDataReader();
+    read("\x1b[O");
+    expect(read(data)).toBe("input");
   });
 
   describe("a click after a focus report", () => {

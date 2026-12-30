@@ -605,7 +605,7 @@ Returns `{ "status": "ok" }`. Repeat calls for one session are safe: they collap
 | `400`  | `session_id` missing or not a string; or the session is not live hook-wired |
 | `404`  | No such session, or its bench no longer exists                              |
 
-Waiting notifications clear themselves when the session produces fresh output, receives input or ends, and when the server restarts, so there is no matching "no longer waiting" call. A look at the terminal is no input: a focus report, and a report that the mouse moved, scrolled or let a button go. A click is input, except the one that gives the terminal the focus when the agent asks for focus reports. A reply of the terminal to a query is no input either. The redraw that follows a resize or a look is no fresh output.
+Waiting notifications clear themselves when the session produces fresh output, receives input or ends, and when the server restarts, so there is no matching "no longer waiting" call. A look at the terminal is no input: a focus report, and a report that the mouse moved, scrolled or let a button go. A click is input only when the agent asks for focus reports, and then not the click that gives the terminal the focus. Without those reports the two cannot be told apart, so the output that follows ends the wait when a click was an answer. A reply of the terminal to a query is no input either, and neither is a jig that Roubo writes without submitting it (`jigs.autoExecute` off). The redraw that follows a resize, a look or such a jig is no fresh output, and it raises no wait again that was dismissed.
 
 ### Report a turn complete (agent notifier)
 
@@ -649,7 +649,7 @@ A view of one terminal session of a bench. It is outside the scope of typical AI
 | `ping`           |                                                                                             | Every 30 seconds                             |
 
 - `replay`: `lines` is the buffered output, in order. `cols` and `rows` are the size of the process; a session restored after a restart has none. `sizedByView` is `true` when an attached view has sent a size, and is left out otherwise. A view in a background page that can fit its container sends its own size on connect only when the field is absent, so that it does not take the size from a view in use.
-- `output`: `redraw: true` marks output that is only a redraw, so a view does not take it as a sign that the session went on. The server sets it when all of these hold: the output comes within one second after a new size or a report of a look, the session reported a wait that neither input nor other output has ended, and several views share the session, now or at the time of that size or report.
+- `output`: `redraw: true` marks output that is only a redraw, so a view does not take it as a sign that the session went on. The server sets it when all of these hold: the output comes within one second after a new size, a report of a look or a jig that Roubo wrote without submitting it, the session reported a wait that neither input nor other output has ended, and a view can lack the cause: several views share the session, now or at the time of that size or report, or the cause is a jig.
 - `resize-applied`: the view sets its terminal to `cols` by `rows` and sends no `resize` for it. The server sends it in three cases:
   1. Another view resized: each view but the sender receives it.
   2. The resize of a view crossed such a frame that was still on its way to it (see `resizesSeen`): the sender receives it too.

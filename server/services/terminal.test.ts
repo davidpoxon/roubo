@@ -1272,7 +1272,7 @@ describe("auto-clear agent-waiting notifications on input", () => {
     const session = createSession("project1", 1, "/workspace", "My Project");
     pty._emit("data", "prompt: ");
 
-    writeToSession(session.id, "the jig");
+    writeToSession(session.id, "the jig\r");
     vi.advanceTimersByTime(2000);
 
     // The input answers the prompt, so its quiet raises nothing.
@@ -1282,6 +1282,33 @@ describe("auto-clear agent-waiting notifications on input", () => {
       expect.objectContaining({ projectId: "project1" }),
       session.id,
     );
+  });
+
+  it("keeps the wait when core writes text that the user has yet to submit, also when it is echoed", async () => {
+    const pty = createMockPty();
+    spawnMock.mockReturnValue(pty);
+    const { createSession, handleWebSocket, writeToSession } = await loadModule();
+    const session = createSession("project1", 1, "/workspace", "My Project");
+    const ws = createMockWs();
+    handleWebSocket(session.id, ws);
+    pty._emit("data", "prompt: ");
+    vi.advanceTimersByTime(2000);
+    mockGetBench.mockReturnValue({
+      id: 1,
+      projectId: "project1",
+      notifications: [{ id: "n1", type: "terminal-waiting", sourceSessionId: session.id }],
+    });
+
+    writeToSession(session.id, "the jig\nin two lines");
+    pty._emit("data", "the jig");
+    expect(pty.write).toHaveBeenCalledExactlyOnceWith("the jig\nin two lines");
+    expect(mockDismissBySession).not.toHaveBeenCalled();
+    expect(mockDismissWaitingForSession).not.toHaveBeenCalled();
+    // The view did not write the text, so it cannot know that its echo ends no wait.
+    expect(JSON.parse(ws._sent.at(-1))).toEqual({ type: "output", data: "the jig", redraw: true });
+
+    ws._trigger("message", Buffer.from(JSON.stringify({ type: "input", data: "\r" })));
+    expect(mockDismissBySession).toHaveBeenCalledOnce();
   });
 
   it("does not break terminal input when dismissBySession throws", async () => {
@@ -1747,6 +1774,54 @@ describe("the redraw that a resize or a look causes", () => {
 
     pty._emit("exit", { exitCode: 0 });
     expect(mockDismissWaitingForSession.mock.calls).toEqual([dropped("exit")]);
+  });
+
+  it.each<[string, (steps: { redraw: () => void; dismiss: () => void }) => void]>([
+    [
+      "before",
+      ({ redraw, dismiss }) => {
+        redraw();
+        dismiss();
+      },
+    ],
+    [
+      "after",
+      ({ redraw, dismiss }) => {
+        dismiss();
+        redraw();
+      },
+    ],
+  ])("raises no second wait for a redraw %s the user dismissed the first one", async (_, steps) => {
+    const pty = createMockPty();
+    spawnMock.mockReturnValue(pty);
+    const { createSession, handleWebSocket } = await loadModule();
+    const session = createSession("project1", 1, "/workspace", "My Project");
+    const bench = { id: 1, projectId: "project1", notifications: [] as unknown[] };
+    mockGetBench.mockReturnValue(bench);
+    mockCreateNotification.mockImplementation((_bench, type, sourceSessionId) =>
+      bench.notifications.push({ id: "n1", type, sourceSessionId }),
+    );
+    pty._emit("data", "prompt: ");
+    vi.advanceTimersByTime(2000);
+    expect(bench.notifications).toHaveLength(1);
+
+    steps({
+      redraw: () => {
+        const ws = createMockWs();
+        handleWebSocket(session.id, ws);
+        resize(ws, 120, 40);
+        vi.advanceTimersByTime(1);
+        pty._emit("data", "prompt: ");
+      },
+      dismiss: () => void (bench.notifications = []),
+    });
+    vi.advanceTimersByTime(60_000);
+    expect(bench.notifications).toEqual([]);
+
+    // The program goes on by itself, so its next quiet is another wait.
+    pty._emit("data", "done, next prompt: ");
+    vi.advanceTimersByTime(2000);
+    expect(bench.notifications).toHaveLength(1);
   });
 
   it("does not wait for a redraw when the size stays the same", async () => {
