@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, act, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { axe } from "vitest-axe";
+import { expectNoAxeFindings } from "../test/axe";
 import { MemoryRouter } from "react-router";
 import { refusal, server } from "../test/fake-server";
 import { makeQueryClient, renderWithProviders } from "../test/renderWithProviders";
@@ -2036,6 +2038,77 @@ describe("TerminalTabs: split panes", () => {
     act(() => screen.getByRole("button", { name: "New terminal" }).focus());
     await userEvent.click(tab(1));
     expect(input(1)).toHaveFocus();
+  });
+
+  describe("with the keyboard only", () => {
+    const selected = () =>
+      screen
+        .getAllByRole("tab")
+        .filter((element) => element.getAttribute("aria-selected") === "true")
+        .map((element) => element.textContent);
+    const sessionTab = (n: number) => screen.getByRole("tab", { name: `Terminal ${n}` });
+
+    it("gives each tab and its Close button a Tab stop, and has no axe finding", async () => {
+      const { container } = renderTabs(2);
+      expect(screen.getByRole("tablist", { name: "Terminal sessions" })).toBeInTheDocument();
+      expect(selected()).toEqual(["Terminal 1"]);
+      const close = (n: number) => screen.getByRole("button", { name: `Close Terminal ${n}` });
+      for (const stop of [sessionTab(1), close(1), sessionTab(2), close(2)]) {
+        await userEvent.tab();
+        expect(stop).toHaveFocus();
+      }
+      expectNoAxeFindings(await axe(container));
+
+      await userEvent.keyboard("{Enter}");
+      expect(destroy).toHaveBeenCalledExactlyOnceWith({
+        projectId: "proj",
+        benchId: 1,
+        sessionId: "session-2",
+      });
+      expect(selected()).toEqual(["Terminal 1"]);
+    });
+
+    it("moves only the focus with the arrow keys, Home and End", async () => {
+      renderTabs(3);
+      await userEvent.tab();
+      for (const [key, n] of [
+        ["ArrowRight", 2],
+        ["End", 3],
+        ["ArrowRight", 1],
+        ["ArrowLeft", 3],
+        ["ArrowLeft", 2],
+        ["Home", 1],
+      ] as const) {
+        await userEvent.keyboard(`{${key}}`);
+        expect(sessionTab(n)).toHaveFocus();
+      }
+      expect(selected()).toEqual(["Terminal 1"]);
+      expect(panes()).toEqual(["Terminal 1"]);
+    });
+
+    it.each([
+      ["Enter", "{Enter}"],
+      ["Space", " "],
+    ])("puts a running session into the split with %s", async (_name, key) => {
+      renderTabs(2);
+      const menu = screen.getByRole("button", { name: "Pane menu for Terminal 1" });
+      for (let i = 0; i < 20 && document.activeElement !== menu; i++) await userEvent.tab();
+      expect(menu).toHaveFocus();
+      // Split right is the second item.
+      await userEvent.keyboard("{Enter}{ArrowDown}{Enter}");
+      expect(input(3)).toHaveFocus();
+      // A real terminal keeps the Tab key for its program, so no key leads back to the tabs.
+      act(() => screen.getByRole("tab", { name: /^Terminal 1/ }).focus());
+      await userEvent.keyboard("{ArrowRight}");
+      expect(panes()).toEqual(["Terminal 1", "Terminal 3"]);
+
+      await userEvent.keyboard(key);
+      expect(panes()).toEqual(["Terminal 1", "Terminal 3", "Terminal 2"]);
+      expect(selected()).toEqual(["Terminal 2"]);
+      expect(input(2)).toHaveFocus();
+      // The program in the terminal does not get the key.
+      expect(input(2)).toHaveValue("");
+    });
   });
 
   it("shows a new session alone, and the split again on a click on a tab", async () => {

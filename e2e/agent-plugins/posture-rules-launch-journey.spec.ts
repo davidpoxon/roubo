@@ -16,7 +16,12 @@ import {
 } from "./_support/agent-env.js";
 import { waitUntil } from "./_support/tolerated-wait.js";
 import { destroyAllSessions } from "../e2e-flow/_support/benches.js";
-import { describeSessions, waitForCaptured, waitForLiveSession } from "./_support/agent-launch.js";
+import {
+  describeSessions,
+  waitForCaptured,
+  waitForLiveSession,
+  terminalTab,
+} from "./_support/agent-launch.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
 // "APCC-TC-038".
@@ -212,7 +217,7 @@ async function addRule(page: Page, tier: string, pattern: string): Promise<void>
 async function launchFromAllAgents(page: Page): Promise<string> {
   const res = await page.goto(`/projects/${PROJECT_ID}/benches/${BENCH_ID}`);
   expect(res?.status(), "GET the bench detail page").toBe(200);
-  const tab = page.getByRole("tab", { name: "Terminal" });
+  const tab = terminalTab(page);
   await tab.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
   if ((await tab.count()) === 0) return "the bench has no Terminal tab";
   await tab.click();

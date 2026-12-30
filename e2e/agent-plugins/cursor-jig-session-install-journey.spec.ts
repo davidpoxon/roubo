@@ -41,6 +41,7 @@ import {
   clickIfPresent,
   describeNotifications,
   readNotifications,
+  terminalTab,
 } from "./_support/agent-launch.js";
 import { selectSettingsTab, summarisePrivileges } from "./_support/agent-settings.js";
 
@@ -351,11 +352,11 @@ test(
 
     // --- S001: open the bench ---------------------------------------------------
     const benchRes = await page.goto(`/projects/${PROJECT_ID}/benches/${BENCH_ID}`);
-    const terminalTab = page.getByRole("tab", { name: "Terminal" });
+    const benchTab = terminalTab(page);
     // A TOLERATED wait, not an assertion, so a bench that never renders is
     // reported through S001-O01 rather than as an unattributed timeout.
-    await terminalTab.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
-    const terminalTabCount = await terminalTab.count();
+    await benchTab.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+    const terminalTabCount = await benchTab.count();
     observeLaunch(
       LAUNCH_STEPS.S001,
       "S001-O01",
@@ -365,7 +366,7 @@ test(
     );
 
     // --- S002: open the Terminal tab; a Cursor launch action is offered --------
-    await clickIfPresent(terminalTab);
+    await clickIfPresent(benchTab);
     const menu = await openLaunchMenu(page);
     const presetRow = menu.getByTestId(`launch-preset-${PRESET_ID}`);
     await presetRow.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
@@ -626,9 +627,9 @@ test(
 
     const benchRes = await page.goto(`/projects/${PROJECT_ID}/benches/${BENCH_ID}`);
     expect(benchRes?.status(), "GET the bench detail page").toBe(200);
-    const terminalTab = page.getByRole("tab", { name: "Terminal" });
-    await expect(terminalTab, "the bench detail view has a Terminal tab").toBeVisible();
-    await terminalTab.click();
+    const benchTab = terminalTab(page);
+    await expect(benchTab, "the bench detail view has a Terminal tab").toBeVisible();
+    await benchTab.click();
     await openLaunchMenu(page);
     const row = page
       .getByRole("group", { name: ALL_AGENTS_SECTION })

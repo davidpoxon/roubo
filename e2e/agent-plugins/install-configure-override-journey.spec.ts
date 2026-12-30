@@ -11,7 +11,7 @@ import {
 } from "./_support/agent-env.js";
 import { AGENT_ARGV_LOG_PATH, clearCapturedArgv } from "./_support/argv-log.js";
 import { destroyAllSessions } from "../e2e-flow/_support/benches.js";
-import { waitForCapturedArgv, waitForLiveSession } from "./_support/agent-launch.js";
+import { waitForCapturedArgv, waitForLiveSession, terminalTab } from "./_support/agent-launch.js";
 import { selectChoice, summarisePrivileges } from "./_support/agent-settings.js";
 
 // Bind the FR-020 observer to this guard's case id so its divergence blocks read
@@ -582,9 +582,9 @@ test("AP-TC-002: install, configure app defaults, override in a project, verify 
   // --- S008-O02 (reconciled): the argv the spawned CLI actually received ------
   const benchRes = await page.goto(`/projects/${PROJECT_ID}/benches/${BENCH_ID}`);
   expect(benchRes?.status(), "GET the bench detail page").toBe(200);
-  const terminalTab = page.getByRole("tab", { name: "Terminal" });
-  await expect(terminalTab, "the bench detail view has a Terminal tab").toBeVisible();
-  await terminalTab.click();
+  const benchTab = terminalTab(page);
+  await expect(benchTab, "the bench detail view has a Terminal tab").toBeVisible();
+  await benchTab.click();
 
   // The primary segment's accessible name IS the resolved default agent
   // ("Launch <agentName>"), so finding it by that name is what proves the button

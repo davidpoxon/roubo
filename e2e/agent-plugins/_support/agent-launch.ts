@@ -19,11 +19,18 @@ async function lastAnswer<T>(read: () => Promise<T>, done: (value: T) => boolean
   }
 }
 
+/**
+ * The Terminal tab of a bench. The tab of a session, such as `Terminal 1`, is a tab too. The
+ * name does not end there, because a mark for a notification can follow it.
+ */
+export const terminalTab = (page: Page): Locator =>
+  page.getByRole("tab", { name: /^Terminal(?! \d)/ });
+
 /** Open the bench on its Terminal tab. */
 export async function openTerminalTab(page: Page, bench: BenchRef): Promise<void> {
   const res = await page.goto(`/projects/${bench.projectId}/benches/${bench.benchId}`);
   expect(res?.status(), "GET the bench detail page").toBe(200);
-  const tab = page.getByRole("tab", { name: "Terminal" });
+  const tab = terminalTab(page);
   await expect(tab, "the bench detail view has a Terminal tab").toBeVisible();
   await tab.click();
 }
@@ -69,12 +76,9 @@ export function allAgentsRow(page: Page, agentName: string): Locator {
     .getByRole("menuitem", { name: new RegExp(`^${agentName}:`) });
 }
 
-/**
- * The terminal tab with this label. The parent of the label IS the tab: `..`
- * walks to it with no styling class, and the tab has no test id of its own.
- */
+/** The tab of the session with this label. The marks of a tab are a part of its name. */
 export const sessionTab = (page: Page, label: string): Locator =>
-  page.getByText(label, { exact: true }).locator("..");
+  page.getByRole("tab").filter({ has: page.getByText(label, { exact: true }) });
 
 /** Click an element that a journey may find missing, and then reports. */
 export async function clickIfPresent(locator: Locator): Promise<void> {
