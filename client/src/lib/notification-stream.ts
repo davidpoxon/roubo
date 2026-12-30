@@ -9,18 +9,23 @@ const SHARED_NAME = "roubo-notification-stream";
 interface StreamHandlers {
   /** The data of one frame. */
   onFrame: (data: string) => void;
+  /**
+   * The stream is open for the first time. A page reads its data before that, so the frames
+   * that the server sent since then are lost.
+   */
+  onOpen: () => void;
   /** The stream is open again, and the frames that the server sent meanwhile are lost. */
   onResume: () => void;
 }
 
 /** What the window that holds the stream sends to the others. */
-type SharedMessage = { frame: string } | { resumed: true };
+type SharedMessage = { frame: string } | { opened: true } | { resumed: true };
 
 /**
  * Open the connection to the server, and open it again when it ends. `gap` says that
- * frames can be lost already before the first open.
+ * another connection came before this one, so that its first open is a resume.
  */
-function connect({ onFrame, onResume }: StreamHandlers, gap: boolean): () => void {
+function connect({ onFrame, onOpen, onResume }: StreamHandlers, gap: boolean): () => void {
   let source: EventSource;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let interrupted = gap;
@@ -30,7 +35,8 @@ function connect({ onFrame, onResume }: StreamHandlers, gap: boolean): () => voi
     source = next;
     next.onmessage = (event: MessageEvent<string>) => onFrame(event.data);
     next.onopen = () => {
-      if (!interrupted) return;
+      // Without an error in between, the browser reports one open.
+      if (!interrupted) return onOpen();
       interrupted = false;
       onResume();
     };
@@ -70,11 +76,12 @@ function connect({ onFrame, onResume }: StreamHandlers, gap: boolean): () => voi
 export function openNotificationStream(handlers: StreamHandlers): () => void {
   if (!("locks" in navigator)) return connect(handlers, false);
 
-  const { onFrame, onResume } = handlers;
+  const { onFrame, onOpen, onResume } = handlers;
   const channel = new BroadcastChannel(SHARED_NAME);
   const send = (message: SharedMessage) => channel.postMessage(message);
   channel.onmessage = ({ data }: MessageEvent<SharedMessage>) => {
     if ("frame" in data) onFrame(data.frame);
+    else if ("opened" in data) onOpen();
     else onResume();
   };
 
@@ -90,6 +97,11 @@ export function openNotificationStream(handlers: StreamHandlers): () => void {
           onFrame: (frame) => {
             send({ frame });
             onFrame(frame);
+          },
+          onOpen: () => {
+            // Another window can have read its data before this open too.
+            send({ opened: true });
+            onOpen();
           },
           onResume: () => {
             send({ resumed: true });

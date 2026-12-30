@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQueryClient, type Query, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import type { Bench, BenchNotification, BenchStatus, InputChangedEvent } from "@roubo/shared";
 import type { DeliveryStreamFrame } from "@roubo/shared/delivery-bench";
 import { formatNotification, isUnseen } from "../lib/notifications";
@@ -55,6 +55,29 @@ function patchBench(
   );
 }
 
+/** The keys of each read of the benches: the lists, and each bench by itself. */
+const BENCH_KEYS: QueryKey[] = [["benches"], ["bench"]];
+
+/**
+ * Read these queries again after their first read, for each one whose first read still runs.
+ * The server can have answered that read before the change, and until a query has data, a
+ * refetch only joins the read that runs.
+ */
+function readAgainAfterFirstRead(queryClient: QueryClient, queryKeys: QueryKey[]): void {
+  const inFirstRead = new Set(
+    queryKeys.flatMap((queryKey) =>
+      queryClient.getQueryCache().findAll({
+        queryKey,
+        fetchStatus: "fetching",
+        predicate: ({ state }) => state.data === undefined,
+      }),
+    ),
+  );
+  if (inFirstRead.size === 0) return;
+  const filters = { predicate: (query: Query) => inFirstRead.has(query) };
+  void queryClient.refetchQueries(filters).then(() => queryClient.refetchQueries(filters));
+}
+
 export function useNotificationStream(): void {
   const queryClient = useQueryClient();
   // Tracks notification IDs for which a native OS notification has already been shown.
@@ -62,7 +85,8 @@ export function useNotificationStream(): void {
   const firedIds = useRef(new Set<string>());
 
   useEffect(() => {
-    const openedAt = Date.now();
+    // When the page began to load. The stream of the page before it ended then.
+    const openedAt = performance.timeOrigin;
 
     const showNew = (projectId: string, benchId: number, notifications: BenchNotification[]) => {
       if (!window.roubo?.showNotification) return;
@@ -115,10 +139,10 @@ export function useNotificationStream(): void {
       // The frame has all notifications of the bench, so the page shows them at once. The
       // reads after it bring what the frame does not have, such as a new bench.
       patchBench(queryClient, data.projectId, data.benchId, { notifications: data.notifications });
+      const benchKey = ["bench", data.projectId, data.benchId];
       queryClient.invalidateQueries({ queryKey: ["benches"] });
-      queryClient.invalidateQueries({
-        queryKey: ["bench", data.projectId, data.benchId],
-      });
+      queryClient.invalidateQueries({ queryKey: benchKey });
+      readAgainAfterFirstRead(queryClient, [["benches"], benchKey]);
 
       showNew(data.projectId, data.benchId, data.notifications);
     };
@@ -126,10 +150,23 @@ export function useNotificationStream(): void {
     // Shows each notification whose frame was lost. One from before this window opened
     // is not new, and the main process drops one that another window sent already.
     const showMissed = async () => {
-      for (const { projectId, id, notifications } of await fetchAllBenches()) {
-        const missed = notifications.filter((n) => Date.parse(n.createdAt) >= openedAt);
-        showNew(projectId, id, missed);
+      if (!window.roubo?.showNotification) return;
+      try {
+        for (const { projectId, id, notifications } of await fetchAllBenches()) {
+          const missed = notifications.filter((n) => Date.parse(n.createdAt) >= openedAt);
+          showNew(projectId, id, missed);
+        }
+      } catch (err) {
+        console.error("[useNotificationStream] missed notifications not read:", err);
       }
+    };
+
+    // The page read its benches a moment before, so a notification can be among the lost
+    // frames. The other reads stay as they are, or each load of a page would run them twice.
+    const onOpen = () => {
+      for (const queryKey of BENCH_KEYS) void queryClient.refetchQueries({ queryKey });
+      readAgainAfterFirstRead(queryClient, BENCH_KEYS);
+      void showMissed();
     };
 
     // Each kind of frame can be among the lost ones, so each read that a frame
@@ -137,12 +174,10 @@ export function useNotificationStream(): void {
     // is on purpose (useV3Digest).
     const onResume = () => {
       refreshQueries(queryClient, [["delivery"], ...allInputQueryKeys()]);
-      if (!window.roubo?.showNotification) return;
-      showMissed().catch((err: unknown) => {
-        console.error("[useNotificationStream] missed notifications not read:", err);
-      });
+      readAgainAfterFirstRead(queryClient, BENCH_KEYS);
+      void showMissed();
     };
 
-    return openNotificationStream({ onFrame, onResume });
+    return openNotificationStream({ onFrame, onOpen, onResume });
   }, [queryClient]);
 }

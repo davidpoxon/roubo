@@ -34,6 +34,7 @@ function openWindow() {
   const seen: string[] = [];
   const close = openNotificationStream({
     onFrame: (frame) => seen.push(frame),
+    onOpen: () => seen.push("opened"),
     onResume: () => seen.push("resumed"),
   });
   closers.push(close);
@@ -54,7 +55,7 @@ afterEach(async () => {
 });
 
 describe("openNotificationStream with web locks", () => {
-  it("gives each window every frame of one connection, one time", async () => {
+  it("gives each window the first open and every frame of one connection, one time", async () => {
     const windows = Array.from({ length: 8 }, openWindow);
     const source = await connection();
     source.onopen?.();
@@ -62,7 +63,7 @@ describe("openNotificationStream with web locks", () => {
     source.onmessage?.({ data: "b" });
 
     await vi.waitFor(() => {
-      for (const { seen } of windows) expect(seen).toEqual(["a", "b"]);
+      for (const { seen } of windows) expect(seen).toEqual(["opened", "a", "b"]);
     });
     expect(FakeEventSource.opened).toBe(1);
   });
@@ -71,6 +72,9 @@ describe("openNotificationStream with web locks", () => {
     const [first, second, third] = [openWindow(), openWindow(), openWindow()];
     const before = await connection();
     before.onopen?.();
+    await vi.waitFor(() => {
+      for (const { seen } of [second, third]) expect(seen).toEqual(["opened"]);
+    });
     first.close();
 
     const after = await connection(before);
@@ -78,10 +82,10 @@ describe("openNotificationStream with web locks", () => {
     after.onmessage?.({ data: "a" });
 
     await vi.waitFor(() => {
-      expect(second.seen).toEqual(["resumed", "a"]);
-      expect(third.seen).toEqual(["resumed", "a"]);
+      expect(second.seen).toEqual(["opened", "resumed", "a"]);
+      expect(third.seen).toEqual(["opened", "resumed", "a"]);
     });
-    expect(first.seen).toEqual([]);
+    expect(first.seen).toEqual(["opened"]);
   });
 
   it("opens no connection for a window that closed while it waited", async () => {

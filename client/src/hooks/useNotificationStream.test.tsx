@@ -12,12 +12,14 @@ import {
   type Bench,
   type BenchNotification,
   type InputChangedEvent,
+  type TerminalSession,
 } from "@roubo/shared";
 import { subscribeInputChanged } from "../lib/input-changed";
 import { serveDeliveryView, v3View } from "../test/delivery-v3";
 import { server } from "../test/fake-server";
 import { integrationWith } from "../test/integration";
 import { useProjectIntegration } from "./useProjectIntegration";
+import { usePileCards } from "../components/pile/pile-selector";
 import { expectConsole } from "../../../shared/test/console.js";
 import { deliveryV3Record } from "../../../shared/test/delivery";
 
@@ -424,11 +426,17 @@ describe("useNotificationStream", () => {
     );
 
     it("leaves the delivery queries alone on the first open", () => {
+      server.answer("GET /benches", []);
       const queryClient = makeQueryClient();
       const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+      const refetchSpy = vi.spyOn(queryClient, "refetchQueries");
       renderHookWithProviders(() => useNotificationStream(), { queryClient });
       mockSource._open();
       expect(invalidateSpy).not.toHaveBeenCalled();
+      expect(refetchSpy.mock.calls).toEqual([
+        [{ queryKey: ["benches"] }],
+        [{ queryKey: ["bench"] }],
+      ]);
     });
 
     it("lets a dropped connection reconnect on its own, and opens no second stream", () => {
@@ -490,6 +498,85 @@ describe("useNotificationStream", () => {
         vi.useRealTimers();
       }
     });
+  });
+
+  describe("when a notification is raised while the page loads", () => {
+    // While a bench prepares, the page reads the benches each second, which hides a lost frame.
+    const bench = (...notifications: BenchNotification[]) =>
+      makeClientBench({ status: "active", notifications });
+    const raised = () => {
+      const notification: BenchNotification = {
+        ...makeNotification("action-needed", "n1"),
+        sourceSessionId: "s1",
+        // Before the script of the page ran, when no page read the stream.
+        createdAt: new Date(performance.timeOrigin + 1).toISOString(),
+      };
+      return [bench(notification)];
+    };
+
+    /** Load a page with the pile, and give a function that reads the benches of its cards. */
+    function loadPage() {
+      const queryClient = makeQueryClient();
+      server.answer("GET /projects", []);
+      server.answer("GET /projects/:projectId/benches/:benchId/terminals", [
+        { id: "s1", label: "Agent 1", status: "live" } as TerminalSession,
+      ]);
+      const { result } = renderHookWithProviders(
+        () => {
+          useNotificationStream();
+          return usePileCards();
+        },
+        { queryClient },
+      );
+      return { queryClient, cards: () => result.current.map(({ key }) => key) };
+    }
+
+    it("shows its card and one desktop notification on the first open of the stream", async () => {
+      server.answer("GET /benches", [bench()]);
+      const { queryClient, cards } = loadPage();
+      await waitFor(() => expect(queryClient.getQueryData(["benches"])).toBeDefined());
+      expect(cards()).toEqual([]);
+
+      const benches = raised();
+      server.answer("GET /benches", benches);
+      act(() => mockSource._open());
+      await waitFor(() => expect(cards()).toEqual(["p1:1"]));
+      await waitFor(() => expect(showNotification).toHaveBeenCalled());
+
+      // The next change of the bench sends the same notification in a frame.
+      const { notifications } = benches[0];
+      act(() =>
+        mockSource._fire({ type: "notifications", projectId: "p1", benchId: 1, notifications }),
+      );
+      expect(showNotification.mock.calls).toEqual([[expect.objectContaining({ id: "n1" })]]);
+    });
+
+    it.each([
+      { what: "the first open", happen: () => mockSource._open() },
+      {
+        what: "its frame",
+        happen: () =>
+          mockSource._fire({
+            type: "notifications",
+            projectId: "p1",
+            benchId: 1,
+            notifications: raised()[0].notifications,
+          }),
+      },
+    ])(
+      "shows its card also when the first read of the benches ends after $what",
+      async ({ happen }) => {
+        const firstRead = server.hold("GET /benches");
+        const { queryClient, cards } = loadPage();
+        server.answer("GET /benches", raised());
+        act(happen);
+        expect(queryClient.getQueryData(["benches"])).toBeUndefined();
+
+        // The server answered this read before the notification.
+        firstRead.release([bench()]);
+        await waitFor(() => expect(cards()).toEqual(["p1:1"]));
+      },
+    );
   });
 
   describe("when the stream resumes after frames were lost", () => {
