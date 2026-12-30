@@ -1,7 +1,7 @@
 // A page with the pile of waiting benches, and the server behind it. The bench in the top card,
 // its tabs, its terminal and xterm are the real ones.
 import { act, render, waitFor } from "@testing-library/react";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { notifyManager, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { expect, vi } from "vitest";
@@ -118,15 +118,18 @@ export async function renderPile(page: ReactNode, ...initial: Bench[]) {
   return {
     queryClient,
     /** Change the benches, as a frame of the notification stream does. */
-    change: (...next: Bench[]) =>
-      act(async () => {
+    change: async (...next: Bench[]) => {
+      await act(async () => {
         benches = next;
         queryClient.setQueryData(["benches"], next);
         for (const bench of next) {
           queryClient.setQueryData(["bench", bench.projectId, bench.id], bench);
         }
-        // The query client tells its readers in a timer of its own.
-        await nextFrame();
-      }),
+        // The query client tells its readers later, and in order, so this comes after them.
+        // A frame can come before them, when the page asked for one already.
+        await new Promise<void>((done) => notifyManager.schedule(done));
+      });
+      await nextFrame();
+    },
   };
 }
