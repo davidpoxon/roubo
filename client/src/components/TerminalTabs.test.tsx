@@ -2355,7 +2355,11 @@ describe("TerminalTabs: split panes", () => {
     renderWithProviders(tabs([waiting(1), waiting(2)]));
 
     await screen.findByRole("separator", { name: "Resize panes" });
-    expect(dismiss.mock.calls.map(([{ notificationId }]) => notificationId)).toEqual(["n2"]);
+    // An effect sends the dismissal, and it can run after the separator shows. A dismissal of
+    // n1 stays in the list, so it fails the test also when n2 follows it.
+    await waitFor(() =>
+      expect(dismiss.mock.calls.map(([{ notificationId }]) => notificationId)).toEqual(["n2"]),
+    );
   });
 
   it("shows a split of the main window in the window of the bench (MBI-TC-028)", async () => {
