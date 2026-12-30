@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Button,
   TooltipTrigger,
@@ -47,9 +48,9 @@ import {
   resizeShown,
   splitPane,
   type SplitNode,
-  type SplitSide,
   type SplitTree,
 } from "../lib/split-layout";
+import { terminalLaunches, type Launch, type SessionPlace } from "../lib/terminal-launches";
 import { useBenchViewState } from "../hooks/useBenchViewState";
 import { useLayoutHydrator } from "../hooks/useLayoutHydrator";
 import { useToast } from "../hooks/useToast";
@@ -112,26 +113,6 @@ function JigMenu({ jigs, onSelect }: { jigs: JigMeta[]; onSelect: (id: string) =
   );
 }
 
-/** Where a new session goes: beside the pane of a session, or with no `side` in its place. */
-interface SessionPlace {
-  sessionId: string;
-  side?: SplitSide;
-  /** The session was in the split at the launch. When it is not there now, the user closed its pane. */
-  hadPane?: boolean;
-}
-
-/** What the user started, so that Retry can start the same thing again (AP-TC-075). */
-type Launch = { jigId?: string; place?: SessionPlace } & (
-  | { kind: "command"; command?: string }
-  | {
-      kind: "agent";
-      agentPluginId: string;
-      agentName: string;
-      presetOverrides?: Record<string, unknown>;
-      perLaunchOverrides?: Record<string, unknown>;
-    }
-);
-
 /** A launch that the server refused, and the number of launches that had begun by then. */
 interface BlockedLaunch {
   launch: Launch;
@@ -141,17 +122,18 @@ interface BlockedLaunch {
 
 /**
  * The split with `newSessionId` in its place. A `sessionId` that is not in the split first
- * gets a pane there, on the right of `focusedPane`. When the bench has no split, the two
- * sessions start a new one. A pane that the user closed since the launch does not come back:
- * the new session goes beside `focusedPane`, or shows alone. When `focusedPane` is not in the
- * split, the first pane takes its part.
+ * gets a pane there, on the right of `paneInUse`. When the bench has no split, `paneInUse` is
+ * null, and the two sessions start a new one. A pane that the user closed since the launch
+ * does not come back: the new session goes beside `paneInUse`, or shows alone.
  */
 function placeSession(
   tree: SplitTree | null,
   { sessionId, side, hadPane }: SessionPlace,
   newSessionId: string,
-  focusedPane: string | null,
+  paneInUse: string | null,
 ): SplitTree | null {
+  // The list can have the new session before the answer, and then a click gave it a pane.
+  if (tree && hasPane(tree.root, newSessionId)) return side ? tree : withoutPane(tree, sessionId);
   const inTree = tree !== null && hasPane(tree.root, sessionId);
   if (!side) {
     return inTree ? { ...tree, root: replacePane(tree.root, sessionId, newSessionId) } : tree;
@@ -160,13 +142,12 @@ function placeSession(
   let beside = sessionId;
   if (inTree) {
     root = tree.root;
-  } else if (tree?.root.type === "split") {
-    const panes = paneSessions(tree.root);
-    const near = panes.find((id) => id === focusedPane) ?? panes[0];
-    root = hadPane ? tree.root : splitPane(tree.root, near, "right", sessionId);
-    if (hadPane) beside = near;
   } else if (hadPane) {
-    return tree;
+    if (!tree || paneInUse === null) return tree;
+    root = tree.root;
+    beside = paneInUse;
+  } else if (tree && paneInUse !== null) {
+    root = splitPane(tree.root, paneInUse, "right", sessionId);
   }
   return { version: 1, root: splitPane(root, beside, side, newSessionId) };
 }
@@ -197,7 +178,7 @@ export default function TerminalTabs({
   hasAssignedIssue: boolean;
   notifications?: BenchNotification[];
 }) {
-  const { data: sessions } = useTerminalSessions(projectId, benchId);
+  const { data: sessions, isFetchedAfterMount } = useTerminalSessions(projectId, benchId);
   const { mutateAsync: createSession } = useCreateTerminal();
   const destroyTerminal = useDestroyTerminal();
   const { mutate: dismissNotification } = useDismissNotification();
@@ -373,72 +354,49 @@ export default function TerminalTabs({
     [notifications],
   );
 
-  // Launches overlap, and their answers can come in any order, also after the user left the
-  // bench. So each launch has a number, and its answer reads the page of that moment.
-  const launchCountRef = useRef(0);
-  const pendingLaunchesRef = useRef(new Map<number, Launch>());
+  const queryClient = useQueryClient();
+  const [launches] = useState(() => terminalLaunches(queryClient, `${projectId}:${benchId}`));
   const lastShownLaunchRef = useRef(0);
   const blockedLaunchRef = useRef<BlockedLaunch | null>(null);
   const mountedRef = useRef(false);
-  const focusedPaneRef = useRef(focusedPane);
-  const listedRef = useRef(currentSessions);
-  /** The sessions that a launch of this view created, until they are in the list. */
-  const createdRef = useRef(new Set<string>());
+
+  const showBlockedLaunch = useCallback(
+    (blocked: BlockedLaunch | null) => {
+      blockedLaunchRef.current = blocked;
+      launches.canRepeat(blocked?.launch ?? null);
+      setBlockedLaunch(blocked);
+    },
+    [launches],
+  );
+
   useEffect(() => {
-    focusedPaneRef.current = focusedPane;
-    listedRef.current = currentSessions;
-    for (const { id } of currentSessions) createdRef.current.delete(id);
-  }, [focusedPane, currentSessions]);
+    launches.focusPane(focusedPane);
+  }, [launches, focusedPane]);
+  // A list from before the user left the bench can lack a session of another window.
+  useEffect(() => {
+    launches.list(isFetchedAfterMount ? currentSessions.map(({ id }) => id) : null);
+  }, [launches, currentSessions, isFetchedAfterMount]);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      launches.list(null);
+      launches.canRepeat(null);
     };
-  }, []);
-  /** The sessions that Retry removed, each with the new one when it is there. */
-  const retriedRef = useRef(new Map<string, string | null>());
-  /** The sessions whose pane the user closed, with the number of launches of that moment. */
-  const closedRef = useRef(new Map<string, number>());
-
-  const showBlockedLaunch = useCallback((blocked: BlockedLaunch | null) => {
-    blockedLaunchRef.current = blocked;
-    setBlockedLaunch(blocked);
-  }, []);
-
-  /** Whether a session is on the page, or a Retry can still put a new one in its place. */
-  const isInUse = useCallback((sessionId: string) => {
-    if (createdRef.current.has(sessionId)) return true;
-    if (listedRef.current.some(({ id }) => id === sessionId)) return true;
-    return [...pendingLaunchesRef.current.values(), blockedLaunchRef.current?.launch].some(
-      (launch) => launch?.place?.sessionId === sessionId && !launch.place.side,
-    );
-  }, []);
+  }, [launches]);
 
   const showNewSession = useCallback(
     (launchNumber: number, sessionId: string, place?: SessionPlace) => {
       // The panel of a launch that ran beside this one stays: the user has not seen it yet.
       const blocked = blockedLaunchRef.current;
       if (blocked && launchNumber > blocked.begun) showBlockedLaunch(null);
-      createdRef.current.add(sessionId);
+      launches.created(sessionId, place);
       setJustCreated((ids) => [...ids, sessionId]);
-      if (place && !place.side) {
-        retriedRef.current.set(place.sessionId, sessionId);
-        changeSplitTree((tree) => placeSession(tree, place, sessionId, null));
-      } else if (place) {
+      if (place) {
         changeSplitTree((tree) => {
-          // A Retry can have replaced the session that the user split.
-          let source = place.sessionId;
-          for (let next; (next = retriedRef.current.get(source));) source = next;
-          const closedAt = closedRef.current.get(source);
-          const hadPane = place.hadPane || (closedAt !== undefined && closedAt >= launchNumber);
-          // A saved split whose sessions are all gone is no split.
-          const split = tree && paneSessions(tree.root).some(isInUse) ? tree : null;
-          return placeSession(
-            split,
-            { ...place, sessionId: source, hadPane },
-            sessionId,
-            focusedPaneRef.current,
-          );
+          // A Retry goes in the place that it was for. The session of a split can have changed.
+          const now = place.side ? launches.placeNow(place, launchNumber) : place;
+          return placeSession(tree, now, sessionId, launches.paneInUse(tree));
         });
       }
       // The session of the latest launch is the active one, also when its answer came first.
@@ -447,7 +405,7 @@ export default function TerminalTabs({
       setUserSelectedTab(sessionId);
       if (place?.side) focusNextRef.current = sessionId;
     },
-    [changeSplitTree, showBlockedLaunch, isInUse],
+    [launches, changeSplitTree, showBlockedLaunch],
   );
 
   /**
@@ -460,7 +418,7 @@ export default function TerminalTabs({
       const failure = readLaunchFailure(err);
       const blocked = blockedLaunchRef.current;
       if (failure && mountedRef.current && !(blocked && launchNumber <= blocked.begun)) {
-        showBlockedLaunch({ launch, failure, begun: launchCountRef.current });
+        showBlockedLaunch({ launch, failure, begun: launches.count });
         return;
       }
       const fallback =
@@ -469,14 +427,13 @@ export default function TerminalTabs({
           : "Terminal could not be started";
       addToast(failure?.message ?? (err instanceof Error ? err.message : fallback));
     },
-    [addToast, showBlockedLaunch],
+    [launches, addToast, showBlockedLaunch],
   );
 
   const startLaunch = useCallback(
     (launch: Launch) => {
       const { jigId, place } = launch;
-      const launchNumber = ++launchCountRef.current;
-      pendingLaunchesRef.current.set(launchNumber, launch);
+      const launchNumber = launches.begin(launch);
       const request =
         launch.kind === "command"
           ? { command: launch.command }
@@ -489,7 +446,7 @@ export default function TerminalTabs({
       // request, and only while the component is on the page.
       createSession({ projectId, benchId, jigId, ...request }).then(
         ({ sessionId }) => {
-          pendingLaunchesRef.current.delete(launchNumber);
+          launches.end(launchNumber);
           showNewSession(launchNumber, sessionId, place);
           if (launch.kind === "command") return;
           // AP-TC-017 S001-O03: the toast names the agent that actually
@@ -511,12 +468,12 @@ export default function TerminalTabs({
           );
         },
         (err: unknown) => {
-          pendingLaunchesRef.current.delete(launchNumber);
+          launches.end(launchNumber);
           showRefusal(launchNumber, launch, err);
         },
       );
     },
-    [projectId, benchId, createSession, addToast, showNewSession, showRefusal],
+    [projectId, benchId, launches, createSession, addToast, showNewSession, showRefusal],
   );
 
   const handleCreate = useCallback(
@@ -701,7 +658,7 @@ export default function TerminalTabs({
   );
 
   const closePane = (sessionId: string) => {
-    closedRef.current.set(sessionId, launchCountRef.current);
+    launches.closePane(sessionId);
     changeSplitTree((tree) => withoutPane(tree, sessionId));
   };
 
@@ -714,11 +671,11 @@ export default function TerminalTabs({
   /**
    * Save the sizes of the panes on the page. The split can have more places than these: that
    * of a Retry which waits, and that of a session which another window just opened. They stay.
-   * The place of a Retry that the server refused goes, when the user can no longer repeat it.
+   * The place of a session that is gone goes, unless a Retry still needs it.
    */
   const handleResize = (shown: SplitNode) =>
     changeSplitTree((tree) => {
-      const root = tree && keepPanes(tree.root, (id) => !retriedRef.current.has(id) || isInUse(id));
+      const root = tree && keepPanes(tree.root, (id) => !launches.isGone(id));
       return root && { version: 1, root: resizeShown(root, shown) };
     });
 
@@ -758,7 +715,6 @@ export default function TerminalTabs({
    */
   const handleRetrySession = useCallback(
     (session: { id: string; command?: string; agentPluginId?: string }) => {
-      retriedRef.current.set(session.id, null);
       handleDestroy(session.id);
       if (session.agentPluginId) {
         const agent = agents.find((candidate) => candidate.id === session.agentPluginId);

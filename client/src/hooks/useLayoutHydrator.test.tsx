@@ -116,6 +116,24 @@ describe("useLayoutHydrator in the desktop app", () => {
       expect(store).toEqual({ "shop:7": treeOf("a", "b", "d") });
     });
 
+    it("keeps a change that waits for the tree when the user leaves again", async () => {
+      const { result, unmount } = render();
+      await waitFor(() => expect(result.current.tree).toEqual(SAVED));
+      unmount();
+      // The read of the change gets an answer, and the read of the view after it gets none.
+      let answer = () => {};
+      get
+        .mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve(store))))
+        .mockReturnValueOnce(new Promise(() => {}));
+      result.current.changeTree(add("d"));
+      await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+      const back = render();
+      await act(async () => answer());
+      expect(setSplit).not.toHaveBeenCalled();
+      back.unmount();
+      await waitFor(() => expect(store).toEqual({ "shop:7": treeOf("a", "b", "d") }));
+    });
+
     it("changes nothing when the app cannot give the tree", async () => {
       expectConsole("warn", "[roubo] split layout not changed:");
       const { result, unmount } = render();
