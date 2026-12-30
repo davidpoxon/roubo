@@ -2091,7 +2091,12 @@ describe("TerminalTabs: split panes", () => {
       ["Space", " "],
     ])("puts a running session into the split with %s", async (_name, key) => {
       renderTabs(2);
-      await choose(1, "Split right");
+      const menu = screen.getByRole("button", { name: "Pane menu for Terminal 1" });
+      while (document.activeElement !== menu) await userEvent.tab();
+      // Split right is the second item.
+      await userEvent.keyboard("{Enter}{ArrowDown}{Enter}");
+      expect(input(3)).toHaveFocus();
+      // A real terminal keeps the Tab key for its program, so no key leads back to the tabs.
       act(() => screen.getByRole("tab", { name: /^Terminal 1/ }).focus());
       await userEvent.keyboard("{ArrowRight}");
       expect(panes()).toEqual(["Terminal 1", "Terminal 3"]);

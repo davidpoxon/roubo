@@ -894,7 +894,7 @@ export default function TerminalTabs({
               <Button
                 aria-label={`Close ${shortLabel(session.label)}`}
                 onPress={() => handleClose(session.id)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 rounded-control opacity-0 group-hover:opacity-100 data-[focus-visible]:opacity-100 hover:bg-bg-pressed hover:text-text-primary transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-control opacity-0 group-hover:opacity-100 data-[focus-visible]:opacity-100 hover:bg-bg-pressed hover:text-text-primary transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <X size={12} />
               </Button>

@@ -6,6 +6,7 @@ import {
   describeSessions,
   waitForCapturedArgv,
   waitForLiveSession,
+  terminalTab,
 } from "./_support/agent-launch.js";
 import { selectChoice } from "./_support/agent-settings.js";
 
@@ -287,9 +288,9 @@ test("AP-TC-087: configure Claude defaults, launch, and verify the assembled arg
   // --- S006: the bench Terminal tab offers the Agent launch split button -----
   const benchRes = await page.goto(`/projects/${PROJECT_ID}/benches/${BENCH_ID}`);
   expect(benchRes?.status(), "GET the bench detail page").toBe(200);
-  const terminalTab = page.getByRole("tab", { name: "Terminal" });
-  await expect(terminalTab, "the bench detail view has a Terminal tab").toBeVisible();
-  await terminalTab.click();
+  const benchTab = terminalTab(page);
+  await expect(benchTab, "the bench detail view has a Terminal tab").toBeVisible();
+  await benchTab.click();
 
   // The primary segment's accessible name IS the resolved default agent
   // ("Launch <agentName>"), so finding it by that name is what proves the button

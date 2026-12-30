@@ -23,6 +23,7 @@ import {
   waitForLiveSession,
   waitForCapturedArgv,
   clickIfPresent,
+  terminalTab,
 } from "./_support/agent-launch.js";
 import { openSettingsTab, selectChoice } from "./_support/agent-settings.js";
 
@@ -307,9 +308,9 @@ test("AP-TC-102: an upgrading user sees no migration notice, configures the plug
   // --- S004: the jig-driven launch still injects, exactly as before ----------
   const benchRes = await page.goto(`/projects/${PROJECT_ID}/benches/${BENCH_ID}`);
   expect(benchRes?.status(), "GET the bench detail page").toBe(200);
-  const terminalTab = page.getByRole("tab", { name: "Terminal" });
-  await expect(terminalTab, "the bench detail view has a Terminal tab").toBeVisible();
-  await terminalTab.click();
+  const benchTab = terminalTab(page);
+  await expect(benchTab, "the bench detail view has a Terminal tab").toBeVisible();
+  await benchTab.click();
 
   clearCapturedArgv();
   // The primary segment's accessible name IS the resolved default agent, so
