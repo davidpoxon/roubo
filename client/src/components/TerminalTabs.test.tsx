@@ -1277,32 +1277,82 @@ describe("TerminalTabs: tab-switch dismiss behaviour", () => {
     } as unknown as ReturnType<typeof useTerminalSessions>);
   });
 
-  it("keeps the waits of the session that the pile shows, and dismisses its other notifications", () => {
-    const seen = (id: string, type: BenchNotification["type"]): BenchNotification => ({
+  describe("in the pile", () => {
+    const from = (
+      sourceSessionId: string,
+      id: string,
+      type: BenchNotification["type"],
+    ): BenchNotification => ({
       id,
       type,
       priority: "action-needed",
-      sourceSessionId: "session-b",
+      sourceSessionId,
       createdAt: "2024-01-01T00:00:00Z",
     });
-    renderWithProviders(
+    /** The top card of the pile. */
+    const card = (raises: number, sessionId = "session-b") => (
       <TerminalTabs
         projectId="proj"
         benchId={1}
         projectName="Project"
         hasAssignedIssue={false}
-        pile={{ projectId: "proj", benchId: 1, sessionId: "session-b", raises: 0 }}
+        pile={{ projectId: "proj", benchId: 1, sessionId, raises }}
         notifications={[
-          seen("n-hook", "agent-waiting"),
-          seen("n-quiet", "terminal-waiting"),
-          seen("n-exit", "agent-exited"),
+          from("session-b", "b-hook", "agent-waiting"),
+          from("session-b", "b-quiet", "terminal-waiting"),
+          from("session-b", "b-exit", "agent-exited"),
+          from("session-a", "a-hook", "agent-waiting"),
+          from("session-a", "a-exit", "agent-exited"),
         ]}
-      />,
+      />
     );
-    expect(mockDismissNotificationMutate.mock.calls).toEqual([
-      [{ projectId: "proj", benchId: 1, notificationId: "n-exit" }],
-    ]);
-    expect(mockMarkWaitSeenMutate).not.toHaveBeenCalled();
+    const dismissed = () =>
+      mockDismissNotificationMutate.mock.calls.map(([sent]) => sent.notificationId);
+
+    it("dismisses the exit of the shown agent only after the user raised the card, and marks no wait as seen", () => {
+      const { rerender } = renderWithProviders(card(0));
+      expect(dismissed()).toEqual([]);
+      rerender(card(1));
+      expect(dismissed()).toEqual(["b-exit"]);
+      expect(mockMarkWaitSeenMutate).not.toHaveBeenCalled();
+    });
+
+    it("keeps the exit of the next agent that a raised card goes on to by itself, until the user raises it again", () => {
+      const { rerender } = renderWithProviders(card(1, "session-a"));
+      expect(dismissed()).toEqual(["a-exit"]);
+      rerender(card(1, "session-b"));
+      expect(dismissed()).toEqual(["a-exit"]);
+      rerender(card(2, "session-b"));
+      expect(dismissed()).toEqual(["a-exit", "b-exit"]);
+    });
+
+    it("keeps the exit of the agent that takes the place of a terminal that the user closed", async () => {
+      renderWithProviders(card(0));
+      await userEvent.click(screen.getByRole("button", { name: /Close.*Terminal 2/ }));
+      expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName(/Terminal 1/);
+      expect(dismissed()).toEqual([]);
+    });
+
+    it("takes no earlier choice for a new one when it falls back to that terminal", async () => {
+      const { rerender } = renderWithProviders(card(0));
+      await userEvent.click(screen.getByRole("tab", { name: /Terminal 1/ }));
+      expect(dismissed()).toEqual(["a-exit"]);
+      await userEvent.click(screen.getByRole("button", { name: /Close.*Terminal 1/ }));
+      await userEvent.click(screen.getByRole("button", { name: /Close.*Terminal 2/ }));
+      expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName(/Terminal 1/);
+      rerender(card(0));
+      expect(dismissed()).toEqual(["a-exit"]);
+    });
+
+    it.each([
+      ["another tab", "Terminal 1", "a-exit"],
+      ["the tab of the shown terminal", "Terminal 2", "b-exit"],
+    ])("dismisses the exit of the agent when the user chooses %s", async (_, name, exit) => {
+      renderWithProviders(card(0));
+      await userEvent.click(screen.getByRole("tab", { name: new RegExp(name) }));
+      expect(dismissed()).toEqual([exit]);
+      expect(mockMarkWaitSeenMutate).not.toHaveBeenCalled();
+    });
   });
 
   it("has no session in place of the one that the pile shows while the list lacks it", () => {

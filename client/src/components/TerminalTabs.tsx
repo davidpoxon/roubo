@@ -247,12 +247,31 @@ export default function TerminalTabs({
     () => pile?.sessionId ?? activeTerminalSessionId ?? null,
   );
   const inPile = pile !== undefined;
-  const pileTurn = pile && `${pile.sessionId}:${pile.raises}`;
-  const [shownPileTurn, setShownPileTurn] = useState(pileTurn);
-  if (pileTurn !== shownPileTurn) {
-    setShownPileTurn(pileTurn);
-    if (pile) setUserSelectedTab(pile.sessionId);
+  // The terminal that the user chose in the card of the pile: by a raise of the card, by its
+  // tab or its pane, or by its launch. The card can show another one by itself.
+  const [chosenInPile, setChosenInPile] = useState(() =>
+    pile && pile.raises > 0 ? pile.sessionId : null,
+  );
+  const [shownPile, setShownPile] = useState(pile);
+  if (pile?.sessionId !== shownPile?.sessionId || pile?.raises !== shownPile?.raises) {
+    setShownPile(pile);
+    if (pile) {
+      setUserSelectedTab(pile.sessionId);
+      // A raised card goes on to the next terminal that waits by itself too.
+      const isRaised = pile.raises > (shownPile?.raises ?? 0);
+      setChosenInPile(isRaised ? pile.sessionId : null);
+    }
   }
+  /**
+   * Take the tab that the user chose. An update that changes nothing stays in the queue of
+   * React until the next render. When the card goes on to another terminal in that render, the
+   * update would come after it and take the card back.
+   */
+  const chooseTab = (sessionId: string) => {
+    if (sessionId === userSelectedTab) return;
+    setUserSelectedTab(sessionId);
+    setChosenInPile(sessionId);
+  };
   const [justCreated, setJustCreated] = useState<string[]>([]);
   // A launch refused BEFORE any session existed (below-floor CLI, missing
   // binary): there is no terminal to render the error inside, so the panel takes
@@ -432,10 +451,12 @@ export default function TerminalTabs({
 
   // The user sees a torn-off session in its own window, which takes care of its notifications.
   const seenSession = openWindows && activeTab && !tornOff.has(activeTab) ? activeTab : null;
-  // The user did not choose the terminal on top of the pile, so its wait is not seen there.
+  // A wait is not seen in the pile. Nothing is seen of a terminal that the user did not choose,
+  // because its card goes away when its agent exits.
+  const isUnchosen = inPile && activeTab !== chosenInPile;
   const seenNotifications = useMemo(
-    () => (inPile ? notifications.filter((n) => !isWaiting(n)) : notifications),
-    [inPile, notifications],
+    () => (inPile ? notifications.filter((n) => !isUnchosen && !isWaiting(n)) : notifications),
+    [inPile, isUnchosen, notifications],
   );
   useDismissSeenNotifications(projectId, benchId, seenSession, seenNotifications);
 
@@ -490,6 +511,7 @@ export default function TerminalTabs({
       if (launchNumber < lastShownLaunchRef.current) return;
       lastShownLaunchRef.current = launchNumber;
       setUserSelectedTab(sessionId);
+      setChosenInPile(sessionId);
       if (place?.side) focusNextRef.current = sessionId;
     },
     [launches, changeSplitTree, showBlockedLaunch],
@@ -740,9 +762,19 @@ export default function TerminalTabs({
       if (activeTab === sessionId) {
         const other = currentSessions.find((s) => s.id !== sessionId);
         setUserSelectedTab(paneBeside(sessionId) ?? focusedPane ?? other?.id ?? null);
+        if (chosenInPile !== null) setChosenInPile(null);
       }
     },
-    [projectId, benchId, destroyTerminal, activeTab, currentSessions, paneBeside, focusedPane],
+    [
+      projectId,
+      benchId,
+      destroyTerminal,
+      activeTab,
+      currentSessions,
+      paneBeside,
+      focusedPane,
+      chosenInPile,
+    ],
   );
 
   const closePane = (sessionId: string) => {
@@ -797,7 +829,8 @@ export default function TerminalTabs({
    */
   const handleSelectTab = (sessionId: string) => {
     setTakenAsk(asked);
-    setUserSelectedTab(sessionId);
+    chooseTab(sessionId);
+    if (sessionId !== chosenInPile) setChosenInPile(sessionId);
     if (splitRoot && !hasPane(splitRoot, sessionId) && focusedPane !== null) {
       const place: SessionPlace = { sessionId: focusedPane, side: "right" };
       changeSplitTree((tree) => placeSession(tree, place, sessionId, focusedPane));
@@ -845,6 +878,7 @@ export default function TerminalTabs({
     const next = activeTab === sessionId ? (paneBeside(sessionId) ?? null) : activeTab;
     closePane(sessionId);
     setUserSelectedTab(next);
+    if (next !== activeTab && chosenInPile !== null) setChosenInPile(null);
     // The menu that had the focus goes with the pane.
     focusSoon(next);
   };
@@ -1138,7 +1172,7 @@ export default function TerminalTabs({
                     }}
                     className="h-full w-full"
                     onFocus={() => {
-                      setUserSelectedTab(sessionId);
+                      chooseTab(sessionId);
                       focusedPlaceholderRef.current = tornOff.has(sessionId) ? sessionId : null;
                     }}
                   >
