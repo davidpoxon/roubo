@@ -9,9 +9,8 @@ import { vi } from "vitest";
 const POLL_MS = 10;
 
 /**
- * Poll `pred` until it holds or the deadline passes, and say which. For a step
- * that a test tries again when it did not work, such as a rename whose event
- * the system can drop.
+ * Poll `pred` until it holds or the deadline passes, and say which. A `waitFor`
+ * throws at its deadline. This does not, so a test must assert on the answer.
  */
 export async function waitUntil(pred: () => boolean, timeoutMs: number): Promise<boolean> {
   const end = Date.now() + timeoutMs;

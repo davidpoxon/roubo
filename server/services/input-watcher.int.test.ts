@@ -53,7 +53,7 @@ import {
   noteInputContent,
   resetSelfWriteTokens,
 } from "./self-write-tokens.js";
-import { makeWaitFor, quiet, waitUntil, fakeIntervals } from "../test/waits.js";
+import { makeWaitFor, quiet, fakeIntervals } from "../test/waits.js";
 import { inputEventsOf } from "../test/input-events.js";
 import { useStreamedFrames } from "../test/sse-frames.js";
 import { allowConsole, expectConsole, unexpectedConsole } from "../../shared/test/console.js";
@@ -92,27 +92,26 @@ function withPolls(check: () => boolean, passPoll: () => void): () => boolean {
 }
 
 /**
- * Rename `dir` away and back within one lifecycle poll until the watch re-arms.
- * The poll of the watch is on a fake clock (fakeIntervals), so no poll runs
- * while the directory is away, and `passPoll` then lets one poll interval pass.
- * macOS can drop the event of the rename. Nothing then tells the watch that its
- * directory was gone, and it stays live, so the rename is made again.
+ * Rename `dir` away and back within one lifecycle poll, with a watch that knows
+ * that its directory was gone. The poll of the watch is on a fake clock
+ * (fakeIntervals), so no poll runs while the directory is away. The caller then
+ * lets one poll interval pass.
+ *
+ * On Linux, chokidar tells the watch, and the directory stays away until then.
+ * macOS can send the event of the rename late or never, more so on a loaded
+ * machine (#2277). So there the test sends what chokidar sends for the directory
+ * itself when the event comes.
  */
-async function renameAwayAndBackUntilRearmed(
-  dir: string,
-  away: string,
-  passPoll: () => void | Promise<void>,
-): Promise<void> {
-  for (let attempt = 0; attempt < 5 && rearmedLines().length === 0; attempt++) {
-    fs.renameSync(dir, away);
-    // The events of the rename arrive. No poll runs: its clock stands still.
-    await quiet(SETTLE);
-    fs.renameSync(away, dir);
-    await passPoll();
-    // Only a rename whose event the system dropped waits all of this limit.
-    await waitUntil(() => rearmedLines().length > 0, 3_000);
-  }
-  expect(rearmedLines()).toHaveLength(1);
+async function renameAwayAndBackWithinOnePoll(dir: string, away: string): Promise<void> {
+  const watcher = vi.mocked(watch).mock.results.at(-1)?.value as FSWatcher;
+  let gone = false;
+  watcher.on("all", (event, p) => {
+    if (event === "unlinkDir" && p === dir) gone = true;
+  });
+  fs.renameSync(dir, away);
+  if (process.platform === "darwin") watcher.emit("all", "unlinkDir", dir);
+  await waitFor(() => gone);
+  fs.renameSync(away, dir);
 }
 
 function applyLines(): string[] {
@@ -547,13 +546,13 @@ describe("watchInput lifecycle", () => {
       await w.ready;
 
       const passPoll = () => vi.advanceTimersByTime(DEFAULT_REARM_POLL_MS);
-      await renameAwayAndBackUntilRearmed(plugins, away, async () => {
-        // The poll has not run by one millisecond before its time.
-        vi.advanceTimersByTime(DEFAULT_REARM_POLL_MS - 1);
-        await quiet(SETTLE);
-        expect(rearmedLines()).toEqual([]);
-        vi.advanceTimersByTime(1);
-      });
+      await renameAwayAndBackWithinOnePoll(plugins, away);
+      // The poll has not run by one millisecond before its time.
+      vi.advanceTimersByTime(DEFAULT_REARM_POLL_MS - 1);
+      await quiet(SETTLE);
+      expect(rearmedLines()).toEqual([]);
+      vi.advanceTimersByTime(1);
+      await waitFor(() => rearmedLines().length > 0);
 
       const added = path.join(plugins, "fresh");
       fs.mkdirSync(added);
@@ -572,8 +571,7 @@ describe("watchInput lifecycle", () => {
     } finally {
       vi.useRealTimers();
     }
-    // Long enough for a rename whose event the system dropped more than once.
-  }, 25_000);
+  });
 
   it("HR-TC-052 re-arms a file watch whose parent directory is renamed away and back within one poll", async () => {
     const dir = path.join(projectDir, "conf");
@@ -593,7 +591,9 @@ describe("watchInput lifecycle", () => {
       const passPoll = () => {
         vi.advanceTimersByTime(DEFAULT_REARM_POLL_MS);
       };
-      await renameAwayAndBackUntilRearmed(dir, away, passPoll);
+      await renameAwayAndBackWithinOnePoll(dir, away);
+      passPoll();
+      await waitFor(() => rearmedLines().length > 0);
 
       fs.writeFileSync(file, "name: two\n");
       await waitFor(withPolls(() => outcomeCount("applied") === 1, passPoll));
@@ -604,8 +604,7 @@ describe("watchInput lifecycle", () => {
     } finally {
       vi.useRealTimers();
     }
-    // Long enough for a rename whose event the system dropped more than once.
-  }, 25_000);
+  });
 
   it("HR-TC-055 arms a file watch on a missing file and handles the file once it appears", async () => {
     const file = path.join(stateDir, "settings.json");
