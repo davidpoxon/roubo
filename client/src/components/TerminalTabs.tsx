@@ -50,6 +50,7 @@ import {
   type SplitTree,
 } from "../lib/split-layout";
 import { useBenchViewState } from "../hooks/useBenchViewState";
+import { useLayoutHydrator } from "../hooks/useLayoutHydrator";
 import { useToast } from "../hooks/useToast";
 
 /**
@@ -203,20 +204,9 @@ export default function TerminalTabs({
     setJustCreated(null);
   }
 
-  // Derive activeTab: prefer user selection if valid, fall back to first session
-  const activeTab = useMemo(() => {
-    if (userSelectedTab && currentSessions.some((s) => s.id === userSelectedTab)) {
-      return userSelectedTab;
-    }
-    if (userSelectedTab && userSelectedTab === justCreated) {
-      return userSelectedTab;
-    }
-    return currentSessions.length > 0 ? currentSessions[0].id : null;
-  }, [userSelectedTab, justCreated, currentSessions]);
-
   // The split of this bench, or null with no split. A session that is gone keeps its
   // place in it, where Retry puts the new session, until the user moves a separator.
-  const [splitTree, setSplitTree] = useState<SplitTree | null>(null);
+  const { tree: splitTree, changeTree: changeSplitTree } = useLayoutHydrator(projectId, benchId);
   const splitRoot = useMemo(() => {
     const root =
       splitTree &&
@@ -226,6 +216,21 @@ export default function TerminalTabs({
       );
     return root?.type === "split" ? root : null;
   }, [splitTree, justCreated, currentSessions]);
+  // Derive activeTab: prefer user selection if valid. Else fall back to the first pane of the
+  // split, so that the split shows, or to the first session with no split. Until the split is
+  // known there is no fallback: an active tab counts as seen, and it would be the wrong one.
+  const activeTab = useMemo(() => {
+    if (userSelectedTab && currentSessions.some((s) => s.id === userSelectedTab)) {
+      return userSelectedTab;
+    }
+    if (userSelectedTab && userSelectedTab === justCreated) {
+      return userSelectedTab;
+    }
+    if (splitTree === undefined) return null;
+    if (splitRoot) return paneSessions(splitRoot)[0];
+    return currentSessions.length > 0 ? currentSessions[0].id : null;
+  }, [userSelectedTab, justCreated, currentSessions, splitTree, splitRoot]);
+
   // An active session that is in no pane of the split, such as a new one, shows alone. A
   // click on a tab brings the split back.
   const shownRoot = useMemo<SplitNode | null>(() => {
@@ -264,14 +269,17 @@ export default function TerminalTabs({
     input.focus();
   });
 
-  // Persist the active terminal session so it can be restored after navigation/reload.
+  // Persist the chosen terminal session so it can be restored after navigation/reload.
   // Guard on sessions !== undefined to avoid clearing a valid persisted ID while the
   // initial fetch is still in flight (before sessions load, activeTab resolves to null).
+  // A fallback is not stored: on the next load it would count as chosen, and hide a split
+  // that came since then.
+  const chosenTab = activeTab === userSelectedTab ? activeTab : null;
   useEffect(() => {
     if (sessions !== undefined) {
-      setActiveTerminalSessionId(activeTab);
+      setActiveTerminalSessionId(chosenTab);
     }
-  }, [activeTab, sessions, setActiveTerminalSessionId]);
+  }, [chosenTab, sessions, setActiveTerminalSessionId]);
 
   // Dismiss session-scoped notifications for the active tab. A ref tracks
   // already-dismissed IDs so each notification is dismissed exactly once per
@@ -288,7 +296,7 @@ export default function TerminalTabs({
     const dismissSeen = () => {
       if (!activeTab || !document.hasFocus()) return;
       // An agent that died unexpectedly is the one notice that must outlive looking
-      // at its tab: the first tab is the active one by default, so dismissing it here
+      // at its tab: a tab is the active one by default, so dismissing it here
       // would clear the record within a poll of it being raised. It is dismissed
       // from the bench view's own notice instead.
       for (const notif of notifications.filter(
@@ -352,15 +360,18 @@ export default function TerminalTabs({
     | null
   >(null);
 
-  const showNewSession = useCallback((sessionId: string, place?: SessionPlace) => {
-    setBlockedLaunch(null);
-    setJustCreated(sessionId);
-    setUserSelectedTab(sessionId);
-    if (!place) return;
-    const focusedPane = focusedPaneRef.current;
-    setSplitTree((tree) => placeSession(tree, place, sessionId, focusedPane));
-    if (place.side) focusNextRef.current = sessionId;
-  }, []);
+  const showNewSession = useCallback(
+    (sessionId: string, place?: SessionPlace) => {
+      setBlockedLaunch(null);
+      setJustCreated(sessionId);
+      setUserSelectedTab(sessionId);
+      if (!place) return;
+      const focusedPane = focusedPaneRef.current;
+      changeSplitTree((tree) => placeSession(tree, place, sessionId, focusedPane));
+      if (place.side) focusNextRef.current = sessionId;
+    },
+    [changeSplitTree],
+  );
 
   const handleCreate = useCallback(
     (command?: string, jigId?: string, place?: SessionPlace) => {
@@ -630,7 +641,8 @@ export default function TerminalTabs({
     [projectId, benchId, destroyTerminal, activeTab, currentSessions, paneBeside],
   );
 
-  const handleChangeSplit = (root: SplitNode | null) => setSplitTree(root && { version: 1, root });
+  const handleChangeSplit = (root: SplitNode | null) =>
+    changeSplitTree(() => root && { version: 1, root });
 
   /**
    * Show the session of a tab. With no split, it takes the place of the one that shows. With
@@ -643,7 +655,7 @@ export default function TerminalTabs({
     const beside = focusedPaneRef.current;
     if (!hasPane(splitRoot, sessionId) && beside !== null) {
       const place: SessionPlace = { sessionId: beside, side: "right" };
-      setSplitTree((tree) => placeSession(tree, place, sessionId, beside));
+      changeSplitTree((tree) => placeSession(tree, place, sessionId, beside));
     } else if (sessionId === activeTab) {
       // Nothing changes on the page, so no render gives the focus.
       terminalInput(sessionId)?.focus();
@@ -655,7 +667,7 @@ export default function TerminalTabs({
   /** Close the pane of a session. The session goes on, and only its tab is left. */
   const handleToTab = (sessionId: string) => {
     const next = activeTab === sessionId ? (paneBeside(sessionId) ?? null) : activeTab;
-    handleChangeSplit(splitTree && keepPanes(splitTree.root, (id) => id !== sessionId));
+    handleChangeSplit(splitTree ? keepPanes(splitTree.root, (id) => id !== sessionId) : null);
     setUserSelectedTab(next);
     // The menu that had the focus goes with the pane.
     focusNextRef.current = next;
@@ -915,7 +927,7 @@ export default function TerminalTabs({
               </div>
             </div>
           </div>
-        ) : (
+        ) : splitTree === undefined ? null : (
           <SplitLayout
             root={shownRoot}
             sessions={currentSessions.map(({ id, label }) => ({ id, label: shortLabel(label) }))}

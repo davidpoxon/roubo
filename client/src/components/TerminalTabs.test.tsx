@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -36,6 +36,7 @@ vi.mock("./Terminal", () => ({
 }));
 
 import type {
+  BenchNotification,
   AgentLaunchFailure,
   JigMeta,
   ProjectAgentState,
@@ -1859,6 +1860,10 @@ describe("TerminalTabs: controls of the tab bar", () => {
 });
 
 describe("TerminalTabs: split panes", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   let sessions: Array<{ id: string; label: string; status: string }>;
   const destroy = vi.fn();
   const session = (n: number) => ({
@@ -1867,8 +1872,14 @@ describe("TerminalTabs: split panes", () => {
     status: "live",
   });
 
-  const tabs = () => (
-    <TerminalTabs projectId="proj" benchId={1} projectName="Project" hasAssignedIssue={false} />
+  const tabs = (notifications: BenchNotification[] = []) => (
+    <TerminalTabs
+      projectId="proj"
+      benchId={1}
+      projectName="Project"
+      hasAssignedIssue={false}
+      notifications={notifications}
+    />
   );
 
   /** The tabs over a list of sessions that a new terminal adds to, as the server does. */
@@ -1918,8 +1929,7 @@ describe("TerminalTabs: split panes", () => {
       .queryAllByRole("img", { name: "In split" })
       .map((marker) => marker.parentElement?.textContent);
 
-  // Steps 1 and 2 of MBI-TC-021 only. The title does not name the case, because its reload
-  // needs a layout that is kept, and this one is not.
+  // Steps 1 and 2 of MBI-TC-021 only, so the title does not name the case.
   it("opens a new shell in a pane on the side of the split, which takes the focus", async () => {
     renderTabs();
     const first = input(1);
@@ -2121,5 +2131,133 @@ describe("TerminalTabs: split panes", () => {
     expect(mockInjectMutate).toHaveBeenLastCalledWith(
       expect.objectContaining({ sessionId: "session-1" }),
     );
+  });
+
+  /** Load the page again: the tabs start from what is saved. */
+  function reload(unmount: () => void) {
+    unmount();
+    return renderWithProviders(tabs());
+  }
+
+  it("shows the same panes at the same sizes after a reload", async () => {
+    const { unmount } = renderTabs();
+    await choose(1, "Split right");
+    await choose(2, "Split down");
+    const [separator] = screen.getAllByRole("separator", { name: "Resize panes" });
+    act(() => separator.focus());
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(pane(1)).toHaveStyle({ width: "48%" });
+
+    reload(unmount);
+    expect(panes()).toEqual(["Terminal 1", "Terminal 2", "Terminal 3"]);
+    expect(pane(1)).toHaveStyle({ width: "48%" });
+    expect(pane(3)).toHaveStyle({ left: "48%", top: "50%", height: "50%" });
+  });
+
+  it("falls back to one pane for an unknown version, and drops the pane of a session that is gone (MBI-TC-025)", () => {
+    const { unmount } = renderTabs(2);
+    const leaf = (n: number) => ({ type: "pane", sessionId: `session-${n}` });
+    const saved = (version: number) => ({
+      version,
+      root: { type: "split", dir: "row", sizes: [0.5, 0.3, 0.2], children: [1, 9, 2].map(leaf) },
+    });
+    const save = (version: number) =>
+      localStorage.setItem("roubo-split-layout:proj:1", JSON.stringify(saved(version)));
+
+    save(2);
+    const second = reload(unmount);
+    expect(panes()).toEqual(["Terminal 1"]);
+    expect(pane(1)).toHaveStyle({ width: "100%" });
+    for (const n of [1, 2]) {
+      expect(screen.getByRole("button", { name: `Close Terminal ${n}` })).toBeInTheDocument();
+    }
+
+    save(1);
+    reload(second.unmount);
+    expect(panes()).toEqual(["Terminal 1", "Terminal 2"]);
+    expect(Number.parseFloat(pane(2).style.width)).toBeCloseTo((0.2 / 0.7) * 100);
+  });
+
+  /** The desktop app, with a saved split of these sessions side by side. */
+  function stubSavedSplit(...numbers: number[]) {
+    const root = {
+      type: "split",
+      dir: "row",
+      sizes: numbers.map(() => 1 / numbers.length),
+      children: numbers.map((n) => ({ type: "pane", sessionId: `session-${n}` })),
+    };
+    vi.stubGlobal("roubo", {
+      layout: { get: () => Promise.resolve({ "proj:1": { version: 1, root } }) },
+      onLayoutChanged: () => () => {},
+    });
+  }
+
+  it("shows the saved split to a window that has no chosen tab, also when the first session is in no pane", async () => {
+    // The first view of the window has no split, and the user chooses no tab in it.
+    renderTabs(3).unmount();
+    stubSavedSplit(2, 3);
+    renderWithProviders(tabs());
+
+    expect(await screen.findByRole("separator", { name: "Resize panes" })).toBeInTheDocument();
+    expect(panes()).toEqual(["Terminal 2", "Terminal 3"]);
+  });
+
+  it("dismisses no notification of the first session before the split is known", async () => {
+    renderTabs(3).unmount();
+    const dismiss = vi.fn();
+    vi.mocked(useDismissNotification).mockReturnValue({
+      mutate: dismiss,
+    } as unknown as ReturnType<typeof useDismissNotification>);
+    const waiting = (n: number) => ({
+      id: `n${n}`,
+      type: "agent-waiting" as const,
+      priority: "action-needed" as const,
+      sourceSessionId: `session-${n}`,
+      createdAt: "2024-01-01T00:00:00Z",
+    });
+    stubSavedSplit(2, 3);
+    renderWithProviders(tabs([waiting(1), waiting(2)]));
+
+    await screen.findByRole("separator", { name: "Resize panes" });
+    expect(dismiss.mock.calls.map(([{ notificationId }]) => notificationId)).toEqual(["n2"]);
+  });
+
+  it("shows a split of the main window in the window of the bench (MBI-TC-028)", async () => {
+    // The desktop app has one store, and tells each window but the one that sent a tree.
+    let splits: Record<string, unknown> = {};
+    const listeners = new Map<string, (change: { benchKey: string }) => void>();
+    function renderWindow(key: string) {
+      vi.stubGlobal("roubo", {
+        windowKey: key,
+        layout: {
+          get: () => Promise.resolve(splits),
+          setSplit: (benchKey: string, tree: unknown) => {
+            splits = { ...splits, [benchKey]: tree };
+            for (const [other, tell] of listeners) if (other !== key) tell({ benchKey });
+            return Promise.resolve();
+          },
+        },
+        onLayoutChanged: (tell: (change: { benchKey: string }) => void) => {
+          listeners.set(key, tell);
+          return () => listeners.delete(key);
+        },
+      });
+      renderWithProviders(<section aria-label={key}>{tabs()}</section>);
+      return within(screen.getByRole("region", { name: key }));
+    }
+    renderTabs().unmount();
+    const popped = renderWindow("bench:proj:1");
+    const main = renderWindow("main");
+
+    await userEvent.click(await main.findByRole("button", { name: "Pane menu for Terminal 1" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Split right" }));
+
+    expect(await popped.findByRole("separator", { name: "Resize panes" })).toBeInTheDocument();
+    for (const view of [popped, main]) {
+      expect(view.getByRole("group", { name: "Terminal 2" })).toHaveStyle({
+        left: "50%",
+        width: "50%",
+      });
+    }
   });
 });
