@@ -1,15 +1,18 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
-import {
-  CLAUDE_PLUGIN_ID,
-  consentAgent,
-  enablePlugin,
-  waitForAvailableAgents,
-} from "../agent-plugins/_support/agent-env.js";
 import { sessionTab, terminalTab } from "../agent-plugins/_support/agent-launch.js";
 import { formatDivergence, type JourneyStep } from "../component-plugins/_support/step-runner.js";
 import { liveSessions, readBenches } from "../e2e-flow/_support/benches.js";
 import { enableProcessPlugin } from "../hot-reload/_support/input-changes.js";
 import { PROMPT, test } from "./_support/desktop-app.js";
+import {
+  AGENT_READY,
+  benchPage,
+  countWindows,
+  openedBy,
+  startAgent,
+  startTerminal,
+  terminalInput,
+} from "./_support/terminals.js";
 
 // MBI-TC-001: pop a bench out into its own window, and close that window without
 // stopping anything. The journey drives the built desktop app, because only its main
@@ -23,7 +26,7 @@ import { PROMPT, test } from "./_support/desktop-app.js";
 // ../component-plugins/_support/step-runner.ts).
 
 const BENCH = { projectId: "roubo", benchId: 1 };
-const BENCH_PAGE = `/projects/${BENCH.projectId}/benches/${BENCH.benchId}`;
+const BENCH_PAGE = benchPage(BENCH);
 const BENCH_NAME = `Bench ${BENCH.benchId} (${BENCH.projectId})`;
 const BRANCH = "issue-1421";
 const COMPONENT = "web";
@@ -79,20 +82,13 @@ async function observe<T>(
   }
 }
 
-/** Start a session on the bench: the one of an agent, or a plain terminal. */
-async function startSession(request: APIRequestContext, data: object): Promise<string> {
-  const res = await request.post(`/api${BENCH_PAGE}/terminals`, { data });
-  expect(res.status(), "precondition: POST a terminal session").toBe(201);
-  return ((await res.json()) as { sessionId: string }).sessionId;
-}
-
 const readComponent = async (request: APIRequestContext) =>
   (await readBenches(request, BENCH.projectId))[0].components[COMPONENT];
 
 /** Run a command in the terminal that the window shows, and wait for its output. */
 async function runCommand(page: Page, word: string): Promise<void> {
   await expect(page.getByText(PROMPT).last()).toBeVisible();
-  await page.getByRole("textbox", { name: "Terminal input" }).focus();
+  await terminalInput(page).focus();
   // `%s` keeps the text of the command from matching.
   await page.keyboard.type(`printf '${word}%s\\n' -output`);
   await page.keyboard.press("Enter");
@@ -103,33 +99,24 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
   desktop,
 }) => {
   desktop.writeHome(HOME_BENCH, CONFIG);
-  const { app, main, origin, request: api } = await desktop.start();
+  const run = await desktop.start();
+  const { app, main, origin, request: api } = run;
 
   // Precondition: a bench with one running agent session. It also has a component that
   // runs, and a terminal for the command.
   await enableProcessPlugin(api);
-  await enablePlugin(api, CLAUDE_PLUGIN_ID);
-  await consentAgent(api, CLAUDE_PLUGIN_ID);
-  await waitForAvailableAgents(api, [CLAUDE_PLUGIN_ID]);
   const start = await api.post(`/api${BENCH_PAGE}/start`, { data: {} });
   expect(start.status(), "precondition: POST start the bench").toBe(200);
   await expect.poll(async () => (await readComponent(api)).status).toBe("running");
-  const agentId = await startSession(api, { agentPluginId: CLAUDE_PLUGIN_ID });
-  const terminalId = await startSession(api, {});
-  const before = await liveSessions(api, BENCH);
-  expect(before.map(({ id }) => id).sort()).toEqual([agentId, terminalId].sort());
+  const agent = await startAgent(run, BENCH);
+  const terminal = await startTerminal(run, BENCH);
   const { pid } = await readComponent(api);
   const expectAllRunning = async () => {
     const now = await liveSessions(api, BENCH);
-    expect(now.map(({ id }) => id).sort()).toEqual([agentId, terminalId].sort());
+    expect(now.map(({ id }) => id).sort()).toEqual([agent.sessionId, terminal.sessionId].sort());
     expect(await readComponent(api)).toMatchObject({ status: "running", pid });
   };
-  const countWindows = () =>
-    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
-  // A tab leaves out the name of the bench, which comes after the dash.
-  const labelOf = (session: string) =>
-    before.find(({ id }) => id === session)?.label.split(" - ")[0] ?? "";
-  const [agentLabel, terminalLabel] = [labelOf(agentId), labelOf(terminalId)];
+  await expectAllRunning();
 
   const { S001, S002, S003 } = STEPS;
   const { popped, poppedWindow } = await observe(
@@ -138,16 +125,14 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
     "A second OS window opens at the bench route titled with the bench name",
     async () => {
       await main.goto(origin + BENCH_PAGE);
-      // The limit is below the one of the test, so that the failure says what is missing.
-      const [popped] = await Promise.all([
-        app.waitForEvent("window", { timeout: 10_000 }),
+      const popped = await openedBy(run, () =>
         main.getByRole("button", { name: "Pop out" }).click(),
-      ]);
+      );
       const poppedWindow = await app.browserWindow(popped);
       await expect(popped).toHaveURL(origin + BENCH_PAGE);
       await expect.poll(() => poppedWindow.evaluate((win) => win.getTitle())).toBe(BENCH_NAME);
       expect(await poppedWindow.evaluate((win) => win.isVisible())).toBe(true);
-      expect(await countWindows()).toBe(2);
+      expect(await countWindows(run)).toBe(2);
       return { popped, poppedWindow };
     },
   );
@@ -162,8 +147,8 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
       ).toBeVisible();
       await expect(popped.getByRole("button", { name: TOOL })).toBeVisible();
       await terminalTab(popped).click();
-      await expect(sessionTab(popped, agentLabel)).toBeVisible();
-      await expect(sessionTab(popped, terminalLabel)).toBeVisible();
+      await expect(sessionTab(popped, agent.name)).toBeVisible();
+      await expect(sessionTab(popped, terminal.name)).toBeVisible();
       // The main window shows that this finds the sidebar.
       await expect(main.getByRole("navigation")).toBeVisible();
       await expect(popped.getByRole("navigation")).toHaveCount(0);
@@ -177,7 +162,7 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
     "S002-O01",
     "The command runs and its output appears in that terminal",
     async () => {
-      await sessionTab(popped, terminalLabel).click();
+      await sessionTab(popped, terminal.name).click();
       await runCommand(popped, "popped");
     },
   );
@@ -187,17 +172,17 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
     "S002-O02",
     "The keyboard goes from the terminal to its tab, and on from there",
     async () => {
-      await expect(popped.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
+      await expect(terminalInput(popped)).toBeFocused();
       await popped.keyboard.press("Control+Shift+G");
-      await expect(sessionTab(popped, terminalLabel)).toBeFocused();
+      await expect(sessionTab(popped, terminal.name)).toBeFocused();
       await popped.keyboard.press("Tab");
-      await expect(popped.getByRole("button", { name: `Close ${terminalLabel}` })).toBeFocused();
+      await expect(popped.getByRole("button", { name: `Close ${terminal.name}` })).toBeFocused();
     },
   );
 
   await observe(S003, "S003-O01", KEEPS_RUNNING, async () => {
     await poppedWindow.evaluate((win) => win.close());
-    await expect.poll(countWindows).toBe(1);
+    await expect.poll(() => countWindows(run)).toBe(1);
     await expectAllRunning();
   });
   await observe(
@@ -208,9 +193,9 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
       await main.getByRole("navigation").getByRole("button", { name: BRANCH }).click();
       await expect(main).toHaveURL(origin + BENCH_PAGE);
       await terminalTab(main).click();
-      await sessionTab(main, agentLabel).click();
-      await expect(main.getByText("roubo-e2e-claude-stub ready")).toBeVisible();
-      await sessionTab(main, terminalLabel).click();
+      await sessionTab(main, agent.name).click();
+      await expect(main.getByText(AGENT_READY)).toBeVisible();
+      await sessionTab(main, terminal.name).click();
       await expect(main.getByText("popped-output", { exact: true })).toBeVisible();
     },
   );
