@@ -37,19 +37,23 @@ const STRINGS = {
 function TitleBar({
   card,
   isWaiting,
+  isHeld,
   onPress,
 }: {
   card: PileCard;
   /** False for a card that stays for a moment after its bench got its answer. */
   isWaiting: boolean;
+  /** True while the card cannot come to the top. The control keeps the focus. */
+  isHeld: boolean;
   onPress: (card: PileCard) => void;
 }) {
   const age = useElapsed(card.oldestAt);
   return (
     <>
       <AriaButton
-        onPress={() => onPress(card)}
-        className={`flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-left text-13 transition-colors data-[hovered]:bg-bg-hover data-[pressed]:bg-bg-pressed ${focusRing} focus-visible:ring-inset`}
+        aria-disabled={isHeld || undefined}
+        onPress={isHeld ? undefined : () => onPress(card)}
+        className={`flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-left text-13 transition-colors not-aria-disabled:data-[hovered]:bg-bg-hover not-aria-disabled:data-[pressed]:bg-bg-pressed ${focusRing} focus-visible:ring-inset`}
       >
         <span
           aria-hidden="true"
@@ -176,6 +180,9 @@ function Dashboard({
  * benches begin to wait. Then it comes back with the same card on top. The dashboard comes back
  * at the place where the user left it.
  *
+ * While a request runs, neither Show benches nor a lower card takes the place of the top card,
+ * which shows the result of the request.
+ *
  * All title bars come before the live bench on the page, because a terminal takes the Tab key
  * for its program, so Tab does not go from it to a control after it.
  */
@@ -195,12 +202,10 @@ export default function NeedsResponsePile({
   const [dashboard, setDashboard] = useState<HTMLElement | null>(null);
   const keptScroll = useRef<KeptScroll>(null);
   const isInTextField = useIsInTextField(dashboard);
+  const isBusy = useIsBusy();
   const { top, isLeaving, raise, noteTyping, stopTyping } = useTopCard(
     topKey === null ? cards : withFirst(cards, topKey),
-    {
-      isDashboardInUse: isInTextField || isHeld,
-      isBusy: useIsBusy(),
-    },
+    { isDashboardInUse: isInTextField || isHeld, isBusy },
   );
   const liveRef = useRef<HTMLElement>(null);
   const titleId = useId();
@@ -209,13 +214,20 @@ export default function NeedsResponsePile({
   const backCard = isBack ? top?.card : undefined;
   // With no card left there is no order to keep.
   const isBackOver = isBack && (backCard !== undefined || cards.length === 0);
+  const returnedRef = useRef<PileCard>(undefined);
   useEffect(() => {
     if (!isBackOver) return;
-    // The badge had the focus and is gone, so the terminal of the top card gets it, as with a
-    // press on a title bar. A user who moved on in the meantime keeps the focus.
-    if (backCard && document.activeElement === document.body) raise(backCard);
+    returnedRef.current = backCard;
     endReturn();
-  }, [isBackOver, backCard, raise]);
+  }, [isBackOver, backCard]);
+  useEffect(() => {
+    const returned = returnedRef.current;
+    if (topKey !== null || !returned) return;
+    returnedRef.current = undefined;
+    // The badge had the focus and is gone now, so the terminal of the top card gets it, as
+    // with a press on a title bar. A user who moved on in the meantime keeps the focus.
+    if (document.activeElement === document.body) raise(returned);
+  }, [topKey, raise]);
 
   if (!top || isAway) {
     return (
@@ -235,7 +247,7 @@ export default function NeedsResponsePile({
         <h2 id={titleId} className="text-13 font-medium text-text-primary">
           {STRINGS.pile}
         </h2>
-        <Button size="sm" onPress={() => hidePile(top.card.key)}>
+        <Button size="sm" isHeld={isBusy} onPress={() => hidePile(top.card.key)}>
           {STRINGS.showBenches}
         </Button>
       </header>
@@ -250,7 +262,12 @@ export default function NeedsResponsePile({
                 : "order-3 mx-3 mt-1 animate-slide-under rounded-card"
             }`}
           >
-            <TitleBar card={card} isWaiting={cards.includes(card)} onPress={raise} />
+            <TitleBar
+              card={card}
+              isWaiting={cards.includes(card)}
+              isHeld={isBusy && card !== top.card}
+              onPress={raise}
+            />
           </li>
         ))}
       </ol>

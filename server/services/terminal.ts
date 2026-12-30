@@ -167,8 +167,9 @@ interface InternalSession {
   // output, and any of them can send input; one closing leaves the others and
   // the session as they are.
   viewers: Map<WebSocket, Viewer>;
-  // The size that each attached viewer sent last, the newest one at the end. A
-  // viewer in a hidden panel may have sent none.
+  // The size that each attached viewer sent last, the newest one at the end. Before
+  // them are the sizes that a viewer only told and never sent. A viewer in a hidden
+  // panel may have done neither.
   sizes: Map<WebSocket, PtySize>;
   // Set while the PTY keeps the size of a viewer that left (scheduleRestoreSize).
   restoreSizeTimer: ReturnType<typeof setTimeout> | null;
@@ -1616,7 +1617,8 @@ function cancelRestoreSize(internal: InternalSession): void {
  * again, and the program would else redraw for another viewer and back. A size
  * that a viewer sends in that time ends the wait. A viewer that only attaches
  * does not, because one in the background sends no size. Each viewer that leaves
- * starts the wait again, because it can be the one in use.
+ * starts the wait again, because it can be the one in use. So does one that tells its
+ * size without sending it.
  */
 function scheduleRestoreSize(internal: InternalSession): void {
   cancelRestoreSize(internal);
@@ -1628,12 +1630,12 @@ function scheduleRestoreSize(internal: InternalSession): void {
 }
 
 /**
- * Give the PTY the size of a remaining viewer after one has left. Without it, the
- * output stays drawn for a viewer that is gone.
+ * Give the PTY the size of an attached viewer, after one has left or has told its size.
+ * Without it, the output stays drawn for a viewer that is gone.
  *
  * Only the viewers that the user can see count, or all of them when he can see
  * none. The PTY keeps its size when one of them has it. Otherwise it gets the size
- * that one of them sent last.
+ * that one of them sent last, or one that a viewer only told when there is none.
  */
 function restoreSize(internal: InternalSession): void {
   const { pty, sizes, viewers } = internal;
@@ -1693,9 +1695,9 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
       // so output drawn for the PTY is not parsed at the emulator's default
       // 80x24 and left garbled once the panel is shown (#1661).
       ...(internal.pty && { cols: internal.pty.cols, rows: internal.pty.rows }),
-      // Whether an attached viewer has sent a size. A viewer in a background page
-      // sends its own only when none has, so that it does not take the PTY from
-      // the viewer in use. Left out when false.
+      // Whether an attached viewer has given a size. A viewer in a background page,
+      // or in a card that the pile shows by itself, sends its own only when none has,
+      // so that it does not take the PTY from the viewer in use. Left out when false.
       ...(internal.pty && internal.sizes.size > 0 && { sizedByView: true }),
     }),
   );
@@ -1811,12 +1813,17 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
           internal.sizes.set(ws, size);
         }
       } else if (msg.type === "view" && typeof msg.hidden === "boolean") {
-        // What the viewer says of itself, which resizes nothing. It gives a size
-        // when it took that of the PTY and the size fits its container: the size is
-        // then its own, and the one that it sent before is out of date.
+        // What the viewer says of itself, which resizes nothing now. It gives a size
+        // when it has that of another viewer: the size that fits its container. The
+        // one that it sent before is then out of date. A viewer that has sent none was
+        // not in use, so its size goes before those of the others.
         viewer.hidden = msg.hidden;
         if (typeof msg.cols === "number" && typeof msg.rows === "number") {
-          internal.sizes.set(ws, { cols: msg.cols, rows: msg.rows });
+          const size = { cols: msg.cols, rows: msg.rows };
+          if (internal.sizes.has(ws)) internal.sizes.set(ws, size);
+          else internal.sizes = new Map([[ws, size], ...internal.sizes]);
+          // The viewer that the PTY had its size from can be gone or hidden.
+          scheduleRestoreSize(internal);
         }
       } else if (msg.type === "pong") {
         if (viewer.pongDeadline) {

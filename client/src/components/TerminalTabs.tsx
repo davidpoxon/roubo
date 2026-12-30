@@ -1151,6 +1151,7 @@ export default function TerminalTabs({
                       <Terminal
                         sessionId={sessionId}
                         active={activeTab === sessionId}
+                        isShownByPile={inPile}
                         // The active tab has no dot, so the pane is the only surface for the
                         // wait of the session that the user is looking at (#1119).
                         waitingNotificationId={waitingNotificationId(notifications, sessionId)}

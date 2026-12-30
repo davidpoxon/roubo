@@ -21,14 +21,15 @@ export interface TerminalSocketMessage {
   code?: number;
   /**
    * The PTY's size, on a `resize-applied` frame. The server sends one when
-   * another viewer resizes the PTY, a moment after the viewer that the PTY had
-   * its size from left, and when a resize of this viewer crossed such a frame.
+   * another viewer resizes the PTY, a moment after a viewer left or told its size
+   * when no other one has that of the PTY, and when a resize of this viewer crossed
+   * such a frame.
    */
   cols?: number;
   rows?: number;
   /**
-   * True on a `resize-applied` frame that the server sends because a viewer left,
-   * absent when a viewer resized the PTY.
+   * True on a `resize-applied` frame that the server sends because a viewer left or
+   * told its size, absent when a viewer resized the PTY.
    */
   restored?: boolean;
   /**
@@ -50,7 +51,7 @@ export interface PtySize {
 
 /** The size of the PTY on a replay frame. */
 export interface ReplaySize extends PtySize {
-  /** True when an attached viewer has sent a size, absent when none has. */
+  /** True when an attached viewer has given a size, absent when none has. */
   sizedByView?: boolean;
 }
 

@@ -4,6 +4,7 @@ import { render, screen, act, fireEvent } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { ILinkHandler } from "@xterm/xterm";
 import { passTime, useFakeClockUser } from "../test/fake-clock";
+import { nextFrame } from "../test/frames";
 import { useResizes } from "../test/resize-observer";
 import TerminalPane from "./Terminal";
 
@@ -802,6 +803,152 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
       expect(sentFrames(ws, "resize")).toEqual([OWN]);
       expect(mockTerminalInstance.resize).not.toHaveBeenCalled();
       restore();
+    });
+  });
+
+  describe("shown by the pile itself", () => {
+    const PTY = { cols: 164, rows: 29 };
+    const OWN = { type: "resize", cols: 80, rows: 24 };
+    let restore: () => void;
+    beforeEach(() => {
+      forwardResizes();
+      restore = stubDimensions(200, 400);
+    });
+    afterEach(() => restore());
+
+    /** The terminal of a card that came by itself, after its first frame. */
+    async function showCard() {
+      const { ws, captured } = connect();
+      const { container } = render(<Terminal isShownByPile />);
+      await nextFrame();
+      const host = container.firstChild?.firstChild as HTMLElement;
+      const replay = (sizedByView?: true) => {
+        captured.onReplay([], undefined, undefined, undefined, { ...PTY, sizedByView });
+        if (sizedByView) Object.assign(mockTerminalInstance, PTY);
+      };
+      return { ws, captured, host, replay };
+    }
+
+    it("sends its own size when no other viewer has sent one, also when its container changes", async () => {
+      const { ws, replay } = await showCard();
+      expect(sentFrames(ws, "resize")).toEqual([]);
+      replay();
+      expect(sentFrames(ws, "resize")).toEqual([OWN]);
+
+      mockFitAddonInstance.fit.mockImplementationOnce(() => mockTerminalInstance.resize(90, 20));
+      restore();
+      restore = stubDimensions(300, 300);
+      resize();
+      expect(sentFrames(ws, "resize").at(-1)).toEqual({ ...OWN, cols: 90, rows: 20 });
+    });
+
+    it("keeps the size of another viewer when its container changes and its page is shown, and only tells its own", async () => {
+      const { ws, host, replay } = await showCard();
+      replay(true);
+      expect(mockTerminalInstance.resize).toHaveBeenCalledExactlyOnceWith(164, 29);
+      expect(host).toHaveAttribute("data-adopted");
+
+      mockFitAddonInstance.fit.mockClear();
+      mockFitAddonInstance.proposeDimensions.mockReturnValue({ cols: 90, rows: 20 });
+      restore();
+      restore = stubDimensions(300, 300);
+      resize();
+      showPage(false);
+      showPage(true);
+      expect(mockFitAddonInstance.fit).not.toHaveBeenCalled();
+      expect(sentFrames(ws, "resize")).toEqual([]);
+      expect(sentFrames(ws, "view").filter(({ cols }) => cols)).toEqual([
+        { type: "view", hidden: false, cols: 80, rows: 24 },
+        { type: "view", hidden: false, cols: 90, rows: 20 },
+        // Once more when its page is shown, because the other viewer can be hidden since.
+        { type: "view", hidden: false, cols: 90, rows: 20 },
+      ]);
+    });
+
+    it("keeps the size of a viewer that connects later when its container changes", async () => {
+      const { ws, captured, replay } = await showCard();
+      replay();
+      captured.onMessage({ type: "resize-applied", ...PTY });
+      restore();
+      restore = stubDimensions(300, 300);
+      resize();
+      expect(sentFrames(ws, "resize")).toEqual([OWN]);
+    });
+
+    it("fits its container again once the last other viewer has closed", async () => {
+      const { captured, host, replay } = await showCard();
+      replay(true);
+      captured.onMessage({ type: "resize-applied", cols: 80, rows: 24, restored: true });
+      expect(host).not.toHaveAttribute("data-adopted");
+
+      mockFitAddonInstance.fit.mockClear();
+      restore();
+      restore = stubDimensions(300, 300);
+      resize();
+      expect(mockFitAddonInstance.fit).toHaveBeenCalled();
+    });
+
+    it("sends its own size when the user gave it the focus before the replay came", async () => {
+      const { ws, captured } = connect();
+      const { container } = render(<Terminal isShownByPile />);
+      const host = container.firstChild?.firstChild as HTMLElement;
+      act(() => host.appendChild(document.createElement("textarea")).focus());
+      expect(sentFrames(ws, "resize")).toEqual([OWN]);
+      captured.onReplay([], undefined, undefined, undefined, { ...PTY, sizedByView: true });
+      expect(mockTerminalInstance.resize).not.toHaveBeenCalled();
+    });
+
+    /** Give each new state of the connection, on which the page renders the terminal again. */
+    function connectInSteps() {
+      const ws = { readyState: WebSocket.OPEN, send: vi.fn() };
+      const captured = {} as Captured;
+      let state = "connecting";
+      mockUseTerminalConnection.mockImplementation(((callbacks: Captured) => {
+        Object.assign(captured, callbacks);
+        return { wsRef: { current: ws }, state, attempt: 0, retry: vi.fn() };
+      }) as never);
+      const { container, rerender } = render(<Terminal isShownByPile active={false} />);
+      const host = container.firstChild?.firstChild as HTMLElement;
+      const input = host.appendChild(document.createElement("textarea"));
+      const reach = (next: string) => {
+        state = next;
+        rerender(<Terminal isShownByPile active={false} />);
+      };
+      const replay = () =>
+        captured.onReplay([], undefined, undefined, undefined, { ...PTY, sizedByView: true });
+      return { ws, captured, input, reach, replay };
+    }
+
+    it("sends its own size when the replay of a raised card comes before the page knows of the connection", () => {
+      const { ws, captured, input, reach, replay } = connectInSteps();
+      act(() => input.focus());
+      ws.send.mockClear();
+      captured.onOpen();
+      replay();
+      reach("connected");
+      expect(sentFrames(ws, "resize")).toEqual([OWN]);
+    });
+
+    it("keeps the size of another viewer after a new connection while the user is in another window", () => {
+      const { ws, captured, input, reach, replay } = connectInSteps();
+      act(() => input.focus());
+      vi.spyOn(document, "hasFocus").mockReturnValue(false);
+      ws.send.mockClear();
+      captured.onOpen();
+      reach("connected");
+      replay();
+      expect(sentFrames(ws, "resize")).toEqual([]);
+      expect(mockTerminalInstance.resize).toHaveBeenCalledWith(164, 29);
+    });
+
+    it("sends its own size on a key with the size of another viewer", async () => {
+      const { ws, replay } = await showCard();
+      replay(true);
+      mockFitAddonInstance.fit.mockImplementationOnce(() =>
+        Object.assign(mockTerminalInstance, { cols: 80, rows: 24 }),
+      );
+      act(() => mockTerminalInstance.onKey.mock.lastCall?.[0]());
+      expect(sentFrames(ws, "resize")).toEqual([OWN]);
     });
   });
 

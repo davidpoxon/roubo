@@ -128,6 +128,7 @@ const MULTI_CLICK_MS = 500;
 export default function Terminal({
   sessionId,
   active,
+  isShownByPile = false,
   waitingNotificationId,
   launchFailure: initialLaunchFailure,
   onRetry,
@@ -135,6 +136,12 @@ export default function Terminal({
 }: {
   sessionId: string;
   active: boolean;
+  /**
+   * The page shows this terminal by itself, in the top card of the pile. It then keeps the
+   * size that another viewer gave the PTY until the user takes it in use, because that viewer
+   * can be in use. The value is the same for the whole life of the terminal.
+   */
+  isShownByPile?: boolean;
   /**
    * The id of the agent-waiting/terminal-waiting notification the session
    * carries, or `undefined` when it carries none. It stays after the user has seen
@@ -203,6 +210,9 @@ export default function Terminal({
   // container again. The container has the attribute `data-adopted` for as long,
   // and scrolls, because that size can be larger than the container.
   const adoptedRef = useRef(false);
+  // Whether another viewer gave the PTY its size and the user has not taken this terminal
+  // in use since. Null until the replay of this connection.
+  const sizedByOtherRef = useRef<boolean | null>(null);
   // How many `resize-applied` frames this connection has received.
   const resizesSeenRef = useRef(0);
   // How many sizes this terminal has sent. A size that it has yet to take is out
@@ -222,6 +232,32 @@ export default function Terminal({
   const toldSizeRef = useRef<PtySize | null>(null);
   const toldHiddenRef = useRef(false);
   const reportViewRef = useRef<(size?: PtySize) => void>(() => {});
+
+  // Whether this terminal must leave the size of the PTY as it is. Before the replay it does
+  // not know, but a user who gave it the focus takes it in use. A window that lost the focus
+  // keeps its active element, and the user can then be in another one.
+  const mustYield = useCallback(() => {
+    if (!isShownByPile) return false;
+    const hasFocus = () =>
+      document.hasFocus() && containerRef.current?.contains(document.activeElement) === true;
+    return sizedByOtherRef.current ?? !hasFocus();
+  }, [isShownByPile]);
+  // Tells the server the size that this terminal would have. The PTY gets it a moment later
+  // only when it has the size of no other viewer that the user can see.
+  const offerSize = useCallback(() => {
+    const el = containerRef.current;
+    const own = el && canFit(el) ? fitRef.current?.proposeDimensions() : undefined;
+    if (!own) return;
+    const told = toldSizeRef.current;
+    if (told?.cols !== own.cols || told.rows !== own.rows) reportViewRef.current(own);
+  }, []);
+  // Marks the terminal as one with the size of another viewer, unless that is its own.
+  const noteAdopted = useCallback(({ cols, rows }: PtySize) => {
+    const el = containerRef.current;
+    const own = el && canFit(el) ? fitRef.current?.proposeDimensions() : undefined;
+    adoptedRef.current = own?.cols !== cols || own.rows !== rows;
+    el?.toggleAttribute("data-adopted", adoptedRef.current);
+  }, []);
 
   const leaveHintId = useId();
   const onLeaveRef = useRef(onLeave);
@@ -360,11 +396,19 @@ export default function Terminal({
     safeFitRef.current = safeFit;
 
     let { offsetWidth: width, offsetHeight: height } = containerRef.current;
+    // The terminal keeps the size of the viewer in use, also when its own space changes.
+    const keepSize = () => {
+      if (!sizedByOtherRef.current || !mustYield()) return false;
+      noteAdopted(term);
+      offerSize();
+      return true;
+    };
     const observer = new ResizeObserver(() => {
       const el = containerRef.current;
       if (!el) return;
       const sameSize = el.offsetWidth === width && el.offsetHeight === height;
       ({ offsetWidth: width, offsetHeight: height } = el);
+      if (keepSize()) return;
       // A scrollbar changes only the space inside the container. A terminal that
       // took the size of another viewer can show one, and keeps that size then: a
       // fit would take the PTY back from the viewer in use.
@@ -374,7 +418,10 @@ export default function Terminal({
     observer.observe(containerRef.current);
 
     const onVisibilityChange = () => {
-      if (pageVisible()) safeFit();
+      if (!pageVisible()) return;
+      // The viewer in use can be hidden since, so the server gets the size once more.
+      if (isShownByPile) toldSizeRef.current = null;
+      if (!keepSize()) safeFit();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
 
@@ -409,7 +456,7 @@ export default function Terminal({
       adoptedRef.current = false;
       container.removeAttribute("data-adopted");
     };
-  }, [sessionId, leaveHintId]);
+  }, [sessionId, leaveHintId, isShownByPile, mustYield, noteAdopted, offerSize]);
 
   // A terminal mounted under display:none (an inactive session tab, or the
   // force-mounted Terminal panel while another bench tab is open) cannot fit
@@ -425,45 +472,49 @@ export default function Terminal({
   // again, it takes focus, or the user clicks or types in it. Until then its
   // container scrolls when it is too small. A moment after the viewer in use
   // closed, the server sends the size of a remaining viewer, marked as `restored`.
-  const adoptPtySize = useCallback((size: Partial<PtySize> | undefined, restored = false) => {
-    const term = termRef.current;
-    if (!term) return;
-    const { cols, rows } = size ?? {};
-    if (!isCellCount(cols) || !isCellCount(rows)) return;
-    // xterm parses what it is given later, and resizes at once. The size waits
-    // its turn, so the output before it is parsed at the size it was drawn for.
-    const sent = resizesSentRef.current;
-    term.write("", () => {
-      if (termRef.current !== term || resizesSentRef.current !== sent) return;
-      // The other viewer resized last, so an older claim of this one ends. A size
-      // that comes only because a viewer left is no claim of another one.
-      if (!restored) announceDueRef.current = false;
-      if (term.cols === cols && term.rows === rows) return;
-      // The size that the container fits is this terminal's own: the PTY got it
-      // back because the viewer in use closed.
-      const el = containerRef.current;
-      const own = el && canFit(el) ? fitRef.current?.proposeDimensions() : undefined;
-      const adopted = own?.cols !== cols || own.rows !== rows;
-      adoptedRef.current = adopted;
-      el?.toggleAttribute("data-adopted", adopted);
-      adoptingPtySizeRef.current = true;
-      try {
-        term.resize(cols, rows);
-      } finally {
-        adoptingPtySizeRef.current = false;
-      }
-      // Its container can have changed in a background page, where no observer
-      // runs. The server then still has the size from before.
-      const told = toldSizeRef.current;
-      if (!adopted && (told?.cols !== cols || told.rows !== rows)) {
-        reportViewRef.current({ cols, rows });
-      }
-    });
-  }, []);
+  //
+  // A terminal that the pile shows by itself does the same, but only the user ends it: it
+  // also takes the size of another viewer when it connects, and keeps it when its container
+  // changes. It tells the server its own size meanwhile, so that it gets that one back.
+  const adoptPtySize = useCallback(
+    (size: Partial<PtySize> | undefined, restored = false) => {
+      const term = termRef.current;
+      if (!term) return;
+      const { cols, rows } = size ?? {};
+      if (!isCellCount(cols) || !isCellCount(rows)) return;
+      // xterm parses what it is given later, and resizes at once. The size waits
+      // its turn, so the output before it is parsed at the size it was drawn for.
+      const sent = resizesSentRef.current;
+      term.write("", () => {
+        if (termRef.current !== term || resizesSentRef.current !== sent) return;
+        // The other viewer resized last, so an older claim of this one ends. A size
+        // that no viewer sent just now (`restored`) is no claim of another one.
+        if (!restored) announceDueRef.current = false;
+        if (term.cols !== cols || term.rows !== rows) {
+          // The size that the container fits is this terminal's own: the PTY got it
+          // back because the viewer in use closed.
+          noteAdopted({ cols, rows });
+          adoptingPtySizeRef.current = true;
+          try {
+            term.resize(cols, rows);
+          } finally {
+            adoptingPtySizeRef.current = false;
+          }
+          // Its container can have changed in a background page, where no observer
+          // runs. The server then still has the size from before.
+          if (!adoptedRef.current) offerSize();
+        }
+        if (restored && !adoptedRef.current) sizedByOtherRef.current = false;
+        if (mustYield()) offerSize();
+      });
+    },
+    [mustYield, noteAdopted, offerSize],
+  );
 
   const onOpen = useCallback(() => {
     resizesSeenRef.current = 0;
     sizeUnsentRef.current = true;
+    sizedByOtherRef.current = null;
     toldSizeRef.current = null;
     toldHiddenRef.current = false;
   }, []);
@@ -484,12 +535,15 @@ export default function Terminal({
       // connects. In a background page that would take the PTY from the viewer in
       // use, so there it does so only when no attached viewer has sent a size:
       // the PTY then still has the size it started with, or that of a viewer that
-      // left. A terminal that was hidden after it sent its size keeps it, because
-      // the replay is then older.
+      // left. The same holds for a terminal that the pile shows by itself. A terminal
+      // that was hidden after it sent its size keeps it, because the replay is then
+      // older.
       const el = containerRef.current;
       if (el && sizeUnsentRef.current) {
+        const yields = mustYield();
+        sizedByOtherRef.current = yields && size?.sizedByView === true;
         if (!canFit(el)) adoptPtySize(size);
-        else if (!pageVisible()) {
+        else if (!pageVisible() || yields) {
           if (size?.sizedByView) adoptPtySize(size);
           else if (size) announceSizeRef.current();
         }
@@ -508,7 +562,7 @@ export default function Terminal({
       if (failure) setSocketFailure(failure);
       if (unexpected) setUnexpectedExit(unexpected);
     },
-    [adoptPtySize, endWait],
+    [adoptPtySize, endWait, mustYield],
   );
 
   const onMessage = useCallback(
@@ -547,6 +601,7 @@ export default function Terminal({
         // here crossed such a frame and the server repeats the size it applied.
         resizesSeenRef.current += 1;
         redrawAskedAtRef.current = Date.now();
+        sizedByOtherRef.current = true;
         adoptPtySize(msg, msg.restored);
       }
     },
@@ -570,6 +625,7 @@ export default function Terminal({
       resizesSentRef.current += 1;
       redrawAskedAtRef.current = Date.now();
       sizeUnsentRef.current = false;
+      sizedByOtherRef.current = false;
       toldSizeRef.current = { cols, rows };
       const resizesSeen = resizesSeenRef.current || undefined;
       ws.send(JSON.stringify({ type: "resize", cols, rows, resizesSeen }));
@@ -579,7 +635,7 @@ export default function Terminal({
 
   // Tells the server whether the user can see this terminal, when that changed, and
   // the size that is its own when the server has another one. Neither resizes the
-  // PTY. When a viewer closes, the server prefers the size of a visible one.
+  // PTY at once. The server prefers the size of a visible viewer when it restores one.
   const reportView = useCallback(
     (size?: PtySize) => {
       const el = containerRef.current;
@@ -620,7 +676,7 @@ export default function Terminal({
     });
 
     const resizeDisposable = term.onResize(({ cols, rows }) => {
-      if (adoptingPtySizeRef.current) return;
+      if (adoptingPtySizeRef.current || mustYield()) return;
       sendResize(cols, rows);
     });
 
@@ -628,22 +684,23 @@ export default function Terminal({
       inputDisposable.dispose();
       resizeDisposable.dispose();
     };
-  }, [sessionId, wsRef, sendResize, endWait]);
+  }, [sessionId, wsRef, sendResize, endWait, mustYield]);
 
   // Send initial resize when connected: only if container has real dimensions.
   // If not yet sized, the ResizeObserver will fit once layout settles and
   // term.onResize will forward the correct cols to the PTY automatically.
   // A page in the background also reconnects. It decides when the replay arrives,
-  // which says whether another viewer gave the PTY its size.
+  // which says whether another viewer gave the PTY its size. So does a terminal that
+  // the pile shows by itself.
   useEffect(() => {
-    if (state !== "connected" || !pageVisible()) return;
+    if (state !== "connected" || !pageVisible() || mustYield()) return;
     const fit = fitRef.current;
     if (!fit) return;
 
     if (!safeFitRef.current?.()) return;
     const dims = fit.proposeDimensions();
     if (dims) sendResize(dims.cols, dims.rows);
-  }, [state, sendResize]);
+  }, [state, sendResize, mustYield]);
 
   // A session can have several viewers (the Terminal tab open in two windows),
   // all sharing one PTY, and the server applies the last size any of
@@ -667,10 +724,10 @@ export default function Terminal({
   useEffect(() => {
     if (!active) return;
     const frame = requestAnimationFrame(() => {
-      announceSize();
+      if (!mustYield()) announceSize();
     });
     return () => cancelAnimationFrame(frame);
-  }, [active, announceSize]);
+  }, [active, announceSize, mustYield]);
 
   // Re-send the size when the container is shown again after being hidden (a
   // force-mounted tab panel coming back into view keeps `active` unchanged), when
@@ -685,7 +742,7 @@ export default function Terminal({
       const nowShown = canFit(el);
       reportView();
       // The observer that fits the terminal was made first, so it has run.
-      if (nowShown && (!shown || sizeUnsentRef.current)) announceSize();
+      if (nowShown && (!shown || sizeUnsentRef.current) && !mustYield()) announceSize();
       shown = nowShown;
     });
     observer.observe(el);
@@ -693,7 +750,7 @@ export default function Terminal({
     // The listener that fits the terminal was added first, so it has run.
     const onVisibilityChange = () => {
       reportView();
-      if (pageVisible() && sizeUnsentRef.current) announceSize();
+      if (pageVisible() && sizeUnsentRef.current && !mustYield()) announceSize();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
 
@@ -703,17 +760,21 @@ export default function Terminal({
     // so the fit waits until the click is over and nothing is selected.
     let pressed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const takeInUse = () => {
+      sizedByOtherRef.current = false;
+      announceSize();
+    };
     const announceWhenFree = () => {
       if (!announceDueRef.current || pressed || termRef.current?.hasSelection()) return;
       announceDueRef.current = false;
-      announceSize();
+      takeInUse();
     };
     const waitForClicks = () => {
       clearTimeout(timer);
       if (announceDueRef.current) timer = setTimeout(announceWhenFree, MULTI_CLICK_MS);
     };
     const onFocusIn = () => {
-      if (!adoptedRef.current) return announceSize();
+      if (!adoptedRef.current) return takeInUse();
       announceDueRef.current = true;
       waitForClicks();
     };
@@ -762,7 +823,7 @@ export default function Terminal({
       key?.dispose();
       selection?.dispose();
     };
-  }, [sessionId, announceSize, reportView]);
+  }, [sessionId, announceSize, reportView, mustYield]);
 
   const showBanner = state === "reconnecting" || state === "ended";
   // Both strips are absolutely positioned at the top of the pane, so the
