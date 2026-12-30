@@ -45,8 +45,11 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - uses: ./.github/actions/npm-ci
+      # For MBI-TC-037, which shows the page in a real browser.
+      - run: npx playwright install --only-shell chromium
       # No `npm run build` step: the harnesses run against source through the
-      # vitest transform, so a build would only add minutes.
+      # vitest transform, so a build would only add minutes. MBI-TC-037 makes the
+      # build of the client that it needs.
       - name: Run the gated performance harnesses
         id: run-perf
         shell: bash
