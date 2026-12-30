@@ -15,6 +15,7 @@ import { windowKey } from "../../lib/window-mode";
 import BenchDetail from "../BenchDetail";
 import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
+import { readScroll, restoreScroll, type ScrollArea, type ScrollRestore } from "./kept-scroll";
 import { usePileCards, type PileCard } from "./pile-selector";
 import { endReturn, hidePile, usePileVisibility } from "./usePileVisibility";
 import { useTopCard } from "./useTopCard";
@@ -111,27 +112,15 @@ const withFirst = (cards: PileCard[], topKey: string) => [
 /** How far the scroll areas of a dashboard were scrolled when the pile took its place. */
 interface KeptScroll {
   pathname: string;
-  /** Each area by its place below `main`, as the index of a child on each level. */
-  areas: { place: number[]; top: number }[];
-}
-
-function readScroll(main: Element): KeptScroll["areas"] {
-  const inner = [...main.querySelectorAll("*")].filter(({ scrollTop }) => scrollTop > 0);
-  // `main` counts also at its start, because the pile can scroll it too.
-  return [main, ...inner].map((area) => {
-    const place: number[] = [];
-    for (let at = area; at !== main && at.parentElement; at = at.parentElement) {
-      place.unshift([...at.parentElement.children].indexOf(at));
-    }
-    return { place, top: area.scrollTop };
-  });
+  areas: ScrollArea[];
 }
 
 /**
  * The dashboard, which leaves the page while the pile shows. It is a part of its own, because
  * the cleanup of its layout effect is the last moment at which its content is on the page. Its
  * scroll areas lose their positions with the content, so it keeps them in `keptScroll` and
- * gives them back when it returns to the same page.
+ * gives them back when it returns to the same page. A list whose rows still load gets its
+ * position when they come (kept-scroll.ts).
  */
 function Dashboard({
   setArea,
@@ -144,22 +133,29 @@ function Dashboard({
 }) {
   const { pathname } = useLocation();
   const pathnameRef = useRef(pathname);
+  const restoreRef = useRef<ScrollRestore>(undefined);
   useLayoutEffect(() => {
+    if (pathnameRef.current === pathname) return;
     pathnameRef.current = pathname;
+    // The positions are of the page that the user left.
+    restoreRef.current?.stop();
   }, [pathname]);
   const areaRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const main = areaRef.current?.closest("main");
     setArea(areaRef.current);
-    if (main && keptScroll.current?.pathname === pathnameRef.current) {
-      for (const { place, top } of keptScroll.current.areas) {
-        const area = place.reduce<Element | undefined>((at, index) => at?.children[index], main);
-        if (area) area.scrollTop = top;
-      }
-    }
+    const kept = keptScroll.current;
+    const restore =
+      main && kept?.pathname === pathnameRef.current ? restoreScroll(main, kept.areas) : undefined;
+    restoreRef.current = restore;
     return () => {
       setArea(null);
-      if (main) keptScroll.current = { pathname: pathnameRef.current, areas: readScroll(main) };
+      // The pile can come back before each list has its rows.
+      const pending = restore?.pending() ?? [];
+      restore?.stop();
+      if (!main) return;
+      const areas = [...readScroll(main), ...pending];
+      keptScroll.current = { pathname: pathnameRef.current, areas };
     };
   }, [setArea, keptScroll]);
   return (
