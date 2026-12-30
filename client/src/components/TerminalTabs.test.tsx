@@ -17,19 +17,28 @@ vi.mock("../hooks/useAgentTools");
 vi.mock("../hooks/useProjectAgents");
 vi.mock("../hooks/useProjectDefaultJig");
 // Stands in for the real pane: the `waitingNotificationId` prop that drives the pane
-// strip (#1119), the text area that takes the keys, and the retry of a failed session.
+// strip (#1119), the text area that takes the keys, the key that leaves it, and the retry
+// of a failed session. The text area keeps the Tab key, as the real one does.
 vi.mock("./Terminal", () => ({
   default: ({
     sessionId,
     waitingNotificationId,
     onRetry,
+    onLeave,
   }: {
     sessionId: string;
     waitingNotificationId?: string;
     onRetry: () => void;
+    onLeave: () => void;
   }) => (
     <>
-      <textarea aria-label={`Input of ${sessionId}`} />
+      <textarea
+        aria-label={`Input of ${sessionId}`}
+        onKeyDown={(event) => {
+          if (isLeaveTerminalKey(event)) onLeave();
+          else if (event.key === "Tab") event.preventDefault();
+        }}
+      />
       <button onClick={onRetry}>{`Retry ${sessionId}`}</button>
       {waitingNotificationId !== undefined && (
         <div data-testid="pane-waiting" data-notification-id={waitingNotificationId} />
@@ -46,6 +55,7 @@ import type {
   ResolvedAgentPreset,
 } from "@roubo/shared";
 import { ApiError } from "../lib/api";
+import { isLeaveTerminalKey } from "../lib/leave-terminal-key";
 import { useTerminalSessions, useCreateTerminal, useDestroyTerminal } from "../hooks/useTerminal";
 import { useJigs, useInjectJig } from "../hooks/useJigs";
 import { useSettings } from "../hooks/useSettings";
@@ -2048,6 +2058,41 @@ describe("TerminalTabs: split panes", () => {
         .map((element) => element.textContent);
     const sessionTab = (n: number) => screen.getByRole("tab", { name: `Terminal ${n}` });
 
+    const LEAVE = "{Control>}{Shift>}G{/Shift}{/Control}";
+    const splitMenu = (n: number) =>
+      screen.getByRole("button", { name: `Pane menu for Terminal ${n}` });
+
+    it("goes from a terminal to its tab, on to the controls of the split, and back", async () => {
+      renderTabs();
+      await choose(1, "Split right");
+      expect(input(2)).toHaveFocus();
+      await userEvent.tab();
+      await userEvent.tab({ shift: true });
+      expect(input(2)).toHaveFocus();
+
+      await userEvent.keyboard(LEAVE);
+      expect(screen.getByRole("tab", { name: /^Terminal 2/ })).toHaveFocus();
+      expect(selected()).toEqual(["Terminal 2"]);
+
+      const stops: Array<Element | null> = [];
+      while (stops.length < 20 && document.activeElement !== splitMenu(2)) {
+        await userEvent.tab();
+        stops.push(document.activeElement);
+      }
+      expect(stops.slice(-3)).toEqual([
+        splitMenu(1),
+        screen.getByRole("separator", { name: "Resize panes" }),
+        splitMenu(2),
+      ]);
+
+      // Enter on the tab goes back into the terminal.
+      while (document.activeElement?.getAttribute("role") !== "tab") {
+        await userEvent.tab({ shift: true });
+      }
+      await userEvent.keyboard("{Enter}");
+      expect(input(2)).toHaveFocus();
+    });
+
     it("gives each tab and its Close button a Tab stop, and has no axe finding", async () => {
       const { container } = renderTabs(2);
       expect(screen.getByRole("tablist", { name: "Terminal sessions" })).toBeInTheDocument();
@@ -2097,9 +2142,8 @@ describe("TerminalTabs: split panes", () => {
       // Split right is the second item.
       await userEvent.keyboard("{Enter}{ArrowDown}{Enter}");
       expect(input(3)).toHaveFocus();
-      // A real terminal keeps the Tab key for its program, so no key leads back to the tabs.
-      act(() => screen.getByRole("tab", { name: /^Terminal 1/ }).focus());
-      await userEvent.keyboard("{ArrowRight}");
+      await userEvent.keyboard(LEAVE);
+      await userEvent.keyboard("{ArrowLeft}");
       expect(panes()).toEqual(["Terminal 1", "Terminal 3"]);
 
       await userEvent.keyboard(key);

@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from "vitest";
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ComponentProps } from "react";
 import { render, screen, act, fireEvent } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { ILinkHandler } from "@xterm/xterm";
 import { passTime, useFakeClockUser } from "../test/fake-clock";
 import { useResizes } from "../test/resize-observer";
-import Terminal from "./Terminal";
+import TerminalPane from "./Terminal";
 
 type XTermOptions = {
   linkHandler?: ILinkHandler | null;
@@ -28,7 +28,9 @@ const mockTerminalInstance = {
     ),
   },
   loadAddon: vi.fn(),
-  open: vi.fn(),
+  open: vi.fn((_parent: HTMLElement) => {}),
+  textarea: undefined as HTMLTextAreaElement | undefined,
+  attachCustomKeyEventHandler: vi.fn((_handler: (event: KeyboardEvent) => boolean) => {}),
   onData: vi.fn(() => ({ dispose: vi.fn() })),
   onResize: vi.fn(() => ({ dispose: vi.fn() })),
   dispose: vi.fn(),
@@ -78,6 +80,11 @@ import { useTerminalConnection, type TerminalSocketMessage } from "../hooks/useT
 import { writeClipboard } from "../lib/clipboard";
 
 const mockUseTerminalConnection = vi.mocked(useTerminalConnection);
+
+/** The terminal, with a parent that needs nothing of it. */
+const Terminal = (props: Partial<ComponentProps<typeof TerminalPane>>) => (
+  <TerminalPane sessionId="sess-1" active onLeave={() => {}} {...props} />
+);
 const mockedWriteClipboard = vi.mocked(writeClipboard);
 
 // Stub offsetWidth/offsetHeight so safeFit allows fit() to proceed.
@@ -106,6 +113,7 @@ beforeEach(() => {
   xtermOptions.length = 0;
   webLinksHandlers.length = 0;
   mockTerminalInstance.element = undefined;
+  mockTerminalInstance.textarea = undefined;
   mockTerminalInstance.options = {};
   mockTerminalInstance.parser.registerOscHandler.mockReturnValue(mockOscHandlerDisposable);
   mockedWriteClipboard.mockResolvedValue(true);
@@ -1525,5 +1533,61 @@ describe("Terminal: inbound OSC 52 clipboard writes", () => {
     const { unmount } = render(<Terminal sessionId="sess-1" active />);
     unmount();
     expect(mockOscHandlerDisposable.dispose).toHaveBeenCalled();
+  });
+});
+
+describe("Terminal: the key that leaves it", () => {
+  /** A text area like the one of xterm, which passes on each key that is not held back. */
+  function setup() {
+    const program = vi.fn();
+    const onLeave = vi.fn(() => screen.getByRole("button", { name: "Outside" }).focus());
+    mockTerminalInstance.open.mockImplementationOnce((parent) => {
+      const textarea = document.createElement("textarea");
+      textarea.setAttribute("aria-label", "Terminal input");
+      for (const type of ["keydown", "keyup"] as const) {
+        textarea.addEventListener(type, (event) => {
+          const [handler] = mockTerminalInstance.attachCustomKeyEventHandler.mock.calls[0];
+          if (!handler(event)) return;
+          event.preventDefault();
+          if (type === "keydown") program(event.key);
+        });
+      }
+      mockTerminalInstance.textarea = textarea;
+      parent.append(textarea);
+    });
+    render(
+      <>
+        <Terminal onLeave={onLeave} />
+        <button>Outside</button>
+      </>,
+    );
+    return { program, onLeave };
+  }
+
+  it("moves the focus out on Ctrl+Shift+G, and does not send that key to the program", async () => {
+    const { program, onLeave } = setup();
+    await userEvent.tab();
+    expect(screen.getByRole("textbox", { name: "Terminal input" })).toHaveFocus();
+    await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
+    expect(screen.getByRole("button", { name: "Outside" })).toHaveFocus();
+    expect(onLeave).toHaveBeenCalledOnce();
+    expect(program.mock.calls).toEqual([["Control"], ["Shift"]]);
+  });
+
+  it("keeps Tab, Shift+Tab and Escape for the program", async () => {
+    const { program, onLeave } = setup();
+    await userEvent.tab();
+    await userEvent.keyboard("{Tab}{Shift>}{Tab}{/Shift}{Escape}");
+    expect(screen.getByRole("textbox", { name: "Terminal input" })).toHaveFocus();
+    expect(onLeave).not.toHaveBeenCalled();
+    expect(program.mock.calls).toEqual([["Tab"], ["Shift"], ["Tab"], ["Escape"]]);
+  });
+
+  it("names the key on the page and in the description of the terminal", () => {
+    setup();
+    expect(screen.getByText("Ctrl+Shift+G to leave")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Terminal input" })).toHaveAccessibleDescription(
+      "Ctrl+Shift+G to leave",
+    );
   });
 });

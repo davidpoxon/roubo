@@ -162,11 +162,18 @@ For an unexpected exit Roubo does four things:
 
 Waiting notifications are transient by design and clear themselves as soon as the premise stops holding: fresh PTY output that is no redraw dismisses them (the session resumed work), as does typing or clicking in the session (you engaged with it). Exited notifications are sticky and stay until dismissed, because a process does not un-exit. An unexpected-exit notification is the one session-scoped notification that opening its tab does not clear: it stays until you dismiss it from the bench view.
 
-## Terminal clipboard and links
+## Terminal keyboard, clipboard and links
 
 A bench terminal is xterm.js, bridged over a WebSocket to a PTY on the server; the byte path between
-them does not inspect or filter anything a process writes. Two features need the Electron host to
-honour sequences xterm itself only parses:
+them does not inspect or filter anything a process writes.
+
+A terminal sends the keys to its program, also `Tab`, `Shift+Tab` and `Escape`. So one key belongs to
+Roubo: `Ctrl+Shift+G`, on macOS too, moves the focus from a terminal to the tab of its session. From
+there `Tab` goes on to the other tabs, the pane menus and the separators. xterm has no byte sequence
+for that key, so no program loses one. The pane shows the key while its terminal has the focus, except
+while it reconnects, and a screen reader gets it as the description of the terminal.
+
+Two features need the Electron host to honour sequences xterm itself only parses:
 
 An agent copies by writing an `OSC 52` clipboard sequence. Roubo registers a write-only handler for
 it, routed through Electron's main process so a write still reaches the clipboard when the window is

@@ -159,17 +159,56 @@ test("MBI-TC-021 a terminal splits into panes that resize by keyboard and come b
     },
   });
 
-  // The case has one observation for this step, which is S003-O01 below. A terminal keeps the
-  // Tab key for its program, so the user comes from a control before it.
-  await observeStep(observe, S003, "S003-O02", "The Tab key reaches the vertical separator", {
-    act: async () => {
-      const [first] = await shellNames(request, BENCH);
-      await page.getByRole("button", { name: `Pane menu for ${first}`, exact: true }).focus();
-      await page.keyboard.press("Tab");
+  // Not in the case: the only way out of a terminal is a key, so the page names it, in the
+  // pane in use only.
+  await observeStep(
+    observe,
+    S002,
+    "S002-O02",
+    "The pane with the focus says which key leaves its terminal",
+    {
+      act: async () => {
+        await expect.poll(() => openSockets.length).toBe(3);
+      },
+      read: async () => {
+        const panes = await shellNames(request, BENCH);
+        return Promise.all(
+          panes.map((name) =>
+            page
+              .getByRole("group", { name, exact: true })
+              .getByText("Ctrl+Shift+G to leave")
+              .isVisible(),
+          ),
+        );
+      },
+      wanted: [false, false, true],
     },
-    read: () => readSeparators(page),
-    wanted: [{ ...vertical, focused: true }, horizontal],
-  });
+  );
+
+  // The case has one observation for this step, which is S003-O01 below. The focus is in the
+  // terminal of the new pane, which keeps the Tab key for its program. So the user leaves it
+  // first, and comes to its tab.
+  await observeStep(
+    observe,
+    S003,
+    "S003-O02",
+    "The keyboard goes from the terminal to its tab, and on to the vertical separator",
+    {
+      act: async () => {
+        const third = (await shellNames(request, BENCH))[2];
+        await page.keyboard.press("Control+Shift+G");
+        await expect(page.getByRole("tab", { name: third })).toBeFocused();
+        // The Close button of the tab, the buttons of the tab bar and the first pane menu
+        // come before the separator.
+        for (let stops = 0; stops < 12; stops++) {
+          await page.keyboard.press("Tab");
+          if ((await readSeparators(page))[0]?.focused) break;
+        }
+      },
+      read: () => readSeparators(page),
+      wanted: [{ ...vertical, focused: true }, horizontal],
+    },
+  );
   const resized = {
     panes: [
       { left: 0, top: 0, width: 60, height: 100 },

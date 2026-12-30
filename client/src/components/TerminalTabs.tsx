@@ -1039,6 +1039,8 @@ export default function TerminalTabs({
                       active={activeTab === sessionId}
                       waitingNotificationId={waitingNotificationId(sessionId)}
                       onRetry={() => handleRetrySession(session)}
+                      // The controls of the panes come after the tabs, so Tab goes on to them.
+                      onLeave={() => document.getElementById(tabId(sessionId))?.focus()}
                     />
                   </div>
                 )

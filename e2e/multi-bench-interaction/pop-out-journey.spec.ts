@@ -189,6 +189,19 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
       await runCommand(popped, "popped");
     },
   );
+  // Not in the case: no menu of the desktop app takes the key that leaves a terminal.
+  await observe(
+    S002,
+    "S002-O02",
+    "The keyboard goes from the terminal to its tab, and on from there",
+    async () => {
+      await expect(popped.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
+      await popped.keyboard.press("Control+Shift+G");
+      await expect(sessionTab(popped, terminalLabel)).toBeFocused();
+      await popped.keyboard.press("Tab");
+      await expect(popped.getByRole("button", { name: `Close ${terminalLabel}` })).toBeFocused();
+    },
+  );
 
   await observe(S003, "S003-O01", KEEPS_RUNNING, async () => {
     await poppedWindow.evaluate((win) => win.close());
