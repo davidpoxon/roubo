@@ -29,6 +29,10 @@ export default function BenchesTab() {
     onFiltersChange,
     initialGrouping,
     onGroupingChange,
+    initialPaging,
+    onPagingChange,
+    initialCollapsedGroups,
+    onCollapsedGroupsChange,
     issueQueueCollapsed,
     onToggleIssueQueue,
     projectId,
@@ -55,6 +59,10 @@ export default function BenchesTab() {
             onFiltersChange={onFiltersChange}
             initialGrouping={initialGrouping}
             onGroupingChange={onGroupingChange}
+            initialPaging={initialPaging}
+            onPagingChange={onPagingChange}
+            initialCollapsedGroups={initialCollapsedGroups}
+            onCollapsedGroupsChange={onCollapsedGroupsChange}
             onCollapse={onToggleIssueQueue}
           />
         </aside>
