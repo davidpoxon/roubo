@@ -63,28 +63,32 @@ async function openDialog() {
 }
 
 describe("NeedsResponsePile", () => {
-  it("MBI-TC-029 takes the place of the dashboard while a bench waits, and gives it back", async () => {
+  it("MBI-TC-029 takes the place of the dashboard when a bench waits", async () => {
     const { change } = await renderPile(pile, bench("web", 1), bench("api", 2));
     expect(isDashboard()).toBe(true);
     expect(cards()).toEqual([]);
 
-    const [first, second] = [
-      bench("web", 1, wait("b", 2, "hook")),
-      bench("api", 2, wait("c", 1, "hook")),
-    ];
-    await change(first, bench("api", 2));
+    await change(bench("web", 1, wait("b", 2, "hook")), bench("api", 2));
     expect(isDashboard()).toBe(false);
     expect(await activeTab("My Project Bench 1")).toHaveAccessibleName("Shell b");
     expect(document.body).toHaveFocus();
+  });
 
-    await change(first, second);
+  it("MBI-TC-029 puts the next bench that waits under the first one", async () => {
+    const first = bench("web", 1, wait("b", 2, "hook"));
+    const { change } = await showPile(["web", 1, wait("b", 2, "hook")]);
+    await change(first, bench("api", 2, wait("c", 1, "hook")));
     expect(cards()).toEqual([
       expect.stringMatching(/^My Project Bench 1/),
       expect.stringMatching(/^api Bench 2 Shell c · signalled 1m \ds$/),
     ]);
     expect(live("My Project Bench 1")).toBeVisible();
+  });
 
-    await change(bench("web", 1), bench("api", 2));
+  it("MBI-TC-029 gives the dashboard back when no bench waits", async () => {
+    const { change } = await showPile(["web", 1, wait("b", 2, "hook")]);
+    expect(isDashboard()).toBe(false);
+    await change(bench("web", 1));
     await waitFor(() => expect(isDashboard()).toBe(true));
     expect(cards()).toEqual([]);
   });
@@ -95,21 +99,35 @@ describe("NeedsResponsePile", () => {
     expect(cards()[0]).toMatch(/^My Project Bench 1 Shell a · signalled 9m \ds$/);
   });
 
-  it("MBI-TC-030 raises a lower card with a click, and with Enter, and gives its terminal the focus", async () => {
+  it.each([
+    { how: "a click", raise: (user: UserEvent, bar: HTMLElement) => user.click(bar) },
+    {
+      how: "Enter",
+      raise: (user: UserEvent, bar: HTMLElement) => {
+        act(() => bar.focus());
+        return user.keyboard("{Enter}");
+      },
+    },
+  ])("MBI-TC-030 raises a lower card with $how, and gives its terminal the focus", async (by) => {
     const user = userEvent.setup();
     await showPile(
       ["web", 1, wait("a", 9, "hook")],
       ["web", 2, wait("b", 5, "hook")],
       ["api", 1, wait("c", 1, "hook")],
     );
-    await user.click(titleBar(/^api Bench 1/));
+    await by.raise(user, titleBar(/^api Bench 1/));
     expect(await activeTab("api Bench 1")).toHaveAccessibleName("Shell c");
     await waitFor(() => expect(terminal("c")).toHaveFocus());
+  });
 
-    act(() => titleBar(/^My Project Bench 2/).focus());
-    await user.keyboard("{Enter}");
-    expect(await activeTab("My Project Bench 2")).toHaveAccessibleName("Shell b");
-    await waitFor(() => expect(terminal("b")).toHaveFocus());
+  it("raises a card again after another one", async () => {
+    const user = userEvent.setup();
+    await showPile(["web", 1, wait("a", 9, "hook")], ["api", 2, wait("b", 4, "hook")]);
+    await user.click(titleBar(/^api/));
+    expect(live("api Bench 2")).toBeVisible();
+    await user.click(titleBar(/^My Project/));
+    expect(live("My Project Bench 1")).toBeVisible();
+    await waitFor(() => expect(terminal("a")).toHaveFocus());
   });
 
   it.each([
@@ -219,7 +237,14 @@ describe("NeedsResponsePile", () => {
     expect(titleBar(/^api/)).toHaveFocus();
   });
 
-  it("MBI-TC-036 has no axe findings, and Tab reaches each title bar before the live bench", async () => {
+  it("MBI-TC-036 has no axe findings", async () => {
+    await showPile(["web", 1, wait("a", 9, "hook")], ["api", 1, wait("c", 1)]);
+    await activeTab("My Project Bench 1");
+    // The age on a title bar can change during the scan.
+    expectNoAxeFindings(await act(() => axe(document.body)));
+  });
+
+  it("MBI-TC-036 gives Tab each title bar before the live bench", async () => {
     const user = userEvent.setup();
     await showPile(
       ["web", 1, wait("a", 9, "hook")],
@@ -227,7 +252,6 @@ describe("NeedsResponsePile", () => {
       ["api", 1, wait("c", 1, "hook")],
     );
     await activeTab("My Project Bench 1");
-    expectNoAxeFindings(await axe(document.body));
     for (const name of [/^My Project Bench 1/, /^My Project Bench 2/, /^api Bench 1/]) {
       await user.tab();
       expect(titleBar(name)).toHaveFocus();
@@ -254,18 +278,18 @@ describe("NeedsResponsePile", () => {
   });
 
   it("stays while a dialog is open, on one and the same terminal, and leaves when it closes", async () => {
-    const { change } = await showPile(["web", 1, wait("a", 9, "hook")], ["api", 2, wait("c", 1)]);
+    const { change } = await showPile(["web", 1, wait("a", 9, "hook")]);
     await activeTab("My Project Bench 1");
     const input = terminal("a");
     const dialog = await openDialog();
     useFakeClock();
-    await change(bench("web", 1), bench("api", 2, wait("c", 1)));
+    await change(bench("web", 1));
     await passTime(TYPING_HOLD_MS);
     expect(terminal("a")).toBe(input);
     dialog.remove();
     await passTime(LEAVE_MS);
     await passTime(LEAVE_MS);
-    expect(live("api Bench 2")).toBeVisible();
+    expect(isDashboard()).toBe(true);
   });
 
   it("stays while a request of the card runs, so that the card shows its result", async () => {
@@ -289,30 +313,35 @@ describe("NeedsResponsePile", () => {
   });
 
   describe("after the first key of an answer", () => {
-    /** The top card, whose wait ended at the first key that the user typed in it. */
-    async function answer(user: UserEvent) {
-      const other = bench("api", 2, wait("c", 1, "hook"));
-      const { change } = await showPile(
-        ["web", 1, wait("a", 9, "hook")],
-        ["api", 2, wait("c", 1, "hook")],
-      );
+    /** The top card, whose wait ended at the first key that the user typed. Then the benches are `next`. */
+    async function answer(user: UserEvent, ...next: ReturnType<typeof bench>[]) {
+      const { change } = await showPile(["web", 1, wait("a", 9, "hook")]);
       await activeTab("My Project Bench 1");
       await user.click(terminal("a"));
       await user.keyboard("y");
-      await change(bench("web", 1), other);
-      return { change, other };
+      await change(...next);
     }
 
-    it("MBI-TC-029 stays until no key came for the time of the hold, and then the next one comes up", async () => {
+    it("MBI-TC-029 starts the time of the hold again at each key", async () => {
       const user = useFakeClockUser();
-      await answer(user);
+      await answer(user, bench("web", 1));
       const input = terminal("a");
       await passTime(TYPING_HOLD_MS - 100);
       await user.keyboard("e");
-      await passTime(TYPING_HOLD_MS - 100);
+      // A card whose hold is over needs LEAVE_MS of its own to go.
+      await passTime(TYPING_HOLD_MS - LEAVE_MS - 100);
+      await passTime(LEAVE_MS);
       expect(input).toHaveFocus();
       expect(typed.get("a")).toBe("ye");
       await passTime(100);
+      await passTime(LEAVE_MS);
+      expect(isDashboard()).toBe(true);
+    });
+
+    it("MBI-TC-029 leaves when no key came for that time, and the next one comes up", async () => {
+      const next = bench("api", 2, wait("c", 1, "hook"));
+      await answer(useFakeClockUser(), bench("web", 1), next);
+      await passTime(TYPING_HOLD_MS);
       await passTime(LEAVE_MS);
       expect(live("api Bench 2")).toBeVisible();
       expect(document.body).toHaveFocus();
@@ -332,17 +361,16 @@ describe("NeedsResponsePile", () => {
 
     it("leaves at once when the focus leaves it", async () => {
       const user = useFakeClockUser();
-      await answer(user);
+      await answer(user, bench("web", 1));
       await passTime(LEAVE_MS * 2);
       expect(live("My Project Bench 1")).toBeVisible();
       await user.click(document.body);
       await passTime(LEAVE_MS + 10);
-      expect(live("api Bench 2")).toBeVisible();
+      expect(isDashboard()).toBe(true);
     });
 
     it("keeps the terminal in use when another one of the bench still waits", async () => {
-      const { change, other } = await answer(useFakeClockUser());
-      await change(bench("web", 1, wait("b", 5, "hook")), other);
+      await answer(useFakeClockUser(), bench("web", 1, wait("b", 5, "hook")));
       expect(await activeTab("My Project Bench 1")).toHaveAccessibleName("Shell a");
       await passTime(TYPING_HOLD_MS);
       expect(await activeTab("My Project Bench 1")).toHaveAccessibleName("Shell b");
