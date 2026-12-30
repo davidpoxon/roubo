@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { useDismissNotification } from "../../hooks/useBenches";
 import { useElapsed } from "../../hooks/useElapsed";
@@ -7,11 +7,13 @@ import BenchDetail from "../BenchDetail";
 import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
 import { usePileCards, type PileCard } from "./pile-selector";
+import { endReturn, hidePile, usePileVisibility } from "./usePileVisibility";
 import { useTopCard } from "./useTopCard";
 import { useIsBusy, useIsInTextField } from "./work-in-progress";
 
 const STRINGS = {
   pile: "Benches that need a response",
+  showBenches: "Show benches",
   signalled: "signalled",
   inferred: "inferred",
   dismiss: "Dismiss",
@@ -87,12 +89,21 @@ function DismissInferred({ card }: { card: PileCard }) {
 
 const NO_CARDS: PileCard[] = [];
 
+/** The cards with the one of `topKey` first, when its bench still waits. */
+const withFirst = (cards: PileCard[], topKey: string) => [
+  ...cards.filter(({ key }) => key === topKey),
+  ...cards.filter(({ key }) => key !== topKey),
+];
+
 /**
  * DESIGN.md Pile card: every bench that waits for the user, in place of `children`, which is
  * the dashboard. The top card holds the live bench. A lower card shows only its title bar, and
  * a press on it raises the card. The pile is in the main window only, and with `isOff` it does
  * not show. It waits for the work in the dashboard that would be lost (work-in-progress.ts), and
  * `isHeld` adds what only the dashboard knows.
+ *
+ * Show benches hides the pile until the user presses its badge in the sidebar, also when more
+ * benches begin to wait. Then it comes back with the same card on top.
  *
  * All title bars come before the live bench on the page, because a terminal takes the Tab key
  * for its program, so Tab does not go from it to a control after it.
@@ -107,16 +118,34 @@ export default function NeedsResponsePile({
   children: ReactNode;
 }) {
   const waiting = usePileCards();
-  const cards = isOff || windowKey() !== "main" ? NO_CARDS : waiting;
+  const { isHidden, topKey } = usePileVisibility();
+  const isAway = isOff || isHidden;
+  const cards = isAway || windowKey() !== "main" ? NO_CARDS : waiting;
   const [dashboard, setDashboard] = useState<HTMLElement | null>(null);
   const isInTextField = useIsInTextField(dashboard);
-  const { top, isLeaving, raise, noteTyping, stopTyping } = useTopCard(cards, {
-    isDashboardInUse: isInTextField || isHeld,
-    isBusy: useIsBusy(),
-  });
+  const { top, isLeaving, raise, noteTyping, stopTyping } = useTopCard(
+    topKey === null ? cards : withFirst(cards, topKey),
+    {
+      isDashboardInUse: isInTextField || isHeld,
+      isBusy: useIsBusy(),
+    },
+  );
   const liveRef = useRef<HTMLElement>(null);
+  const titleId = useId();
 
-  if (!top || isOff) {
+  const isBack = !isAway && topKey !== null;
+  const backCard = isBack ? top?.card : undefined;
+  // With no card left there is no order to keep.
+  const isBackOver = isBack && (backCard !== undefined || cards.length === 0);
+  useEffect(() => {
+    if (!isBackOver) return;
+    // The badge had the focus and is gone, so the terminal of the top card gets it, as with a
+    // press on a title bar. A user who moved on in the meantime keeps the focus.
+    if (backCard && document.activeElement === document.body) raise(backCard);
+    endReturn();
+  }, [isBackOver, backCard, raise]);
+
+  if (!top || isAway) {
     return (
       <div ref={setDashboard} className="contents">
         {children}
@@ -130,7 +159,15 @@ export default function NeedsResponsePile({
   const lower = cards.filter(({ key }) => key !== top.card.key);
   return (
     <div className="flex h-full flex-col p-3">
-      <ol aria-label={STRINGS.pile} className="contents">
+      <header className="flex shrink-0 items-center justify-between pb-2">
+        <h2 id={titleId} className="text-13 font-medium text-text-primary">
+          {STRINGS.pile}
+        </h2>
+        <Button size="sm" onPress={() => hidePile(top.card.key)}>
+          {STRINGS.showBenches}
+        </Button>
+      </header>
+      <ol aria-labelledby={titleId} className="contents">
         {[top.card, ...lower].map((card) => (
           <li
             key={card.key}

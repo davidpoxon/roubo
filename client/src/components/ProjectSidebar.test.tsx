@@ -8,6 +8,9 @@ import { RegisterProjectModalProvider } from "./RegisterProjectModalProvider";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { Answer } from "../hooks/useHeldAnswer";
 import type { RegisteredProject, Bench } from "@roubo/shared";
+import { server } from "../test/fake-server";
+import { wait, waitingBench } from "../test/pile";
+import { endReturn, hidePile } from "./pile/usePileVisibility";
 
 vi.mock("../hooks/useProjects");
 vi.mock("../hooks/useBenches");
@@ -491,6 +494,60 @@ describe("ProjectSidebar", () => {
       await userEvent.click(benchRow(/feat\/my-feature/));
       expect(benchRow(/feat\/my-feature/)).toHaveAttribute("aria-current", "page");
       expect(openBenchWindow).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the badge of the hidden pile", () => {
+    const badge = (count: number) =>
+      screen.getByRole("button", { name: `Needs a response: ${count}` });
+    const queryBadge = () => screen.queryByRole("button", { name: /^Needs a response/ });
+
+    /** The sidebar with a dashboard page and a settings page, and `waiting` benches that wait. */
+    function renderWith(waiting: number, path = "/") {
+      server.hold("GET /projects/:projectId/benches/:benchId/terminals");
+      mockedUseProjects.mockReturnValue({ data: [makeProject()] } as unknown as UseQueryResult<
+        RegisteredProject[]
+      >);
+      const benches = [1, 2, 3].map((id) =>
+        waitingBench("proj-1", id, ...(id <= waiting ? [wait(`s${id}`, 0, "hook")] : [])),
+      );
+      mockedUseAllBenches.mockReturnValue({ data: benches } as unknown as Answer<Bench[]>);
+      renderSidebar(path);
+    }
+    afterEach(() => act(endReturn));
+
+    it("shows only while the pile is hidden, and takes the focus of the control that hid it", () => {
+      renderWith(2);
+      expect(queryBadge()).not.toBeInTheDocument();
+      act(() => hidePile("proj-1:1"));
+      expect(badge(2)).toHaveTextContent("2");
+      expect(badge(2)).toHaveFocus();
+    });
+
+    it("does not show while no bench waits", () => {
+      renderWith(0);
+      act(() => hidePile("proj-1:1"));
+      expect(queryBadge()).not.toBeInTheDocument();
+    });
+
+    it("shows in the icon rail too", async () => {
+      renderWith(3);
+      act(() => hidePile("proj-1:1"));
+      await userEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+      expect(badge(3)).toHaveTextContent("3");
+    });
+
+    it.each([
+      { from: "/settings", to: /^All Benches/ },
+      { from: "/projects/proj-1/benches/1", to: /^All Benches/ },
+      { from: "/projects", to: "Projects" },
+      { from: "/projects/proj-1", to: /^My Project/ },
+    ])("leads from $from to a page that shows the pile", async ({ from, to }) => {
+      renderWith(1, from);
+      act(() => hidePile("proj-1:1"));
+      await userEvent.click(badge(1));
+      expect(queryBadge()).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: to, current: "page" })).toBeInTheDocument();
     });
   });
 
