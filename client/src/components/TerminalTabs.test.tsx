@@ -2491,10 +2491,9 @@ describe("TerminalTabs: split panes", () => {
       expect(within(pane(1)).getByRole("button", { name: "Return" })).toBeInTheDocument();
       expect(pane(1)).toHaveStyle({ width: "50%" });
 
-      // The user picks the tab of that terminal, and closes its window some time after.
-      await userEvent.click(screen.getByRole("tab", { name: /^Terminal 1/ }));
+      await userEvent.click(input(2));
       act(() => showWindows());
-      expect(input(1)).not.toHaveFocus();
+      expect(input(2)).toHaveFocus();
       expect(panes()).toEqual(["Terminal 1", "Terminal 2"]);
     });
 
@@ -2504,8 +2503,9 @@ describe("TerminalTabs: split panes", () => {
       act(() => showWindows(FACET));
       await choose(2, "To tab");
       await waitFor(() => expect(returnButton()).toHaveFocus());
+      // The placeholder goes, and its terminal takes the focus over.
       act(() => showWindows());
-      expect(input(1)).not.toHaveFocus();
+      expect(input(1)).toHaveFocus();
     });
 
     it("refuses Tear off with eight windows open, and names the cap", async () => {

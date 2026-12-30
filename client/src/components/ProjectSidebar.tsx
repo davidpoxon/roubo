@@ -19,7 +19,7 @@ import IconButton from "./ui/IconButton";
 import { STATUS_DOT_CLASSES, type StatusTone } from "./ui/styles";
 import { useRegisterProjectModal } from "../hooks/useRegisterProjectModal";
 import { collectActionNeeded } from "../lib/notifications";
-import { benchWindowKey, showBenchWindow, windowKey } from "../lib/window-mode";
+import { benchWindowKey, ownBench, showBenchWindow, windowKey } from "../lib/window-mode";
 import type { Bench, BenchStatus, RegisteredProject } from "@roubo/shared";
 
 // Bench statuses onto the DESIGN.md status tokens. Clearing is work in
@@ -224,12 +224,14 @@ function ProjectSidebarRow({
       {projectBenches.map((bench) => {
         const active = isBenchActive(project.id, bench.id);
         const isPoppedOut = otherWindows.includes(benchWindowKey(project.id, bench.id));
-        const openHere = () => navigate(`/projects/${project.id}/benches/${bench.id}`);
+        const page = `/projects/${project.id}/benches/${bench.id}`;
+        const openHere = () => navigate(page);
         const focusWindow = () => void showBenchWindow(project.id, bench.id).catch(openHere);
         return (
           <NavItem
             key={bench.id}
-            onPress={isPoppedOut ? focusWindow : openHere}
+            // In the window of a terminal, the address of its bench leads back to the terminal.
+            onPress={isPoppedOut && ownBench()?.path !== page ? focusWindow : openHere}
             isSelected={active}
             className="w-full gap-2 pl-7 text-12"
           >

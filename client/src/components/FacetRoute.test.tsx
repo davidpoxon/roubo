@@ -7,6 +7,7 @@ import type { Bench, BenchNotification, RegisteredProject, TerminalSession } fro
 import App from "../App";
 import { expectNoAxeFindings } from "../test/axe";
 import { refusal, server } from "../test/fake-server";
+import { showFacetWindow } from "../lib/window-mode";
 import { renderWithProviders } from "../test/renderWithProviders";
 import ToastProvider from "./ToastProvider";
 import TornOffPlaceholder from "./TornOffPlaceholder";
@@ -25,7 +26,13 @@ vi.mock("./Terminal", () => ({
 vi.mock("./UpdatesPage", () => ({ default: () => <p>The updates</p> }));
 
 const FACET = "facet:shop:7:s1";
-const BENCH = { id: 7, projectId: "shop", notifications: [] as BenchNotification[] } as Bench;
+const BENCH = {
+  id: 7,
+  projectId: "shop",
+  branch: "issue-7",
+  status: "active",
+  notifications: [] as BenchNotification[],
+} as Bench;
 const SESSION: TerminalSession = {
   id: "s1",
   benchKey: "shop:7",
@@ -44,6 +51,7 @@ describe("the window of a terminal", () => {
       windowKey: FACET,
       closeWindow,
       openBenchWindow,
+      tearOffTerminal: async () => ({ status: "focused", open: 1, cap: 8 }),
       listWindows: async () => ({ keys: [...others, FACET] }),
       onWindowsChanged: () => () => undefined,
       onDeepLink: () => () => undefined,
@@ -123,16 +131,25 @@ describe("the window of a terminal", () => {
     expect(openBenchWindow.mock.calls).toEqual(opened);
   });
 
-  it("shows the page of a link with the sidebar, and no longer the name of the terminal", async () => {
+  it("shows the page of a link with the sidebar, which leads back to the terminal", async () => {
     document.title = "Roubo";
     server.hold("GET /system/status");
     server.hold("GET /migration/status");
-    renderWindow("main");
-    await screen.findByRole("heading", { name: "Terminal 1, Bench 7 (Shop)" });
-    await userEvent.click(screen.getByRole("link", { name: "A link of the terminal" }));
-    expect(await screen.findByRole("navigation")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Input of s1")).not.toBeInTheDocument();
-    expect(document.title).toBe("Roubo");
+    renderWindow("main", "bench:shop:7");
+    const followLink = async () => {
+      await screen.findByRole("heading", { name: "Terminal 1, Bench 7 (Shop)" });
+      await userEvent.click(screen.getByRole("link", { name: "A link of the terminal" }));
+      await screen.findByRole("navigation");
+      expect(screen.queryByLabelText("Input of s1")).not.toBeInTheDocument();
+      expect(document.title).toBe("Roubo");
+    };
+    await followLink();
+    await userEvent.click(await screen.findByRole("button", { name: /issue-7/ }));
+    // Tear off in another window asks for the terminal too.
+    await followLink();
+    await showFacetWindow("shop", 7, "s1");
+    expect(await terminal()).toBeInTheDocument();
+    expect(openBenchWindow).not.toHaveBeenCalled();
   });
 
   it("says that the terminal could not be returned", async () => {

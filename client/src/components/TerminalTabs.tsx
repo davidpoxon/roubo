@@ -306,6 +306,15 @@ export default function TerminalTabs({
   const focusReturn = (sessionId: string) =>
     sessionElements.current.get(sessionId)?.querySelector("button")?.focus();
   const focusReturnRef = useRef<string | null>(null);
+  // The session of the placeholder that got the focus last. When the placeholder goes with the
+  // focus, the terminal that takes its place gets it.
+  const focusedPlaceholderRef = useRef<string | null>(null);
+  useEffect(() => {
+    const returned = focusedPlaceholderRef.current;
+    if (returned === null || tornOff.has(returned)) return;
+    focusedPlaceholderRef.current = null;
+    if (document.activeElement === document.body) focusNextRef.current = returned;
+  }, [tornOff]);
   useEffect(() => {
     const sessionId = focusReturnRef.current;
     focusReturnRef.current = null;
@@ -682,8 +691,8 @@ export default function TerminalTabs({
   };
 
   /**
-   * Give the focus to the terminal of a session as soon as it is on the page. A torn-off one
-   * comes back at a time that the user does not expect, so its placeholder gets the focus now.
+   * Give the focus to the terminal of a session as soon as it is on the page. The
+   * placeholder of a torn-off one gets the focus in its place.
    */
   const focusSoon = (sessionId: string | null) => {
     const isTornOff = sessionId !== null && tornOff.has(sessionId);
@@ -1047,7 +1056,10 @@ export default function TerminalTabs({
                       else sessionElements.current.delete(sessionId);
                     }}
                     className="h-full w-full"
-                    onFocus={() => setUserSelectedTab(sessionId)}
+                    onFocus={() => {
+                      setUserSelectedTab(sessionId);
+                      focusedPlaceholderRef.current = tornOff.has(sessionId) ? sessionId : null;
+                    }}
                   >
                     {tornOff.has(sessionId) ? (
                       <TornOffPlaceholder

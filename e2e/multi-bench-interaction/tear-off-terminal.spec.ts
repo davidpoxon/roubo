@@ -64,6 +64,14 @@ async function tearOff({ app, main }: DesktopRun, name: string): Promise<Page> {
   return torn;
 }
 
+/** Type a command in the shell of a page. Its output is `word`, which the command does not hold. */
+async function print(page: Page, word: string): Promise<void> {
+  await page.getByRole("textbox", { name: "Terminal input" }).focus();
+  await page.keyboard.type(`printf '${word.slice(0, 1)}%s\\n' ${word.slice(1)}`);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(word, { exact: true })).toBeVisible();
+}
+
 /** Close a window as its close control does. */
 const closeWindow = async ({ app }: DesktopRun, page: Page) =>
   (await app.browserWindow(page)).evaluate((win) => win.close());
@@ -139,17 +147,16 @@ test("MBI-TC-013 MBI-TC-017 closing the window of a shell returns it, and closin
   await expect(popped).toHaveTitle(BENCH_NAME);
   expect(await countWindows(run)).toBe(3);
   await expect(placeholder(main, shell.name)).toBeVisible();
+  await expect(torn.getByText(PROMPT).last()).toBeVisible();
+  await print(torn, "typed-in-its-own-window");
   await closeWindow(run, torn);
   await expect(placeholder(main, shell.name)).toHaveCount(0);
   await closeWindow(run, popped);
   await expect.poll(() => countWindows(run)).toBe(1);
 
-  // The shell still answers. `%s` keeps the text of the command from matching.
-  await expect(main.getByText(PROMPT).last()).toBeVisible();
-  await main.getByRole("textbox", { name: "Terminal input" }).focus();
-  await main.keyboard.type("printf 'still%s\\n' -here");
-  await main.keyboard.press("Enter");
-  await expect(main.getByText("still-here", { exact: true })).toBeVisible();
+  // The output from the other window is there, and the shell still answers.
+  await expect(main.getByText("typed-in-its-own-window", { exact: true })).toBeVisible();
+  await print(main, "still-here");
   const live = (await liveSessions(request, BENCH)).map(({ id }) => id);
   expect(live.sort()).toEqual([agent.sessionId, shell.sessionId].sort());
   expect(await readComponent()).toMatchObject({ status: "running", pid });
