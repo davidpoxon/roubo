@@ -98,9 +98,13 @@ describe("NeedsResponsePile", () => {
   });
 
   it("MBI-TC-041 names the project, the bench, the terminal, the origin and the age on a title bar", async () => {
+    // The ages stand still, and the other timers run.
+    vi.useFakeTimers({ toFake: ["Date"] });
     await showPile(["web", 1, wait("a", 9, "hook")], ["api", 2, wait("b", 4, "quiescence")]);
-    expect(titleBar(/^api/)).toHaveAccessibleName(/^api Bench 2 Shell b · inferred 4m \ds$/);
-    expect(cards()[0]).toMatch(/^My Project Bench 1 Shell a · signalled 9m \ds$/);
+    const lower = titleBar(/^api/);
+    expect(lower.textContent).toMatchInlineSnapshot(`"api Bench 2 Shell b · inferred 4m 5s"`);
+    expect(lower).toHaveAccessibleName(lower.textContent ?? "");
+    expect(cards()[0]).toMatch(/^My Project Bench 1 Shell a · signalled 9m 5s$/);
   });
 
   it.each([
