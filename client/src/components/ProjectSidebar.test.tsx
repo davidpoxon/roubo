@@ -1,13 +1,18 @@
+import { useEffect } from "react";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { createMemoryRouter, MemoryRouter, RouterProvider, useBlocker } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ProjectSidebar from "./ProjectSidebar";
 import { RegisterProjectModalProvider } from "./RegisterProjectModalProvider";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { Answer } from "../hooks/useHeldAnswer";
 import type { RegisteredProject, Bench } from "@roubo/shared";
+import { server } from "../test/fake-server";
+import { wait, waitingBench } from "../test/pile";
+import { renderWithProviders } from "../test/renderWithProviders";
+import { endReturn, hidePile } from "./pile/usePileVisibility";
 
 vi.mock("../hooks/useProjects");
 vi.mock("../hooks/useBenches");
@@ -34,6 +39,13 @@ function renderSidebar(initialPath = "/") {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+/** A page with unsaved changes, whose user always chooses to stay. */
+function UnsavedPage() {
+  const blocker = useBlocker(true);
+  useEffect(() => blocker.reset?.(), [blocker]);
+  return null;
 }
 
 function stubNoData() {
@@ -491,6 +503,85 @@ describe("ProjectSidebar", () => {
       await userEvent.click(benchRow(/feat\/my-feature/));
       expect(benchRow(/feat\/my-feature/)).toHaveAttribute("aria-current", "page");
       expect(openBenchWindow).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the badge of the hidden pile", () => {
+    const badge = (count: number) =>
+      screen.getByRole("button", { name: `Needs a response: ${count}` });
+    const queryBadge = () => screen.queryByRole("button", { name: /^Needs a response/ });
+
+    /** Two projects, one of which has no config, and `waiting` benches that wait. */
+    function giveWaiting(waiting: number) {
+      server.hold("GET /projects/:projectId/benches/:benchId/terminals");
+      const projects = [makeProject(), makeProject({ id: "broken", config: undefined })];
+      mockedUseProjects.mockReturnValue({ data: projects } as unknown as UseQueryResult<
+        RegisteredProject[]
+      >);
+      const benches = [1, 2, 3].map((id) =>
+        waitingBench("proj-1", id, ...(id <= waiting ? [wait(`s${id}`, 0, "hook")] : [])),
+      );
+      mockedUseAllBenches.mockReturnValue({ data: benches } as unknown as Answer<Bench[]>);
+    }
+    function renderWith(waiting: number, path = "/") {
+      giveWaiting(waiting);
+      renderSidebar(path);
+    }
+    afterEach(() => act(endReturn));
+
+    it("shows only while the pile is hidden, and takes the focus of the control that hid it", () => {
+      renderWith(2);
+      expect(queryBadge()).not.toBeInTheDocument();
+      act(() => hidePile("proj-1:1"));
+      expect(badge(2)).toHaveTextContent("2");
+      expect(badge(2)).toHaveFocus();
+    });
+
+    it("does not show while no bench waits", () => {
+      renderWith(0);
+      act(() => hidePile("proj-1:1"));
+      expect(queryBadge()).not.toBeInTheDocument();
+    });
+
+    it("shows in the icon rail too", async () => {
+      renderWith(3);
+      act(() => hidePile("proj-1:1"));
+      await userEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+      expect(badge(3)).toHaveTextContent("3");
+    });
+
+    it.each([
+      { from: "/settings", to: /^All Benches/ },
+      { from: "/projects/proj-1/benches/1", to: /^All Benches/ },
+      { from: "/projects/broken", to: /^All Benches/ },
+      { from: "/projects", to: "Projects" },
+      { from: "/projects/proj-1", to: /^My Project/ },
+    ])("leads from $from to a page that shows the pile", async ({ from, to }) => {
+      renderWith(1, from);
+      act(() => hidePile("proj-1:1"));
+      await userEvent.click(badge(1));
+      expect(queryBadge()).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: to, current: "page" })).toBeInTheDocument();
+    });
+
+    it("stays when the page keeps the user because of unsaved changes", async () => {
+      giveWaiting(1);
+      const page = (
+        <RegisterProjectModalProvider>
+          <ProjectSidebar />
+          <UnsavedPage />
+        </RegisterProjectModalProvider>
+      );
+      renderWithProviders(
+        <RouterProvider
+          router={createMemoryRouter([{ path: "*", element: page }], {
+            initialEntries: ["/jigs/new"],
+          })}
+        />,
+      );
+      act(() => hidePile("proj-1:1"));
+      await userEvent.click(badge(1));
+      expect(badge(1)).toBeInTheDocument();
     });
   });
 

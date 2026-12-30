@@ -1,6 +1,8 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { Button as AriaButton } from "react-aria-components";
 import { useLocation, useNavigate } from "react-router";
 import {
+  Bell,
   Layers,
   FolderGit2,
   Settings,
@@ -14,9 +16,11 @@ import { useAllBenches } from "../hooks/useBenches";
 import { useOpenWindows } from "../hooks/useOpenWindows";
 import { useSidebarCollapsed } from "../hooks/useSidebarCollapsed";
 import NotificationIndicator from "./NotificationIndicator";
+import { usePileCards } from "./pile/pile-selector";
+import { showPile, usePileVisibility } from "./pile/usePileVisibility";
 import NavItem from "./ui/NavItem";
 import IconButton from "./ui/IconButton";
-import { STATUS_DOT_CLASSES, type StatusTone } from "./ui/styles";
+import { navItemClass, STATUS_DOT_CLASSES, type StatusTone } from "./ui/styles";
 import { useRegisterProjectModal } from "../hooks/useRegisterProjectModal";
 import { collectActionNeeded } from "../lib/notifications";
 import { benchWindowKey, ownBench, showBenchWindow, windowKey } from "../lib/window-mode";
@@ -31,6 +35,42 @@ const BENCH_STATUS_TONE: Record<BenchStatus, StatusTone> = {
   error: "error",
   idle: "idle",
 };
+
+/**
+ * The way back to the hidden pile, with the DESIGN.md Count badge: how many benches wait. It is
+ * a part of its own, because only a hidden pile needs the terminals of the benches here.
+ */
+function HiddenPileItem({
+  isRail = false,
+  onPress,
+  itemRef,
+}: {
+  isRail?: boolean;
+  onPress: () => void;
+  itemRef: RefObject<HTMLButtonElement | null>;
+}) {
+  const count = usePileCards().length;
+  if (count === 0) return null;
+  return (
+    <AriaButton
+      ref={itemRef}
+      onPress={onPress}
+      aria-label={`Needs a response: ${count}`}
+      className={navItemClass(
+        false,
+        isRail ? "flex-col justify-center gap-0.5 w-9 px-0 py-1" : "w-full justify-between",
+      )}
+    >
+      <span className="flex items-center gap-2">
+        <Bell size={isRail ? 16 : 14} />
+        {!isRail && "Needs a response"}
+      </span>
+      <span className="rounded-full bg-accent-muted px-1.5 text-11 font-medium tabular-nums text-accent-text">
+        {count}
+      </span>
+    </AriaButton>
+  );
+}
 
 export default function ProjectSidebar() {
   const location = useLocation();
@@ -59,6 +99,32 @@ export default function ProjectSidebar() {
   const isBenchActive = (projectId: string, benchId: number) =>
     location.pathname === `/projects/${projectId}/benches/${benchId}`;
 
+  const { isHidden } = usePileVisibility();
+  const pileItemRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // The control that hid the pile had the focus and is gone, so the way back gets it.
+    if (isHidden) pileItemRef.current?.focus();
+  }, [isHidden]);
+  // A page with unsaved changes can stop the way to the pile, so the pile stays hidden, with its
+  // badge, until this navigation arrives. Its id leaves out an older entry of the history.
+  const wayBack = useRef<string>(null);
+  const arrivedBy = (location.state as { pileReturn?: string } | null)?.pileReturn;
+  useEffect(() => {
+    if (arrivedBy === undefined || arrivedBy !== wayBack.current) return;
+    wayBack.current = null;
+    showPile();
+  }, [arrivedBy]);
+  const returnToPile = () => {
+    // The dashboards show the pile. The page of a project without a config does not.
+    const isOnDashboard =
+      isActive("/") ||
+      isActive("/projects") ||
+      projects?.some(({ id, config }) => config && isProjectActive(id));
+    if (isOnDashboard) return showPile();
+    wayBack.current = crypto.randomUUID();
+    void navigate("/", { state: { pileReturn: wayBack.current } });
+  };
+
   if (collapsed) {
     // Icon-only rail: All Benches, Projects, an expand control, and Settings.
     // The project list is hidden to free horizontal space (#525).
@@ -76,6 +142,7 @@ export default function ProjectSidebar() {
           >
             <Layers size={16} />
           </NavItem>
+          {isHidden && <HiddenPileItem isRail onPress={returnToPile} itemRef={pileItemRef} />}
           <NavItem
             onPress={() => navigate("/projects")}
             aria-label="Projects"
@@ -125,6 +192,7 @@ export default function ProjectSidebar() {
           </span>
           <NotificationIndicator notifications={collectActionNeeded(allBenches ?? [])} />
         </NavItem>
+        {isHidden && <HiddenPileItem onPress={returnToPile} itemRef={pileItemRef} />}
 
         <div className="mt-6">
           {/* The section label doubles as the destination for the projects

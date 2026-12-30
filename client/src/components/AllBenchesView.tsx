@@ -22,7 +22,8 @@ interface BenchGroup {
  * project, one section per project in sidebar order. Projects with no benches
  * are left out. A bench whose project is not in the project list still shows,
  * under its raw project id, so no bench is hidden. A failed load shows an
- * error, not an empty list. While a terminal waits, the pile shows in its place.
+ * error, not an empty list. While a terminal waits, the pile shows in its place,
+ * unless the user hid it with Show benches.
  */
 export default function AllBenchesView() {
   const { data: benches, isLoading: benchesLoading, isError: benchesError } = useAllBenches();
