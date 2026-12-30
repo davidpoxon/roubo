@@ -694,14 +694,13 @@ export default function TerminalTabs({
     });
 
   /**
-   * Show the session of a tab. With no split, it takes the place of the one that shows. With
-   * a split, its pane gets the focus, and a session that has no pane gets one first, beside
-   * the pane that was in use last.
+   * Show the session of a tab, and give its terminal the focus. With no split, it takes the
+   * place of the one that shows. With a split, a session that has no pane gets one first,
+   * beside the pane that was in use last.
    */
   const handleSelectTab = (sessionId: string) => {
     setUserSelectedTab(sessionId);
-    if (!splitRoot) return;
-    if (!hasPane(splitRoot, sessionId) && focusedPane !== null) {
+    if (splitRoot && !hasPane(splitRoot, sessionId) && focusedPane !== null) {
       const place: SessionPlace = { sessionId: focusedPane, side: "right" };
       changeSplitTree((tree) => placeSession(tree, place, sessionId, focusedPane));
     } else if (sessionId === activeTab) {
@@ -723,7 +722,8 @@ export default function TerminalTabs({
     if (isLeaveTerminalKey(event)) event.preventDefault();
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key === "Enter" || event.key === " ") {
-      // The terminal can get the focus now, and would then take this key as input.
+      // The terminal can get the focus now, and would then take this key as input. It leaves
+      // out the repeats of the key itself (see `pressedHere` in Terminal).
       event.preventDefault();
       handleSelectTab(sessionId);
       return;

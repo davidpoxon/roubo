@@ -173,6 +173,10 @@ there `Tab` goes on to the other tabs, the pane menus and the separators. xterm 
 for that key, so no program loses one. The pane shows the key while its terminal has the focus, except
 while it reconnects, and a screen reader gets it as the description of the terminal.
 
+`Enter` or `Space` on the tab moves the focus into the terminal, and so do some items of the pane
+menu. The user can still hold that key when the focus arrives. So a terminal gives its program only
+the keys that went down in it: the repeats of any other key stop there until the user releases it.
+
 Two features need the Electron host to honour sequences xterm itself only parses:
 
 An agent copies by writing an `OSC 52` clipboard sequence. Roubo registers a write-only handler for

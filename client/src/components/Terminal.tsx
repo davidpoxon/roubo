@@ -311,9 +311,24 @@ export default function Terminal({
     term.open(containerRef.current);
     term.textarea?.setAttribute("aria-describedby", leaveHintId);
 
+    // The keys that went down in this terminal since it got the focus. The user can still
+    // hold the key that moved the focus here, such as Enter on a session tab. Its repeats,
+    // and the text that it gives, are not for the program.
+    const pressedHere = new Set<string>();
+    const onBlur = () => pressedHere.clear();
+    container.addEventListener("focusout", onBlur);
+
     // `false` keeps each event of the key from xterm, and so from the program.
     term.attachCustomKeyEventHandler((event) => {
-      if (!isLeaveTerminalKey(event)) return true;
+      if (!isLeaveTerminalKey(event)) {
+        // xterm sends nothing on the release of a key.
+        if (event.type === "keyup") return true;
+        if (event.type === "keydown" && !event.repeat) pressedHere.add(event.code);
+        if (pressedHere.has(event.code)) return true;
+        // Without this the browser puts the text in the text area, which xterm reads.
+        event.preventDefault();
+        return false;
+      }
       // Browsers have a command on this key too.
       event.preventDefault();
       if (event.type === "keydown") onLeaveRef.current();
@@ -389,6 +404,7 @@ export default function Terminal({
 
     return () => {
       container.removeEventListener("mousedown", onMouseDown, true);
+      container.removeEventListener("focusout", onBlur);
       container.removeEventListener("wheel", onWheel, true);
       oscDisposable.dispose();
       observer.disconnect();
