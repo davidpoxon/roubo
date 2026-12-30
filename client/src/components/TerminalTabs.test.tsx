@@ -2092,7 +2092,8 @@ describe("TerminalTabs: split panes", () => {
     ])("puts a running session into the split with %s", async (_name, key) => {
       renderTabs(2);
       const menu = screen.getByRole("button", { name: "Pane menu for Terminal 1" });
-      while (document.activeElement !== menu) await userEvent.tab();
+      for (let i = 0; i < 20 && document.activeElement !== menu; i++) await userEvent.tab();
+      expect(menu).toHaveFocus();
       // Split right is the second item.
       await userEvent.keyboard("{Enter}{ArrowDown}{Enter}");
       expect(input(3)).toHaveFocus();
