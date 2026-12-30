@@ -2093,6 +2093,21 @@ describe("TerminalTabs: split panes", () => {
       expect(input(2)).toHaveFocus();
     });
 
+    it("keeps the key that leaves a terminal from the browser while the user holds it", async () => {
+      renderTabs();
+      await userEvent.click(input(1));
+      await userEvent.keyboard(LEAVE);
+      expect(screen.getByRole("tab", { name: "Terminal 1" })).toHaveFocus();
+      const prevented: boolean[] = [];
+      const record = (event: KeyboardEvent) => {
+        if (event.code === "KeyG") prevented.push(event.defaultPrevented);
+      };
+      window.addEventListener("keydown", record);
+      await userEvent.keyboard("{Control>}{Shift>}{G>2/}{/Shift}{/Control}");
+      window.removeEventListener("keydown", record);
+      expect(prevented).toEqual([true, true]);
+    });
+
     it("gives each tab and its Close button a Tab stop, and has no axe finding", async () => {
       const { container } = renderTabs(2);
       expect(screen.getByRole("tablist", { name: "Terminal sessions" })).toBeInTheDocument();

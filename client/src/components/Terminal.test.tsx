@@ -1540,6 +1540,7 @@ describe("Terminal: the key that leaves it", () => {
   /** A text area like the one of xterm, which passes on each key that is not held back. */
   function setup() {
     const program = vi.fn();
+    const heldBack: KeyboardEvent[] = [];
     const onLeave = vi.fn(() => screen.getByRole("button", { name: "Outside" }).focus());
     mockTerminalInstance.open.mockImplementationOnce((parent) => {
       const textarea = document.createElement("textarea");
@@ -1547,7 +1548,10 @@ describe("Terminal: the key that leaves it", () => {
       for (const type of ["keydown", "keyup"] as const) {
         textarea.addEventListener(type, (event) => {
           const [handler] = mockTerminalInstance.attachCustomKeyEventHandler.mock.calls[0];
-          if (!handler(event)) return;
+          if (!handler(event)) {
+            heldBack.push(event);
+            return;
+          }
           event.preventDefault();
           if (type === "keydown") program(event.key);
         });
@@ -1561,17 +1565,19 @@ describe("Terminal: the key that leaves it", () => {
         <button>Outside</button>
       </>,
     );
-    return { program, onLeave };
+    return { program, onLeave, heldBack };
   }
 
   it("moves the focus out on Ctrl+Shift+G, and does not send that key to the program", async () => {
-    const { program, onLeave } = setup();
+    const { program, onLeave, heldBack } = setup();
     await userEvent.tab();
     expect(screen.getByRole("textbox", { name: "Terminal input" })).toHaveFocus();
     await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
     expect(screen.getByRole("button", { name: "Outside" })).toHaveFocus();
     expect(onLeave).toHaveBeenCalledOnce();
     expect(program.mock.calls).toEqual([["Control"], ["Shift"]]);
+    // Nor does the browser get it, which has a command on that key.
+    expect(heldBack.map((event) => event.defaultPrevented)).toEqual([true]);
   });
 
   it("keeps Tab, Shift+Tab and Escape for the program", async () => {

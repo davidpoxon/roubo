@@ -189,7 +189,7 @@ test("MBI-TC-001 a bench pops out into its own window, and closing it stops noth
       await runCommand(popped, "popped");
     },
   );
-  // Not in the case: no menu of the desktop app takes the key that leaves a terminal.
+  // Not in the case: the key that leaves a terminal also works in a window of its own.
   await observe(
     S002,
     "S002-O02",
