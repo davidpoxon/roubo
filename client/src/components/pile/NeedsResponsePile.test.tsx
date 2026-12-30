@@ -1,17 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { useMutation, type QueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { useNavigate, type NavigateFunction } from "react-router";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
 import { passTime, useFakeClock, useFakeClockUser } from "../../test/fake-clock";
 import { refusal, server } from "../../test/fake-server";
+import { nextFrame } from "../../test/frames";
 import { givePileServer, renderPile, wait, waitingBench as bench } from "../../test/pile";
 import ProjectSidebar from "../ProjectSidebar";
 import { RegisterProjectModalProvider } from "../RegisterProjectModalProvider";
 import NeedsResponsePile from "./NeedsResponsePile";
-import { endReturn } from "./usePileVisibility";
+import { endReturn, showPile as bringBack } from "./usePileVisibility";
 import { LEAVE_MS, TYPING_HOLD_MS } from "./useTopCard";
 
 const NOTIFICATION = "/projects/:projectId/benches/:benchId/notifications/:notificationId";
@@ -379,6 +382,73 @@ describe("NeedsResponsePile", () => {
       await waitFor(() => expect(isDashboard()).toBe(false));
       await activeTab("My Project Bench 1");
       expect(projects).toHaveFocus();
+    });
+  });
+
+  // What a scroll area does before its rows are there is in e2e, in pile-scroll.spec.ts. Here the
+  // whole area is not on the page yet.
+  describe("a list of the dashboard that loads again after Show benches", () => {
+    let hasRows: boolean;
+    let listPage: number;
+    let load: () => void;
+    let navigate: NavigateFunction;
+    function List() {
+      const [isLoaded, setIsLoaded] = useState(hasRows);
+      const to = useNavigate();
+      useEffect(() => {
+        load = () => setIsLoaded(true);
+        navigate = to;
+      }, [to]);
+      return isLoaded ? <ul aria-label="Cuts" data-scroll-key={listPage} /> : null;
+    }
+    const list = () => screen.getByRole("list", { name: "Cuts" });
+    const showBenches = async () =>
+      userEvent.click(await screen.findByRole("button", { name: "Show benches" }));
+
+    beforeEach(async () => {
+      hasRows = true;
+      listPage = 2;
+      const page = (
+        <NeedsResponsePile>
+          <List />
+        </NeedsResponsePile>
+      );
+      const { change } = await renderPile(page, bench("web", 1));
+      list().scrollTop = 40;
+      await change(bench("web", 1, wait("a", 5, "hook")));
+      hasRows = false;
+      await showBenches();
+    });
+
+    it("gets its position also when the pile came back before the list", async () => {
+      act(bringBack);
+      await showBenches();
+      act(load);
+      await waitFor(() => expect(list().scrollTop).toBe(40));
+    });
+
+    it.each([
+      { act: "press", by: () => userEvent.click(document.body) },
+      { act: "key", by: () => userEvent.keyboard("{PageDown}") },
+    ])("gets no position after a $act of the user", async ({ by }) => {
+      await by();
+      act(load);
+      await nextFrame();
+      expect(list().scrollTop).toBe(0);
+    });
+
+    it("gets no position when it shows another page of its rows", async () => {
+      listPage = 1;
+      act(load);
+      await nextFrame();
+      expect(list().scrollTop).toBe(0);
+    });
+
+    it("gets no position on another page of the app", async () => {
+      await act(async () => navigate("/other"));
+      act(load);
+      await nextFrame();
+      expect(list().scrollTop).toBe(0);
     });
   });
 

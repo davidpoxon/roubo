@@ -17,6 +17,8 @@ import CutListSortControl from "./CutListSortControl";
 import type { SortSelection } from "./CutListSortControl";
 import { groupItems, createEmptyGrouping, isGroupingActive } from "../lib/cut-list-groups";
 import type { GroupingState } from "../lib/cut-list-groups";
+import { createFirstPage, integrationKey } from "../lib/cut-list-paging";
+import type { CollapsedGroups, CutListPaging } from "../lib/cut-list-paging";
 import { partitionUnblockedFirst } from "../lib/cut-list-order";
 import { formatLastUpdated, formatSnapshotAge } from "../lib/last-updated";
 import GitHubErrorState from "./GitHubErrorState";
@@ -32,6 +34,10 @@ export default function IssueQueuePanel({
   onFiltersChange,
   initialGrouping,
   onGroupingChange,
+  initialPaging,
+  onPagingChange,
+  initialCollapsedGroups,
+  onCollapsedGroupsChange,
   onCollapse,
 }: {
   projectId: string;
@@ -42,23 +48,29 @@ export default function IssueQueuePanel({
   onFiltersChange?: (projectId: string, filters: FilterState) => void;
   initialGrouping?: GroupingState;
   onGroupingChange?: (projectId: string, grouping: GroupingState) => void;
+  /** The sort and the page to start with. They must belong to `initialFilters`. */
+  initialPaging?: CutListPaging;
+  onPagingChange?: (projectId: string, paging: CutListPaging) => void;
+  initialCollapsedGroups?: CollapsedGroups;
+  onCollapsedGroupsChange?: (collapsed: CollapsedGroups) => void;
   onCollapse?: () => void;
 }) {
   // Client-retained cursor history for Prev/Next paging (FR-007/FR-008). The
   // plugin contract is forward-only (PaginatedIssues exposes nextCursor only),
   // so each entry is the opaque cursor that loads that page: index 0 is always
   // `null` (page 1), and Prev replays a retained cursor that React Query serves
-  // from cache. `pageIndex` is the zero-based offset into the stack.
-  const [cursorStack, setCursorStack] = useState<(string | null)[]>([null]);
-  const [pageIndex, setPageIndex] = useState(0);
+  // from cache. `pageIndex` is the zero-based offset into the stack. The sort
+  // selection (CLI-FR-009/CLI-FR-010) is in the same value, because a sort
+  // change resets paging to page 1 (CLI-FR-008).
+  const integrationQuery = useProjectIntegration(projectId);
+  const integration = useMemo(() => integrationKey(integrationQuery.data), [integrationQuery.data]);
+  const [paging, setPaging] = useState<CutListPaging>(
+    () => initialPaging ?? createFirstPage(integration),
+  );
+  const { sort: sortSelection, cursorStack, pageIndex } = paging;
   const activeCursor = cursorStack[pageIndex] ?? null;
   // Announced to screen readers via the polite live region on each page change.
   const [pageAnnouncement, setPageAnnouncement] = useState("");
-
-  // Cut-list sort selection (CLI-FR-009/CLI-FR-010). Null means the plugin's
-  // natural order (key-ascending fallback). A sort change resets paging to
-  // page 1 (CLI-FR-008) via the paging-reset signature below.
-  const [sortSelection, setSortSelection] = useState<SortSelection | null>(null);
 
   const {
     issues,
@@ -84,7 +96,17 @@ export default function IssueQueuePanel({
     if (isRefetching) return;
     void refreshItems();
   }, [isRefetching, refreshItems]);
-  const integrationQuery = useProjectIntegration(projectId);
+
+  // Tells the parent after each change, also after a reset that comes from a
+  // change of the filters, so that it never keeps a cursor of the older filters.
+  // A page that does not load shows no pager and no sort control, so the panel
+  // must not come back to it: the first page is the way out. When that one does
+  // not load either, the sort can be the cause.
+  const hasError = itemsError !== null;
+  useEffect(() => {
+    const wayOut = createFirstPage(paging.integration, paging.pageIndex > 0 ? paging.sort : null);
+    onPagingChange?.(projectId, hasError ? wayOut : paging);
+  }, [projectId, paging, hasError, onPagingChange]);
 
   // IP-WU-050: loading the cut list triggers a fresh connection-status re-check
   // for every enabled plugin (IP-FR-054). Disabled plugins are not invalidated.
@@ -140,18 +162,18 @@ export default function IssueQueuePanel({
   );
 
   // Reset paging to page 1 and discard forward cursor history whenever the query
-  // inputs change (project, filters, grouping/sources, sort). Forward-only
+  // inputs change (project, filters, grouping/sources). Forward-only
   // cursors are only valid for the shape they were issued against, so retaining
   // them across a shape change would replay stale cursors (CLI-FR-008). A sort
-  // change is exactly such a shape change (a new first page, CLI-FR-003), so the
-  // selection is part of the signature. A stable signature lets us detect a
+  // change is exactly such a shape change (a new first page, CLI-FR-003), and
+  // `updateSort` makes the same reset. A stable signature lets us detect a
   // genuine input change without firing on unrelated re-renders.
   const pagingResetSignature = useMemo(
     () =>
-      JSON.stringify({ projectId, filters, grouping, sortSelection }, (_key, value) =>
+      JSON.stringify({ projectId, filters, grouping }, (_key, value) =>
         value instanceof Set ? [...value].sort() : value,
       ),
-    [projectId, filters, grouping, sortSelection],
+    [projectId, filters, grouping],
   );
   // Adjust state during render when the inputs change (React's recommended
   // alternative to a reset effect): React restarts the render with the new state
@@ -159,22 +181,40 @@ export default function IssueQueuePanel({
   const [lastResetSignature, setLastResetSignature] = useState(pagingResetSignature);
   if (pagingResetSignature !== lastResetSignature) {
     setLastResetSignature(pagingResetSignature);
-    setCursorStack([null]);
-    setPageIndex(0);
+    setPaging(createFirstPage(paging.integration, sortSelection));
     // Announce the reset-driven jump back to page 1 (NFR-007). Without this the
     // live region would keep the stale "Page N" text and the input-change page
     // change would go unannounced.
     setPageAnnouncement("Page 1");
   }
+  // A cursor and a sort field belong to the integration that gave them. It can
+  // change while this panel shows, and while it is off the page.
+  if (integration !== null && integration !== paging.integration) {
+    setPaging(createFirstPage(integration));
+    if (pageIndex > 0) setPageAnnouncement("Page 1");
+  }
+  const updateSort = (sort: SortSelection | null) => {
+    setPaging(createFirstPage(paging.integration, sort));
+    setPageAnnouncement("Page 1");
+  };
 
   // Collapse state keyed by "${projectId}:${groupBy}": new project/dimension combos start expanded.
-  // This state is intentionally local to this component (not hoisted to BenchDashboard like filter/grouping
-  // state). Collapse layout is ephemeral: resetting it on project switch is the desired behavior.
-  const [collapsedGroupsByKey, setCollapsedGroupsByKey] = useState<Map<string, Set<string>>>(
-    new Map(),
+  // BenchDashboard keeps it like the filters and the grouping, because the pile of waiting benches
+  // can take this panel off the page. It drops it when the user goes to another project, so a
+  // project always starts with expanded groups.
+  const [collapsedGroupsByKey, setCollapsedGroupsByKey] = useState<CollapsedGroups>(
+    () => initialCollapsedGroups ?? new Map(),
   );
   const collapseStateKey = `${projectId}:${grouping.groupBy}`;
-  const collapsedGroups = collapsedGroupsByKey.get(collapseStateKey) ?? new Set<string>();
+  const collapsedGroups = collapsedGroupsByKey.get(collapseStateKey);
+
+  const toggleGroup = (key: string) => {
+    const next = new Set(collapsedGroups);
+    if (!next.delete(key)) next.add(key);
+    const nextByKey = new Map(collapsedGroupsByKey).set(collapseStateKey, next);
+    setCollapsedGroupsByKey(nextByKey);
+    onCollapsedGroupsChange?.(nextByKey);
+  };
 
   // Bench assignment is keyed on NormalizedIssue.externalId; bench state still
   // carries both a legacy issueNumber and the externalId (see IP-WU-002).
@@ -257,29 +297,21 @@ export default function IssueQueuePanel({
   const hasNext = nextCursor !== null;
   const pageNumber = pageIndex + 1;
 
-  const goPrev = useCallback(() => {
-    setPageIndex((prev) => {
-      if (prev === 0) return prev;
-      const next = prev - 1;
-      setPageAnnouncement(`Page ${next + 1}`);
-      return next;
-    });
-  }, []);
+  const goTo = (index: number, stack: (string | null)[]) => {
+    setPaging({ ...paging, cursorStack: stack, pageIndex: index });
+    setPageAnnouncement(`Page ${index + 1}`);
+  };
 
-  const goNext = useCallback(() => {
+  const goPrev = () => {
+    if (hasPrev) goTo(pageIndex - 1, cursorStack);
+  };
+
+  const goNext = () => {
     if (nextCursor === null) return;
-    setCursorStack((stack) => {
-      // Truncate any forward history and append this page's nextCursor so Prev
-      // can replay the page we are leaving.
-      const trimmed = stack.slice(0, pageIndex + 1);
-      return [...trimmed, nextCursor];
-    });
-    setPageIndex((prev) => {
-      const next = prev + 1;
-      setPageAnnouncement(`Page ${next + 1}`);
-      return next;
-    });
-  }, [nextCursor, pageIndex]);
+    // Truncate any forward history and append this page's nextCursor so Prev
+    // can replay the page we are leaving.
+    goTo(pageIndex + 1, [...cursorStack.slice(0, pageIndex + 1), nextCursor]);
+  };
 
   // Last-updated indicator (FR-006). The stale path (cached snapshot, plugin
   // unavailable) is worded and coloured distinctly from the warm path so a
@@ -447,7 +479,7 @@ export default function IssueQueuePanel({
             <CutListSortControl
               fields={sortFields}
               selection={sortSelection}
-              onSelectionChange={setSortSelection}
+              onSelectionChange={updateSort}
             />
             <CutListGroupByControl
               grouping={grouping}
@@ -504,7 +536,11 @@ export default function IssueQueuePanel({
       )}
 
       {/* Cut list */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-2">
+      <div
+        // The scroll position is of this page only (pile/kept-scroll.ts).
+        data-scroll-key={queryShapeKey}
+        className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-2"
+      >
         {/* Error state */}
         {itemsError && (
           <GitHubErrorState
@@ -550,19 +586,11 @@ export default function IssueQueuePanel({
             {filteredItems.length > 0 ? (
               groups.length > 0 ? (
                 groups.map((group) => {
-                  const isCollapsed = collapsedGroups.has(group.key);
+                  const isCollapsed = collapsedGroups?.has(group.key) ?? false;
                   return (
                     <div key={group.key}>
                       <Button
-                        onPress={() =>
-                          setCollapsedGroupsByKey((prev) => {
-                            const existing = prev.get(collapseStateKey) ?? new Set<string>();
-                            const next = new Set(existing);
-                            if (next.has(group.key)) next.delete(group.key);
-                            else next.add(group.key);
-                            return new Map(prev).set(collapseStateKey, next);
-                          })
-                        }
+                        onPress={() => toggleGroup(group.key)}
                         className="w-full flex items-center gap-1.5 px-2 py-1.5 text-11 font-semibold uppercase tracking-label text-text-secondary hover:text-text-primary transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         {isCollapsed ? (

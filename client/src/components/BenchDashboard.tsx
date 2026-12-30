@@ -20,6 +20,7 @@ import { createEmptyFilters } from "../lib/cut-list-filters";
 import type { FilterState } from "../lib/cut-list-filters";
 import { createEmptyGrouping } from "../lib/cut-list-groups";
 import type { GroupingState } from "../lib/cut-list-groups";
+import type { CollapsedGroups, CutListPaging } from "../lib/cut-list-paging";
 import IssuePickerModal from "./IssuePickerModal";
 import BranchConflictDialog from "./BranchConflictDialog";
 import Spinner from "./Spinner";
@@ -57,6 +58,11 @@ export type ProjectOutletContext = {
   onFiltersChange: (projectId: string, filters: FilterState) => void;
   initialGrouping: GroupingState;
   onGroupingChange: (projectId: string, grouping: GroupingState) => void;
+  /** The sort and the page that the cut list had, when it was on the page before. */
+  initialPaging?: CutListPaging;
+  onPagingChange?: (projectId: string, paging: CutListPaging) => void;
+  initialCollapsedGroups?: CollapsedGroups;
+  onCollapsedGroupsChange?: (collapsed: CollapsedGroups) => void;
   issueQueueCollapsed: boolean;
   onToggleIssueQueue: () => void;
   projectId: string;
@@ -124,6 +130,21 @@ export default function BenchDashboard() {
   const handleGroupingChange = useCallback((pid: string, grouping: GroupingState) => {
     setGroupingCache((prev) => new Map(prev).set(pid, grouping));
   }, []);
+
+  const [pagingCache, setPagingCache] = useState<Map<string, CutListPaging>>(new Map());
+  const initialPaging = projectId ? pagingCache.get(projectId) : undefined;
+  const handlePagingChange = useCallback((pid: string, paging: CutListPaging) => {
+    setPagingCache((prev) => new Map(prev).set(pid, paging));
+  }, []);
+
+  // The collapsed groups are of the project that shows, because a project starts with expanded
+  // groups each time that the user goes to it.
+  const [collapsedGroups, setCollapsedGroups] = useState<CollapsedGroups>(new Map());
+  const [collapsedProjectId, setCollapsedProjectId] = useState(projectId);
+  if (projectId !== collapsedProjectId) {
+    setCollapsedProjectId(projectId);
+    setCollapsedGroups(new Map());
+  }
 
   const openCreateBench = useCallback(() => setShowCreate(true), []);
   const onToggleIssueQueue = useCallback(() => setIssueQueueCollapsed((prev) => !prev), []);
@@ -413,6 +434,10 @@ export default function BenchDashboard() {
         onFiltersChange: handleFiltersChange,
         initialGrouping,
         onGroupingChange: handleGroupingChange,
+        initialPaging,
+        onPagingChange: handlePagingChange,
+        initialCollapsedGroups: collapsedGroups,
+        onCollapsedGroupsChange: setCollapsedGroups,
         issueQueueCollapsed,
         onToggleIssueQueue,
         projectId: projectId ?? "",
@@ -434,6 +459,9 @@ export default function BenchDashboard() {
       handleFiltersChange,
       initialGrouping,
       handleGroupingChange,
+      initialPaging,
+      handlePagingChange,
+      collapsedGroups,
       issueQueueCollapsed,
       onToggleIssueQueue,
       projectId,
@@ -541,7 +569,8 @@ export default function BenchDashboard() {
   }
 
   // Single-project layout: tab strip + Outlet (Cut List lives inside BenchesTab). The pile takes
-  // the place of the layout only, so this component keeps its filters and shows its dialogs.
+  // the place of the layout only, so this component keeps the state of the cut list and shows
+  // its dialogs.
   const projectName = currentProject?.config?.project?.displayName ?? currentProject?.id;
   return (
     <DndContext
