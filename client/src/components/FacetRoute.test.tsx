@@ -7,16 +7,31 @@ import type { Bench, BenchNotification, RegisteredProject, TerminalSession } fro
 import App from "../App";
 import { expectNoAxeFindings } from "../test/axe";
 import { refusal, server } from "../test/fake-server";
+import { isLeaveTerminalKey } from "../lib/leave-terminal-key";
 import { showFacetWindow } from "../lib/window-mode";
 import { renderWithProviders } from "../test/renderWithProviders";
 import ToastProvider from "./ToastProvider";
 import TornOffPlaceholder from "./TornOffPlaceholder";
 
-// The terminal needs a canvas and a socket. This one has the text area that takes the keys.
+// The terminal needs a canvas and a socket. This one has the text area that takes the keys,
+// and the key that leaves it.
 vi.mock("./Terminal", () => ({
-  default: ({ sessionId, waitingNotificationId }: Record<string, string | undefined>) => (
+  default: ({
+    sessionId,
+    waitingNotificationId,
+    onLeave,
+  }: {
+    sessionId: string;
+    waitingNotificationId?: string;
+    onLeave: () => void;
+  }) => (
     <>
-      <textarea aria-label={`Input of ${sessionId}`} />
+      <textarea
+        aria-label={`Input of ${sessionId}`}
+        onKeyDown={(event) => {
+          if (isLeaveTerminalKey(event)) onLeave();
+        }}
+      />
       {waitingNotificationId !== undefined && <p>Waiting for your input</p>}
       <Link to="/updates">A link of the terminal</Link>
     </>
@@ -99,6 +114,13 @@ describe("the window of a terminal", () => {
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
     expect(closeWindow).not.toHaveBeenCalled();
     expectNoAxeFindings(await axe(container));
+  });
+
+  it("gives the focus to Return on the key that leaves the terminal", async () => {
+    renderWindow("main");
+    expect(await terminal()).toHaveFocus();
+    await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
+    expect(screen.getByRole("button", { name: "Return" })).toHaveFocus();
   });
 
   it("MBI-TC-019 names the session with a Return control in the header and in the placeholder", async () => {

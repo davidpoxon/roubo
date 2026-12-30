@@ -712,9 +712,9 @@ export default function TerminalTabs({
     });
 
   /**
-   * Show the session of a tab, and give its terminal the focus. With no split, it takes the
-   * place of the one that shows. With a split, a session that has no pane gets one first,
-   * beside the pane that was in use last.
+   * Show the session of a tab, and give the focus to its terminal, or to the placeholder of a
+   * torn-off one. With no split, it takes the place of the one that shows. With a split, a
+   * session that has no pane gets one first, beside the pane that was in use last.
    */
   const handleSelectTab = (sessionId: string) => {
     setUserSelectedTab(sessionId);
@@ -723,7 +723,8 @@ export default function TerminalTabs({
       changeSplitTree((tree) => placeSession(tree, place, sessionId, focusedPane));
     } else if (sessionId === activeTab) {
       // Nothing changes on the page, so no render gives the focus.
-      terminalInput(sessionId)?.focus();
+      if (tornOff.has(sessionId)) focusReturn(sessionId);
+      else terminalInput(sessionId)?.focus();
       return;
     }
     focusSoon(sessionId);
