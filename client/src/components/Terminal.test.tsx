@@ -860,6 +860,8 @@ describe("Terminal: parsing output at the PTY's size (#1661)", () => {
       expect(sentFrames(ws, "view").filter(({ cols }) => cols)).toEqual([
         { type: "view", hidden: false, cols: 80, rows: 24 },
         { type: "view", hidden: false, cols: 90, rows: 20 },
+        // Once more when its page is shown, because the other viewer can be hidden since.
+        { type: "view", hidden: false, cols: 90, rows: 20 },
       ]);
     });
 

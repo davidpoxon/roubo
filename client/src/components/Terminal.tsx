@@ -418,7 +418,10 @@ export default function Terminal({
     observer.observe(containerRef.current);
 
     const onVisibilityChange = () => {
-      if (pageVisible() && !keepSize()) safeFit();
+      if (!pageVisible()) return;
+      // The viewer in use can be hidden since, so the server gets the size once more.
+      if (isShownByPile) toldSizeRef.current = null;
+      if (!keepSize()) safeFit();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
 
@@ -453,7 +456,7 @@ export default function Terminal({
       adoptedRef.current = false;
       container.removeAttribute("data-adopted");
     };
-  }, [sessionId, leaveHintId, mustYield, noteAdopted, offerSize]);
+  }, [sessionId, leaveHintId, isShownByPile, mustYield, noteAdopted, offerSize]);
 
   // A terminal mounted under display:none (an inactive session tab, or the
   // force-mounted Terminal panel while another bench tab is open) cannot fit
@@ -485,7 +488,7 @@ export default function Terminal({
       term.write("", () => {
         if (termRef.current !== term || resizesSentRef.current !== sent) return;
         // The other viewer resized last, so an older claim of this one ends. A size
-        // that comes only because a viewer left is no claim of another one.
+        // that no viewer sent just now (`restored`) is no claim of another one.
         if (!restored) announceDueRef.current = false;
         if (term.cols !== cols || term.rows !== rows) {
           // The size that the container fits is this terminal's own: the PTY got it
@@ -632,7 +635,7 @@ export default function Terminal({
 
   // Tells the server whether the user can see this terminal, when that changed, and
   // the size that is its own when the server has another one. Neither resizes the
-  // PTY. When a viewer closes, the server prefers the size of a visible one.
+  // PTY at once. The server prefers the size of a visible viewer when it restores one.
   const reportView = useCallback(
     (size?: PtySize) => {
       const el = containerRef.current;
