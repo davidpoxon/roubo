@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, act } from "@testing-library/react";
+import { render, screen, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route, Navigate, createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
@@ -56,19 +56,23 @@ vi.mock("./project-settings/useSettingsOverviewDraft", () => ({
 const dndCallbacks = vi.hoisted(() => ({
   onDragStart: undefined as ((event: unknown) => void) | undefined,
   onDragEnd: undefined as ((event: unknown) => void) | undefined,
+  onDragCancel: undefined as (() => void) | undefined,
 }));
 vi.mock("@dnd-kit/core", () => ({
   DndContext: ({
     children,
     onDragStart,
     onDragEnd,
+    onDragCancel,
   }: {
     children: React.ReactNode;
     onDragStart: (e: unknown) => void;
     onDragEnd: (e: unknown) => void;
+    onDragCancel: () => void;
   }) => {
     dndCallbacks.onDragStart = onDragStart;
     dndCallbacks.onDragEnd = onDragEnd;
+    dndCallbacks.onDragCancel = onDragCancel;
     return <>{children}</>;
   },
   DragOverlay: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -115,6 +119,17 @@ vi.mock("../hooks/useProjectDefaultJig", () => ({
     isPending: false,
     isError: false,
   })),
+}));
+vi.mock("./pile/NeedsResponsePile", () => ({
+  default: ({
+    isOff,
+    isHeld,
+    children,
+  }: {
+    isOff?: boolean;
+    isHeld?: boolean;
+    children: React.ReactNode;
+  }) => (isOff ? children : <aside aria-label={isHeld ? "Held pile" : "Pile"}>{children}</aside>),
 }));
 vi.mock("./BenchCard", () => ({
   default: ({ bench }: { bench: Bench }) => <div data-testid="bench-card">{bench.id}</div>,
@@ -1680,6 +1695,40 @@ describe("BenchDashboard", () => {
         getCapturedOptions().onError?.(new Error("nope"));
       });
       expect(addToast).toHaveBeenCalledWith("nope", expect.objectContaining({ duration: 8000 }));
+    });
+  });
+
+  describe("the pile of waiting benches", () => {
+    it.each([
+      { page: "the projects overview", path: "/projects", text: "Projects" },
+      { page: "the Benches page of a project", path: "/projects/proj-1", text: "Benches" },
+    ])("can take the place of $page", ({ path, text }) => {
+      stubDefaults({ projects: [makeProject()], benches: [] });
+      renderDashboard(path);
+      const pile = screen.getByRole("complementary", { name: "Pile" });
+      expect(within(pile).getAllByText(text)[0]).toBeInTheDocument();
+    });
+
+    it.each([
+      { end: "drops it", finish: () => dndCallbacks.onDragEnd?.({ over: null }) },
+      { end: "cancels the drag", finish: () => dndCallbacks.onDragCancel?.() },
+    ])("waits while the user drags an issue to a bench, until the user $end", ({ finish }) => {
+      stubDefaults({ projects: [makeProject()], benches: [] });
+      renderDashboard("/projects/proj-1");
+      const issue = { externalId: "EXT-5", title: "Dragged issue" };
+      act(() => dndCallbacks.onDragStart?.({ active: { data: { current: { issue } } } }));
+      expect(screen.getByRole("complementary", { name: "Held pile" })).toBeInTheDocument();
+      act(finish);
+      expect(screen.getByRole("complementary", { name: "Pile" })).toBeInTheDocument();
+    });
+
+    it.each([
+      { when: "", projects: [makeProject()] },
+      { when: " while the projects load", projects: undefined },
+    ])("is off on the settings pages of a project$when", ({ projects }) => {
+      stubDefaults({ projects, projectsLoading: !projects, benches: [] });
+      renderDashboard("/projects/proj-1/settings");
+      expect(screen.queryByRole("complementary", { name: "Pile" })).not.toBeInTheDocument();
     });
   });
 });

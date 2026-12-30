@@ -50,7 +50,7 @@ import type {
   TerminalSession,
 } from "@roubo/shared";
 import { ApiError } from "../lib/api";
-import { waitingNotificationId } from "../lib/notifications";
+import { isWaiting, waitingNotificationId } from "../lib/notifications";
 import { facetWindowKey, showFacetWindow } from "../lib/window-mode";
 import {
   hasPane,
@@ -174,6 +174,16 @@ function withoutPane(tree: SplitTree | null, sessionId: string): SplitTree | nul
   return root === tree?.root ? tree : root && { version: 1, root };
 }
 
+/** What the pile of waiting benches shows in its top card (DESIGN.md Pile card). */
+export interface PileView {
+  projectId: string;
+  benchId: number;
+  /** The terminal that waits for the user. */
+  sessionId: string;
+  /** How many times the user raised the card. Each time gives its terminal the focus. */
+  raises: number;
+}
+
 /** The structured failure a refused launch carries, when it carries one. */
 function readLaunchFailure(err: unknown): AgentLaunchFailure | null {
   if (!(err instanceof ApiError) || !err.details || typeof err.details !== "object") return null;
@@ -187,12 +197,18 @@ export default function TerminalTabs({
   projectName,
   hasAssignedIssue,
   notifications = [],
+  pile,
 }: {
   projectId: string;
   benchId: number;
   projectName: string;
   hasAssignedIssue: boolean;
   notifications?: BenchNotification[];
+  /**
+   * Set in the top card of the pile. The session of the card is then the active one, whatever
+   * the user chose on the page of the bench, and that choice stays as it is.
+   */
+  pile?: PileView;
 }) {
   const { data: sessions, isFetchedAfterMount } = useTerminalSessions(projectId, benchId);
   const { mutateAsync: createSession } = useCreateTerminal();
@@ -217,8 +233,15 @@ export default function TerminalTabs({
   );
 
   const [userSelectedTab, setUserSelectedTab] = useState<string | null>(
-    () => activeTerminalSessionId ?? null,
+    () => pile?.sessionId ?? activeTerminalSessionId ?? null,
   );
+  const inPile = pile !== undefined;
+  const pileTurn = pile && `${pile.sessionId}:${pile.raises}`;
+  const [shownPileTurn, setShownPileTurn] = useState(pileTurn);
+  if (pileTurn !== shownPileTurn) {
+    setShownPileTurn(pileTurn);
+    if (pile) setUserSelectedTab(pile.sessionId);
+  }
   const [justCreated, setJustCreated] = useState<string[]>([]);
   // A launch refused BEFORE any session existed (below-floor CLI, missing
   // binary): there is no terminal to render the error inside, so the panel takes
@@ -276,9 +299,19 @@ export default function TerminalTabs({
       return userSelectedTab;
     }
     if (splitTree === undefined) return null;
+    // The list can be older than the session of the card, which another one must not replace.
+    if (userSelectedTab && userSelectedTab === pile?.sessionId) return null;
     if (splitPanes.length > 0) return splitPanes.find((id) => id === lastPane) ?? splitPanes[0];
     return currentSessions.length > 0 ? currentSessions[0].id : null;
-  }, [userSelectedTab, justCreated, currentSessions, splitTree, splitPanes, lastPane]);
+  }, [
+    userSelectedTab,
+    justCreated,
+    currentSessions,
+    splitTree,
+    splitPanes,
+    lastPane,
+    pile?.sessionId,
+  ]);
 
   // An active session that is in no pane of the split, such as a new one, shows alone. A
   // click on a tab brings the split back.
@@ -298,6 +331,7 @@ export default function TerminalTabs({
 
   // The session whose terminal gets the focus as soon as it is on the page.
   const focusNextRef = useRef<string | null>(null);
+  const seenRaisesRef = useRef(0);
   const sessionElements = useRef(new Map<string, HTMLElement>());
   // xterm reads the keys from a text area.
   const terminalInput = (sessionId: string) =>
@@ -315,6 +349,24 @@ export default function TerminalTabs({
     focusedPlaceholderRef.current = null;
     if (document.activeElement === document.body) focusNextRef.current = returned;
   }, [tornOff]);
+  /**
+   * Give the focus to the terminal of a session as soon as it is on the page. The
+   * placeholder of a torn-off one gets the focus in its place.
+   */
+  const focusSoon = (sessionId: string | null) => {
+    const isTornOff = sessionId !== null && tornOff.has(sessionId);
+    focusNextRef.current = isTornOff ? null : sessionId;
+    focusReturnRef.current = isTornOff ? sessionId : null;
+  };
+
+  const isReady = activeTab !== null && splitTree !== undefined && openWindows !== undefined;
+  useEffect(() => {
+    // Before that, it is not known whether the session has a terminal here or a placeholder.
+    if (!pile || !isReady || pile.raises === seenRaisesRef.current) return;
+    seenRaisesRef.current = pile.raises;
+    // The user can have chosen another tab since then.
+    if (activeTab === pile.sessionId) focusSoon(pile.sessionId);
+  });
   useEffect(() => {
     const sessionId = focusReturnRef.current;
     focusReturnRef.current = null;
@@ -342,14 +394,19 @@ export default function TerminalTabs({
   // that came since then.
   const chosenTab = activeTab === userSelectedTab ? activeTab : null;
   useEffect(() => {
-    if (sessions !== undefined) {
+    if (sessions !== undefined && !inPile) {
       setActiveTerminalSessionId(chosenTab);
     }
-  }, [chosenTab, sessions, setActiveTerminalSessionId]);
+  }, [chosenTab, sessions, setActiveTerminalSessionId, inPile]);
 
   // The user sees a torn-off session in its own window, which dismisses its notifications.
   const seenSession = openWindows && activeTab && !tornOff.has(activeTab) ? activeTab : null;
-  useDismissSeenNotifications(projectId, benchId, seenSession, notifications);
+  // A wait stays in the pile: its card would go before the user has answered.
+  const seenNotifications = useMemo(
+    () => (inPile ? notifications.filter((n) => !isWaiting(n)) : notifications),
+    [inPile, notifications],
+  );
+  useDismissSeenNotifications(projectId, benchId, seenSession, seenNotifications);
 
   const queryClient = useQueryClient();
   const [launches] = useState(() => terminalLaunches(queryClient, `${projectId}:${benchId}`));
@@ -410,7 +467,8 @@ export default function TerminalTabs({
   /**
    * Show a refused launch in the panel (AP-TC-058, AP-TC-071), or in a toast when it carries
    * no structured failure. It is a toast too when the panel cannot show it: the user left the
-   * bench, or the panel has the failure of a launch that ran beside this one.
+   * bench, or the panel has the failure of a launch that ran beside this one. In the pile it is
+   * both: the card can leave as soon as the launch has ended, and the panel goes with it.
    */
   const showRefusal = useCallback(
     (launchNumber: number, launch: Launch, err: unknown) => {
@@ -418,7 +476,7 @@ export default function TerminalTabs({
       const blocked = blockedLaunchRef.current;
       if (failure && mountedRef.current && !(blocked && launchNumber <= blocked.begun)) {
         showBlockedLaunch({ launch, failure, begun: launches.count });
-        return;
+        if (!inPile) return;
       }
       const fallback =
         launch.kind === "agent"
@@ -426,7 +484,7 @@ export default function TerminalTabs({
           : "Terminal could not be started";
       addToast(failure?.message ?? (err instanceof Error ? err.message : fallback));
     },
-    [launches, addToast, showBlockedLaunch],
+    [launches, addToast, showBlockedLaunch, inPile],
   );
 
   const startLaunch = useCallback(
@@ -688,16 +746,6 @@ export default function TerminalTabs({
       addToast("The window could not be closed");
       throw err;
     }
-  };
-
-  /**
-   * Give the focus to the terminal of a session as soon as it is on the page. The
-   * placeholder of a torn-off one gets the focus in its place.
-   */
-  const focusSoon = (sessionId: string | null) => {
-    const isTornOff = sessionId !== null && tornOff.has(sessionId);
-    focusNextRef.current = isTornOff ? null : sessionId;
-    focusReturnRef.current = isTornOff ? sessionId : null;
   };
 
   /**

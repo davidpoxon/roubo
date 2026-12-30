@@ -32,6 +32,8 @@ export interface OwnedHome {
 
 export interface OwnedServer {
   baseUrl: string;
+  /** What the server wrote to its log until now. */
+  output(): string;
   stop(): Promise<void>;
 }
 
@@ -122,7 +124,7 @@ export async function startOwnedServer(
       (res) => res.ok,
       () => false,
     );
-    if (answered) return { baseUrl, stop };
+    if (answered) return { baseUrl, output: () => output, stop };
     if (Date.now() > deadline) {
       await stop();
       throw new Error(`The owned server did not answer in ${START_TIMEOUT_MS} ms:\n${output}`);

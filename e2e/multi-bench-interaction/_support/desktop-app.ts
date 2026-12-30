@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   _electron,
+  expect,
   test as base,
   type APIRequestContext,
   type ElectronApplication,
@@ -96,6 +97,29 @@ function launchApp(home: string): Promise<ElectronApplication> {
   });
 }
 
+/**
+ * The page of the main window. A relaunch also opens the saved windows, and Playwright tells
+ * of a window when its page answers. So on a slow machine, one of those can come first.
+ */
+async function findMainWindow(app: ElectronApplication): Promise<Page> {
+  let main = await app.firstWindow();
+  const readKeys = async () => {
+    const keys: unknown[] = [];
+    // Not a wait for each page: another window can load for longer than the main one.
+    for (const page of app.windows().filter((win) => win.url().startsWith("http:"))) {
+      const key = await page.evaluate(
+        () => (window as { roubo?: { windowKey: string } }).roubo?.windowKey,
+      );
+      if (key === "main") main = page;
+      keys.push(key);
+    }
+    return keys;
+  };
+  await expect.poll(readKeys, { timeout: 10_000 }).toContain("main");
+  await main.waitForURL(/^http:/);
+  return main;
+}
+
 export interface Desktop {
   /** Give the home one bench. Call this before the first `start`. */
   writeHome: (bench: HomeBench, config?: object) => void;
@@ -134,8 +158,7 @@ export const test = base.extend<{ desktop: Desktop }>({
       writeHome: (bench, config = {}) => writeHome(home, bench, config),
       start: async () => {
         app = await launchApp(home);
-        const main = await app.firstWindow();
-        await main.waitForURL(/^http:/);
+        const main = await findMainWindow(app);
         const { origin } = new URL(main.url());
         const request = await playwright.request.newContext({ baseURL: origin });
         return (run = { app, main, origin, request });

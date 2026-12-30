@@ -27,6 +27,7 @@ import ProjectTile from "./ProjectTile";
 import RegisterProjectTile from "./RegisterProjectTile";
 import { useRegisterProjectModal } from "../hooks/useRegisterProjectModal";
 import MissingPluginDialog from "./MissingPluginDialog";
+import NeedsResponsePile from "./pile/NeedsResponsePile";
 import EnablePluginPromptModal from "./EnablePluginPromptModal";
 import { useProjectIntegration } from "../hooks/useProjectIntegration";
 import { useSettings } from "../hooks/useSettings";
@@ -491,97 +492,106 @@ export default function BenchDashboard() {
   // layout below so the user can reach Settings and unregister.
   if (!projectId || !currentProject) {
     return (
-      <div className="p-8 max-w-[1200px]">
-        <div className="flex items-start justify-between mb-8">
-          <div>
-            <h2 className="text-20 font-semibold text-text-primary">Projects</h2>
-            <p className="text-12 text-text-secondary mt-1">
-              Registered projects. Click one to view its benches and settings.
-            </p>
+      <NeedsResponsePile isOff={projectId !== undefined}>
+        <div className="p-8 max-w-[1200px]">
+          <div className="flex items-start justify-between mb-8">
+            <div>
+              <h2 className="text-20 font-semibold text-text-primary">Projects</h2>
+              <p className="text-12 text-text-secondary mt-1">
+                Registered projects. Click one to view its benches and settings.
+              </p>
+            </div>
+            <Button
+              onPress={openRegisterModal}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-12 font-medium text-on-accent bg-accent not-disabled:hover:bg-accent-hover rounded-control transition-colors outline-none not-disabled:active:bg-accent-active focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <Plus size={14} />
+              Register project
+            </Button>
           </div>
-          <Button
-            onPress={openRegisterModal}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-12 font-medium text-on-accent bg-accent not-disabled:hover:bg-accent-hover rounded-control transition-colors outline-none not-disabled:active:bg-accent-active focus-visible:ring-2 focus-visible:ring-focus-ring"
-          >
-            <Plus size={14} />
-            Register project
-          </Button>
+
+          {isLoading && (
+            <div className="flex items-center gap-2 text-13 text-text-secondary py-12">
+              <Spinner />
+              Loading...
+            </div>
+          )}
+
+          {!isLoading && (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              {projects?.map((project) => (
+                <ProjectTile
+                  key={project.id}
+                  project={project}
+                  benches={grouped.get(project.id) ?? []}
+                />
+              ))}
+              <RegisterProjectTile />
+            </div>
+          )}
+
+          <CreateBenchModal
+            isOpen={showCreate}
+            onClose={() => setShowCreate(false)}
+            projectId={projectId}
+          />
         </div>
-
-        {isLoading && (
-          <div className="flex items-center gap-2 text-13 text-text-secondary py-12">
-            <Spinner />
-            Loading...
-          </div>
-        )}
-
-        {!isLoading && (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {projects?.map((project) => (
-              <ProjectTile
-                key={project.id}
-                project={project}
-                benches={grouped.get(project.id) ?? []}
-              />
-            ))}
-            <RegisterProjectTile />
-          </div>
-        )}
-
-        <CreateBenchModal
-          isOpen={showCreate}
-          onClose={() => setShowCreate(false)}
-          projectId={projectId}
-        />
-      </div>
+      </NeedsResponsePile>
     );
   }
 
-  // Single-project layout: tab strip + Outlet (Cut List lives inside BenchesTab)
+  // Single-project layout: tab strip + Outlet (Cut List lives inside BenchesTab). The pile takes
+  // the place of the layout only, so this component keeps its filters and shows its dialogs.
   const projectName = currentProject?.config?.project?.displayName ?? currentProject?.id;
   return (
-    <DndContext onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-      <div className="flex flex-col h-full">
-        <nav aria-label="Breadcrumb" className="px-8 pt-5 text-12 text-text-secondary">
-          <Link
-            to="/projects"
-            className="hover:text-text-primary transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-          >
-            Projects
-          </Link>
-          <span aria-hidden="true" className="mx-2 text-text-secondary">
-            /
-          </span>
-          <span aria-current="page" className="text-text-body">
-            {projectName}
-          </span>
-        </nav>
-        <div className="border-b border-border px-8 pt-3">
-          <nav aria-label="Project tabs" className="flex items-center gap-1">
-            {hasConfig && hasIssueSource && issueQueueCollapsed && !isOnSettings && (
-              <Button
-                onPress={onToggleIssueQueue}
-                className="p-1.5 rounded-control text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors outline-none mr-1 focus-visible:ring-2 focus-visible:ring-focus-ring"
-                aria-label="Show cut list"
-              >
-                <PanelLeft size={16} />
-              </Button>
-            )}
-            {hasConfig && (
-              <NavLink to="." end className={tabClassName}>
-                Benches
-              </NavLink>
-            )}
-            <NavLink to="settings" className={tabClassName}>
-              Settings
-            </NavLink>
+    <DndContext
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
+      onDragCancel={() => setDraggingIssue(null)}
+    >
+      <NeedsResponsePile isOff={isOnSettings || !hasConfig} isHeld={draggingIssue !== null}>
+        <div className="flex flex-col h-full">
+          <nav aria-label="Breadcrumb" className="px-8 pt-5 text-12 text-text-secondary">
+            <Link
+              to="/projects"
+              className="hover:text-text-primary transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              Projects
+            </Link>
+            <span aria-hidden="true" className="mx-2 text-text-secondary">
+              /
+            </span>
+            <span aria-current="page" className="text-text-body">
+              {projectName}
+            </span>
           </nav>
-        </div>
+          <div className="border-b border-border px-8 pt-3">
+            <nav aria-label="Project tabs" className="flex items-center gap-1">
+              {hasConfig && hasIssueSource && issueQueueCollapsed && !isOnSettings && (
+                <Button
+                  onPress={onToggleIssueQueue}
+                  className="p-1.5 rounded-control text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors outline-none mr-1 focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  aria-label="Show cut list"
+                >
+                  <PanelLeft size={16} />
+                </Button>
+              )}
+              {hasConfig && (
+                <NavLink to="." end className={tabClassName}>
+                  Benches
+                </NavLink>
+              )}
+              <NavLink to="settings" className={tabClassName}>
+                Settings
+              </NavLink>
+            </nav>
+          </div>
 
-        <div key={location.pathname} className="flex-1 min-h-0 overflow-hidden animate-rise-in">
-          {hasConfig || isOnSettings ? <Outlet context={outletContext} /> : null}
+          <div key={location.pathname} className="flex-1 min-h-0 overflow-hidden animate-rise-in">
+            {hasConfig || isOnSettings ? <Outlet context={outletContext} /> : null}
+          </div>
         </div>
-      </div>
+      </NeedsResponsePile>
 
       <DragOverlay>
         {draggingIssue && (

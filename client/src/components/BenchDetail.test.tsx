@@ -1125,6 +1125,60 @@ describe("BenchDetail", () => {
     });
   });
 
+  describe("in the pile", () => {
+    const inPile = (sessionId: string, raises = 0) => (
+      <MemoryRouter initialEntries={["/projects/proj-2"]}>
+        <Routes>
+          <Route
+            path="/projects/:projectId"
+            element={<BenchDetail pile={{ projectId: "proj-1", benchId: 1, sessionId, raises }} />}
+          />
+          <Route path="*" element={<div>Another page</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+    const show = (answer: object) => mockUseBenchDetail.mockReturnValue(answer as never);
+    const selected = () => screen.getByRole("tab", { selected: true });
+
+    it("shows the bench of the card on its Terminal tab, and keeps the tab of its page", async () => {
+      const page = renderBench();
+      await userEvent.click(screen.getByRole("tab", { name: /info/i }));
+      page.unmount();
+
+      const { rerender, unmount } = render(inPile("a"));
+      expect(mockUseBenchDetail).toHaveBeenLastCalledWith("proj-1", 1);
+      expect(selected()).toHaveAccessibleName(/terminal/i);
+      await userEvent.click(screen.getByRole("tab", { name: /components/i }));
+      expect(selected()).toHaveAccessibleName(/components/i);
+      rerender(inPile("b"));
+      expect(selected()).toHaveAccessibleName(/terminal/i);
+      unmount();
+
+      renderBench();
+      expect(selected()).toHaveAccessibleName(/info/i);
+    });
+
+    it("dismisses no notice of the bench", () => {
+      const dismiss = vi.fn();
+      vi.mocked(useDismissBenchNotifications).mockReturnValue({
+        mutate: dismiss,
+        isPending: false,
+      } as never);
+      show({ data: baseBench, isLoading: false, isError: false });
+      render(inPile("a"));
+      expect(dismiss).not.toHaveBeenCalled();
+    });
+
+    it("stays on the page when the bench is cleared", () => {
+      show({ data: { ...baseBench, status: "clearing" }, isLoading: false, isError: false });
+      const { rerender } = render(inPile("a"));
+      show({ data: undefined, isLoading: false, isError: true });
+      rerender(inPile("a"));
+      expect(screen.getByText("Bench not found.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Go back" })).not.toBeInTheDocument();
+    });
+  });
+
   describe("TestBench variant tab (#467, #466)", () => {
     const testbenchBench = {
       ...baseBench,

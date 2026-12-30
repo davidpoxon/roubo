@@ -60,7 +60,7 @@ import { useUnassignContainer } from "../hooks/useContainers";
 import ComponentStatusDot from "./ComponentStatusDot";
 import ToolButtons from "./ToolButtons";
 import LogStream from "./LogStream";
-import TerminalTabs from "./TerminalTabs";
+import TerminalTabs, { type PileView } from "./TerminalTabs";
 import AssignContainerModal from "./AssignContainerModal";
 import { stepIcon, stepTextColor, phaseIcon, phaseTextColor } from "../lib/provisioning";
 import Spinner from "./Spinner";
@@ -446,23 +446,27 @@ type DirtyClearTarget = BenchRef & {
   reasons: DirtyReason[];
 };
 
-export default function BenchDetail() {
+/**
+ * The page of a bench. With `pile`, it is the live view in the top card of the pile: it shows
+ * the bench and the terminal of that card, and leaves the page and what the user chose on the
+ * page of the bench as they are.
+ */
+export default function BenchDetail({ pile }: { pile?: PileView }) {
   const { projectId, benchId } = useParams<{ projectId: string; benchId: string }>();
   // With ROUBO_E2E=1, the bench `fixture` of the project `demo` shows the
   // fixture of a screen of the Delivery tab (DCB-WU-028). Without it, the
   // page shows that bench as it shows any other.
-  if (projectId === SCREEN_FIXTURE_PROJECT_ID && benchId === SCREEN_FIXTURE_BENCH) {
+  if (!pile && projectId === SCREEN_FIXTURE_PROJECT_ID && benchId === SCREEN_FIXTURE_BENCH) {
     return <ScreenFixtureBench fallback={<RegisteredBenchDetail />} />;
   }
-  return <RegisteredBenchDetail />;
+  return <RegisteredBenchDetail pile={pile} />;
 }
 
-function RegisteredBenchDetail() {
-  const { projectId = "", benchId: benchIdStr = "" } = useParams<{
-    projectId: string;
-    benchId: string;
-  }>();
-  const benchId = parseInt(benchIdStr, 10);
+function RegisteredBenchDetail({ pile }: { pile?: PileView }) {
+  const params = useParams<{ projectId: string; benchId: string }>();
+  const projectId = pile?.projectId ?? params.projectId ?? "";
+  const benchId = pile?.benchId ?? parseInt(params.benchId ?? "", 10);
+  const inPile = pile !== undefined;
   const navigate = useNavigate();
 
   const { data: bench, isLoading, isError } = useBenchDetail(projectId, benchId);
@@ -592,23 +596,26 @@ function RegisteredBenchDetail() {
   // Auto-dismiss bench-level notifications on bench open; session-scoped terminal notifications
   // persist until the user opens the specific terminal (sub-tab click or PTY input).
   // The window of the bench does the same when it is open already and the user asks for it.
+  // The user did not open a bench that shows in the pile, so its notices stay.
   useEffect(() => {
+    if (inPile) return;
     const dismiss = () => dismissBenchNotifications({ projectId, benchId });
     dismiss();
     if (windowKey() === benchWindowKey(projectId, benchId)) return onShowBench(dismiss);
-  }, [projectId, benchId, dismissBenchNotifications]);
+  }, [projectId, benchId, dismissBenchNotifications, inPile]);
 
-  // Track when bench enters teardown state and auto-navigate when deleted
+  // Track when bench enters teardown state and auto-navigate when deleted. The pile drops the
+  // card of a bench that is gone, and the page under it stays.
   useEffect(() => {
     if (isTearingDown) tearingDownBenchRef.current = benchKey;
     else if (tearingDownBenchRef.current !== benchKey) tearingDownBenchRef.current = null;
   }, [isTearingDown, benchKey]);
 
   useEffect(() => {
-    if (tearingDownBenchRef.current === benchKey && (isError || !bench)) {
+    if (!inPile && tearingDownBenchRef.current === benchKey && (isError || !bench)) {
       navigate(projectId ? `/projects/${projectId}` : "/");
     }
-  }, [isError, bench, navigate, projectId, benchKey]);
+  }, [isError, bench, navigate, projectId, benchKey, inPile]);
 
   const errorExpanded = bench?.error != null && expandedErrorKey === bench.error;
   const isLongError = !!bench?.error && (bench.error.length > 200 || bench.error.includes("\n"));
@@ -661,10 +668,22 @@ function RegisteredBenchDetail() {
   const isTestbench = bench?.variant === "testbench";
   const isSpecbench = bench?.variant === "specbench";
 
-  const { activeTab, setActiveTab, headerCollapsed, setHeaderCollapsed } = useBenchViewState(
-    projectId,
-    benchId,
-  );
+  const {
+    activeTab: savedTab,
+    setActiveTab: saveActiveTab,
+    headerCollapsed,
+    setHeaderCollapsed,
+  } = useBenchViewState(projectId, benchId);
+  // In the pile, each terminal that waits brings the Terminal tab back.
+  const [pileTab, setPileTab] = useState<BenchTabId>("terminal");
+  const pileTurn = pile && `${pile.sessionId}:${pile.raises}`;
+  const [shownPileTurn, setShownPileTurn] = useState(pileTurn);
+  if (pileTurn !== shownPileTurn) {
+    setShownPileTurn(pileTurn);
+    setPileTab("terminal");
+  }
+  const activeTab = inPile ? pileTab : savedTab;
+  const setActiveTab = inPile ? setPileTab : saveActiveTab;
   // A TestBench (#467) surfaces a dedicated "testbench" tab as the first tab so a
   // freshly created TestBench opens on it. The review surface itself ships in #466
   // via TestBenchPanel.
@@ -787,12 +806,14 @@ function RegisteredBenchDetail() {
     return (
       <div className="p-8 flex-1">
         <p className="text-13 text-text-secondary">Bench not found.</p>
-        <Button
-          onPress={() => navigate(projectId ? `/projects/${projectId}` : "/")}
-          className="mt-3 text-13 text-text-secondary hover:text-text-primary transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-        >
-          Go back
-        </Button>
+        {!inPile && (
+          <Button
+            onPress={() => navigate(projectId ? `/projects/${projectId}` : "/")}
+            className="mt-3 text-13 text-text-secondary hover:text-text-primary transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            Go back
+          </Button>
+        )}
         {dirtyDialog}
         {startRecoveryDialogs}
       </div>
@@ -1139,6 +1160,7 @@ function RegisteredBenchDetail() {
               projectName={project?.config?.project?.displayName ?? projectId}
               hasAssignedIssue={!!bench.assignedIssue}
               notifications={bench.notifications}
+              pile={pile}
             />
           </TabPanel>
 

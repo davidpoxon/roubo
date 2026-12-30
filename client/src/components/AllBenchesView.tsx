@@ -6,6 +6,7 @@ import { useProjects } from "../hooks/useProjects";
 import { useProjectIntegration } from "../hooks/useProjectIntegration";
 import BenchCard from "./BenchCard";
 import GlobalBenchMeter from "./GlobalBenchMeter";
+import NeedsResponsePile from "./pile/NeedsResponsePile";
 import Spinner from "./Spinner";
 
 interface BenchGroup {
@@ -21,7 +22,7 @@ interface BenchGroup {
  * project, one section per project in sidebar order. Projects with no benches
  * are left out. A bench whose project is not in the project list still shows,
  * under its raw project id, so no bench is hidden. A failed load shows an
- * error, not an empty list.
+ * error, not an empty list. While a terminal waits, the pile shows in its place.
  */
 export default function AllBenchesView() {
   const { data: benches, isLoading: benchesLoading, isError: benchesError } = useAllBenches();
@@ -58,49 +59,51 @@ export default function AllBenchesView() {
   }, [benches, projects]);
 
   return (
-    <div className="p-8 max-w-[1200px]">
-      <div className="flex items-start justify-between mb-8">
-        <div>
-          <h2 className="text-20 font-semibold text-text-primary">All Benches</h2>
-          <p className="text-12 text-text-secondary mt-1">Every bench across your projects.</p>
+    <NeedsResponsePile>
+      <div className="p-8 max-w-[1200px]">
+        <div className="flex items-start justify-between mb-8">
+          <div>
+            <h2 className="text-20 font-semibold text-text-primary">All Benches</h2>
+            <p className="text-12 text-text-secondary mt-1">Every bench across your projects.</p>
+          </div>
+          <GlobalBenchMeter />
         </div>
-        <GlobalBenchMeter />
+
+        {isLoading && (
+          <div className="flex items-center gap-2 text-13 text-text-secondary py-12">
+            <Spinner />
+            Loading...
+          </div>
+        )}
+
+        {!isLoading && loadFailed && (
+          <p role="alert" className="text-13 text-danger-text py-12">
+            Could not load benches. Check that the Roubo server is running, then reload.
+          </p>
+        )}
+
+        {ready && groups.length === 0 && (
+          <p className="text-13 text-text-secondary py-12">
+            No benches yet. Open a project from{" "}
+            <Link
+              to="/projects"
+              className="text-text-body underline hover:text-text-primary transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              Projects
+            </Link>{" "}
+            to set up a bench.
+          </p>
+        )}
+
+        {ready && groups.length > 0 && (
+          <div className="space-y-8">
+            {groups.map((group) => (
+              <ProjectBenchSection key={group.projectId} group={group} />
+            ))}
+          </div>
+        )}
       </div>
-
-      {isLoading && (
-        <div className="flex items-center gap-2 text-13 text-text-secondary py-12">
-          <Spinner />
-          Loading...
-        </div>
-      )}
-
-      {!isLoading && loadFailed && (
-        <p role="alert" className="text-13 text-danger-text py-12">
-          Could not load benches. Check that the Roubo server is running, then reload.
-        </p>
-      )}
-
-      {ready && groups.length === 0 && (
-        <p className="text-13 text-text-secondary py-12">
-          No benches yet. Open a project from{" "}
-          <Link
-            to="/projects"
-            className="text-text-body underline hover:text-text-primary transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-          >
-            Projects
-          </Link>{" "}
-          to set up a bench.
-        </p>
-      )}
-
-      {ready && groups.length > 0 && (
-        <div className="space-y-8">
-          {groups.map((group) => (
-            <ProjectBenchSection key={group.projectId} group={group} />
-          ))}
-        </div>
-      )}
-    </div>
+    </NeedsResponsePile>
   );
 }
 

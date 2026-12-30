@@ -175,7 +175,8 @@ test("MBI-TC-020 a torn-off terminal is in its own window again after a relaunch
   // The quit ends the shell.
   await desktop.quit();
   const second = await desktop.start();
-  await expect.poll(() => countWindows(second)).toBe(2);
+  // The pages, and not `countWindows`: a window is there before Playwright tells of its page.
+  await expect.poll(() => second.app.windows().length).toBe(2);
   const restored = second.app.windows().find((page) => page !== second.main);
   if (!restored) throw new Error("no page for the second window");
   await expect(restored.getByText("Process ended")).toBeVisible();

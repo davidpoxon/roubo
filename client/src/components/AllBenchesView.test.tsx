@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { Answer } from "../hooks/useHeldAnswer";
@@ -13,6 +14,9 @@ vi.mock("../hooks/useProjectIntegration", () => ({
 }));
 vi.mock("./GlobalBenchMeter", () => ({
   default: () => <div data-testid="global-bench-meter" />,
+}));
+vi.mock("./pile/NeedsResponsePile", () => ({
+  default: ({ children }: { children: ReactNode }) => <aside aria-label="Pile">{children}</aside>,
 }));
 vi.mock("./BenchCard", () => ({
   default: ({
@@ -97,6 +101,13 @@ describe("AllBenchesView", () => {
     renderView();
     expect(screen.getByRole("heading", { name: "All Benches" })).toBeInTheDocument();
     expect(screen.getByTestId("global-bench-meter")).toBeInTheDocument();
+  });
+
+  it("gives its whole content to the pile, which can take its place", () => {
+    stub({ projects: [], benches: [] });
+    renderView();
+    const pile = screen.getByRole("complementary", { name: "Pile" });
+    expect(within(pile).getByRole("heading", { name: "All Benches" })).toBeInTheDocument();
   });
 
   it("shows a loading indicator while benches or projects load", () => {

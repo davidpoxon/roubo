@@ -151,6 +151,23 @@ describe("useNotificationStream", () => {
     });
   });
 
+  it("shows the notifications of a frame before the server answers a read", () => {
+    const queryClient = makeQueryClient();
+    const [bench, other] = [makeClientBench(), makeClientBench({ id: 2 })];
+    queryClient.setQueryData<Bench>(["bench", "p1", 1], bench);
+    queryClient.setQueryData<Bench[]>(["benches"], [bench, other]);
+    queryClient.setQueryData<Bench[]>(["benches", "p1"], [bench, other]);
+    renderHookWithProviders(() => useNotificationStream(), { queryClient });
+
+    const notifications = [makeNotification("action-needed")];
+    mockSource._fire({ type: "notifications", projectId: "p1", benchId: 1, notifications });
+
+    const patched = { ...bench, notifications };
+    expect(queryClient.getQueryData(["bench", "p1", 1])).toEqual(patched);
+    expect(queryClient.getQueryData(["benches"])).toEqual([patched, other]);
+    expect(queryClient.getQueryData(["benches", "p1"])).toEqual([patched, other]);
+  });
+
   it("silently ignores malformed SSE messages", () => {
     const queryClient = makeQueryClient();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
