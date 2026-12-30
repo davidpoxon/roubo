@@ -19,7 +19,7 @@ A project can have multiple benches. Each bench is fully isolated from the other
 
 ## State storage
 
-Roubo keeps all of its state under `~/.roubo/`:
+Roubo keeps the state of its server under `~/.roubo/`. The desktop app keeps the layout of its windows apart from it (see [Window layout](#window-layout)).
 
 ```
 ~/.roubo/
@@ -125,6 +125,32 @@ Tools are quick-open actions defined in `roubo.yaml`. Two kinds exist:
 
 Tools only appear in the UI when their dependencies are running, or have run to completion. A browser tool that `requires: client` is greyed out until the `client` component is healthy; one that `requires` a one-shot component enables as soon as that component completes.
 
+## Windows and sessions
+
+A terminal session belongs to the server and not to a window. The server holds its process, its output and its waiting state, and each window or browser tab that shows the terminal is only a view of it. Closing a view ends nothing: the session and the components of the bench keep running, and the next view gets the buffered output. A session ends for good when you close it in the bench view or clear the bench. Quitting Roubo ends its process too, and Roubo quits after its last window closes.
+
+### The socket set
+
+Each view attaches to `WS /ws/terminal/:sessionId`, and the server keeps the set of sockets of each session. Each socket gets a replay of the buffered output and then the live output, and any of them can send input. A socket that leaves takes nothing from the others, and each has its own heartbeat. Waiting detection belongs to the session and not to a socket, so its pending check goes on when the last view leaves, and a session that nobody looks at still raises its notification. The server logs one JSON line for each socket that attaches or detaches.
+
+A process has one terminal size, so the views share it. The last resize of any view wins, and the server tells the other views with a `resize-applied` frame, so each one reads the output at the size it is drawn for. The view in use takes the size back: it sends its own when it becomes active, is shown again or takes focus, and when you click or type in it. A view that is too small for the size of another one scrolls until then. A view in a hidden panel or a background page does not take the size from a view in use. A moment after a view leaves, the server gives the process the size of a remaining one. The frames are in [api.md](./api.md#terminal-websocket).
+
+### Split, pop out and tear off
+
+- **Split** divides the terminal area of the bench view into panes. A split from the menu of a pane starts a new terminal beside it.
+- **Pop out** opens the bench in a window of its own, with no project sidebar and the name of the bench as its title. The sidebar of the main window marks the bench, and a press on it there brings that window to the front.
+- **Tear off**, in the menu of a pane, gives one terminal a window of its own. In the bench view a placeholder with **Return** takes its place, and the header of the new window has **Return** too.
+
+Pop out and Tear off are in the desktop app only, and Pop out is in its main window only. The main process of Electron holds each window under a key: `main`, `bench:<projectId>:<benchId>` or `facet:<projectId>:<benchId>:<sessionId>` for one terminal. A request for a window that is open brings it to the front. At most eight bench and terminal windows can be open, the main window not counted: the fourth one opens with a notice, and a ninth does not open. The windows of a bench close when the bench is cleared.
+
+All windows of the app get the same bench notifications. The app shows one desktop notification for each one that needs an action, and none while a window of Roubo has the focus. A `roubo://project/<projectId>/bench/<benchId>` link, also the one behind a click on a notification, opens in the window of that bench while there is one, else in the main window.
+
+### Window layout
+
+The desktop app keeps `window-layout.json` in the `userData` folder of Electron (`~/Library/Application Support/Roubo/` on macOS; a development run uses its own folder). It holds the bounds of each open window by its key, and the split of each bench by `<projectId>:<benchId>`, so all windows share one split for a bench. A change is written after a short delay, and a change that still waits is written when Roubo quits.
+
+On the next start, Roubo opens again each bench window and terminal window that was open at quit, at its bounds, or on a display that is there when its own is gone. It drops the window of a bench that no longer exists. A terminal window then shows the last output of its ended session. A layout file that cannot be read is taken as empty. In a plain browser there are no windows to restore, and the split of each bench is in `localStorage`.
+
 ## Session notifications
 
 A bench terminal session is either working, waiting on you, or gone. Roubo turns the last two into bench notifications so a tab you are not looking at can still ask for attention: a **waiting** notification while a session sits idle at a prompt, an **exited** notification when its process ends, and an **unexpected-exit** notification when an agent dies on its own (see below). All three are session-scoped: they carry the session id, and the terminal tab strip renders an indicator on any inactive tab with a matching notification. A waiting session is surfaced on the pane as well, where the terminal shows a `Waiting for your input` strip, which covers the session you are looking at (the one the tab indicator deliberately skips).
@@ -134,6 +160,8 @@ A bench terminal session is either working, waiting on you, or gone. Roubo turns
 **Hook-driven.** The agent tells Roubo it is waiting. Roubo exposes a local endpoint, `POST /api/hooks/claude-notification` (a historical path, kept because shipped plugin manifests point at it), and the agent is configured at launch to call it with its own session id. This is immediate and precise: it fires on a permission prompt or a finished turn rather than on a guess about idleness. An AI coding agent launched from a plugin declares this wiring in its launch descriptor (`capabilities.notification`, `kind: "http-hook"`); Roubo executes the declared workspace write that registers the hook, substituting the real session id and port so the plugin never learns either.
 
 **Quiescence.** No hook, so Roubo infers waiting from silence: if a session's PTY produces no output for a debounce window, it is treated as waiting. A plugin tunes its own window with `capabilities.waitingDetection`, either `quiescence-only` with a `debounceMs`, or `hook-driven` with a `quiescenceFallbackMs` used as a safety net behind its hook (an agent TUI redraws while it works, so the fallback window is deliberately long, defaulting to 8000ms). A session declaring nothing gets the generic 2000ms terminal window and a plain `terminal-waiting` notification.
+
+Each waiting notification records its origin: `hook` when the agent reported the wait, and `quiescence` when Roubo inferred it (see [api.md](./api.md#waiting-notifications-and-their-origin)).
 
 The two compose: a hook-driven agent still arms the quiescence timer, because a hook covers the states the agent knows to report and quiescence covers the rest. The one exception is the hook-wired host session of a live delivery of contract 3 whose agent sends the type of its notifications: its quiescence raises no notification, and neither does an idle hook event, because its hook reports each permission prompt as one and an idle host waits for the kernel, not for the operator. Until the agent sends a type, the host keeps its quiescence alert.
 
@@ -160,7 +188,15 @@ For an unexpected exit Roubo does four things:
 
 ### Dismissal
 
-Waiting notifications are transient by design and clear themselves as soon as the premise stops holding: fresh PTY output that is no redraw dismisses them (the session resumed work), as does typing or clicking in the session (you engaged with it). Exited notifications are sticky and stay until dismissed, because a process does not un-exit. An unexpected-exit notification is the one session-scoped notification that opening its tab does not clear: it stays until you dismiss it from the bench view.
+Waiting notifications are transient by design and clear themselves as soon as the premise stops holding: fresh PTY output that is no redraw dismisses them (the session resumed work), as does typing or clicking in the session (you engaged with it), the end of its process and a restart of the server. A window that shows the terminal and has the focus dismisses them too, except the top card of [the pile](#the-needs-response-pile). Exited notifications are sticky and stay until dismissed, because a process does not un-exit. An unexpected-exit notification is the one session-scoped notification that opening its terminal does not clear: it stays until you dismiss it from the bench view.
+
+## The needs-response pile
+
+While a terminal of any registered project waits for you, the main window shows a pile in place of the dashboard: on All Benches, on Projects and on the Benches page of a project with a valid config. A browser tab counts as the main window. There is one card for each bench with a waiting terminal, the longest wait on top. The top card is the live bench view with that terminal active, so you answer in place. A lower card shows only its title bar: the project, the bench, each waiting terminal with `signalled` (origin `hook`) or `inferred` (origin `quiescence`), and the age of the longest wait. A press on it raises the card.
+
+The server stores nothing about the pile: the client builds it from the bench notifications and the terminal lists. The top card stays until its bench waits no more or you raise another one. The first key of an answer already ends the wait on the server, so the card also stays while you type in it, until you pause for three seconds or the focus leaves it. It stays too while a dialog is open or a change is in progress. A new card takes no focus, and the first one does not replace the dashboard while you are in a text field of it or a dialog is open. **Dismiss**, on a title bar, drops the inferred waits of that bench.
+
+**Show benches** brings the dashboard back and hides the pile. The sidebar then shows **Needs a response** with the number of benches that wait. The pile stays hidden, also when another bench starts to wait, until you press that or reload the page.
 
 ## Terminal keyboard, clipboard and links
 
@@ -212,7 +248,7 @@ Roubo runs as a single Electron app that bundles three things:
 
 1. **The Express server**, which exposes the API, owns the state, manages worktrees, supervises processes, and talks to Docker.
 2. **The static client**, a React SPA served by the same Express process.
-3. **Electron**, which wraps the above in a desktop window and handles `roubo://` deep links that open a project's bench.
+3. **Electron**, which shows the above in [desktop windows](#windows-and-sessions) and handles `roubo://` deep links that open a project's bench.
 
 In dev mode the client runs separately on Vite's dev server and proxies API calls to the Express process. In production, the SPA is built once and served directly.
 
