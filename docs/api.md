@@ -590,7 +590,7 @@ The first clears all bench-level notifications; the second dismisses one. Both r
 POST /api/projects/:projectId/benches/:id/notifications/:notificationId/seen
 ```
 
-Notes that the user saw a waiting notification (`agent-waiting`, `terminal-waiting`) in its terminal, and returns the `BenchNotification[]` of the bench. The notification gets `seenAt`, the time of the first look (ISO 8601), and stays, because the session still waits. A client then shows no mark, badge or desktop notification for it, but it still shows the waiting strip of the terminal and the card of [the pile](architecture.md#the-needs-response-pile). When the agent reports the wait again, `seenAt` goes and the notification gets a new `id`, so that it alerts again. An id of no waiting notification changes nothing.
+Notes that the user saw a waiting notification (`agent-waiting`, `terminal-waiting`) in its terminal, and returns the `BenchNotification[]` of the bench. The notification gets `seenAt`, the time of the first look (ISO 8601), and stays, because the session still waits. A client then shows no mark, badge or desktop notification for it, but it still shows the waiting strip of the terminal and the card of [the pile](architecture.md#the-needs-response-pile). When the agent reports the wait again, `seenAt` goes and the notification gets a new `id` and `createdAt`, so that it alerts again. An id of no waiting notification changes nothing.
 
 ### Report that a session is waiting (agent hook)
 
@@ -613,7 +613,7 @@ Returns `{ "status": "ok" }`. Repeat calls for one session are safe: they collap
 | `400`  | `session_id` missing or not a string; or the session is not live hook-wired |
 | `404`  | No such session, or its bench no longer exists                              |
 
-Waiting notifications clear themselves when the session produces fresh output, receives input or ends, and when the server restarts, so there is no matching "no longer waiting" call. A look at the terminal is no input: a focus report, and a report that the mouse moved, scrolled or let a button go. A click is input only when the agent asks for focus reports, and then not the click that gives the terminal the focus. Without those reports the two cannot be told apart, so the output that follows ends the wait when a click was an answer. A reply of the terminal to a query is no input either, and neither is a jig that Roubo writes without submitting it (`jigs.autoExecute` off). The redraw that follows a resize, a look or such a jig is no fresh output, and it raises no wait again that was dismissed.
+Waiting notifications clear themselves when the session produces fresh output, receives input or ends, and when the server restarts, so there is no matching "no longer waiting" call. A look at the terminal is no input: a focus report, and a report that the mouse moved, scrolled or let a button go. A click is input only when the agent asks for focus reports, and then not the click that gives the terminal the focus. Without those reports the two cannot be told apart, so a click that was an answer ends the wait only when output comes one second or more after it. A reply of the terminal to a query is no input either, and neither is a jig that Roubo writes without submitting it (`jigs.autoExecute` off). The redraw that follows a resize, a look or such a jig is no fresh output, and it raises no wait again that was dismissed.
 
 ### Report a turn complete (agent notifier)
 

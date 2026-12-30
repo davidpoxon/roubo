@@ -767,15 +767,20 @@ describe("markWaitSeen", () => {
     expect(mockBroadcast).not.toHaveBeenCalled();
   });
 
-  it("alerts again, with a new id, when the agent reports the wait once more", () => {
+  it("alerts again, with a new id and time, when the agent reports the wait once more", () => {
+    vi.useFakeTimers({ now: new Date("2026-01-01T00:00:00Z") });
+    onTestFinished(() => void vi.useRealTimers());
     const { bench, wait } = waitingBench();
     const before = { ...wait };
     markWaitSeen(bench, wait.id);
     vi.clearAllMocks();
+    vi.advanceTimersByTime(60_000);
 
     createNotification(bench, "agent-waiting", "s1", { origin: "hook" });
 
-    expect(bench.notifications).toEqual([{ ...before, id: expect.any(String) }]);
+    expect(bench.notifications).toEqual([
+      { ...before, id: expect.any(String), createdAt: "2026-01-01T00:01:00.000Z" },
+    ]);
     expect(bench.notifications[0]).not.toHaveProperty("seenAt");
     expect(bench.notifications[0].id).not.toBe(before.id);
     expect(mockUpdateBench).toHaveBeenCalledOnce();

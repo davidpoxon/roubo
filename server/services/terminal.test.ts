@@ -1716,6 +1716,7 @@ describe("the redraw that a resize or a look causes", () => {
     ["the terminal gains focus", ({ wide }) => input(wide, "\x1b[I")],
     ["the terminal loses focus", ({ wide }) => input(wide, "\x1b[O")],
     ["the user scrolls with the wheel", ({ wide }) => input(wide, "\x1b[<65;10;5M")],
+    ["the user clicks and no focus report came", ({ wide }) => input(wide, "\x1b[<0;10;5M")],
   ])("keeps the waiting notification when %s, until output goes on", async (_, look) => {
     const { pty, wide, narrow, dropped } = await waitingSession();
 

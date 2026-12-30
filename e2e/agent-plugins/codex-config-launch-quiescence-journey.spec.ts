@@ -486,9 +486,9 @@ test("AP-TC-056: a configured Codex session launches, injects its jig, and raise
   // A second, plain terminal session, opened BEFORE the launch, and before the
   // page: the page reads the list of the sessions again only every 5 seconds.
   //
-  // `TerminalTabs` dismisses the session notifications of whichever tab is in
-  // FRONT, because a user looking straight at a session does not need telling it
-  // is waiting. So the notification S003 is about is only observable on a tab
+  // `TerminalTabs` marks the wait of whichever tab is in FRONT as seen, because a
+  // user looking straight at a session does not need telling it is waiting. So the
+  // notification S003 is about only asks for attention on a tab
   // that is not focused, and this spare tab is what the Codex tab is swapped for
   // the moment it opens. Pre-creating it makes that swap a single click on an
   // already-rendered tab rather than a race against the 3000ms window. Every pane

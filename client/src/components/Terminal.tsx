@@ -615,7 +615,7 @@ export default function Terminal({
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       if (kind === "input") endWait();
-      else if (kind === "look") redrawAskedAtRef.current = Date.now();
+      else if (kind !== "reply") redrawAskedAtRef.current = Date.now();
       ws.send(JSON.stringify({ type: "input", data }));
     });
 

@@ -30,8 +30,6 @@ describe("createTerminalDataReader", () => {
     ["a scroll up", "\x1b[<64;10;5M"],
     ["a scroll down with Ctrl", "\x1b[<81;10;5M"],
     ["a button that goes up", "\x1b[<0;10;5m"],
-    // It can be the click that gave the focus.
-    ["a click, when the program asks for no focus reports", PRESS],
   ])("takes %s as a look", (_, data) => {
     expect(createTerminalDataReader()(data)).toBe("look");
   });
@@ -59,6 +57,10 @@ describe("createTerminalDataReader", () => {
     const read = createTerminalDataReader();
     read("\x1b[O");
     expect(read(data)).toBe("input");
+  });
+
+  it("does not tell what a click is, when the program asks for no focus reports", () => {
+    expect(createTerminalDataReader()(PRESS)).toBe("unclear");
   });
 
   describe("a click after a focus report", () => {

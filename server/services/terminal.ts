@@ -199,6 +199,10 @@ interface InternalSession {
   // attached, of which one can be gone when the redraw comes, or core wrote the text
   // (isRedrawToMark).
   redrawUnseen: boolean;
+  // Whether the user clicked since the last report of a wait, in a program that does
+  // not show whether the click was an answer. Output that is no redraw then says that
+  // it was, and ends the attention too.
+  clickMayAnswer: boolean;
   // Notification wiring resolved once at launch from the agent's declared
   // capabilities (AP-FR-013). Core reads these instead of sniffing the command
   // name, so a hook POST correlates on live session identity and the quiescence
@@ -605,6 +609,7 @@ export function noteWaitingNotification(bench: Bench, sessionId: string, type: u
   if (internal !== undefined) {
     if (kind !== null) internal.sendsNotificationType = true;
     setAttention(internal, kind, bench);
+    internal.clickMayAnswer = false;
     // This alert covers the output so far, so the quiescence fallback raises no
     // second one for the same wait once the user has dismissed it.
     if (raises) internal.lastNotifiedAt = internal.lastOutputAt ?? 0;
@@ -887,6 +892,7 @@ function registerSession(
     lastNotifiedAt: null,
     redrawAskedAt: null,
     redrawUnseen: false,
+    clickMayAnswer: false,
     hookNotification: opts.hookNotification === true,
     ...(notifierCorrelation !== undefined && { notifierCorrelation }),
     ...(opts.waitingDetection !== undefined && { waitingDetection: opts.waitingDetection }),
@@ -928,7 +934,12 @@ function registerSession(
     // Clear any pending agent-waiting/terminal-waiting notification so the tab
     // indicator (and any OS notification state) tracks the live session state.
     // A redraw is no such sign.
-    if (!redraw) dismissWaitingNotificationsForSession(internal, "output");
+    if (!redraw) {
+      dismissWaitingNotificationsForSession(internal, "output");
+      // The program went on after the click, so the click was the answer.
+      if (internal.clickMayAnswer) setAttention(internal, null);
+      internal.clickMayAnswer = false;
+    }
     // Schedule a quiescence check: if no further output arrives within the
     // debounce window the session is likely waiting for input. Agent sessions
     // use a longer window as a fallback for waiting events the hook misses;
@@ -1549,6 +1560,7 @@ export function loadPersistedSessions(): void {
         lastNotifiedAt: null,
         redrawAskedAt: null,
         redrawUnseen: false,
+        clickMayAnswer: false,
         // A restored session has no PTY and no live agent behind it, so its
         // correlation token is spent: a hook POST quoting it is rejected
         // (AP-TC-084). Nothing is re-derived from the descriptor here because
@@ -1762,7 +1774,8 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
         // they are no answer of the user and no input.
         const kind = viewer.readData(msg.data);
         if (kind !== "input") {
-          if (kind === "look") noteRedrawAsked(internal);
+          if (kind !== "reply") noteRedrawAsked(internal);
+          if (kind === "unclear") internal.clickMayAnswer = true;
           internal.pty?.write(msg.data);
           return;
         }

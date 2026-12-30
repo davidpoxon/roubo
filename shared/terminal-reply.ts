@@ -42,20 +42,22 @@ const FOCUS_CLICK_MS = 250;
  * - `input`: the user typed, pasted or clicked in a terminal that has the focus.
  * - `look`: the user only looked at the terminal. It gained or lost focus, or the
  *   mouse moved, scrolled or let a button go. The click that gives the focus is a
- *   look too, and so is each click when the program asks for no focus reports. An
- *   agent can draw its screen again when it gets one.
+ *   look too. An agent can draw its screen again when it gets one.
+ * - `unclear`: a click when the program asks for no focus reports. It is an answer or
+ *   only gives the focus, and the output after it tells which.
  * - `reply`: the terminal answered a query of the program.
  *
  * The program must get each of them, but only `input` answers a wait.
  */
-export type TerminalDataKind = "input" | "look" | "reply";
+export type TerminalDataKind = "input" | "look" | "unclear" | "reply";
 
 /**
  * Make the function that says what each chunk of one terminal is. Give it all the
  * chunks of that terminal in their order, because only the focus report before it
  * shows that a click gave the focus. A program that does not ask for focus reports
  * (DECSET 1004) gives no such sign, so no click in it reads as an answer: when one is,
- * the program goes on, and its output says so. xterm.js sends a report as soon as a
+ * the program goes on, and its output says so once it goes on for longer than a redraw
+ * (REDRAW_WINDOW_MS). xterm.js sends a report as soon as a
  * program asks for them, so a program that does is known before the first click.
  *
  * F3 with a modifier sends the same bytes as a cursor on the first row, and reads
@@ -73,7 +75,8 @@ export function createTerminalDataReader(): (data: string) => TerminalDataKind {
     const mouse = MOUSE_REPORT.exec(data);
     if (!mouse) return REPLY.test(data) ? "reply" : "input";
     const isPress = mouse[2] === "M" && !(Number(mouse[1]) & (MOUSE_MOVED | MOUSE_WHEEL));
-    if (!isPress || !reportsFocus) return "look";
+    if (!isPress) return "look";
+    if (!reportsFocus) return "unclear";
     const gaveFocus = focusedAt !== null && Date.now() - focusedAt < FOCUS_CLICK_MS;
     focusedAt = null;
     return gaveFocus ? "look" : "input";
@@ -81,7 +84,7 @@ export function createTerminalDataReader(): (data: string) => TerminalDataKind {
 }
 
 /**
- * How long after a new size or a look the output of a program counts as the redraw
+ * How long after a new size, a look or an unclear click the output of a program counts as the redraw
  * that it caused, and not as a sign that the session went on. A program starts to
  * redraw within milliseconds, and the rest is for a busy machine. Output that goes
  * on for longer counts again. Each look starts the time again, so while the mouse

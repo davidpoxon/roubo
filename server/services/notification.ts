@@ -147,6 +147,8 @@ export function createNotification(
     }
     if (alertsAgain) {
       existing.id = randomUUID();
+      // A window that lost the frame shows only what is newer than the window.
+      existing.createdAt = new Date().toISOString();
       delete existing.seenAt;
     }
     const changed =
