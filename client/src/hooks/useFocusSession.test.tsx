@@ -13,7 +13,7 @@ import {
   useBlocker,
   useNavigate,
 } from "react-router";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TerminalSession } from "@roubo/shared";
 import BenchDetail from "../components/BenchDetail";
 import NeedsResponsePile from "../components/pile/NeedsResponsePile";
@@ -41,6 +41,7 @@ function Page() {
   return (
     <>
       <Link to="/">Home</Link>
+      <Link to="/projects/web/benches/1">Bench</Link>
       <button onClick={() => void navigate(-1)}>Back</button>
       <Routes>
         <Route path="/" element={<NeedsResponsePile>The dashboard</NeedsResponsePile>} />
@@ -113,6 +114,44 @@ it("keeps the terminal that the user chose after the click, on the way back to t
   expect(screen.getByText("The dashboard")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(await activeTab(/^Shell c/)).toBeInTheDocument();
+});
+
+describe("while the page waits for the list of the terminals", () => {
+  /** The user has the terminal `c` in use, and clicks a notification that the list lacks. */
+  async function clickUnlisted() {
+    await renderWindow("main", ["web", 1, wait("a", 5)]);
+    clickNotification("c");
+    await activeTab(/^Shell c/);
+    const { release } = server.hold(TERMINALS);
+    clickNotification("closed");
+    return release;
+  }
+
+  it("goes to the tab of the bench that the user chooses", async () => {
+    await clickUnlisted();
+    await userEvent.click(screen.getByRole("tab", { name: "Components" }));
+    expect(await activeTab(/^Components/)).toBeInTheDocument();
+  });
+
+  it("goes to the terminal that the user chooses, with the focus", async () => {
+    await clickUnlisted();
+    await userEvent.click(screen.getByRole("tab", { name: /^Shell b/ }));
+    expect(await activeTab(/^Shell b/)).toBeInTheDocument();
+    await waitFor(() => expect(terminalB()).toHaveFocus());
+  });
+
+  it("keeps the terminal in use for a later visit", async () => {
+    const release = await clickUnlisted();
+    await userEvent.click(screen.getByRole("link", { name: "Home" }));
+    release(
+      ["a", "b", "c"].map(
+        (id) => ({ id, label: `Shell ${id}`, status: "live" }) as TerminalSession,
+      ),
+    );
+    await userEvent.click(screen.getByRole("link", { name: "Bench" }));
+    expect(await activeTab(/^Shell c/)).toBeInTheDocument();
+    expect(server.requests(DISMISS)).toEqual([]);
+  });
 });
 
 it("asks for nothing on a later visit when an unsaved form kept the user on its page", async () => {

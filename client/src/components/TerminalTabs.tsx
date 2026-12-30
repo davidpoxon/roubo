@@ -266,12 +266,13 @@ export default function TerminalTabs({
   const [overridesOpen, setOverridesOpen] = useState(false);
   const [overridesKey, setOverridesKey] = useState(0);
   const currentSessions = useMemo(() => sessions ?? [], [sessions]);
-  // The list can be older than the asked session. Until it has that one, no other session is
-  // active, and the choice of the user stays: it holds again when the asked one is closed.
+  // The list can be older than the asked session. Until it has that one, or the user chooses a
+  // tab, no other session is active. The choice from before stays: it holds again when the
+  // asked one is closed.
   const isAskedListed = asked !== null && currentSessions.some(({ id }) => id === asked.sessionId);
-  const awaitsAsked = asked !== null && !isAskedListed;
-  const isAskedClosed = asked !== null && !isAskedListed && dataUpdatedAt >= asked.askedAt;
   const [takenAsk, setTakenAsk] = useState<AskedSession | null>(null);
+  const awaitsAsked = asked !== null && asked !== takenAsk && !isAskedListed;
+  const isAskedClosed = awaitsAsked && dataUpdatedAt >= asked.askedAt;
   if (isAskedListed && asked !== takenAsk) {
     setTakenAsk(asked);
     setUserSelectedTab(asked.sessionId);
@@ -424,10 +425,10 @@ export default function TerminalTabs({
   // that came since then.
   const chosenTab = activeTab === userSelectedTab ? activeTab : null;
   useEffect(() => {
-    if (sessions !== undefined && !inPile) {
+    if (sessions !== undefined && !inPile && !awaitsAsked) {
       setActiveTerminalSessionId(chosenTab);
     }
-  }, [chosenTab, sessions, setActiveTerminalSessionId, inPile]);
+  }, [chosenTab, sessions, setActiveTerminalSessionId, inPile, awaitsAsked]);
 
   // The user sees a torn-off session in its own window, which dismisses its notifications.
   const seenSession = openWindows && activeTab && !tornOff.has(activeTab) ? activeTab : null;
@@ -795,7 +796,7 @@ export default function TerminalTabs({
    * session that has no pane gets one first, beside the pane that was in use last.
    */
   const handleSelectTab = (sessionId: string) => {
-    if (awaitsAsked) onAskEnd?.();
+    setTakenAsk(asked);
     setUserSelectedTab(sessionId);
     if (splitRoot && !hasPane(splitRoot, sessionId) && focusedPane !== null) {
       const place: SessionPlace = { sessionId: focusedPane, side: "right" };

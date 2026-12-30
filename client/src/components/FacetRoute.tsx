@@ -60,12 +60,10 @@ export default function FacetRoute({
   useEffect(() => {
     if (isShown) focusTerminal();
   }, [isShown]);
-  const { asked, endAsk } = useAskedSession();
+  const { asked } = useAskedSession();
   useEffect(() => {
-    if (!asked || !isShown) return;
-    focusTerminal();
-    endAsk();
-  }, [asked, endAsk, isShown]);
+    if (asked && isShown) focusTerminal();
+  }, [asked, isShown]);
 
   const returnToBench = async () => {
     const { roubo } = window;

@@ -685,7 +685,12 @@ function RegisteredBenchDetail({ pile }: { pile?: PileView }) {
     setPileTab("terminal");
   }
   const activeTab = inPile ? pileTab : asked ? "terminal" : savedTab;
-  const setActiveTab = inPile ? setPileTab : saveActiveTab;
+  const chooseTab = (tab: BenchTabId) => {
+    saveActiveTab(tab);
+    // The user goes on to something else before the page has the session.
+    if (asked) endAsk();
+  };
+  const setActiveTab = inPile ? setPileTab : chooseTab;
   useEffect(() => {
     if (!asked) return;
     saveActiveTab("terminal");
