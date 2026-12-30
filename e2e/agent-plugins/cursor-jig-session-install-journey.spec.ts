@@ -449,11 +449,10 @@ test(
     );
 
     // --- S005: the agent finishes a turn ----------------------------------------
-    // The developer steps away first. TerminalTabs dismisses the active tab's
-    // notifications while it is on screen, by design, so a turn finishing under
-    // the open session tab would raise the notification and clear it on the
-    // next poll. Leaving the bench view is the situation the notification
-    // exists for, and keeps the raise observable.
+    // The developer steps away first. TerminalTabs marks the wait of the active
+    // tab as seen while it is on screen, by design, so a turn finishing under the
+    // open session tab asks for no attention. Leaving the bench view is the
+    // situation the notification exists for.
     await page.goto("about:blank");
     // Whatever the bench already carries is the baseline, so only a notification
     // raised after the turn counts.

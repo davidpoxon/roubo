@@ -584,6 +584,14 @@ DELETE /api/projects/:projectId/benches/:id/notifications/:notificationId
 
 The first clears all bench-level notifications; the second dismisses one. Both return the remaining `BenchNotification[]`.
 
+### Mark a wait as seen
+
+```
+POST /api/projects/:projectId/benches/:id/notifications/:notificationId/seen
+```
+
+Notes that the user saw a waiting notification (`agent-waiting`, `terminal-waiting`) in its terminal, and returns the `BenchNotification[]` of the bench. The notification gets `seenAt`, the time of the first look (ISO 8601), and stays, because the session still waits. A client then shows no mark, badge or desktop notification for it, but it still shows the waiting strip of the terminal and the card of [the pile](architecture.md#the-needs-response-pile). When the agent reports the wait again, `seenAt` goes and the notification gets a new `id` and `createdAt`, so that it alerts again. An id of no waiting notification changes nothing.
+
 ### Report that a session is waiting (agent hook)
 
 ```
@@ -597,7 +605,7 @@ The endpoint an AI coding agent calls to say it is waiting on the user, raising 
 
 `session_id` is the correlation key and must be the id Roubo minted for the session. It is honoured only when that session is still live and its agent declared hook wiring in its launch descriptor. Everything else is rejected and logged, raising no notification: an id for a session that never existed, one whose session has since exited or was restored after a server restart (its token is spent), and one for a session with no hook wiring. The endpoint keeps its historical path because shipped plugin manifests already point at it; nothing about the handler is agent-specific.
 
-Returns `{ "status": "ok" }`. Repeat calls for one session are safe: they collapse into a single waiting notification.
+Returns `{ "status": "ok" }`. Repeat calls for one session are safe: they collapse into a single waiting notification. A call for a wait that the user [has seen](#mark-a-wait-as-seen) alerts again.
 
 | Status | Reason                                                                      |
 | ------ | --------------------------------------------------------------------------- |
@@ -605,7 +613,7 @@ Returns `{ "status": "ok" }`. Repeat calls for one session are safe: they collap
 | `400`  | `session_id` missing or not a string; or the session is not live hook-wired |
 | `404`  | No such session, or its bench no longer exists                              |
 
-Waiting notifications clear themselves when the session produces fresh output, receives input or ends, and when the server restarts, so there is no matching "no longer waiting" call. A look at the terminal is no input: a focus report, and a report that the mouse moved, scrolled or let a button go. A click is input, except the one that gives the terminal the focus when the agent asks for focus reports. A reply of the terminal to a query is no input either. The redraw that follows a resize or a look is no fresh output.
+Waiting notifications clear themselves when the session produces fresh output, receives input or ends, and when the server restarts, so there is no matching "no longer waiting" call. A look at the terminal is no input: a focus report, and a report that the mouse moved, scrolled or let a button go. A click is input only when the agent asks for focus reports, and then not the click that gives the terminal the focus. Without those reports the two cannot be told apart, so a click that was an answer ends the wait only when output comes one second or more after it. A reply of the terminal to a query is no input either, and neither is a jig that Roubo writes without submitting it (`jigs.autoExecute` off). The redraw that follows a resize, a look or such a jig is no fresh output, and it raises no wait again that was dismissed.
 
 ### Report a turn complete (agent notifier)
 
@@ -649,7 +657,7 @@ A view of one terminal session of a bench. It is outside the scope of typical AI
 | `ping`           |                                                                                             | Every 30 seconds                             |
 
 - `replay`: `lines` is the buffered output, in order. `cols` and `rows` are the size of the process; a session restored after a restart has none. `sizedByView` is `true` when an attached view has sent a size, and is left out otherwise. A view in a background page that can fit its container sends its own size on connect only when the field is absent, so that it does not take the size from a view in use.
-- `output`: `redraw: true` marks output that is only a redraw, so a view does not take it as a sign that the session went on. The server sets it when all of these hold: the output comes within one second after a new size or a report of a look, the session reported a wait that neither input nor other output has ended, and several views share the session, now or at the time of that size or report.
+- `output`: `redraw: true` marks output that is only a redraw, so a view does not take it as a sign that the session went on. The server sets it when all of these hold: the output comes within one second after a new size, a report of a look or a jig that Roubo wrote without submitting it, the session reported a wait that neither input nor other output has ended, and a view can lack the cause: several views share the session, now or at the time of that size or report, or the cause is a jig.
 - `resize-applied`: the view sets its terminal to `cols` by `rows` and sends no `resize` for it. The server sends it in three cases:
   1. Another view resized: each view but the sender receives it.
   2. The resize of a view crossed such a frame that was still on its way to it (see `resizesSeen`): the sender receives it too.

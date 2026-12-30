@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest";
 
 vi.mock("./state.js", async (importOriginal) => ({
   updateBench: vi.fn(),
@@ -29,6 +29,7 @@ import {
   dismissOne,
   dismissWaitingForSession,
   getNotifications,
+  markWaitSeen,
   noteHookReport,
 } from "./notification.js";
 
@@ -723,6 +724,77 @@ describe("dismissOne", () => {
     expect(bench.notifications).toHaveLength(1);
     expect(mockUpdateBench).not.toHaveBeenCalled();
     expect(mockBroadcast).not.toHaveBeenCalled();
+  });
+});
+
+describe("markWaitSeen", () => {
+  const waitingBench = () => {
+    const bench = makeBench();
+    const wait = createNotification(bench, "agent-waiting", "s1", { origin: "hook" });
+    vi.clearAllMocks();
+    return { bench, wait };
+  };
+
+  it("keeps the wait with the time of the first look, and tells the windows once", () => {
+    vi.useFakeTimers({ now: new Date("2026-01-01T00:00:00Z") });
+    onTestFinished(() => void vi.useRealTimers());
+    const { bench, wait } = waitingBench();
+
+    markWaitSeen(bench, wait.id);
+    vi.advanceTimersByTime(60_000);
+    markWaitSeen(bench, wait.id);
+
+    expect(bench.notifications).toEqual([{ ...wait, seenAt: "2026-01-01T00:00:00.000Z" }]);
+    expect(mockUpdateBench).toHaveBeenCalledOnce();
+    expect(mockBroadcast).toHaveBeenCalledExactlyOnceWith({
+      type: "notifications",
+      projectId: "test-project",
+      benchId: 1,
+      notifications: bench.notifications,
+    });
+  });
+
+  it("marks only a wait that is there", () => {
+    const { bench } = waitingBench();
+    const exited = createNotification(bench, "agent-exited", "s1");
+    vi.clearAllMocks();
+
+    markWaitSeen(bench, exited.id);
+    markWaitSeen(bench, "nonexistent");
+
+    expect(bench.notifications.map(({ seenAt }) => seenAt)).toEqual([undefined, undefined]);
+    expect(mockUpdateBench).not.toHaveBeenCalled();
+    expect(mockBroadcast).not.toHaveBeenCalled();
+  });
+
+  it("alerts again, with a new id and time, when the agent reports the wait once more", () => {
+    vi.useFakeTimers({ now: new Date("2026-01-01T00:00:00Z") });
+    onTestFinished(() => void vi.useRealTimers());
+    const { bench, wait } = waitingBench();
+    const before = { ...wait };
+    markWaitSeen(bench, wait.id);
+    vi.clearAllMocks();
+    vi.advanceTimersByTime(60_000);
+
+    createNotification(bench, "agent-waiting", "s1", { origin: "hook" });
+
+    expect(bench.notifications).toEqual([
+      { ...before, id: expect.any(String), createdAt: "2026-01-01T00:01:00.000Z" },
+    ]);
+    expect(bench.notifications[0]).not.toHaveProperty("seenAt");
+    expect(bench.notifications[0].id).not.toBe(before.id);
+    expect(mockUpdateBench).toHaveBeenCalledOnce();
+    expect(mockBroadcast).toHaveBeenCalledOnce();
+  });
+
+  it("alerts no more when only the terminal is quiet", () => {
+    const { bench, wait } = waitingBench();
+    markWaitSeen(bench, wait.id);
+    const seen = { ...wait };
+
+    createNotification(bench, "agent-waiting", "s1", { origin: "quiescence" });
+
+    expect(bench.notifications).toEqual([seen]);
   });
 });
 

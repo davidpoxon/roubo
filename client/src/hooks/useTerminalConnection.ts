@@ -33,9 +33,9 @@ export interface TerminalSocketMessage {
   restored?: boolean;
   /**
    * True on an `output` frame that does not end the wait of the session, because
-   * it comes within a second of a new size or of a look at a terminal. Absent when
-   * the wait was over already, and when the session had only this viewer since then,
-   * which knows itself what it sent.
+   * it comes within a second of a new size, of a look at a terminal or of text that
+   * the server wrote without submitting it. Absent when the wait was over already, and
+   * when only this viewer sent the size or the look, which it knows itself.
    */
   redraw?: boolean;
   launchFailure?: AgentLaunchFailure;

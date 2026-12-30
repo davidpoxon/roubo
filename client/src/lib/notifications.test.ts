@@ -57,6 +57,21 @@ describe("hasActionNeeded", () => {
   });
 });
 
+describe("a wait that the user has seen", () => {
+  const seen = { ...makeNotification("action-needed"), seenAt: "2026-01-01T00:01:00Z" };
+
+  it("asks for no attention", () => {
+    expect(getHighestPriority([seen])).toBeNull();
+    expect(hasActionNeeded([seen])).toBe(false);
+    expect(collectActionNeeded([makeBench({ notifications: [seen] })])).toEqual([]);
+  });
+
+  it("hides no other notification", () => {
+    const info = makeNotification("info", "bench-ready");
+    expect(getHighestPriority([seen, info])).toBe("info");
+  });
+});
+
 describe("collectActionNeeded", () => {
   it("returns empty array for benches with no notifications", () => {
     expect(collectActionNeeded([makeBench({ notifications: [] })])).toEqual([]);

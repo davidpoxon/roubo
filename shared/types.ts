@@ -2003,6 +2003,12 @@ export interface BenchNotification {
   metadata?: Record<string, unknown>;
   createdAt: string;
   /**
+   * When the user saw this wait in its terminal, ISO 8601. Only a waiting notification
+   * has it. The session still waits, so the notification stays until the wait ends, but
+   * it asks for no more attention: no mark, badge or desktop notification shows for it.
+   */
+  seenAt?: string;
+  /**
    * Present only on `agent-launch-failed`: the structured failure an auto-launch
    * produced, carried whole so the bench detail view can render the same panel
    * the terminal route shows for an interactive launch (AP-FR-015, AP-NFR-003).

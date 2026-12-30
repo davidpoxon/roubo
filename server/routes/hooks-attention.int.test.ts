@@ -195,8 +195,27 @@ describe("a look at the terminal of an agent that asks for focus and mouse repor
     const sessionId = await launchHost();
     await notify(sessionId, "permission_prompt");
 
-    fromTerminal(sessionId, "\x1b[<0;10;5M");
+    fromTerminal(sessionId, "\x1b[I", "\x1b[<0;10;5M", "\x1b[<0;10;5m");
+    expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
+    fromTerminal(sessionId, "\x1b[O", "\x1b[<0;10;5M");
 
+    expect(attentionInView()).toBeNull();
+    expect(alerts()).toEqual([]);
+  });
+
+  it("takes a click with no focus report before it as an answer once the agent goes on", async () => {
+    writeDeliveryRecord(specFolder, v3Record());
+    const sessionId = await launchHost();
+    await notify(sessionId, "permission_prompt");
+
+    vi.useFakeTimers();
+    fromTerminal(sessionId, "\x1b[<0;10;5M", "\x1b[<0;10;5m");
+    lastPty()._emit("data", "the screen drawn again");
+    expect(attentionInView()?.kind).toBe("asks");
+    expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
+
+    vi.advanceTimersByTime(1_000);
+    lastPty()._emit("data", "the next step");
     expect(attentionInView()).toBeNull();
     expect(alerts()).toEqual([]);
   });

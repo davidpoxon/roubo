@@ -137,10 +137,8 @@ export default function Terminal({
   active: boolean;
   /**
    * The id of the agent-waiting/terminal-waiting notification the session
-   * carries, or `undefined` when it carries none. Kept rather than read
-   * straight through: the tabs view dismisses the active tab's notifications as
-   * soon as it polls them, so a strip driven directly off this prop would flash
-   * for a single poll on the one session the user is looking at (#1119).
+   * carries, or `undefined` when it carries none. It stays after the user has seen
+   * it, so a terminal that mounts later shows the strip too (#1119).
    *
    * The id, not a boolean: the server dismisses a waiting notification on fresh
    * output and raises a fresh one after the quiescence debounce, and both can
@@ -170,33 +168,27 @@ export default function Terminal({
   // thing worth reading on a session that ran a long time.
   const [unexpectedExit, setUnexpectedExit] = useState<SessionUnexpectedExit | null>(null);
   const [unexpectedExitDismissed, setUnexpectedExitDismissed] = useState(false);
-  // The session waits from its last waiting notification until that one is over:
-  // the user typed, the process ended, or live output came that is not a redraw.
-  // The server dismisses the notification for the same reasons. A new id is taken
-  // during render (React's "adjust state when a prop changes" pattern) rather than
-  // in an effect, so the strip appears in the same commit as the prop.
-  //
-  // Two ids, and not one boolean that the render sets and output clears: React can
-  // keep the update of earlier output in its queue, and apply it after a render of
-  // a higher priority. It would then clear a boolean that the render has just set.
-  const [lastWaitingId, setLastWaitingId] = useState(waitingNotificationId);
-  if (waitingNotificationId !== undefined && waitingNotificationId !== lastWaitingId) {
-    setLastWaitingId(waitingNotificationId);
-  }
+  // The session waits while it carries a waiting notification, which the server keeps until
+  // the user typed, the process ended, or live output came that is not a redraw. This
+  // terminal sees each of these first, so it notes which wait is over and does not show the
+  // strip until the page has the change. A new wait has another id.
   const [endedWaitingId, setEndedWaitingId] = useState<string>();
-  const waiting = lastWaitingId !== undefined && lastWaitingId !== endedWaitingId;
+  const waiting = waitingNotificationId !== undefined && waitingNotificationId !== endedWaitingId;
   // A layout effect, so that output which comes right after the commit ends the
   // wait that the strip shows, and not the one before it.
-  const lastWaitingIdRef = useRef(lastWaitingId);
+  const waitingIdRef = useRef(waitingNotificationId);
   useLayoutEffect(() => {
-    lastWaitingIdRef.current = lastWaitingId;
-  }, [lastWaitingId]);
-  const endWait = useCallback(() => setEndedWaitingId(lastWaitingIdRef.current), []);
+    waitingIdRef.current = waitingNotificationId;
+  }, [waitingNotificationId]);
+  const endWait = useCallback(() => {
+    // With no wait, the last one stays noted: a read from before its end can still bring it.
+    if (waitingIdRef.current !== undefined) setEndedWaitingId(waitingIdRef.current);
+  }, []);
   // When this terminal last sent or got a size, or reported a look. The program
   // can answer with a redraw, which does not end the wait. The server then keeps
   // the notification, so no fresh id would show the strip again. The server leaves
   // out a size that the PTY had already, which this terminal does not always know.
-  // A redraw that only another viewer asked for has a mark on its frames (`redraw`).
+  // A redraw that another viewer or the server caused has a mark on its frames (`redraw`).
   const redrawAskedAtRef = useRef<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
@@ -623,7 +615,7 @@ export default function Terminal({
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       if (kind === "input") endWait();
-      else if (kind === "look") redrawAskedAtRef.current = Date.now();
+      else if (kind !== "reply") redrawAskedAtRef.current = Date.now();
       ws.send(JSON.stringify({ type: "input", data }));
     });
 

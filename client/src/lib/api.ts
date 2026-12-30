@@ -355,6 +355,17 @@ export function dismissNotification(
   );
 }
 
+export function markWaitSeen(
+  projectId: string,
+  benchId: number,
+  notificationId: string,
+): Promise<BenchNotification[]> {
+  return request<BenchNotification[]>(
+    `/projects/${projectId}/benches/${benchId}/notifications/${notificationId}/seen`,
+    { method: "POST" },
+  );
+}
+
 export function cleanupAndRetryBench(projectId: string, benchId: number): Promise<Bench> {
   return request(`/projects/${projectId}/benches/${benchId}/cleanup-and-retry`, { method: "POST" });
 }

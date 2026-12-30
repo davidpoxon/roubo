@@ -13,7 +13,6 @@ import {
   setDefaultAgent,
   waitForAvailableAgents,
   waitForBenchNotification,
-  waitForNoBenchNotification,
 } from "./_support/agent-env.js";
 import { listSessions, destroyAllSessions } from "../e2e-flow/_support/benches.js";
 import type { TerminalSession } from "@roubo/shared";
@@ -343,17 +342,18 @@ test("AP-TC-055: a jig-driven agent session injects its prompt and raises waitin
   await clickIfPresent(agentTab);
   await waitingDot.waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});
   const clearedDotCount = await waitingDot.count();
-  const afterFocus = await waitForNoBenchNotification(request, {
+  const afterFocus = await waitForBenchNotification(request, {
     projectId: PROJECT_ID,
     benchId: BENCH_ID,
     type: "agent-waiting",
     sessionId,
+    seen: true,
   });
   observe(
     STEPS.S004,
     "S004-O01",
-    clearedDotCount === 0 && !afterFocus.found,
-    "the waiting indicator on the tab clears once the session is focused, and the notification behind it is dismissed",
+    clearedDotCount === 0 && afterFocus.found,
+    "the waiting indicator on the tab clears once the session is focused, and the notification behind it is marked as seen",
     `waiting indicators on the tab: ${clearedDotCount}; bench notifications: ${afterFocus.seen}`,
   );
 
@@ -364,8 +364,10 @@ test("AP-TC-055: a jig-driven agent session injects its prompt and raises waitin
   // race: the focused tab auto-dismisses its session's notifications, so an
   // exited notification raised while the agent tab is on screen can be cleared
   // before it is ever read. Navigating away also unmounts the pane's own socket,
-  // so this one is uncontested.
-  await page.goto("/");
+  // so this one is uncontested. The settings page, and not a page of benches: the
+  // agent still waits, so there the pile would show its terminal and dismiss the
+  // exited notification too.
+  await page.goto("/settings");
   await page.evaluate(
     async ({ id, frames }) => {
       await new Promise<void>((resolve, reject) => {

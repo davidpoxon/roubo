@@ -25,6 +25,7 @@ import { useFocusSession } from "./useFocusSession";
 
 const DISMISS_NOTICES = "DELETE /projects/:projectId/benches/:benchId/notifications";
 const DISMISS = "DELETE /projects/:projectId/benches/:benchId/notifications/:notificationId";
+const SEEN = "POST /projects/:projectId/benches/:benchId/notifications/:notificationId/seen";
 const TERMINALS = "GET /projects/:projectId/benches/:benchId/terminals";
 
 let clickNotification: (sessionId: string) => void;
@@ -32,8 +33,12 @@ beforeEach(() => {
   givePileServer();
   server.answer(DISMISS_NOTICES, []);
   server.answer(DISMISS, []);
+  server.answer(SEEN, []);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 function Page() {
   useFocusSession();
@@ -88,6 +93,36 @@ it("shows the terminal that waits on the page of its bench, in place of the pile
   expect(pile()).not.toBeInTheDocument();
   expect(await activeTab(/^Shell b/)).toBeInTheDocument();
   await waitFor(() => expect(terminalB()).toHaveFocus());
+});
+
+it("keeps the strip and the card of the terminal that the window showed when the click gave it the focus", async () => {
+  const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  const { change } = await renderWindow("main", ["web", 1, wait("a", 5), wait("b", 2)]);
+  clickNotification("a");
+  await activeTab(/^Shell a/);
+  expect(server.requests(SEEN)).toEqual([]);
+
+  // The window gets the focus before its page hears that the user asked for `b`.
+  hasFocus.mockReturnValue(true);
+  act(() => void window.dispatchEvent(new Event("focus")));
+  clickNotification("b");
+  await activeTab(/^Shell b/);
+  await waitFor(() => expect(server.requests(SEEN)).toHaveLength(2));
+  const seenAt = new Date().toISOString();
+  await change(bench("web", 1, { ...wait("a", 5), seenAt }, { ...wait("b", 2), seenAt }));
+  expect(server.requests(DISMISS)).toEqual([]);
+
+  await userEvent.click(screen.getByRole("tab", { name: /^Shell a/ }));
+  await activeTab(/^Shell a/);
+  const shellA = screen.getByRole("group", { name: /^Shell a/ });
+  expect(within(shellA).getByText("Waiting for your input")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("link", { name: "Home" }));
+  expect(
+    within(await screen.findByRole("list", { name: "Benches that need a response" })).getByRole(
+      "button",
+      { name: /Shell a · inferred, Shell b · inferred/ },
+    ),
+  ).toBeInTheDocument();
 });
 
 it("shows it also when the user looks at another tab of the bench, on each click", async () => {
@@ -150,7 +185,7 @@ describe("while the page waits for the list of the terminals", () => {
     );
     await userEvent.click(screen.getByRole("link", { name: "Bench" }));
     expect(await activeTab(/^Shell c/)).toBeInTheDocument();
-    expect(server.requests(DISMISS)).toEqual([]);
+    expect(server.requests(SEEN)).toEqual([]);
   });
 });
 
@@ -200,5 +235,5 @@ it("keeps the terminal in use when the one of the notification is closed", async
   await activeTab(/^Shell c/);
   clickNotification("closed");
   expect(await activeTab(/^Shell c/)).toBeInTheDocument();
-  expect(server.requests(DISMISS)).toEqual([]);
+  expect(server.requests(SEEN)).toEqual([]);
 });

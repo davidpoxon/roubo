@@ -140,6 +140,28 @@ test("MBI-TC-020 a torn-off terminal is in its own window again after a relaunch
   await expect(second.main.getByText(PROMPT)).toBeVisible();
 });
 
+test("a wait that the user has seen keeps its strip in the window of the terminal, and after Return", async ({
+  desktop,
+}) => {
+  desktop.writeHome(HOME_BENCH);
+  const run = await desktop.start();
+  const strip = (page: Page) => page.getByText("Waiting for your input");
+  const readWaits = async () => (await readBenches(run.request, BENCH.projectId))[0].notifications;
+  const shell = await startTerminal(run, BENCH);
+  await openTerminals(run, BENCH);
+  await expect(strip(run.main)).toBeVisible();
+  await expect.poll(readWaits).toEqual([expect.objectContaining({ seenAt: expect.any(String) })]);
+  const [{ id }] = await readWaits();
+
+  const torn = await tearOff(run, shell.name);
+  await expect(strip(torn)).toBeVisible();
+  await returnButton(torn).click();
+  await expect.poll(() => countWindows(run)).toBe(1);
+  await expect(strip(run.main)).toBeVisible();
+  // It is still the first wait, and not one that came after it.
+  expect((await readWaits()).map((wait) => wait.id)).toEqual([id]);
+});
+
 test("a click on the notification of a torn-off terminal goes to its own window", async ({
   desktop,
 }) => {

@@ -186,16 +186,23 @@ interface InternalSession {
   // Timestamps used to gate quiescence-driven notifications: we only re-notify
   // for an idle window when fresh PTY output has arrived since the last
   // notification, from quiescence or from a hook. Cleared when output or input
-  // drops a notification, so the next idle window can notify again.
+  // drops a notification, so the next idle window can notify again. A redraw is no
+  // fresh output here: a look at a session whose wait the user dismissed would else
+  // raise that wait again.
   lastOutputAt: number | null;
   lastNotifiedAt: number | null;
-  // When the program last got a new size or a report of a look, such as a focus
-  // report or a scroll of the mouse. It can answer each one with a redraw, and that
-  // output does not end a wait (isRedraw).
+  // When the program last got a new size, a report of a look, such as a focus report
+  // or a scroll of the mouse, or text of core that the user has yet to submit. It can
+  // answer each one with a redraw, and that output does not end a wait (isRedraw).
   redrawAskedAt: number | null;
-  // Whether several viewers were attached at that time. One of them can be gone
-  // when the redraw comes (isRedrawToMark).
-  redrawShared: boolean;
+  // Whether a viewer can lack what the program got at that time: several viewers were
+  // attached, of which one can be gone when the redraw comes, or core wrote the text
+  // (isRedrawToMark).
+  redrawUnseen: boolean;
+  // Whether the user clicked since the last report of a wait, in a program that does
+  // not show whether the click was an answer. Output that is no redraw then says that
+  // it was, and ends the attention too.
+  clickMayAnswer: boolean;
   // Notification wiring resolved once at launch from the agent's declared
   // capabilities (AP-FR-013). Core reads these instead of sniffing the command
   // name, so a hook POST correlates on live session identity and the quiescence
@@ -366,27 +373,26 @@ function cancelBufferFlush(id: string): void {
   }
 }
 
-// Whether output that arrives now is the redraw that a new size or a report of a
-// look caused. It says nothing about the wait of the session: a look at a terminal
-// must not end it. That matters most for a quiet host (isQuietHost), whose dropped
+// Whether output that arrives now is the redraw that a new size, a report of a look
+// or unsubmitted text of core caused. It says nothing about the wait of the session: a
+// look at a terminal must not end it. That matters most for a quiet host (isQuietHost), whose dropped
 // permission request nothing raises again.
 function isRedraw({ redrawAskedAt }: InternalSession): boolean {
   return redrawAskedAt !== null && Date.now() - redrawAskedAt < REDRAW_WINDOW_MS;
 }
 
-function noteRedrawAsked(internal: InternalSession): void {
+function noteRedrawAsked(internal: InternalSession, { byCore = false } = {}): void {
   internal.redrawAskedAt = Date.now();
-  internal.redrawShared = internal.viewers.size > 1;
+  internal.redrawUnseen = byCore || internal.viewers.size > 1;
 }
 
 // Whether a viewer must be told that output which arrives now is a redraw, so that
 // it keeps its "Waiting for your input" strip as the server keeps the notification.
-// Only the viewer that sent a look knows of it. It is not told once the user has
-// answered, because the wait is then over. A session that had one viewer all the
-// time gets no such mark.
+// Only the viewer that sent a look knows of it, and none knows of text that core
+// wrote. It is not told once the user has answered, because the wait is then over.
 function isRedrawToMark(internal: InternalSession): boolean {
-  const shared = internal.redrawShared || internal.viewers.size > 1;
-  return shared && internal.lastNotifiedAt !== null && isRedraw(internal);
+  const unseen = internal.redrawUnseen || internal.viewers.size > 1;
+  return unseen && internal.lastNotifiedAt !== null && isRedraw(internal);
 }
 
 // Best-effort dismissal of session-scoped waiting notifications. Called from
@@ -603,6 +609,7 @@ export function noteWaitingNotification(bench: Bench, sessionId: string, type: u
   if (internal !== undefined) {
     if (kind !== null) internal.sendsNotificationType = true;
     setAttention(internal, kind, bench);
+    internal.clickMayAnswer = false;
     // This alert covers the output so far, so the quiescence fallback raises no
     // second one for the same wait once the user has dismissed it.
     if (raises) internal.lastNotifiedAt = internal.lastOutputAt ?? 0;
@@ -884,7 +891,8 @@ function registerSession(
     lastOutputAt: null,
     lastNotifiedAt: null,
     redrawAskedAt: null,
-    redrawShared: false,
+    redrawUnseen: false,
+    clickMayAnswer: false,
     hookNotification: opts.hookNotification === true,
     ...(notifierCorrelation !== undefined && { notifierCorrelation }),
     ...(opts.waitingDetection !== undefined && { waitingDetection: opts.waitingDetection }),
@@ -918,14 +926,20 @@ function registerSession(
   ptyProcess.onData((data) => {
     internal.buffer.push(data);
     if (ptyOutput.length < PTY_CAPTURE_LIMIT) ptyOutput += data;
-    internal.lastOutputAt = Date.now();
+    const redraw = isRedraw(internal);
+    if (!redraw) internal.lastOutputAt = Date.now();
     // Debounced flush: coalesces rapid output, also catches idle sessions
     scheduleBufferFlush(id);
     // Fresh output means this session is not currently waiting on the user.
     // Clear any pending agent-waiting/terminal-waiting notification so the tab
     // indicator (and any OS notification state) tracks the live session state.
     // A redraw is no such sign.
-    if (!isRedraw(internal)) dismissWaitingNotificationsForSession(internal, "output");
+    if (!redraw) {
+      dismissWaitingNotificationsForSession(internal, "output");
+      // The program went on after the click, so the click was the answer.
+      if (internal.clickMayAnswer) setAttention(internal, null);
+      internal.clickMayAnswer = false;
+    }
     // Schedule a quiescence check: if no further output arrives within the
     // debounce window the session is likely waiting for input. Agent sessions
     // use a longer window as a fallback for waiting events the hook misses;
@@ -1545,7 +1559,8 @@ export function loadPersistedSessions(): void {
         lastOutputAt: null,
         lastNotifiedAt: null,
         redrawAskedAt: null,
-        redrawShared: false,
+        redrawUnseen: false,
+        clickMayAnswer: false,
         // A restored session has no PTY and no live agent behind it, so its
         // correlation token is spent: a hook POST quoting it is rejected
         // (AP-TC-084). Nothing is re-derived from the descriptor here because
@@ -1759,7 +1774,8 @@ export function handleWebSocket(sessionId: string, ws: WebSocket): void {
         // they are no answer of the user and no input.
         const kind = viewer.readData(msg.data);
         if (kind !== "input") {
-          if (kind === "look") noteRedrawAsked(internal);
+          if (kind !== "reply") noteRedrawAsked(internal);
+          if (kind === "unclear") internal.clickMayAnswer = true;
           internal.pty?.write(msg.data);
           return;
         }
@@ -1835,10 +1851,17 @@ export function hasSession(sessionId: string): boolean {
   return sessions.has(sessionId);
 }
 
+/**
+ * Write input into a session. It ends the wait of the session only when it submits
+ * something, which a carriage return does. Text without one, such as a jig while
+ * `jigs.autoExecute` is off, stays in the prompt until the user has read and submitted
+ * it, and its echo ends no wait either.
+ */
 export function writeToSession(sessionId: string, data: string): boolean {
   const internal = sessions.get(sessionId);
   if (!internal?.pty) return false;
   writeInput(internal, data);
-  dismissNotificationsOnInput(internal);
+  if (data.includes("\r")) dismissNotificationsOnInput(internal);
+  else noteRedrawAsked(internal, { byCore: true });
   return true;
 }

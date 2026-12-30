@@ -420,41 +420,20 @@ export interface NotificationProbe {
 }
 
 /**
- * Poll a bench for a notification of `type` raised by `sessionId`.
+ * Poll a bench for a notification of `type` raised by `sessionId`, and with `seen` for one
+ * that the user has seen.
  *
  * Notifications are persisted on the bench record and served by the same route
  * the bench screens read, so this observes what the app itself would render
- * rather than a private channel. Answers as soon as it appears, or after ~10s
+ * rather than a private channel. Answers as soon as it appears, or after ~15s
  * with `found: false` and everything that WAS there, which is what the
  * divergence block reports as the actual.
  */
 export async function waitForBenchNotification(
   request: APIRequestContext,
-  opts: { projectId: string; benchId: number; type: string; sessionId: string },
-): Promise<NotificationProbe> {
-  return probeBenchNotification(request, opts, true);
-}
-
-/**
- * The mirror of {@link waitForBenchNotification}: poll until the notification is
- * GONE. A spec asserting that a notification cleared cannot reuse the
- * present-waiter, which answers on its first sighting and so would report the
- * state before the clearing rather than after it.
- */
-export async function waitForNoBenchNotification(
-  request: APIRequestContext,
-  opts: { projectId: string; benchId: number; type: string; sessionId: string },
-): Promise<NotificationProbe> {
-  return probeBenchNotification(request, opts, false);
-}
-
-async function probeBenchNotification(
-  request: APIRequestContext,
-  opts: { projectId: string; benchId: number; type: string; sessionId: string },
-  until: boolean,
+  opts: { projectId: string; benchId: number; type: string; sessionId: string; seen?: boolean },
 ): Promise<NotificationProbe> {
   let seen: string = "no notifications on the bench";
-  let found = false;
   for (let attempt = 0; attempt < 150; attempt += 1) {
     const bench = (await readBenches(request, opts.projectId)).find(
       (entry) => entry.id === opts.benchId,
@@ -463,12 +442,22 @@ async function probeBenchNotification(
     seen =
       notifications.length === 0
         ? "no notifications on the bench"
-        : notifications.map((n) => `${n.type} (session ${n.sourceSessionId ?? "none"})`).join("; ");
-    found = notifications.some((n) => n.type === opts.type && n.sourceSessionId === opts.sessionId);
-    if (found === until) return { found, seen };
+        : notifications
+            .map(
+              (n) =>
+                `${n.type} (session ${n.sourceSessionId ?? "none"}${n.seenAt ? ", seen" : ""})`,
+            )
+            .join("; ");
+    const found = notifications.some(
+      (n) =>
+        n.type === opts.type &&
+        n.sourceSessionId === opts.sessionId &&
+        (!opts.seen || n.seenAt !== undefined),
+    );
+    if (found) return { found, seen };
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  return { found, seen };
+  return { found: false, seen };
 }
 
 /**

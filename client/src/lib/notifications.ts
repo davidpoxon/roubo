@@ -6,9 +6,12 @@ import type {
   NotificationPriority,
 } from "@roubo/shared";
 
-export function getHighestPriority(
-  notifications: BenchNotification[],
-): NotificationPriority | null {
+/** Whether a notification still asks for attention. A wait that the user has seen does not. */
+export const isUnseen = ({ seenAt }: Pick<BenchNotification, "seenAt">): boolean =>
+  seenAt === undefined;
+
+export function getHighestPriority(all: BenchNotification[]): NotificationPriority | null {
+  const notifications = all.filter(isUnseen);
   if (notifications.length === 0) return null;
   if (notifications.some((n) => n.priority === "action-needed")) return "action-needed";
   if (notifications.some((n) => n.priority === "info")) return "info";
@@ -16,14 +19,16 @@ export function getHighestPriority(
 }
 
 export function hasActionNeeded(notifications: BenchNotification[]): boolean {
-  return notifications.some((n) => n.priority === "action-needed");
+  return getHighestPriority(notifications) === "action-needed";
 }
 
 export function collectActionNeeded(benches: Bench[]): BenchNotification[] {
-  return benches.flatMap((b) => b.notifications.filter((n) => n.priority === "action-needed"));
+  return benches.flatMap((b) =>
+    b.notifications.filter((n) => n.priority === "action-needed" && isUnseen(n)),
+  );
 }
 
-/** Whether a notification says that its session waits for the user. */
+/** Whether a notification says that its session waits for the user, who can have seen it. */
 export const isWaiting = ({ type }: Pick<BenchNotification, "type">): boolean =>
   type === "agent-waiting" || type === "terminal-waiting";
 
