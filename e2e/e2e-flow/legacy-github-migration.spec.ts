@@ -13,9 +13,9 @@ import {
 //
 // The case, in one step: "Pre-populate the state directory of the server with
 // auth.json, one legacy project and one bench; start the built server two
-// times; observe the migration banner, the token in the credential slot of the
-// plugin, the deletion of auth.json, the bench snapshot tagged github-com, and
-// no migration, banner or prompt on the second start."
+// times; observe the token in the credential slot of the plugin, the deletion
+// of auth.json, the bench snapshot tagged github-com, and no migration or
+// prompt on the second start."
 //
 // The spec owns its server (see _support/owned-server.ts). It writes the state
 // of an earlier Roubo to a home directory of its own: the GitHub token in
@@ -49,7 +49,6 @@ function statePath(...parts: string[]): string {
 function readState(): {
   schemaVersion?: number;
   migration?: { status: string; at: string; migratedProjectIds: string[] };
-  migrationBannerDismissed?: string;
 } {
   return JSON.parse(fs.readFileSync(statePath("state.json"), "utf-8")) as ReturnType<
     typeof readState
@@ -128,30 +127,17 @@ test.afterAll(async () => {
   owned.remove();
 });
 
-test("IP-TC-158: a legacy github.com user is migrated at the first start, with a banner, and not again at the second", async ({
+test("IP-TC-158: a legacy github.com user is migrated at the first start, and not again at the second", async ({
   page,
   request,
 }) => {
   test.setTimeout(120_000);
-  const success = page.getByRole("status", { name: "GitHub integration moved to a plugin" });
   let migratedAt = "";
 
-  await test.step("First start: the banner explains the change", async () => {
-    server = await startOwnedServer(owned);
-    await page.goto(server.baseUrl);
-    await expect(success, `${CASE}: the migration banner shows`).toBeVisible();
-    await expect(success, `${CASE}: the banner explains the change`).toContainText(
-      "Roubo now manages GitHub integration through a plugin. Your projects have been migrated",
-    );
-    await expect(
-      success.getByRole("link", { name: "Learn more" }),
-      `${CASE}: the banner links to the docs`,
-    ).toHaveAttribute("href", /docs\/integrations\.md#github$/);
-  });
-
   await test.step("The token moved to the keyring, and auth.json is deleted", async () => {
+    server = await startOwnedServer(owned);
     const slot = await request.get(
-      `${server?.baseUrl}/test/__credential-present?pluginId=github-com&slot=github-token`,
+      `${server.baseUrl}/test/__credential-present?pluginId=github-com&slot=github-token`,
     );
     expect(
       ((await slot.json()) as { present: boolean }).present,
@@ -218,16 +204,7 @@ test("IP-TC-158: a legacy github.com user is migrated at the first start, with a
     ).toBeVisible();
   });
 
-  await test.step("The banner goes away when dismissed", async () => {
-    await success.getByRole("button", { name: "Dismiss" }).click();
-    await expect(success, `${CASE}: the banner is dismissed`).toHaveCount(0);
-    expect(
-      readState().migrationBannerDismissed,
-      `${CASE}: the dismissal is kept with the key of the migration`,
-    ).toBe(migratedAt);
-  });
-
-  await test.step("Second start: no migration, no banner, no prompt", async () => {
+  await test.step("Second start: no migration, no prompt", async () => {
     await server?.stop();
     server = await startOwnedServer(owned);
     await page.goto(`${server.baseUrl}/projects/${PROJECT_ID}`);
@@ -235,7 +212,6 @@ test("IP-TC-158: a legacy github.com user is migrated at the first start, with a
       page.getByText(STUB_ISSUE_TITLE),
       `${CASE}: the cut list loads at the second start`,
     ).toBeVisible();
-    await expect(success, `${CASE}: the banner does not come back`).toHaveCount(0);
     await expect(page.getByRole("dialog"), `${CASE}: no prompt opens`).toHaveCount(0);
     expect(readState().migration?.at, `${CASE}: the migration did not run a second time`).toBe(
       migratedAt,

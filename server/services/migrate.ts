@@ -4,7 +4,6 @@ import {
   BUNDLED_PLUGIN_IDS,
   PLUGIN_ENABLE_STATE_SCHEMA_VERSION,
   type IntegrationOverride,
-  type MigrationBanner,
   type MigrationRecord,
   type PluginEnableState,
   type PluginEnableStateValue,
@@ -61,31 +60,6 @@ export function getOutcome(): MigrationOutcome | null {
   return lastOutcome;
 }
 
-/**
- * The one-time banner of IP-FR-027. A migration that ran leaves its record in
- * `state.json`, so the banner outlives a restart and shows until the user
- * dismisses it. A no-op migration leaves no record, so it shows no banner.
- */
-export function getBanner(): MigrationBanner | null {
-  const { migration, migrationBannerDismissed } = loadState();
-  if (!migration || migrationBannerDismissed === migration.at) return null;
-  return { status: migration.status, at: migration.at };
-}
-
-/**
- * Dismiss the banner of the migration record written at `at`. Returns false
- * when `at` is not the current record: a later migration replaced it, and its
- * own banner must still show.
- */
-export function dismissBanner(at: string): boolean {
-  const state = loadState();
-  if (state.migration?.at !== at) return false;
-  if (state.migrationBannerDismissed !== at) {
-    saveState({ ...state, migrationBannerDismissed: at });
-  }
-  return true;
-}
-
 function authFilePath(): string {
   return path.join(getRouboDir(), "auth.json");
 }
@@ -139,8 +113,7 @@ export async function run(): Promise<MigrationOutcome> {
     });
   }
 
-  // Empty migration: bump the gate so we don't retry on every boot, but don't
-  // surface a banner: nothing visible to the user has changed. This is the
+  // Empty migration: bump the gate so we don't retry on every boot. This is the
   // greenfield path for WU-046: seed plugins-state.json with every bundled
   // plugin "disabled" before bumping the state.json schemaVersion so a crash
   // between the two writes leaves the install in a re-runnable state.
@@ -195,15 +168,12 @@ export async function run(): Promise<MigrationOutcome> {
     const reason = (err as Error).message || String(err);
     const record: MigrationRecord = {
       status: "rolled-back",
-      // A migration that fails again keeps the time of its first failure. That
-      // time is the key of the banner, so a banner that the user dismissed does
-      // not come back at each start while the cause lasts (IP-FR-027).
-      at: state.migration?.status === "rolled-back" ? state.migration.at : at,
+      at,
       reason,
       migratedProjectIds: [],
     };
-    // Persist the rolled-back marker WITHOUT bumping schemaVersion, so the
-    // banner can render and the next boot can retry.
+    // Persist the rolled-back marker WITHOUT bumping schemaVersion, so the next
+    // boot can retry.
     saveState({ ...state, migration: record });
     const outcome: MigrationOutcome = { ...record };
     lastOutcome = outcome;

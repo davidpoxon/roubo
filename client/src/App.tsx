@@ -22,7 +22,6 @@ import { useDeepLink } from "./hooks/useDeepLink";
 import { RegisterProjectModalProvider } from "./components/RegisterProjectModalProvider";
 import { DeclinedSourceOffersProvider } from "./components/DeclinedSourceOffersProvider";
 import ProjectDeclaredSourceOffer from "./components/marketplace/ProjectDeclaredSourceOffer";
-import MigrationBanner from "./components/MigrationBanner";
 import SystemStatusBanner from "./components/SystemStatusBanner";
 import InputChangeNotices from "./components/InputChangeNotices";
 import WindowCapNotice from "./components/WindowCapNotice";
@@ -100,7 +99,6 @@ export default function App() {
         <div className="flex flex-col h-screen">
           <TitleBar projectName={benchName ?? projectName} />
           <SystemStatusBanner />
-          <MigrationBanner />
           {projectId && (
             <ProjectDeclaredSourceOffer projectId={projectId} project={currentProject} />
           )}

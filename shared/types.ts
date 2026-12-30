@@ -2405,14 +2405,8 @@ export interface PersistedState {
    * side-effect has succeeded. Used as the idempotency gate.
    */
   schemaVersion?: number;
-  /** Set alongside `schemaVersion` so the one-time banner can pick its variant. */
+  /** The outcome of the last run of that migration, kept for diagnosis. */
   migration?: MigrationRecord;
-  /**
-   * The `at` of the migration record whose banner the user dismissed
-   * (IP-FR-027). The banner shows while this differs from `migration.at`, so a
-   * dismissed banner stays dismissed and a later migration shows its own.
-   */
-  migrationBannerDismissed?: string;
   /**
    * Legacy one-time notice markers (marker id to ISO 8601 timestamp or the
    * `"seeded"` sentinel) written by older builds (#582). Nothing reads or
@@ -2424,23 +2418,10 @@ export interface PersistedState {
 
 export interface MigrationRecord {
   status: "success" | "rolled-back";
-  /**
-   * ISO 8601. The banner uses this as the dismissal-marker key. A rolled-back
-   * migration that fails again at a later start keeps the time of its first
-   * failure, so its banner has one key.
-   */
+  /** ISO 8601: when the migration ran. */
   at: string;
   reason?: string;
   migratedProjectIds: string[];
-}
-
-/** The one-time banner of the migration (IP-FR-027): its variant and its key. */
-export type MigrationBanner = Pick<MigrationRecord, "status" | "at">;
-
-/** `GET /api/migration/status`. */
-export interface MigrationStatusResponse {
-  /** The banner to show, or null when no migration ran or its banner was dismissed. */
-  banner: MigrationBanner | null;
 }
 
 export interface PersistedProjects {
