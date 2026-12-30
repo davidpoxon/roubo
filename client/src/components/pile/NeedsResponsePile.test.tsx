@@ -128,6 +128,21 @@ describe("NeedsResponsePile", () => {
     expect(typed.get("b")).toBe(text);
   });
 
+  it("gives Return the focus when the terminal of a raised card is in its own window", async () => {
+    vi.stubGlobal("roubo", {
+      windowKey: "main",
+      layout: { get: async () => ({}), setSplit: async () => {} },
+      onLayoutChanged: () => () => {},
+      listWindows: async () => ({ keys: ["main", "facet:api:2:b"] }),
+      onWindowsChanged: () => () => {},
+    });
+    const user = userEvent.setup();
+    await showPile(["web", 1, wait("a", 9, "hook")], ["api", 2, wait("b", 4, "hook")]);
+    await user.click(titleBar(/^api/));
+    const card = await screen.findByRole("region", { name: "api Bench 2" });
+    await waitFor(() => expect(within(card).getByRole("button", { name: "Return" })).toHaveFocus());
+  });
+
   it("gives the terminal of the top card the focus on a press on its title bar", async () => {
     const user = userEvent.setup();
     await showPile(["web", 1, wait("b", 9, "hook")]);

@@ -349,6 +349,23 @@ export default function TerminalTabs({
     focusedPlaceholderRef.current = null;
     if (document.activeElement === document.body) focusNextRef.current = returned;
   }, [tornOff]);
+  /**
+   * Give the focus to the terminal of a session as soon as it is on the page. The
+   * placeholder of a torn-off one gets the focus in its place.
+   */
+  const focusSoon = (sessionId: string | null) => {
+    const isTornOff = sessionId !== null && tornOff.has(sessionId);
+    focusNextRef.current = isTornOff ? null : sessionId;
+    focusReturnRef.current = isTornOff ? sessionId : null;
+  };
+
+  const isReady = activeTab !== null && splitTree !== undefined && openWindows !== undefined;
+  useEffect(() => {
+    // Before that, it is not known whether the session has a terminal here or a placeholder.
+    if (!pile || !isReady || pile.raises === seenRaisesRef.current) return;
+    seenRaisesRef.current = pile.raises;
+    focusSoon(pile.sessionId);
+  });
   useEffect(() => {
     const sessionId = focusReturnRef.current;
     focusReturnRef.current = null;
@@ -357,12 +374,7 @@ export default function TerminalTabs({
     }
   });
   useEffect(() => {
-    if (pile && pile.raises !== seenRaisesRef.current) {
-      seenRaisesRef.current = pile.raises;
-      focusNextRef.current = pile.sessionId;
-    }
-    // With no active tab, the sessions are not read yet.
-    if (focusNextRef.current === null || activeTab === null) return;
+    if (focusNextRef.current === null) return;
     // The user chose another session before this one was ready.
     if (focusNextRef.current !== activeTab) {
       focusNextRef.current = null;
@@ -732,16 +744,6 @@ export default function TerminalTabs({
       addToast("The window could not be closed");
       throw err;
     }
-  };
-
-  /**
-   * Give the focus to the terminal of a session as soon as it is on the page. The
-   * placeholder of a torn-off one gets the focus in its place.
-   */
-  const focusSoon = (sessionId: string | null) => {
-    const isTornOff = sessionId !== null && tornOff.has(sessionId);
-    focusNextRef.current = isTornOff ? null : sessionId;
-    focusReturnRef.current = isTornOff ? sessionId : null;
   };
 
   /**
