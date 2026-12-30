@@ -142,10 +142,12 @@ describe("the cut list after the pile took the place of the Benches page", () =>
     expect(await screen.findByText("first page, by title")).toBeInTheDocument();
   });
 
-  it("leaves a page that does not load any more", async () => {
+  it("leaves a page that does not load any more, and keeps the sort", async () => {
     const { user, queryClient, showAndHidePile } = await openBenchesPage();
+    await choose(user, "Sort cut list", "Title");
+    await screen.findByText("first page, by title");
     await nextPage(user);
-    await screen.findByText("second page, by key");
+    await screen.findByText("second page, by title");
     server.answer("GET /projects/:projectId/issues", ({ query }) =>
       query.has("cursor")
         ? refusal(502, { error: "The tracker does not answer" })
@@ -158,6 +160,9 @@ describe("the cut list after the pile took the place of the Benches page", () =>
 
     await showAndHidePile();
     expect(await screen.findByText("the way out")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Sort cut list by Title, descending" }),
+    ).toBeInTheDocument();
   });
 
   it("starts at the first page with no sort when the integration changes while the list shows", async () => {

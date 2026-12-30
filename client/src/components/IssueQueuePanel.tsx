@@ -100,12 +100,13 @@ export default function IssueQueuePanel({
   // Tells the parent after each change, also after a reset that comes from a
   // change of the filters, so that it never keeps a cursor of the older filters.
   // A page that does not load shows no pager and no sort control, so the panel
-  // must not come back to it: the first page is the way out.
+  // must not come back to it: the first page is the way out. When that one does
+  // not load either, the sort can be the cause.
   const hasError = itemsError !== null;
-  useEffect(
-    () => onPagingChange?.(projectId, hasError ? createFirstPage(integration) : paging),
-    [projectId, paging, hasError, integration, onPagingChange],
-  );
+  useEffect(() => {
+    const wayOut = createFirstPage(paging.integration, paging.pageIndex > 0 ? paging.sort : null);
+    onPagingChange?.(projectId, hasError ? wayOut : paging);
+  }, [projectId, paging, hasError, onPagingChange]);
 
   // IP-WU-050: loading the cut list triggers a fresh connection-status re-check
   // for every enabled plugin (IP-FR-054). Disabled plugins are not invalidated.
