@@ -640,16 +640,16 @@ A view of one terminal session of a bench. It is outside the scope of typical AI
 
 ### Frames from the server
 
-| `type`           | Fields                                                                                      | Sent                                                          |
-| ---------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `replay`         | `lines`, `exitCode?`, `launchFailure?`, `unexpectedExit?`, `cols?`, `rows?`, `sizedByView?` | First, to each socket that attaches                           |
-| `output`         | `data`, `redraw?`                                                                           | For each piece of output of the process                       |
-| `exit`           | `code`, `launchFailure?`, `unexpectedExit?`                                                 | When the process ends. The socket stays open                  |
-| `resize-applied` | `cols`, `rows`, `restored?`                                                                 | When the size of the process is one that the view did not set |
-| `ping`           |                                                                                             | Every 30 seconds                                              |
+| `type`           | Fields                                                                                      | Sent                                         |
+| ---------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `replay`         | `lines`, `exitCode?`, `launchFailure?`, `unexpectedExit?`, `cols?`, `rows?`, `sizedByView?` | First, to each socket that attaches          |
+| `output`         | `data`, `redraw?`                                                                           | For each piece of output of the process      |
+| `exit`           | `code`, `launchFailure?`, `unexpectedExit?`                                                 | When the process ends. The socket stays open |
+| `resize-applied` | `cols`, `rows`, `restored?`                                                                 | In the three cases below                     |
+| `ping`           |                                                                                             | Every 30 seconds                             |
 
 - `replay`: `lines` is the buffered output, in order. `cols` and `rows` are the size of the process; a session restored after a restart has none. `sizedByView` is `true` when an attached view has sent a size, and is left out otherwise. A view in a background page that can fit its container sends its own size on connect only when the field is absent, so that it does not take the size from a view in use.
-- `output`: `redraw: true` marks output that is only a redraw, so a view does not take it as a sign that the session went on. The server sets it when all of these hold: the output comes within one second after a new size or a report of a look, the session reported a wait that no input has answered, and several views share the session, now or at the time of that size or report.
+- `output`: `redraw: true` marks output that is only a redraw, so a view does not take it as a sign that the session went on. The server sets it when all of these hold: the output comes within one second after a new size or a report of a look, the session reported a wait that neither input nor other output has ended, and several views share the session, now or at the time of that size or report.
 - `resize-applied`: the view sets its terminal to `cols` by `rows` and sends no `resize` for it. The server sends it in three cases:
   1. Another view resized: each view but the sender receives it.
   2. The resize of a view crossed such a frame that was still on its way to it (see `resizesSeen`): the sender receives it too.
