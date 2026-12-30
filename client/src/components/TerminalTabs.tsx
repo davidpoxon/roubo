@@ -430,7 +430,7 @@ export default function TerminalTabs({
     }
   }, [chosenTab, sessions, setActiveTerminalSessionId, inPile, awaitsAsked]);
 
-  // The user sees a torn-off session in its own window, which dismisses its notifications.
+  // The user sees a torn-off session in its own window, which takes care of its notifications.
   const seenSession = openWindows && activeTab && !tornOff.has(activeTab) ? activeTab : null;
   // The user did not choose the terminal on top of the pile, so its wait is not seen there.
   const seenNotifications = useMemo(

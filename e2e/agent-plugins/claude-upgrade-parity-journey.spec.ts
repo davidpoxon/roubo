@@ -340,10 +340,8 @@ test("AP-TC-102: an upgrading user sees no migration notice, configures the plug
   const sessionId = live?.id ?? "";
 
   // --- S005: the waiting notification, and what the launch wrote ------------
-  // Leaving the bench screen first is what makes the notification observation
-  // deterministic rather than a race: `TerminalTabs` auto-dismisses the focused
-  // tab's own notifications, and a launch focuses its own tab. The AI Agents
-  // screen is where S006 goes next anyway.
+  // The AI Agents screen is where S006 goes next. Away from the bench, no look at
+  // the tab of the launch marks its wait as seen.
   await openSettingsTab(page, "AI Agents");
   const hookStatus = await fireWaitingHook(request, sessionId);
   const waiting = await waitForBenchNotification(request, {
