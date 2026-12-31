@@ -32,6 +32,9 @@
     "./state-recipe-contract": "./state-recipe-contract.ts",
     "./lifecycle-resolver": "./lifecycle-resolver.ts",
     "./gate-evaluator": "./gate-evaluator.ts",
+    "./state-model/covered-files": "./state-model/covered-files.ts",
+    "./state-steps/registry": "./state-steps/registry.ts",
+    "./state-steps/return-statement": "./state-steps/return-statement.ts",
     "./delivery-v3/contract": "./delivery-v3/contract.ts",
     "./delivery-v3/view": "./delivery-v3/view.ts",
     "./delivery-v3/digest": "./delivery-v3/digest.ts",
@@ -69,7 +72,11 @@
     "delivery-v3/*.ts",
     "!delivery-v3/*.test.ts",
     "delivery-v3/selectors/*.ts",
-    "!delivery-v3/selectors/*.test.ts"
+    "!delivery-v3/selectors/*.test.ts",
+    "state-model/*.ts",
+    "!state-model/*.test.ts",
+    "state-steps/*.ts",
+    "!state-steps/*.test.ts"
   ],
   "publishConfig": {
     "access": "public"
