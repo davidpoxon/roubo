@@ -622,7 +622,9 @@ describe("applyStateFileEdit (HR-FR-013)", () => {
 
   it("keeps the corrected record of a bench that the start left out", () => {
     loadBenches();
-    vi.mocked(stateService.isLeftOutBench).mockImplementation((_, id) => id === 9);
+    vi.mocked(stateService.isLeftOutBench).mockImplementation(
+      (each) => (each as { id: number }).id === 9,
+    );
     const corrected = makePersistedBench({ id: 9, branch: "bench-9", ports: { backend: 5009 } });
 
     // The refused edit of the active bench 2 writes the file back.

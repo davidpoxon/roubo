@@ -640,6 +640,49 @@ describe("a bench record that is not valid", () => {
     write();
     expect(written()).toEqual({ benches });
   });
+
+  describe("at the start", () => {
+    const isLeftOut = (id: number) => stateModule.isLeftOutBench({ projectId: "project1", id });
+    const put = (...benches: unknown[]) =>
+      readFileSync.mockReturnValue(JSON.stringify({ benches }));
+
+    beforeEach(() => {
+      allowConsole("warn", "of state.json was left out");
+    });
+
+    it("is of a left-out bench, also after its correction, until its record is gone", () => {
+      stateModule.loadState();
+      expect([isLeftOut(1), isLeftOut(2)]).toEqual([false, true]);
+
+      put(bench(1), bench(2));
+      expect(isLeftOut(2)).toBe(true);
+
+      put(bench(1));
+      expect(isLeftOut(2)).toBe(false);
+    });
+
+    it.each([
+      ["a text", "2"],
+      ["not there", undefined],
+    ])("is of a left-out bench when its number is %s", (_, id) => {
+      put({ ...bench(2), id, workspacePath: "/w2" });
+      stateModule.loadState();
+
+      expect(stateModule.isLeftOutBench({ ...bench(2), workspacePath: "/w2" })).toBe(true);
+      expect(stateModule.getLeftOutBenches()).toHaveLength(1);
+      expect(isLeftOut(1)).toBe(false);
+    });
+
+    it("is not of a left-out bench when only a later edit broke it", () => {
+      put(bench(1), bench(2));
+      stateModule.loadState();
+
+      put(bench(1), broken);
+      stateModule.loadState();
+
+      expect(isLeftOut(2)).toBe(false);
+    });
+  });
 });
 
 describe("addProject", () => {

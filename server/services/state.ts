@@ -180,15 +180,36 @@ interface StateFile {
   refused: unknown[];
 }
 
-/** The benches whose record a read of state.json left out in this process. */
-const leftOutBenches = new Set<string>();
+/** The bench records that the first read of state.json left out, which is the one of the start. */
+let leftOutAtStart: unknown[] | null = null;
 
 /**
- * Whether a read of state.json left out the record of this bench. The bench is then not
- * in memory, also after a correction of the record: it loads at the next start.
+ * Whether two records of state.json, which may not match their schema, are of one bench. An
+ * id can have the wrong type, and a record with no id still has its workspace.
  */
-export function isLeftOutBench(projectId: string, benchId: number): boolean {
-  return leftOutBenches.has(recordKey({ projectId, id: benchId }));
+function isSameBench(a: unknown, b: unknown): boolean {
+  if (sameJson(a, b)) return true;
+  const { projectId, id, workspacePath } = (a ?? {}) as Partial<PersistedBench>;
+  const other = (b ?? {}) as Partial<PersistedBench>;
+  if (workspacePath && workspacePath === other.workspacePath) return true;
+  return !!projectId && projectId === other.projectId && String(id) === String(other.id);
+}
+
+/**
+ * The bench records that the start left out and that state.json still has, corrected or not.
+ * Such a bench is not in memory: it loads at the first start after a correction.
+ */
+export function getLeftOutBenches(): unknown[] {
+  if (leftOutAtStart === null || leftOutAtStart.length === 0) return [];
+  const file = readStateFileForMerge();
+  if (file === null) return leftOutAtStart;
+  const records = [...file.state.benches, ...file.refused];
+  return leftOutAtStart.filter((each) => records.some((record) => isSameBench(each, record)));
+}
+
+/** Whether a record, or a project with a bench number, is of a bench that the start left out. */
+export function isLeftOutBench(record: unknown): boolean {
+  return getLeftOutBenches().some((each) => isSameBench(each, record));
 }
 
 /** The parsed content of state.json. Throws when more than a bench record is not valid. */
@@ -198,18 +219,16 @@ function parseStateFile(content: unknown): StateFile {
     throw new Error(`state.json is not valid: ${firstSchemaIssue(file.error)}`);
   }
   const { valid, refused } = parseRecords("state.json", PersistedBenchSchema, file.data.benches);
-  for (const record of refused) {
-    const { projectId, id } = (record ?? {}) as Partial<PersistedBench>;
-    if (projectId !== undefined && id !== undefined)
-      leftOutBenches.add(recordKey({ projectId, id }));
-  }
   return { state: { ...file.data, benches: valid }, refused };
 }
 
 function readStateFile(): StateFile {
   ensureDirs();
-  if (!fs.existsSync(STATE_FILE)) return { state: { benches: [] }, refused: [] };
-  return parseStateFile(JSON.parse(fs.readFileSync(STATE_FILE, "utf-8")));
+  const file = fs.existsSync(STATE_FILE)
+    ? parseStateFile(JSON.parse(fs.readFileSync(STATE_FILE, "utf-8")))
+    : { state: { benches: [] }, refused: [] };
+  leftOutAtStart ??= file.refused;
+  return file;
 }
 
 export function loadState(): PersistedState {

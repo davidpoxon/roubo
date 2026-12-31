@@ -456,22 +456,28 @@ async function handleBenchState(absPath: string): Promise<HandlerResult> {
   if (read.kind === "missing") return rejected("state.json", "Bench state", MISSING);
   if (read.kind === "invalid") return rejected("state.json", "Bench state", read.first);
   const benches = read.value.benches;
-  if (!Array.isArray(benches) || !benches.every(isBenchRecord)) {
-    return rejected("state.json", "Bench state", "benches must be a list of bench records");
-  }
+  const notAList = "benches must be a list of bench records";
+  if (!Array.isArray(benches)) return rejected("state.json", "Bench state", notAList);
   // A record that the start left out does not stop an edit of the other benches.
-  const waits = ({ projectId, id }: PersistedBench) =>
-    state.isLeftOutBench(projectId, id) && benchManager.getBench(projectId, id) === undefined;
-  const parsed = PersistedStateSchema.safeParse({
-    ...read.value,
-    benches: benches.filter(
-      (record) => !waits(record) || PersistedBenchSchema.safeParse(record).success,
-    ),
-  });
+  const waits = (record: unknown) => {
+    const { projectId, id } = (record ?? {}) as PersistedBench;
+    return state.isLeftOutBench(record) && benchManager.getBench(projectId, id) === undefined;
+  };
+  const records = benches.filter(
+    (record) => PersistedBenchSchema.safeParse(record).success || !waits(record),
+  );
+  if (!records.every(isBenchRecord)) return rejected("state.json", "Bench state", notAList);
+  const parsed = PersistedStateSchema.safeParse({ ...read.value, benches: records });
   if (!parsed.success) {
     return rejected("state.json", "Bench state", firstSchemaIssue(parsed.error));
   }
-  const corrected = parsed.data.benches.find(waits);
+  // Only the edit that corrected the record says so, not each later one.
+  const known = state.getKnownState()?.benches ?? [];
+  const isKnown = ({ projectId, id }: PersistedBench) =>
+    known.some((each) => each.projectId === projectId && each.id === id);
+  const corrected = parsed.data.benches
+    .filter((record) => !isKnown(record) && waits(record))
+    .map(({ projectId, id }) => ({ projectId, benchId: id }));
   const edit = benchManager.applyStateFileEdit(parsed.data);
   const touched = [
     ...edit.refused,
@@ -479,16 +485,12 @@ async function handleBenchState(absPath: string): Promise<HandlerResult> {
     ...edit.unmatched,
     ...edit.removed,
     ...edit.applied,
+    ...corrected,
   ];
   // An edit that changed nothing of any bench, such as a save of the same
   // records reformatted, is no change to report: it sends no notice, and the
   // watch logs no line for it.
-  if (touched.length === 0) {
-    if (corrected === undefined) return "ignored";
-    const { projectId, id } = corrected;
-    const summary = `The record of bench ${id} on ${projectId} is valid. The bench loads at the next start.`;
-    return applied({ projectId, benchIds: [id], summary });
-  }
+  if (touched.length === 0) return "ignored";
   const projects = new Set(touched.map((r) => r.projectId));
   const benchIds = [...new Set(touched.map((r) => r.benchId))].sort((a, b) => a - b);
   const target = projects.size === 1 ? { projectId: [...projects][0], benchIds } : {};
@@ -500,10 +502,15 @@ async function handleBenchState(absPath: string): Promise<HandlerResult> {
   if (edit.reverted.length > 0) notApplied.push(benchRevertedNotice(edit.reverted));
   if (edit.unmatched.length > 0) notApplied.push(benchUnmatchedNotice(edit.unmatched));
   if (edit.removed.length > 0) notApplied.push(benchRemovedNotice(edit.removed));
-  const first = notApplied[0];
-  if (first === undefined) return applied({ ...target, summary: benchAppliedNotice(edit.applied) });
   const sentences = notApplied.map((n) => n.summary);
   if (edit.applied.length > 0) sentences.push(benchAppliedNotice(edit.applied));
+  for (const { projectId, benchId } of corrected) {
+    sentences.push(
+      `The record of bench ${benchId} on ${projectId} is valid. The bench loads at the next start.`,
+    );
+  }
+  const first = notApplied[0];
+  if (first === undefined) return applied({ ...target, summary: sentences.join(" ") });
   return {
     outcome: edit.refused.length > 0 ? "refused" : "rejected",
     event: {

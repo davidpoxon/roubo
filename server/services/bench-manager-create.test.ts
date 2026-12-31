@@ -155,7 +155,9 @@ describe("createBench", () => {
   it("does not take the number of a bench whose record was left out", () => {
     setupCreateBenchMocks();
     setupProcessMocks();
-    vi.mocked(stateService.isLeftOutBench).mockImplementation((_, id) => id === 1);
+    vi.mocked(stateService.isLeftOutBench).mockImplementation(
+      (record) => (record as { id: number }).id === 1,
+    );
 
     expect(benchManager.createBench("test-project").id).toBe(2);
     vi.mocked(stateService.isLeftOutBench).mockReset();

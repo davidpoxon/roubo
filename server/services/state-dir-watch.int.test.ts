@@ -652,18 +652,24 @@ describe("state dir watch", () => {
       id,
       ...fields,
     });
-    const save = (...benches: object[]) =>
+    const save = (...benches: unknown[]) =>
       fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ benches }));
 
     beforeEach(() => {
-      vi.mocked(state.isLeftOutBench).mockImplementation((_, id) => id === 9);
+      vi.mocked(state.isLeftOutBench).mockImplementation(
+        (record) => (record as { id?: number } | null)?.id !== 3,
+      );
     });
     afterEach(() => {
       vi.mocked(state.isLeftOutBench).mockReset().mockReturnValue(false);
     });
 
-    it("applies an edit of another bench", async () => {
-      save(benchAt(9, { branch: 7 }), benchAt(3));
+    it.each([
+      ["a field that is not valid", { ...benchAt(9), branch: 7 }],
+      ["no number", { ...benchAt(9), id: undefined }],
+      ["no content", null],
+    ])("applies an edit of another bench when the record has %s", async (_, record) => {
+      save(record, benchAt(3));
 
       await waitFor(() => vi.mocked(benchManager.applyStateFileEdit).mock.calls.length === 1);
 
@@ -680,6 +686,29 @@ describe("state dir watch", () => {
         benchIds: [9],
         summary: "The record of bench 9 on lantern is valid. The bench loads at the next start.",
       });
+    });
+
+    it("also says so beside an edit of another bench", async () => {
+      vi.mocked(benchManager.applyStateFileEdit).mockReturnValueOnce({
+        ...NO_EDIT,
+        applied: [{ projectId: "lantern", benchId: 3 }],
+      });
+      save(benchAt(9), benchAt(3));
+
+      await waitFor(() => hoisted.events.length === 1);
+
+      expect(hoisted.events[0]).toMatchObject({ outcome: "applied", benchIds: [3, 9] });
+      expect(noticeOf(hoisted.events[0])).toMatch(/The bench loads at the next start\.$/);
+    });
+
+    it("does not say so again at a later save", async () => {
+      state.rememberState({ benches: [benchAt(9), benchAt(3)] });
+      save(benchAt(9), benchAt(3));
+
+      await waitFor(() => vi.mocked(benchManager.applyStateFileEdit).mock.calls.length === 1);
+      await quiet(QUIET);
+
+      expect(hoisted.events).toEqual([]);
     });
   });
 
