@@ -7,6 +7,14 @@ import type { UpdaterController } from "./updater-controller.js";
 
 const FOLDER = path.dirname(fileURLToPath(import.meta.url));
 
+/** What the updater does for the build that the page offers. */
+export type RecoveryUpdate =
+  | { phase: "checking" }
+  | { phase: "downloading"; size: number }
+  | { phase: "ready" }
+  /** `no-build`: the feed answered, and does not have the build. */
+  | { phase: "failed"; reason: NonNullable<RouboUpdatesState["error"]>["reason"] | "no-build" };
+
 /** What the page of the recovery window shows. */
 export interface RecoveryState {
   /** The version of the build that runs. */
@@ -14,6 +22,8 @@ export interface RecoveryState {
   problem: StartProblem;
   /** The version that the page offers in place of this build. Absent when Roubo knows none. */
   offered?: string;
+  /** Absent while the user has not chosen the build and Roubo can install it. */
+  update?: RecoveryUpdate;
   logFile: string;
 }
 
@@ -48,6 +58,8 @@ export class RecoveryWindow {
   readonly #options: RecoveryWindowOptions;
   #window: BrowserWindow | null = null;
   #problem: StartProblem | null = null;
+  /** The version that the user chose to install. The updater can download another one. */
+  #chosen: string | undefined;
 
   constructor(options: RecoveryWindowOptions) {
     this.#options = options;
@@ -56,7 +68,11 @@ export class RecoveryWindow {
   /** Open the window on this problem. A window that is open reads the new state itself. */
   show(problem: StartProblem): void {
     this.#problem = problem;
-    if (this.#window) return;
+    if (this.#window) {
+      // The user tried again, and only another build can use this state.
+      if (problem.kind === "newer") void this.#lookAgain();
+      return;
+    }
     const win = new BrowserWindow({
       width: 720,
       height: 520,
@@ -90,12 +106,52 @@ export class RecoveryWindow {
     const { running, logFile } = this.#options;
     if (!this.#problem) return null;
     const offered = this.#offered(this.#problem);
+    const update = this.#update(this.#problem);
     return {
       running: running.version,
       problem: this.#problem,
       ...(offered !== undefined && { offered }),
+      ...(update && { update }),
       logFile,
     };
+  }
+
+  /** Download the build of this version. */
+  async choose(version: string): Promise<void> {
+    const { updater } = this.#options;
+    this.#chosen = version;
+    // The user can be faster than the check of the start, and the updater takes only a
+    // build that it knows from the feed.
+    if (!this.#isListed(version)) await updater.check();
+    updater.chooseTarget(version);
+  }
+
+  #lookAgain(): Promise<void> {
+    return this.#chosen === undefined ? this.#options.updater.check() : this.choose(this.#chosen);
+  }
+
+  #isListed(version: string): boolean {
+    return this.#options.updater.getState().targets.some((build) => build.version === version);
+  }
+
+  #update(problem: StartProblem): RecoveryUpdate | undefined {
+    const { support, phase, wanted, ready, error } = this.#options.updater.getState();
+    if (support === "none") return undefined;
+    const chosen = this.#chosen;
+    if (chosen !== undefined && chosen === wanted?.version) {
+      if (ready) return { phase: "ready" };
+      if (error) return { phase: "failed", reason: error.reason };
+      return { phase: "downloading", size: wanted.size };
+    }
+    // Another try can also help here, so the feed is of no interest before the choice.
+    if (chosen === undefined && problem.kind !== "newer") return undefined;
+    if (phase === "checking") return { phase: "checking" };
+    // The updater also downloads the head of the feed, which is not the build of this page.
+    if (error && error.reason !== "download-failed") {
+      return { phase: "failed", reason: error.reason };
+    }
+    if (chosen === undefined || this.#isListed(chosen)) return undefined;
+    return { phase: "failed", reason: "no-build" };
   }
 
   /** The build that wrote the state, or else the one that ran before this one. */
@@ -118,16 +174,14 @@ export function registerRecoveryIpc(
     recovery,
     updater,
     tryAgain,
-  }: { recovery: RecoveryWindow; updater: Updater; tryAgain: () => Promise<void> },
+  }: {
+    recovery: RecoveryWindow;
+    updater: Pick<Updater, "applyNow">;
+    tryAgain: () => Promise<void>;
+  },
 ): void {
   ipcMain.handle("recovery:getState", () => recovery.getState());
-  ipcMain.handle("recovery:chooseTarget", async (_event, version: string) => {
-    // The user can be faster than the check of the start, and the updater takes only a
-    // build that it knows from the feed.
-    const isKnown = updater.getState().targets.some((build) => build.version === version);
-    if (!isKnown) await updater.check();
-    updater.chooseTarget(version);
-  });
+  ipcMain.handle("recovery:chooseTarget", (_event, version: string) => recovery.choose(version));
   ipcMain.handle("recovery:applyNow", () => updater.applyNow());
   ipcMain.handle("recovery:tryAgain", tryAgain);
 }

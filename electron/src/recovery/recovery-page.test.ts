@@ -6,9 +6,10 @@ import { userEvent } from "@testing-library/user-event";
 import { JSDOM } from "jsdom";
 import { describe, expect, it, vi } from "vitest";
 import type { RecoveryBridge, RecoveryState } from "../recovery-window.js";
-import { openRecoveryPage } from "./recovery-page.js";
+import { openRecoveryPage, READ_INTERVAL_MS } from "./recovery-page.js";
 
-// The usual texts of each problem are in main-start.test.ts, with their cases.
+// The usual texts of each problem are in main-start.test.ts, with their cases. The install of
+// a build is in recovery-window.test.ts.
 
 const HTML = fs.readFileSync(path.join(import.meta.dirname, "recovery.html"), "utf-8");
 const FAILED: RecoveryState["problem"] = {
@@ -18,8 +19,18 @@ const FAILED: RecoveryState["problem"] = {
   isPutBack: false,
 };
 
-async function openPage(problem: RecoveryState["problem"], offered?: string) {
-  const state: RecoveryState = { running: "0.6.1", problem, offered, logFile: "~/updates.log" };
+async function openPage(
+  problem: RecoveryState["problem"],
+  offered?: string,
+  update?: RecoveryState["update"],
+) {
+  const state: RecoveryState = {
+    running: "0.6.1",
+    problem,
+    offered,
+    update,
+    logFile: "~/updates.log",
+  };
   const bridge = {
     getState: vi.fn(async () => state),
     chooseTarget: vi.fn(async () => undefined),
@@ -89,6 +100,44 @@ describe("the page of the recovery window", () => {
     );
     await user.click(button(page, "Try again"));
     expect(bridge.tryAgain).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["bad-feed", "0.7.0", "Roubo could not read the update feed"],
+    ["timeout", "0.7.0", "Roubo could not reach the update feed"],
+    ["no-build", undefined, "No build in the update feed reads this state"],
+  ] as const)("offers another try after the failure %s", async (reason, offered, title) => {
+    const problem = { kind: "newer", writtenBy: "0.7.0" } as const;
+    const { page } = await openPage(problem, offered, { phase: "failed", reason });
+    expect(page.getByRole("alert").textContent).toContain(title);
+    expect(page.queryByRole("button", { name: /Install/ })).toBeNull();
+    expect(button(page, "Try again")).toBeTruthy();
+  });
+
+  it("names no build while Roubo reads the feed", async () => {
+    const { page } = await openPage({ kind: "newer", writtenBy: "0.7.0" }, undefined, {
+      phase: "checking",
+    });
+    expect(page.getByRole("status").textContent).toContain("checking");
+    expect(page.queryByText(/to continue with this state/)).toBeNull();
+    expect(page.getAllByRole("button")).toHaveLength(1);
+  });
+
+  it("keeps the focus on a button until the state changes, and then moves it to the title", async () => {
+    vi.useFakeTimers();
+    try {
+      const { page, state, document } = await openPage(FAILED, "0.6.0");
+      const again = button(page, "Try again");
+      again.focus();
+      await vi.advanceTimersByTimeAsync(READ_INTERVAL_MS);
+      expect(document.activeElement).toBe(again);
+      state.update = { phase: "ready" };
+      await vi.advanceTimersByTimeAsync(READ_INTERVAL_MS);
+      expect(button(page, "Restart to install")).toBeTruthy();
+      expect(document.activeElement?.textContent).toBe("Roubo could not update your state");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("closes the window at Quit, which ends Roubo", async () => {

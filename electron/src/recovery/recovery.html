@@ -17,7 +17,11 @@
     <main data-region="recovery-panel" aria-labelledby="title">
       <p class="wordmark">ROUBO</p>
       <h1 id="title" tabindex="-1"></h1>
-      <div id="cause"></div>
+      <div class="body">
+        <div id="cause"></div>
+        <!-- Always there, so that a screen reader says each new text in it. -->
+        <p id="status" role="status"></p>
+      </div>
       <p class="log">Log file: <span id="log-file" class="mono strong"></span></p>
       <div class="actions">
         <button type="button" id="quit" class="quiet">Quit</button>
