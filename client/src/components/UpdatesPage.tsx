@@ -9,6 +9,10 @@ import ReleaseDetail from "./updates/ReleaseDetail";
 import ReleaseList from "./updates/ReleaseList";
 import StatusHead from "./updates/StatusHead";
 
+/** Show the row of the release that the page opens with, which can be below the first rows. */
+const showSelected = (panes: HTMLElement | null) =>
+  panes?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: "nearest" });
+
 /** Shows the state that the updater pushes. The page decides nothing. */
 export default function UpdatesPage() {
   const updater = useUpdatesState();
@@ -50,7 +54,7 @@ export default function UpdatesPage() {
         </div>
       </div>
       {selected && (
-        <div className="flex min-h-0 max-w-[69rem] flex-1">
+        <div ref={showSelected} className="flex min-h-0 max-w-[69rem] flex-1">
           <ReleaseList releases={releases} selected={selected.version} onSelect={setChosen} />
           <ReleaseDetail
             key={selected.version}

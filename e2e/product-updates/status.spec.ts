@@ -1,14 +1,12 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { UPDATE_STATE_PARAM } from "@roubo/shared/update-screen-fixture";
+import { boxOf } from "./_support/box.js";
 
 // The status head of the update page in the built app, with the state of a fixture file. No
 // reset is needed: the page has no state on the server.
 
 const WINDOW = { width: 1280, height: 800 };
 test.use({ viewport: WINDOW });
-
-const boxOf = (locator: Locator) =>
-  locator.evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
 
 test("PU-TC-027 the user sees where the install stands with no scrolling at 1280 by 800", async ({
   page,

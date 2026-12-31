@@ -27,38 +27,29 @@ const HEADING = /^#{1,6}\s+(.*)$/;
 const LIST_ITEM = /^\s*[-*+]\s+(.*)$/;
 /** A Markdown link over HTTPS, and not an image. */
 const LINK = /(?<!!)\[([^[\]]+)\]\((https:\/\/[^\s()]+)\)/g;
-const PULL = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)$/;
-/** What can stand between the pull requests at the end of a note, and after them. */
-const SEPARATOR = /^[\s,()]*$/;
-
-const pullNumber = ({ url }: NoteLink) => PULL.exec(url)?.[1];
+const PULL = String.raw`\[#\d+\]\(https://github\.com/davidpoxon/roubo/pull/\d+\)`;
+/** The pull requests of Roubo at the end of a note, with or without brackets around them. */
+const PULLS = new RegExp(String.raw`(?:[\s,]*(?:${PULL}|\(${PULL}(?:[\s,]+${PULL})*\)))+\s*$`);
 
 function readNote(text: string): Note {
+  const pullsText = PULLS.exec(text)?.[0] ?? "";
+  // One time each, at the last place. The label is the number of the address, so that it
+  // names what the link opens.
+  const pulls = new Map<string, NoteLink>();
+  for (const [, , url] of pullsText.matchAll(LINK)) {
+    pulls.delete(url);
+    pulls.set(url, { label: `#${url.slice(url.lastIndexOf("/") + 1)}`, url });
+  }
+
+  const words = text.slice(0, text.length - pullsText.length);
   const content: Note["content"] = [];
   let end = 0;
-  for (const match of text.matchAll(LINK)) {
-    content.push(text.slice(end, match.index), { label: match[1], url: match[2] });
+  for (const match of words.matchAll(LINK)) {
+    content.push(words.slice(end, match.index), { label: match[1], url: match[2] });
     end = match.index + match[0].length;
   }
-  content.push(text.slice(end));
-
-  const pulls = new Map<string, NoteLink>();
-  for (let part = content.at(-1); part !== undefined; part = content.at(-1)) {
-    if (typeof part === "string") {
-      if (!SEPARATOR.test(part)) break;
-    } else {
-      const number = pullNumber(part);
-      if (number === undefined) break;
-      // The number of the address, so that the label names what the link opens.
-      pulls.set(part.url, { label: `#${number}`, url: part.url });
-    }
-    content.pop();
-  }
-  const last = content.at(-1);
-  if (pulls.size > 0 && typeof last === "string") {
-    content[content.length - 1] = last.replace(/[\s,(]+$/, "");
-  }
-  return { content: content.filter((part) => part !== ""), pulls: [...pulls.values()].reverse() };
+  content.push(words.slice(end));
+  return { content: content.filter((part) => part !== ""), pulls: [...pulls.values()] };
 }
 
 /**

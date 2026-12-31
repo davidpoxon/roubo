@@ -63,6 +63,22 @@ describe("readReleaseNotes", () => {
     ]);
   });
 
+  it.each([
+    ["a link in brackets", "Read more (in ", ["the guide", "https://example.com/guide"], ")"],
+    ["a pull request in brackets with words", "A fix (closes ", ["#1", url(1)], ")"],
+    ["a pull request with a text of its own", "Follows ", ["the new list", url(1)], ""],
+    [
+      "a pull request of another repository",
+      "Works around ",
+      ["#5", "https://github.com/electron/electron/pull/5"],
+      "",
+    ],
+  ])("keeps %s at the end of a note in the text", (_name, before, [label, address], after) => {
+    const [{ notes }] = readReleaseNotes(`## New\n- ${before}[${label}](${address})${after}`);
+    const content = [before, { label, url: address }, after].filter((part) => part !== "");
+    expect(notes).toEqual([{ content, pulls: [] }]);
+  });
+
   it("names a pull request by the number of its address", () => {
     const [{ notes }] = readReleaseNotes(`## New\n- Text. [#7](${url(8)})`);
     expect(notes[0].pulls).toEqual([pull(8)]);

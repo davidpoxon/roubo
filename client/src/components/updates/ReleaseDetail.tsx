@@ -5,7 +5,10 @@ import StatusIndicator from "../ui/StatusIndicator";
 import ReleaseListBadges from "./ReleaseListBadges";
 import ReleaseNotes, { NeedsAction } from "./ReleaseNotes";
 
-/** The details of the release that is selected in the list. Only its notes scroll. */
+/**
+ * The details of the release that is selected in the list. Only its notes scroll. In a low
+ * window they keep a part of their height, and the panel scrolls too.
+ */
 export default function ReleaseDetail({
   release,
   isNewest,
@@ -24,13 +27,14 @@ export default function ReleaseDetail({
   return (
     <div
       data-region="release-detail"
-      className="flex min-h-0 min-w-0 flex-1 flex-col pt-5 pr-6 pb-6 pl-5"
+      className="flex min-w-0 flex-1 flex-col overflow-y-auto pt-5 pr-6 pb-6 pl-5"
     >
-      <section
-        aria-labelledby={titleId}
-        className="flex min-h-0 flex-col rounded-card border border-border bg-bg-surface"
-      >
-        <div className="flex shrink-0 flex-col gap-3 p-5">
+      <section aria-labelledby={titleId} className="flex shrink-0 grow flex-col">
+        <div
+          className={`flex shrink-0 flex-col gap-3 rounded-card border border-border bg-bg-surface p-5 ${
+            bands.length > 0 ? "rounded-b-none" : ""
+          }`}
+        >
           <div className="flex flex-col gap-1.5">
             {isNewest && (
               <p className="text-11 font-semibold uppercase tracking-label text-text-secondary">
@@ -65,7 +69,7 @@ export default function ReleaseDetail({
           {needsAction && <NeedsAction band={needsAction} id={`${notesId}-action`} />}
         </div>
         {bands.length > 0 && (
-          <div className="min-h-0 flex-1 overflow-y-auto border-t border-border p-5">
+          <div className="max-h-max shrink-0 grow basis-32 overflow-y-auto rounded-b-card border border-t-0 border-border bg-bg-surface p-5">
             <ReleaseNotes bands={bands} id={notesId} />
           </div>
         )}

@@ -1,15 +1,10 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import type { NotesFile, UpdatesState } from "@roubo/shared/update-contracts";
 import { UPDATE_STATE_PARAM } from "@roubo/shared/update-screen-fixture";
+import { boxOf } from "./_support/box.js";
 
 // The notes of a release in the built app, in a real layout. No reset is needed: the page
 // has no state on the server.
-
-const boxOf = async (locator: Locator) => {
-  const box = await locator.boundingBox();
-  if (box === null) throw new Error("no box");
-  return box;
-};
 
 /** Stand in for the desktop app, whose updater gives this state and these notes. */
 async function installUpdater(page: Page, state: UpdatesState, notes: NotesFile[]) {
@@ -49,33 +44,32 @@ const BUILD = {
   blocked: false,
 } as const;
 
+const LATER = { ...BUILD, version: "0.6.2", buildDate: "2026-12-29T09:00:00Z" };
+/** 0.6.1 runs, and Roubo downloads 0.6.2. */
+const DOWNLOADING: UpdatesState = {
+  support: "full",
+  running: { version: "0.6.1", kind: "stable", buildDate: "2026-12-21T09:00:00Z" },
+  channel: "stable",
+  phase: "downloading",
+  wanted: LATER,
+  targets: [LATER, { ...BUILD, version: "0.6.0", buildDate: "2026-12-07T09:00:00Z" }],
+};
+
 test("PU-TC-066 the head of a release keeps what needs action in view, above one band for each kind", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 640 });
-  const later = { ...BUILD, version: "0.6.2", buildDate: "2026-12-29T09:00:00Z" };
-  await installUpdater(
-    page,
+  await installUpdater(page, DOWNLOADING, [
     {
-      support: "full",
-      running: { version: "0.6.1", kind: "stable", buildDate: "2026-12-21T09:00:00Z" },
-      channel: "stable",
-      phase: "downloading",
-      wanted: later,
-      targets: [later, { ...BUILD, version: "0.6.0", buildDate: "2026-12-07T09:00:00Z" }],
+      version: "0.6.2",
+      reviewed: true,
+      // The page has an order of its own.
+      body: [band("Fixed", 6), band("Changed", 2), band("New", 3), band("Needs action", 1)].join(
+        "\n\n",
+      ),
     },
-    [
-      {
-        version: "0.6.2",
-        reviewed: true,
-        // The page has an order of its own.
-        body: [band("Fixed", 6), band("Changed", 2), band("New", 3), band("Needs action", 1)].join(
-          "\n\n",
-        ),
-      },
-      { version: "0.6.0", reviewed: true, body: band("Fixed", 1) },
-    ],
-  );
+    { version: "0.6.0", reviewed: true, body: band("Fixed", 1) },
+  ]);
   await page.goto("/updates");
   const detail = page.getByRole("region", { name: "0.6.2" });
   await expect(detail.getByText("Needs action 1", { exact: true })).toBeVisible();
@@ -114,6 +108,34 @@ test("PU-TC-066 the head of a release keeps what needs action in view, above one
   await expect(page.getByText(/Needs action/)).toHaveCount(0);
 });
 
+test("the notes stay readable in the lowest window, below a callout that is full", async ({
+  page,
+}) => {
+  // The lowest window of the desktop app.
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await installUpdater(page, DOWNLOADING, [
+    {
+      version: "0.6.2",
+      reviewed: true,
+      body: [band("Needs action", 8), band("New", 10), band("Fixed", 10)].join("\n\n"),
+    },
+  ]);
+  await page.goto("/updates");
+  const detail = page.getByRole("region", { name: "0.6.2" });
+  const action = detail.getByText("Needs action note 8.");
+  await expect(action).not.toBeInViewport();
+  await action.scrollIntoViewIfNeeded();
+  await expect(action).toBeInViewport({ ratio: 1 });
+
+  const last = detail.getByText("Fixed note 10.");
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  // More than one note of the band shows at a time.
+  await expect(detail.getByText("Fixed note 8.")).toBeInViewport({ ratio: 1 });
+  // The page itself does not scroll, so the status head keeps its place.
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
 test("PU-TC-121 the release-many-notes screen shows its 29 releases, and a note of 157 characters stays in its band", async ({
   page,
 }) => {
@@ -121,6 +143,8 @@ test("PU-TC-121 the release-many-notes screen shows its 29 releases, and a note 
   await page.goto(`/updates?${UPDATE_STATE_PARAM}=release-many-notes`);
   const rows = page.getByRole("list", { name: "Releases" }).getByRole("listitem");
   await expect(rows).toHaveCount(29);
+  // The screen opens on the oldest release, at the end of the list.
+  await expect(rows.last().getByRole("button")).toBeInViewport({ ratio: 0.9 });
   for (const row of await rows.all()) {
     await row.scrollIntoViewIfNeeded();
     await expect(row).toBeInViewport({ ratio: 0.9 });
