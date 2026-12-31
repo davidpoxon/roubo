@@ -58,7 +58,6 @@ vi.mock("electron", () => ({
   clipboard: { writeText: vi.fn() },
 }));
 
-// With no runner of the state steps, the start goes on to the server.
 vi.mock("./bootstrap.js", () => ({ loadStateRunner: () => null, resolveBootstrap: vi.fn() }));
 vi.mock("./menu.js", () => ({ installApplicationMenu: vi.fn() }));
 vi.mock("./shutdown.js", () => ({ QuitPipeline: vi.fn() }));

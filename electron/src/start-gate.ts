@@ -19,7 +19,8 @@ export interface StartGateOptions {
   running: RouboUpdatesKnownBuild;
   /** The folders of the state. A function, because the app can still move `userData`. */
   roots: () => OpenStateInput["roots"];
-  log: OpenStateInput["log"];
+  /** Gets each step of the state that ran, and each start of the server that failed. */
+  log: (event: "step" | "start-failed", details: Record<string, string>) => void;
   /** Null when the server opens the state itself. */
   loadRunner: () => Promise<StateRunner | null>;
   startServer: () => Promise<BootstrapResult>;
@@ -31,15 +32,23 @@ export interface StartGateOptions {
   startAgain: () => void;
 }
 
-/** True while a change of the format in this folder waits for a good start, or did not end. */
-function hasOpenTransition(folder: string | undefined): boolean {
-  if (folder === undefined) return false;
+/** A change of the format in one folder that waits for a good start, or that did not end. */
+interface OpenTransition {
+  /** The whole record of the format, to compare with an earlier one. */
+  text: string;
+  /** False when the state files can be partly changed. */
+  isComplete: boolean;
+}
+
+function openTransition(folder: string | undefined): OpenTransition | null {
+  if (folder === undefined) return null;
   try {
-    const file = path.join(folder, "state-format.json");
-    const record: unknown = JSON.parse(fs.readFileSync(file, "utf-8"));
-    return isRecord(record) && record.transition !== undefined;
+    const text = fs.readFileSync(path.join(folder, "state-format.json"), "utf-8");
+    const record: unknown = JSON.parse(text);
+    if (!isRecord(record) || !isRecord(record.transition)) return null;
+    return { text, isComplete: record.format === record.transition.to };
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -105,23 +114,29 @@ export class StartGate {
     if (!this.#runner) return null;
     const { version, buildDate } = running;
     const build = { version, ...(buildDate !== undefined && { buildDate }) };
+    const before = this.#openTransitions();
     const result = this.#runner.openState({ roots: roots(), build, log });
     if (result.status === "ready") return null;
     if (result.status === "newer") return { kind: "newer", writtenBy: result.writtenBy.version };
     const { step, title, reason } = result;
+    // An update of an earlier start can still wait for a good start. That one is no change.
+    const isPutBack = this.#openTransitions().every(
+      (after, index) => !after || (after.isComplete && after.text === before[index]?.text),
+    );
     return {
       kind: "failed-step",
       step,
       ...(title !== undefined && { title }),
       reason,
-      isPutBack: !this.#isStateChanged(),
+      isPutBack,
     };
   }
 
   #keepFailure(error: unknown): void {
-    const { store, running, showProblem, startAgain } = this.#options;
+    const { store, running, log, showProblem, startAgain } = this.#options;
     console.error("[roubo] the server did not start:", error);
     const message = String(error);
+    log("start-failed", { version: running.version, message });
     const at = new Date().toISOString();
     store.update({ startFailure: { version: running.version, message, at } });
     // Without the record on the disk, a new process would fail and start again without end.
@@ -131,12 +146,13 @@ export class StartGate {
   }
 
   #serverProblem(message: string): StartProblem {
-    return { kind: "server", message, isStateChanged: this.#isStateChanged() };
+    const isStateChanged = this.#openTransitions().some((each) => each !== null);
+    return { kind: "server", message, isStateChanged };
   }
 
-  #isStateChanged(): boolean {
+  #openTransitions(): (OpenTransition | null)[] {
     const { roubo, userData } = this.#options.roots();
-    return [roubo, userData].some(hasOpenTransition);
+    return [roubo, userData].map(openTransition);
   }
 
   #markGoodStart(): void {

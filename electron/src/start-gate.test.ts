@@ -45,6 +45,9 @@ function makeGate(options: Partial<StartGateOptions> = {}) {
 
 const failureOf = (version: string) => ({ version, message: "Error: no port", at: "2026-01-01" });
 
+/** The record of an update of the state that ended, and that no good start followed yet. */
+const WAITING = { format: 2, transition: { to: 2 } };
+
 describe("StartGate", () => {
   it("starts the server when the failure on record is of another build, and drops the record", async () => {
     store.update({ startFailure: failureOf("0.6.0") });
@@ -78,6 +81,24 @@ describe("StartGate", () => {
     const { gate, showProblem } = makeGate();
     await gate.start();
     expect(showProblem.mock.calls).toMatchObject([[{ kind: "server", isStateChanged: true }]]);
+  });
+
+  it.each([
+    ["an earlier update waits for a good start", WAITING, WAITING, true],
+    ["the update stopped between two files", null, { format: 1, transition: { to: 2 } }, false],
+    ["the disk refused the way back", null, WAITING, false],
+  ])("knows if the state is as it was when %s", async (_when, before, after, isPutBack) => {
+    const file = path.join(folder, "state-format.json");
+    if (before) fs.writeFileSync(file, JSON.stringify(before));
+    const openState = () => {
+      fs.writeFileSync(file, JSON.stringify(after));
+      return { status: "failed" as const, step: 3, reason: "no space" };
+    };
+    const { gate, showProblem } = makeGate({
+      loadRunner: async () => ({ openState, markGoodStart: vi.fn() }),
+    });
+    await gate.start();
+    expect(showProblem.mock.calls).toMatchObject([[{ kind: "failed-step", isPutBack }]]);
   });
 
   it("keeps a failure to load the runner as a failed start", async () => {
