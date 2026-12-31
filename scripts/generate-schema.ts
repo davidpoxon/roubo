@@ -9,8 +9,9 @@
 // Scope (#449): this drives the real authored TestBench contracts
 // (schema/test-cases.schema.json, schema/test-results.schema.json) plus the
 // retained #431 spike artifact, and every contract added to `artifacts` since
-// (work units, gate overrides, spec lifecycle, state recipe, and the reader of
-// observation contract 3: its record, event and control).
+// (work units, gate overrides, spec lifecycle, state recipe, the three files of
+// the update feed, and the reader of observation contract 3: its record, event
+// and control).
 // Retrofitting generation onto the roubo-config/roubo-plugin schemas is out of
 // scope.
 //
@@ -27,6 +28,7 @@ import { WorkUnitsFileSchema } from "../shared/work-units-contract.ts";
 import { GateOverridesFileSchema } from "../shared/gate-overrides-contract.ts";
 import { SpecLifecycleRecordSchema } from "../shared/spec-lifecycle-schema.ts";
 import { StateRecipeSchema } from "../shared/state-recipe-contract.ts";
+import { BuildFileSchema, ChannelFeedSchema, NotesFileSchema } from "../shared/update-contracts.ts";
 import {
   DeliveryV3ControlSchema,
   DeliveryV3EventSchema,
@@ -66,6 +68,18 @@ export const artifacts = [
   {
     schema: StateRecipeSchema,
     outPath: resolve(repoRoot, "schema", "state-recipe.schema.json"),
+  },
+  {
+    schema: ChannelFeedSchema,
+    outPath: resolve(repoRoot, "schema", "update-channel-feed.schema.json"),
+  },
+  {
+    schema: BuildFileSchema,
+    outPath: resolve(repoRoot, "schema", "update-build-file.schema.json"),
+  },
+  {
+    schema: NotesFileSchema,
+    outPath: resolve(repoRoot, "schema", "update-notes-file.schema.json"),
   },
   {
     schema: DeliveryV3RecordSchema,

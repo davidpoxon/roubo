@@ -30,6 +30,8 @@
     "./spec-lifecycle-schema": "./spec-lifecycle-schema.ts",
     "./delivery-bench": "./delivery-bench.ts",
     "./state-recipe-contract": "./state-recipe-contract.ts",
+    "./update-contracts": "./update-contracts.ts",
+    "./build-record": "./build-record.ts",
     "./lifecycle-resolver": "./lifecycle-resolver.ts",
     "./gate-evaluator": "./gate-evaluator.ts",
     "./state-model/covered-files": "./state-model/covered-files.ts",

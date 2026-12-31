@@ -19,6 +19,47 @@ interface RouboSessionRef {
   sessionId: string;
 }
 
+interface RouboUpdatesKnownBuild {
+  version: string;
+  kind?: "draft" | "stable";
+  buildDate?: string;
+}
+
+interface RouboUpdatesFeedBuild {
+  version: string;
+  kind: "draft" | "stable";
+  buildDate: string;
+  size: number;
+}
+
+/**
+ * A copy of `UpdatesState` of `shared/update-contracts.ts`, which describes the
+ * fields. The desktop app reads this file too, and its build cannot import from `shared`.
+ */
+interface RouboUpdatesState {
+  support: "full" | "none";
+  reason?: "development" | "platform" | "architecture";
+  running: RouboUpdatesKnownBuild;
+  channel: "stable" | "edge";
+  phase: "current" | "checking" | "downloading" | "ready" | "failed";
+  checkedAt?: string;
+  error?: { reason: "timeout" | "unreachable" | "bad-feed" | "download-failed"; message: string };
+  offered?: RouboUpdatesFeedBuild;
+  wanted?: RouboUpdatesFeedBuild;
+  ready?: RouboUpdatesFeedBuild;
+  returnedFrom?: RouboUpdatesKnownBuild;
+  failedReturn?: RouboUpdatesKnownBuild;
+  notesShownFor?: string;
+  targets: Array<RouboUpdatesFeedBuild & { drops: string[]; held: boolean; blocked: boolean }>;
+}
+
+/** The notes of one build: a copy of `NotesFile` of `shared/update-contracts.ts`. */
+interface RouboUpdateNotes {
+  version: string;
+  reviewed: boolean;
+  body: string;
+}
+
 interface Window {
   roubo?: {
     onDeepLink: (callback: (url: string) => void) => () => void;
@@ -72,5 +113,20 @@ interface Window {
     };
     /** Another window changed the split tree of a bench. */
     onLayoutChanged: (callback: (change: { benchKey: string }) => void) => () => void;
+    /** The updater. A call that changes something gives nothing: the new state comes to `onState`. */
+    updates: {
+      getState: () => Promise<RouboUpdatesState>;
+      onState: (callback: (state: RouboUpdatesState) => void) => () => void;
+      check: () => Promise<void>;
+      setChannel: (channel: RouboUpdatesState["channel"]) => Promise<void>;
+      /** Update to the build of this version, or return to it. */
+      chooseTarget: (version: string) => Promise<void>;
+      cancelReady: () => Promise<void>;
+      /** Install the ready build now. */
+      applyNow: () => Promise<void>;
+      /** `null` when the notes cannot be read now. */
+      getNotes: (version: string) => Promise<RouboUpdateNotes | null>;
+      markNotesShown: (version: string) => Promise<void>;
+    };
   };
 }

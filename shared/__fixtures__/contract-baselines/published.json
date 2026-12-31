@@ -2,5 +2,17 @@
   "state-recipe.schema.json": {
     "version": "1.0.0",
     "sha256": "26a9883c4fa9413c90460d4d5f17b6e97e382923c6fe9db8cb1442d74da0dcf2"
+  },
+  "update-channel-feed.schema.json": {
+    "version": "1.0.0",
+    "sha256": "d3f699989092014e52589e0f5d2ec46f4b33858ac11a89dff253bd4970c66458"
+  },
+  "update-build-file.schema.json": {
+    "version": "1.0.0",
+    "sha256": "381d5df363c318a93f15de1dc98f023c59ede55d779b8edd9b1dfbb33abcbb77"
+  },
+  "update-notes-file.schema.json": {
+    "version": "1.0.0",
+    "sha256": "50f6c226e7025257b567ad38ea6fd12c021af6c664549fd76ab1b23605ef82f5"
   }
 }

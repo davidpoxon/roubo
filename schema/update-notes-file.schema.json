@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reviewed": {
+      "type": "boolean"
+    },
+    "body": {
+      "type": "string"
+    }
+  },
+  "required": ["version", "reviewed", "body"],
+  "additionalProperties": {},
+  "$id": "https://roubo.dev/schema/update-notes-file/v1.0.0.json",
+  "title": "Notes file",
+  "description": "The notes of one build, as a copy of the text of its release."
+}

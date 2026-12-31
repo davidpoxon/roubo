@@ -66,6 +66,19 @@ const api: NonNullable<Window["roubo"]> = {
       ipcRenderer.invoke("layout-set-split", benchKey, tree) as Promise<void>,
   },
   onLayoutChanged: (callback) => subscribe("layout-changed", callback),
+  updates: {
+    getState: () => ipcRenderer.invoke("updates:getState") as Promise<RouboUpdatesState>,
+    onState: (callback) => subscribe("updates:onState", callback),
+    check: () => ipcRenderer.invoke("updates:check") as Promise<void>,
+    setChannel: (channel) => ipcRenderer.invoke("updates:setChannel", channel) as Promise<void>,
+    chooseTarget: (version) => ipcRenderer.invoke("updates:chooseTarget", version) as Promise<void>,
+    cancelReady: () => ipcRenderer.invoke("updates:cancelReady") as Promise<void>,
+    applyNow: () => ipcRenderer.invoke("updates:applyNow") as Promise<void>,
+    getNotes: (version) =>
+      ipcRenderer.invoke("updates:getNotes", version) as Promise<RouboUpdateNotes | null>,
+    markNotesShown: (version) =>
+      ipcRenderer.invoke("updates:markNotesShown", version) as Promise<void>,
+  },
 };
 
 contextBridge.exposeInMainWorld("roubo", api);
