@@ -46,6 +46,8 @@ export interface Release extends UpdatesKnownBuild {
   isRunning: boolean;
   /** No return to this build is possible. */
   isBlocked: boolean;
+  /** The size in bytes while Roubo downloads this build, and null at each other time. */
+  downloadSize: number | null;
 }
 
 /**
@@ -53,12 +55,25 @@ export interface Release extends UpdatesKnownBuild {
  * first. The build date gives the order, because two draft builds of one version have no
  * order by version. A build with no known date comes last.
  */
-export function releasesOf({ running, targets }: UpdatesState): Release[] {
+export function releasesOf({ running, targets, phase, wanted }: UpdatesState): Release[] {
   const byVersion = new Map<string, Release>();
   for (const { version, kind, buildDate, blocked } of targets) {
-    byVersion.set(version, { version, kind, buildDate, isRunning: false, isBlocked: blocked });
+    const isDownloading = phase === "downloading" && version === wanted?.version;
+    byVersion.set(version, {
+      version,
+      kind,
+      buildDate,
+      isRunning: false,
+      isBlocked: blocked,
+      downloadSize: isDownloading ? wanted.size : null,
+    });
   }
-  byVersion.set(running.version, { ...running, isRunning: true, isBlocked: false });
+  byVersion.set(running.version, {
+    ...running,
+    isRunning: true,
+    isBlocked: false,
+    downloadSize: null,
+  });
   const time = ({ buildDate }: Release) => (buildDate ? Date.parse(buildDate) : -Infinity);
   return [...byVersion.values()].sort((a, b) => (time(a) < time(b) ? 1 : -1));
 }
@@ -69,6 +84,9 @@ const BUILD_DAY = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone
 export function buildDay(buildDate: string): string {
   return BUILD_DAY.format(new Date(buildDate));
 }
+
+/** A size in bytes, such as `142 MB`. */
+export const megabytes = (size: number) => `${Math.max(1, Math.round(size / 1_000_000))} MB`;
 
 const LOCAL_DAY = new Intl.DateTimeFormat("en-GB", { dateStyle: "long" });
 const LOCAL_TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });

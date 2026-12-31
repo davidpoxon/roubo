@@ -1,5 +1,6 @@
 import { useId } from "react";
-import { buildDay, type Release } from "../../hooks/useUpdatesState";
+import { buildDay, megabytes, type Release } from "../../hooks/useUpdatesState";
+import StatusIndicator from "../ui/StatusIndicator";
 import ReleaseListBadges from "./ReleaseListBadges";
 
 /** The details of the release that is selected in the list. */
@@ -33,9 +34,18 @@ export default function ReleaseDetail({
             {release.version}
           </h3>
           <ReleaseListBadges release={release} />
+          {release.downloadSize !== null && (
+            <StatusIndicator tone="preparing" label="downloading" />
+          )}
         </div>
         {release.buildDate && (
           <p className="text-12 text-text-secondary">Built {buildDay(release.buildDate)}</p>
+        )}
+        {release.downloadSize !== null && (
+          <p className="mt-1.5 text-13 text-text-body">
+            Roubo downloads this {release.kind === "draft" ? "build" : "release"} (
+            {megabytes(release.downloadSize)}).
+          </p>
         )}
       </section>
     </div>

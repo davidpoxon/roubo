@@ -221,13 +221,13 @@ export class UpdaterController {
     const answer = await this.#fetchFeed(channel);
     if (this.#hasStopped) return;
     this.#checking = false;
-    store.update({ lastCheck: new Date().toISOString() });
     if ("reason" in answer) {
       log.write("check-result", { channel, result: "failed", reason: answer.reason });
       this.#error = answer;
       this.#push();
       return;
     }
+    store.update({ lastCheck: new Date().toISOString() });
     const { head, builds } = answer;
     this.#targets = builds
       .filter(({ version }) => version !== running.version)

@@ -130,7 +130,7 @@ export const UpdateRecordSchema = z
   .object({
     recordFormat: z.literal(1),
     channel: ReleaseChannelSchema,
-    /** Null before the first check. */
+    /** The time of the last check that got the feed. Null before the first one. */
     lastCheck: DateTimeSchema.nullable(),
     wanted: FeedBuildSchema.optional(),
     ready: FeedBuildSchema.optional(),
@@ -196,7 +196,7 @@ export interface UpdatesState {
   running: UpdatesKnownBuild;
   channel: ReleaseChannel;
   phase: "current" | "checking" | "downloading" | "ready" | "failed";
-  /** The time of the last check. Absent before the first one. */
+  /** The time of the last check that got the feed. Absent before the first one. */
   checkedAt?: string;
   /** Present in the phase `failed`. */
   error?: { reason: "timeout" | "unreachable" | "bad-feed" | "download-failed"; message: string };

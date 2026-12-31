@@ -2,6 +2,7 @@ import { useId } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { buildDay, type Release } from "../../hooks/useUpdatesState";
 import { focusRing } from "../ui/focus-ring";
+import StatusIndicator from "../ui/StatusIndicator";
 import ReleaseListBadges from "./ReleaseListBadges";
 
 export interface ReleaseListProps {
@@ -26,7 +27,7 @@ export default function ReleaseList({ releases, selected, onSelect }: ReleaseLis
       </h3>
       <ul aria-labelledby={titleId} className="flex flex-col border-b border-border">
         {releases.map((release) => {
-          const { version, buildDate, isBlocked } = release;
+          const { version, buildDate, isBlocked, downloadSize } = release;
           const isSelected = version === selected;
           return (
             <li key={version}>
@@ -39,11 +40,16 @@ export default function ReleaseList({ releases, selected, onSelect }: ReleaseLis
                     : "data-[hovered]:bg-bg-hover data-[pressed]:bg-bg-pressed"
                 }`}
               >
-                <span
-                  title={version}
-                  className="w-full truncate font-mono text-13 font-medium text-text-primary"
-                >
-                  {version}
+                <span className="flex w-full items-center gap-2">
+                  <span
+                    title={version}
+                    className="min-w-0 flex-1 truncate font-mono text-13 font-medium text-text-primary"
+                  >
+                    {version}
+                  </span>
+                  {downloadSize !== null && (
+                    <StatusIndicator tone="preparing" label="downloading" />
+                  )}
                 </span>
                 <span
                   className={`flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-11 ${

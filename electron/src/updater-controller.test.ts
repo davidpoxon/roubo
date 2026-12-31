@@ -186,7 +186,7 @@ describe("a check of the feed", () => {
     });
   });
 
-  it("keeps the offer and the builds when the next check fails, and gives its time", async () => {
+  it("keeps the offer, the builds and the time of the last good check when the next check fails", async () => {
     serve(feedOf(LATER, SAME));
     const updater = await start();
     const { offered, targets } = updater.getState();
@@ -195,7 +195,7 @@ describe("a check of the feed", () => {
     await updater.check();
     expect(updater.getState()).toMatchObject({
       phase: "failed",
-      checkedAt: "2026-12-31T15:30:00.000Z",
+      checkedAt: NOW.toISOString(),
       offered,
       targets,
     });

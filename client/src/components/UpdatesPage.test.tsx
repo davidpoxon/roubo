@@ -25,7 +25,7 @@ const LATER_BUILD = {
   version: "0.6.2",
   kind: "stable",
   buildDate: "2026-12-29T09:00:00Z",
-  size: 1,
+  size: 142_000_000,
 } as const;
 
 const UP_TO_DATE: UpdatesState = {
@@ -133,7 +133,7 @@ describe("UpdatesPage", () => {
     observer.disconnect();
     expect(announced).toEqual([
       "checking Roubo reads the update feed. Checked today at 14:02.",
-      "downloading Roubo downloads 0.6.2.",
+      "downloading Roubo downloads 0.6.2 (142 MB).",
       "ready 0.6.2 is downloaded.",
     ]);
   });
@@ -147,11 +147,53 @@ describe("UpdatesPage", () => {
     expect(check).not.toHaveBeenCalled();
   });
 
-  it("says why a check failed", async () => {
-    const message = "Roubo cannot reach the update feed.";
-    installUpdater({ ...UP_TO_DATE, phase: "failed", error: { reason: "unreachable", message } });
+  it("PU-TC-026 shows each state of the updater", async () => {
+    installUpdater(UP_TO_DATE);
     renderPage();
-    expect(await status()).toHaveTextContent(`check failed ${message} Checked today at 14:02.`);
+    const region = await status();
+    const checkNow = screen.getByRole("button", { name: "Check now" });
+    expect(within(region).getByText("up to date")).toBeInTheDocument();
+    expect(within(region).getByText("Checked today at 14:02.")).toBeInTheDocument();
+
+    push({ ...UP_TO_DATE, phase: "checking" });
+    expect(within(region).getByText("checking")).toBeInTheDocument();
+    expect(checkNow).toHaveAttribute("aria-disabled", "true");
+
+    push({ ...UP_TO_DATE, phase: "downloading", offered: LATER_BUILD, wanted: LATER_BUILD });
+    expect(within(region).getByText("downloading")).toBeInTheDocument();
+    expect(checkNow).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("button", { name: "Apply now" })).not.toBeInTheDocument();
+
+    push({ ...UP_TO_DATE, phase: "ready", ready: LATER_BUILD });
+    expect(within(region).getByText("ready")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Apply now" })).toBeInTheDocument();
+
+    const error = { reason: "timeout", message: "No answer." } as const;
+    push({ ...UP_TO_DATE, phase: "failed", error });
+    expect(within(region).getByText("check failed")).toBeInTheDocument();
+    expect(within(region).getByText("Last good check: today at 14:02.")).toBeInTheDocument();
+    const callout = within(screen.getByRole("alert"));
+    expect(callout.getByText("Roubo could not reach the update feed")).toBeInTheDocument();
+    expect(checkNow).toBeEnabled();
+    expect(checkNow).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("marks the release that Roubo downloads in the list and in its details", async () => {
+    installUpdater({
+      ...UP_TO_DATE,
+      phase: "downloading",
+      wanted: LATER_BUILD,
+      targets: [target("0.6.2", LATER_BUILD.buildDate), ...UP_TO_DATE.targets],
+    });
+    renderPage();
+    await status();
+    const marked = releaseButtons().getAllByRole("button", { name: /downloading/ });
+    expect(marked.map(({ textContent }) => textContent)).toEqual([
+      expect.stringContaining("0.6.2"),
+    ]);
+    const detail = screen.getByRole("region", { name: "0.6.2" });
+    expect(within(detail).getByText("downloading")).toBeInTheDocument();
+    expect(detail).toHaveTextContent("Roubo downloads this release (142 MB).");
   });
 
   it("does not call a build up to date before the first check", async () => {

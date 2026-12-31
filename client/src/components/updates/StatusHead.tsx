@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { UpdatesState } from "@roubo/shared/update-contracts";
-import { buildDay, checkTime } from "../../hooks/useUpdatesState";
+import { buildDay, checkTime, megabytes } from "../../hooks/useUpdatesState";
 import Button from "../ui/Button";
 import Callout from "../ui/Callout";
 import StatusIndicator from "../ui/StatusIndicator";
@@ -20,21 +20,20 @@ const NO_UPDATER: Status = {
   text: "This install does not update itself.",
 };
 
-/** A size in bytes, such as `142 MB`. */
-const megabytes = (size: number) => `${Math.max(1, Math.round(size / 1_000_000))} MB`;
+const quiet = (text: string) => <span className="text-text-secondary">{text}</span>;
 
-function statusOf({ phase, checkedAt, wanted, ready }: UpdatesState): Status {
-  const checked = checkedAt ? `Checked ${checkTime(checkedAt)}.` : "Not checked yet.";
+function statusOf({ phase, checkedAt, error, wanted, ready }: UpdatesState): Status {
+  const checked = checkedAt && `Checked ${checkTime(checkedAt)}.`;
   switch (phase) {
     case "current":
-      return checkedAt
-        ? { tone: "active", label: "up to date", text: checked }
-        : { tone: "idle", label: "not checked", text: checked };
+      return checked
+        ? { tone: "active", label: "up to date", text: quiet(checked) }
+        : { tone: "idle", label: "not checked", text: quiet("Not checked yet.") };
     case "checking":
       return {
         tone: "preparing",
         label: "checking",
-        text: `Roubo reads the update feed. ${checked}`,
+        text: quiet(`Roubo reads the update feed. ${checked ?? ""}`.trim()),
       };
     case "downloading":
       return {
@@ -59,13 +58,21 @@ function statusOf({ phase, checkedAt, wanted, ready }: UpdatesState): Status {
     case "failed":
       return {
         tone: "error",
-        label: "check failed",
-        text: checkedAt ? `Last good check: ${checkTime(checkedAt)}.` : "No good check yet.",
+        label: error?.reason === "download-failed" ? "download failed" : "check failed",
+        text: quiet(checkedAt ? `Last good check: ${checkTime(checkedAt)}.` : "No good check yet."),
       };
   }
 }
 
-/** Why the last check failed, and what Roubo does next. */
+const UNREACHABLE = "Roubo could not reach the update feed";
+const FAILURE_TITLES: Record<NonNullable<UpdatesState["error"]>["reason"], string> = {
+  timeout: UNREACHABLE,
+  unreachable: UNREACHABLE,
+  "bad-feed": "Roubo could not read the update feed",
+  "download-failed": "Roubo could not download the update",
+};
+
+/** Why the last check or the last download failed, and what Roubo does next. */
 function failureText(error: UpdatesState["error"]): string {
   const cause =
     error?.reason === "timeout"
@@ -126,9 +133,18 @@ export default function StatusHead({ state, onCheck }: StatusHeadProps) {
             Check now
           </Button>
         )}
+        {hasUpdater && state.phase === "ready" && (
+          // Held until a confirm names the work that a restart ends (PU-FR-016).
+          <Button variant="primary" isHeld>
+            Apply now
+          </Button>
+        )}
       </div>
       {hasUpdater && state.phase === "failed" && (
-        <Callout role="alert" title="Roubo could not reach the update feed">
+        <Callout
+          role="alert"
+          title={state.error ? FAILURE_TITLES[state.error.reason] : UNREACHABLE}
+        >
           <p>{failureText(state.error)}</p>
         </Callout>
       )}

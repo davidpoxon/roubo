@@ -11,7 +11,7 @@ export const BUILD_FILENAME = "roubo-build.json";
 export interface UpdateRecord {
   recordFormat: 1;
   channel: RouboUpdatesState["channel"];
-  /** Null before the first check. */
+  /** The time of the last check that got the feed. Null before the first one. */
   lastCheck: string | null;
   [field: string]: unknown;
 }

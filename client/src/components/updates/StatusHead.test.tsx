@@ -38,12 +38,23 @@ describe("StatusHead", () => {
     expect(onCheck).toHaveBeenCalledTimes(1);
   });
 
-  it("gives the message of the updater for a failure that is not a timeout", () => {
-    const message = "The update feed answered with the status 503.";
-    const error = { reason: "unreachable", message } as const;
+  it.each([
+    ["unreachable", "check failed", "Roubo could not reach the update feed"],
+    ["bad-feed", "check failed", "Roubo could not read the update feed"],
+    ["download-failed", "download failed", "Roubo could not download the update"],
+  ] as const)("names the cause of the failure %s", (reason, label, title) => {
+    const error = { reason, message: "The words of the updater." };
     render(<StatusHead state={{ ...STATE, error }} onCheck={vi.fn()} />);
+    expect(screen.getByRole("status")).toHaveTextContent(label);
     expect(screen.getByRole("alert")).toHaveTextContent(
-      `${message} Roubo tries again within the hour.`,
+      `${title}The words of the updater. Roubo tries again within the hour.`,
+    );
+  });
+
+  it("gives no time of a check that never succeeded while the next one runs", () => {
+    render(<StatusHead state={{ ...STATE, phase: "checking" }} onCheck={vi.fn()} />);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /^checking Roubo reads the update feed\.$/,
     );
   });
 });

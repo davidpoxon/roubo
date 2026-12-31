@@ -64,6 +64,15 @@ describe("releasesOf", () => {
     ]);
   });
 
+  it("gives the size of the wanted build while it downloads, and not after that", () => {
+    const wanted = target("0.6.2", "2026-12-29T09:00:00Z");
+    const targets = [wanted, target("0.6.0", "2026-12-07T09:00:00Z")];
+    const sizes = (phase: UpdatesState["phase"]) =>
+      releasesOf({ ...STATE, phase, wanted, targets }).map(({ downloadSize }) => downloadSize);
+    expect(sizes("downloading")).toEqual([1, null, null]);
+    expect(sizes("ready")).toEqual([null, null, null]);
+  });
+
   it("puts a running build with no build date last", () => {
     const targets = [target("0.6.0", "2026-12-07T09:00:00Z")];
     const versions = releasesOf({ ...STATE, running: { version: "0.6.1" }, targets });
