@@ -1,0 +1,24 @@
+{
+  "$schema": "https://roubo.dev/schema/gate-overrides/v1.0.0.json",
+  "schemaVersion": "1.0.0",
+  "ops": [
+    {
+      "op": "merge",
+      "gateIds": ["VG-1", "VG-2"]
+    },
+    {
+      "op": "split",
+      "gateId": "VG-3",
+      "parts": [
+        {
+          "label": "a",
+          "coversWorkUnitIds": ["WU-001"]
+        },
+        {
+          "label": "b",
+          "coversWorkUnitIds": ["WU-002"]
+        }
+      ]
+    }
+  ]
+}

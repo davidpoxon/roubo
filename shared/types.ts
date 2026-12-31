@@ -3,15 +3,12 @@
 import type {
   RouboConfig,
   ComponentConfig,
-  PortConfig,
-  BenchesConfig,
   ConfigFieldError,
   LoginConfig,
   ToolConfig,
   JigSettings,
 } from "./config-schema.js";
 import type { AgentPosture } from "./agent-launch-descriptor-schema.js";
-import type { DeliveryV3Control } from "./delivery-v3/contract.js";
 import type {
   AgentCliStep,
   AgentInstallGuidance,
@@ -78,6 +75,57 @@ export {
 } from "./config-schema.js";
 
 export { deepMergeIntegration } from "./deep-merge.js";
+
+// ── State file types (derived from the Zod schemas in state-model/) ──
+
+export {
+  BENCH_VARIANTS,
+  SPEC_BENCH_BIND_MODES,
+  SPEC_BENCH_DECISION_MODES,
+} from "./state-model/bench-record.js";
+export type {
+  AssignedContainer,
+  AssignedIssue,
+  BenchVariant,
+  ComponentSnapshot,
+  DeliveryAgentParams,
+  DeliveryV3ControlStore,
+  JigDefaultSource,
+  PersistedBench,
+  SpecBenchBindMode,
+  SpecBenchDecisionMode,
+} from "./state-model/bench-record.js";
+export type {
+  AgentLaunchFailure,
+  AgentLaunchFailureAction,
+  AgentLaunchFailureClass,
+  BenchNotification,
+  NotificationPriority,
+  NotificationType,
+  SessionUnexpectedExit,
+} from "./state-model/bench-notification.js";
+export type {
+  MigrationRecord,
+  PersistedState,
+  ResourceOwnershipEntry,
+} from "./state-model/state-file.js";
+export type {
+  PersistedProjectEntry,
+  PersistedProjects,
+  ProjectSettings,
+} from "./state-model/projects-file.js";
+export { THEME_MODES } from "./state-model/settings-file.js";
+export type {
+  AgentToolPreset,
+  BenchSettings,
+  GitHubSettings,
+  TestBenchSettings,
+  ThemeMode,
+  UserPreferences,
+} from "./state-model/settings-file.js";
+export type { PersistedAuth } from "./state-model/auth-file.js";
+export type { ProjectPermissions } from "./state-model/permissions-file.js";
+export type { WindowBounds, WindowLayout } from "./state-model/window-layout-file.js";
 
 // ── roubo-plugin.yaml manifest types (derived from Zod schema in plugin-manifest-schema.ts) ──
 
@@ -194,6 +242,32 @@ export type {
   PluginRecord,
 } from "./plugin-runtime-types.js";
 
+import { BENCH_VARIANTS, SPEC_BENCH_DECISION_MODES } from "./state-model/bench-record.js";
+import type {
+  AssignedContainer,
+  AssignedIssue,
+  BenchVariant,
+  ComponentSnapshot,
+  DeliveryAgentParams,
+  DeliveryV3ControlStore,
+  JigDefaultSource,
+  SpecBenchBindMode,
+  SpecBenchDecisionMode,
+} from "./state-model/bench-record.js";
+import type {
+  AgentLaunchFailure,
+  BenchNotification,
+  SessionUnexpectedExit,
+} from "./state-model/bench-notification.js";
+import type { ProjectSettings } from "./state-model/projects-file.js";
+import type {
+  AgentToolPreset,
+  BenchSettings,
+  GitHubSettings,
+  TestBenchSettings,
+  ThemeMode,
+  UserPreferences,
+} from "./state-model/settings-file.js";
 import type { CapturedUserId, IntegrationConfig } from "./config-schema.js";
 import type {
   AgentCompatibility,
@@ -899,54 +973,7 @@ export interface AgentCompatibilityState {
   cause?: AgentVersionProbeFailureCause;
 }
 
-/**
- * The closed set of ways an agent launch fails (launch-failure spike AC4). Every class
- * ends in an actionable surface, which is the whole point: AP-NFR-003 allows no
- * silent dead terminal.
- */
-export type AgentLaunchFailureClass =
-  | "missing-binary"
-  | "host-install-broken"
-  | "below-floor-version"
-  | "version-probe-failed"
-  | "launch-failure"
-  | "workspace-unavailable";
-
 /** The recovery affordances a failure surface offers (AP-TC-075 S001-O03). */
-export type AgentLaunchFailureAction = "open-plugin-settings" | "retry";
-
-/**
- * One agent launch failure, structured so the terminal pane can render the
- * prototype's error panel (message, captured agent output, recovery actions)
- * rather than a bare exit code (AP-FR-015).
- *
- * `capturedOutput` is the merged PTY stream, ANSI-stripped and truncated: a PTY
- * has no separate stderr fd, so for an early-exit failure the buffer IS the
- * agent's error text.
- */
-export interface AgentLaunchFailure {
-  class: AgentLaunchFailureClass;
-  /** One-sentence headline naming what failed. */
-  message: string;
-  /** What the user can do about it. */
-  guidance?: string;
-  /**
-   * The install or update step the agent plugin declares for this failure, from
-   * its manifest `agentInstallGuidance` (APCC-NFR-003). `guidance` already names it in
-   * prose; this carries it structured, so the panel can offer the command to
-   * copy and the URL as a link. Absent when the plugin declares no such step.
-   */
-  remedy?: AgentCliStep;
-  capturedOutput?: string;
-  agentPluginId?: string;
-  agentName?: string;
-  detectedVersion?: string;
-  minVersion?: string;
-  testedCeiling?: string;
-  exitCode?: number;
-  timeToExitMs?: number;
-  actions: AgentLaunchFailureAction[];
-}
 
 /**
  * Result of GET /api/agents. `agents` is empty (not an error) when no agent
@@ -1214,21 +1241,6 @@ export interface InstalledPluginSummary {
 export const DONE_STATUSES = new Set(["done", "closed", "archived", "cancelled"]);
 
 // ── Project registry types ──
-
-/**
- * Per-project settings. Keep this shape extensible: new per-project features
- * (e.g. per-project jig defaults, per-project Claude Code overrides)
- * should be added as new top-level keys alongside `worktreeSource`, not
- * nested inside it. A missing `settings` key in persisted state is
- * interpreted as all defaults. See `project-registry.ts` for the
- * "missing = on" defaulting rule (R4).
- */
-export interface ProjectSettings {
-  worktreeSource: {
-    branchFromDefault: boolean;
-    pullLatest: boolean;
-  };
-}
 
 /**
  * Default `ProjectSettings` used when persisted state has no `settings` key.
@@ -1684,73 +1696,16 @@ export interface CapabilityQueryResult {
   introducedIn?: string;
 }
 
-/**
- * The bench variants a create request may name. Absent means a normal bench.
- * `testbench` binds a focused spec's test plan for review; `specbench` binds a
- * spec folder for a delivery (SB-FR-001). Any other value is rejected at the
- * create route with a 400 naming the `variant` field.
- */
-export const BENCH_VARIANTS = ["testbench", "specbench"] as const;
-export type BenchVariant = (typeof BENCH_VARIANTS)[number];
-
 export function isBenchVariant(value: unknown): value is BenchVariant {
   return typeof value === "string" && (BENCH_VARIANTS as readonly string[]).includes(value);
 }
 
-/**
- * How a Spec Bench binds to its delivery: `launch` starts a new delivery for
- * the focused spec, `attach` joins one that is already running.
- */
-export const SPEC_BENCH_BIND_MODES = ["launch", "attach"] as const;
-export type SpecBenchBindMode = (typeof SPEC_BENCH_BIND_MODES)[number];
-
-/**
- * Who decides in a Spec Bench's delivery (SB-FR-031): `attended`, the operator
- * decides, or `auto`, the session's agent decides. The set-up dialog offers
- * both, with `attended` as the default. The same values as the delivery
- * record's `mode.value`.
- */
-export const SPEC_BENCH_DECISION_MODES = ["attended", "auto"] as const;
-export type SpecBenchDecisionMode = (typeof SPEC_BENCH_DECISION_MODES)[number];
 export const DEFAULT_SPEC_BENCH_DECISION_MODE: SpecBenchDecisionMode = "attended";
 
 export function isSpecBenchDecisionMode(value: unknown): value is SpecBenchDecisionMode {
   return (
     typeof value === "string" && (SPEC_BENCH_DECISION_MODES as readonly string[]).includes(value)
   );
-}
-
-/**
- * The model and the effort that the operator chose at set-up for the main
- * delivery session. Each key is one of the values that the delivery agent
- * declares in its `configSchema`. A key that is absent leaves the field to the
- * settings of the project or of Roubo, so a set-up with no choice stores no key.
- */
-export interface DeliveryAgentParams {
-  model?: string;
-  effort?: string;
-}
-
-/**
- * The v3 control store of a Spec Bench (DCB-WU-009): the controls of contract
- * 3 that the bench wrote for the kernel, each with the delivery it is for.
- *
- *   seqs      the last control_seq written for each delivery_id. The number
- *             starts at 1 for each delivery and goes up by one, so it stays
- *             after the control itself leaves the store.
- *   controls  the controls that the kernel has not handled yet, in the order
- *             of their control_seq for each delivery. A control leaves only
- *             when the `controls.handled_seq` of the record has reached it.
- *   handled   the last controls of each delivery that left `controls`, at
- *             most DELIVERY_V3_HISTORY_MAX of each (DCB-WU-012). The kernel
- *             never reads them again: they are the history of the view, so the
- *             state of a control stays after a reload. A store written before
- *             DCB-WU-012 has none.
- */
-export interface DeliveryV3ControlStore {
-  seqs: Record<string, number>;
-  controls: Array<{ delivery_id: string; control: DeliveryV3Control }>;
-  handled?: Array<{ delivery_id: string; control: DeliveryV3Control }>;
 }
 
 /** The fields of DeliveryAgentParams, in the order the set-up dialog shows them. */
@@ -1780,24 +1735,6 @@ export interface SpecBenchDeliveryRequest {
    * Ignored in attach mode.
    */
   agentParams?: DeliveryAgentParams;
-}
-
-/**
- * The component definitions a bench was set up with (HR-FR-003): the
- * `components`, `ports` and `benches.setup`/`benches.shell` sections of
- * roubo.yaml, frozen when the bench is set up. A running bench keeps reading
- * these until 'Restart with new config' takes a new snapshot, so a roubo.yaml
- * save never changes the definitions under a bench that is already running.
- * `configHash` is the hash of the three sections at that moment (the same hash
- * the live config is compared with to derive `Bench.stale`), and `takenAt` is
- * when the snapshot was taken (ISO-8601).
- */
-export interface ComponentSnapshot {
-  components: Record<string, ComponentConfig>;
-  ports: Record<string, PortConfig>;
-  benches: Pick<BenchesConfig, "setup" | "shell">;
-  configHash: string;
-  takenAt: string;
 }
 
 export interface Bench {
@@ -1974,19 +1911,6 @@ export interface DirtyState {
 
 // ── Notification types ──
 
-export type NotificationType =
-  | "agent-exited"
-  | "agent-waiting"
-  | "terminal-waiting"
-  | "bench-ready"
-  | "bench-error"
-  | "component-error"
-  | "agent-launch-failed"
-  | "agent-fallback"
-  | "agent-exited-unexpectedly";
-
-export type NotificationPriority = "info" | "action-needed";
-
 /**
  * What says that a session waits: its own hook or notifier, or a quiet terminal
  * that the server inferred it from. A waiting notification (`agent-waiting`,
@@ -1994,33 +1918,6 @@ export type NotificationPriority = "info" | "action-needed";
  * version has none, which reads as `quiescence`.
  */
 export type NotificationOrigin = "hook" | "quiescence";
-
-export interface BenchNotification {
-  id: string;
-  type: NotificationType;
-  priority: NotificationPriority;
-  sourceSessionId?: string;
-  metadata?: Record<string, unknown>;
-  createdAt: string;
-  /**
-   * When the user saw this wait in its terminal, ISO 8601. Only a waiting notification
-   * has it. The session still waits, so the notification stays until the wait ends, but
-   * it asks for no more attention: no mark, badge or desktop notification shows for it.
-   */
-  seenAt?: string;
-  /**
-   * Present only on `agent-launch-failed`: the structured failure an auto-launch
-   * produced, carried whole so the bench detail view can render the same panel
-   * the terminal route shows for an interactive launch (AP-FR-015, AP-NFR-003).
-   */
-  launchFailure?: AgentLaunchFailure;
-  /**
-   * Present only on `agent-exited-unexpectedly`: what ended the session, carried
-   * whole so the bench detail view can name the signal or exit code without
-   * reading the terminal.
-   */
-  unexpectedExit?: SessionUnexpectedExit;
-}
 
 // ── Hot-reload input-changed event (HR-FR-015, HR-FR-016) ──
 
@@ -2095,25 +1992,6 @@ export interface ResolvedTool {
 }
 
 // ── Agent tool preset types (AP-FR-008, AP-FR-009, #1057) ──
-
-/**
- * One stored agent tool: a named launch preset binding an agent (a plugin id,
- * or the `default` sentinel), parameter overrides, and jig behavior.
- *
- * App-level presets carry a generated `id` and live in `~/.roubo/settings.json`.
- * Project-level presets come from `roubo.yaml tools:` and are keyed by name,
- * which is why a project's agent tool names must be unique within that project.
- */
-export interface AgentToolPreset {
-  id: string;
-  name: string;
-  icon?: string;
-  /** A plugin id, or `default` to follow the app-level default agent. */
-  agent: string;
-  params?: Record<string, unknown>;
-  /** A jig id, or one of the `__inherit__` / `__none__` sentinels. */
-  jig?: string;
-}
 
 /** Where a preset came from. Built-ins ship in code and are never persisted. */
 export type AgentPresetSource = "builtin" | "app" | "project";
@@ -2224,12 +2102,6 @@ export interface ToolResult {
 
 // ── Container assignment types ──
 
-export interface AssignedContainer {
-  containerId: string;
-  containerName: string;
-  port: number;
-}
-
 export interface AssignContainerRequest {
   containerId: string;
   component: string;
@@ -2277,183 +2149,7 @@ export interface ApiError {
   details?: string;
 }
 
-// ── Persisted state types ──
-
-export interface PersistedProjectEntry {
-  id: string;
-  repoPath: string;
-  settings?: ProjectSettings;
-}
-
-export interface PersistedBench {
-  id: number;
-  projectId: string;
-  branch: string;
-  workspacePath: string;
-  ports: Record<string, number>;
-  createdAt: string;
-  assignedContainers?: Record<string, AssignedContainer>;
-  assignedIssue?: AssignedIssue;
-  notifications?: BenchNotification[];
-  /** Persisted mirror of Bench.baseBranch. */
-  baseBranch?: string;
-  /** Persisted mirror of Bench.baseCommit. */
-  baseCommit?: string;
-  /** Persisted mirror of Bench.injectedJigId. */
-  injectedJigId?: string;
-  /** Persisted mirror of Bench.injectedJigSource. */
-  injectedJigSource?: JigDefaultSource;
-  /**
-   * Persisted mirror of Bench.variant. Absent means a normal bench;
-   * `'testbench'` marks a TestBench variant and `'specbench'` a Spec Bench.
-   */
-  variant?: BenchVariant;
-  /**
-   * Persisted mirror of Bench.focusedSpecPath: the absolute path to the spec
-   * the bench is focused on. Mutable and re-pointable across reboots for a
-   * TestBench. Absent on a normal bench.
-   */
-  focusedSpecPath?: string;
-  /** Persisted mirror of Bench.deliveryBindMode. Spec Bench only. */
-  deliveryBindMode?: SpecBenchBindMode;
-  /** Persisted mirror of Bench.deliveryDecisionMode. Spec Bench only. */
-  deliveryDecisionMode?: SpecBenchDecisionMode;
-  /** Persisted mirror of Bench.deliveryAgentPluginId. Spec Bench only. */
-  deliveryAgentPluginId?: string;
-  /** Persisted mirror of Bench.deliveryAgentParams. Spec Bench only. */
-  deliveryAgentParams?: DeliveryAgentParams;
-  /** Persisted mirror of Bench.deliveryTokenHash. Spec Bench only. */
-  deliveryTokenHash?: string;
-  /** Persisted mirror of Bench.deliveryV3Controls. Spec Bench only. */
-  deliveryV3Controls?: DeliveryV3ControlStore;
-  /** Persisted mirror of Bench.deliveryLastViewedSeq. Spec Bench only. */
-  deliveryLastViewedSeq?: number;
-  /** Persisted mirror of Bench.deliveryLastViewedDeliveryId. Spec Bench only. */
-  deliveryLastViewedDeliveryId?: string;
-  /**
-   * Persisted mirror of `bench.components[name].setupComplete`, keyed by
-   * component name. Components themselves are runtime-only; only this flag
-   * survives reboots so a future Start can skip re-running setup.
-   * Absent on benches written before this field existed; load-time migration
-   * coerces missing entries to `true` (those benches were created under the
-   * old full-provisioning flow, so setup already ran).
-   */
-  componentSetupState?: Record<string, boolean>;
-  /**
-   * Persisted mirror of `bench.components[name].url`, keyed by component name,
-   * holding only the components that reported one (#1206). A runtime-discovered
-   * URL is often minted once per bench by a guarded one-shot step, so without
-   * this the value would be unrecoverable after a restart and the Tools entry
-   * that opens it would break. Absent on benches written before this field
-   * existed, and absent when no component has reported a URL.
-   */
-  componentUrls?: Record<string, string>;
-  /**
-   * Persisted mirror of `Bench.benchSetupComplete`: whether `benches.setup`
-   * has already run to completion for this bench, so a later bench-level Start
-   * skips it (#997). Absent on benches written before this field existed;
-   * load-time migration coerces those to `true`.
-   */
-  benchSetupComplete?: boolean;
-  /** Persisted mirror of Bench.componentSnapshot. Absent on a legacy record. */
-  componentSnapshot?: ComponentSnapshot;
-}
-
-/**
- * One ResourceOwnershipLedger entry: the processes and compose projects the
- * host started on a single plugin's behalf, scoped to a single bench. The host
- * owns every handle, so the ledger is how the startup orphan sweep (#657)
- * can reap resources that escaped a plugin crash or a host restart (FR-015).
- *
- * Stored as a flat array of entries (not a nested `Record<pluginId, ...>`) so a
- * plugin-supplied `pluginId` never becomes an object key. That keeps the
- * persisted shape off the CodeQL prototype-pollution surface that indexing by a
- * user-controlled name would otherwise create.
- */
-export interface ResourceOwnershipEntry {
-  /** The plugin that owns these resources. May be plugin-supplied; never used as an object key. */
-  pluginId: string;
-  /**
-   * The project the bench belongs to. Part of the key because bench ids restart
-   * at 1 in each project (#1499). Absent only on a row written before #1499;
-   * the startup sweep reaps and clears such a row like any other.
-   */
-  projectId?: string;
-  /** The bench the resources belong to, within `projectId`. */
-  benchId: number;
-  /** Opaque process-manager ids the host spawned for this (plugin, project, bench). */
-  processIds: string[];
-  /**
-   * Compose project names (the `roubo-<projectId>-bench-<N>` convention) the host
-   * brought up, or starts now.
-   */
-  composeProjects: string[];
-  /**
-   * Compose projects that are stopped: by a Stop, by a crash of their plugin or by
-   * the startup sweep (#2065), or because their start failed (#2059). Their
-   * containers, networks or volumes still exist, so Clear takes them down (#2052). The startup sweep leaves them: the bench can start
-   * them again. Absent until a project was stopped.
-   */
-  stoppedComposeProjects?: string[];
-}
-
-export interface PersistedState {
-  benches: PersistedBench[];
-  /**
-   * ResourceOwnershipLedger (FR-015): per-plugin, per-project, per-bench record
-   * of host-owned processes and compose projects. Optional and additive, so a state.json
-   * written before this field existed loads unchanged (no schema migration).
-   */
-  resourceOwnership?: ResourceOwnershipEntry[];
-  /**
-   * Single commit point for the pre-plugin → plugin migration (WU-024 / #91).
-   * Absent on pre-migration installs; bumped to 1 only after every migration
-   * side-effect has succeeded. Used as the idempotency gate.
-   */
-  schemaVersion?: number;
-  /** The outcome of the last run of that migration, kept for diagnosis. */
-  migration?: MigrationRecord;
-  /**
-   * Legacy one-time notice markers (marker id to ISO 8601 timestamp or the
-   * `"seeded"` sentinel) written by older builds (#582). Nothing reads or
-   * writes this key any more (#1278); it stays on the type so existing
-   * `state.json` files that still carry it are tolerated and preserved.
-   */
-  notices?: Record<string, string>;
-}
-
-export interface MigrationRecord {
-  status: "success" | "rolled-back";
-  /** ISO 8601: when the migration ran. */
-  at: string;
-  reason?: string;
-  migratedProjectIds: string[];
-}
-
-export interface PersistedProjects {
-  projects: PersistedProjectEntry[];
-}
-
-/**
- * The one per-project agent permissions model (AP-FR-016). Two axes: a universal
- * `posture` every agent plugin maps to its own native mechanism, and the
- * fine-grained allow/ask/deny rule strings only plugins declaring the rules
- * capability honour. Core stores and unions the rule strings; it never parses
- * their vocabulary, so no agent-specific wire type reaches these shared types.
- *
- * All three rule tiers are stored for every project. Which of them a given agent
- * can actually carry is a separate question, answered per agent by
- * `AgentPermissionsCapabilities.ruleTiers`, so switching a project's agent never
- * discards a rule the previous one honoured.
- */
-export interface ProjectPermissions {
-  allow: string[];
-  deny: string[];
-  // optional for legacy state files written before ask support was added
-  ask?: string[];
-  // optional for legacy state files written before the posture axis was added
-  posture?: AgentPosture;
-}
+// ── Agent permissions types ──
 
 /** The outcome of re-injecting a project's permissions across its benches. */
 export interface PermissionsResyncResult {
@@ -2590,28 +2286,6 @@ export interface CheckConfigResult {
 }
 
 // ── Terminal types ──
-
-/**
- * An agent session that ended after it had launched fine, by a nonzero exit or a
- * signal, rather than by the user closing the tab, a stop, or an app quit. It is
- * the durable counterpart of the early-exit `AgentLaunchFailure`: that one is
- * about a session that never started, this one about a session that died later.
- */
-export interface SessionUnexpectedExit {
-  /**
-   * The code the process reported. `null` when the child was killed by a signal
-   * directly, since it then never produced one. A wrapper that reports a killed
-   * child as 128 + n carries that code here and the decoded name in `signal`.
-   */
-  exitCode: number | null;
-  /** Signal name (`SIGKILL`), or `null` for an ordinary nonzero exit. */
-  signal: string | null;
-  /** Milliseconds from spawn to exit. */
-  timeToExitMs: number;
-  /** ISO timestamp of the exit. */
-  endedAt: string;
-  agentPluginId?: string;
-}
 
 export interface TerminalSession {
   id: string;
@@ -2955,46 +2629,6 @@ export type ProjectIssueTypesV2Response =
       types: string[];
     };
 
-export interface AssignedIssue {
-  // Legacy GitHub issue number. Present for github-com issues and security
-  // alerts (where it holds the alert number); load-time migration derives
-  // externalId from this for pre-plugin benches. Absent for integrations whose
-  // issues have no numeric form (e.g. Jira keys like PROJ-3782), which
-  // identify by externalId/integrationId instead. Consumers that need a GitHub
-  // issue number must guard on its presence.
-  number?: number;
-  integrationId: string;
-  externalId: string;
-  title: string;
-  // Plugin-provided externalIds of the issues blocking this one (e.g.
-  // `owner/repo#123` for GitHub, `PROJ-45` for Jira). Populated on bench-detail
-  // fetch when enforceIssueDependencies is on. Empty/absent means unblocked.
-  blockedBy?: string[];
-  /**
-   * Frozen snapshot of the issue's type at assignment time (e.g. "bug",
-   * "security-dependabot"). Drives blueprint-by-issue-type counting in the
-   * source-picker Configure dialog and survives the user toggling the alert
-   * category off afterwards. Never re-validated against current listIssueTypes.
-   * Optional: benches assigned before this field was added persist without it.
-   */
-  issueType?: string | null;
-  /**
-   * Plugin-scoped opaque payload (NFR-004). Allowed on the active bench's
-   * assignedIssue so a plugin can re-hydrate context across Roubo restarts.
-   * Removed from state.json when the bench is cleared (removeBench filters
-   * the bench record out entirely). Plugins MUST NOT include PII here
-   * unless functionally required.
-   */
-  raw?: unknown;
-  /**
-   * The issue's externalUrl at assignment time, saved so a manual relaunch can
-   * re-hydrate {{issueUrl}} without a network call (mirrors title/externalId
-   * above). Optional: benches assigned before this field existed persist
-   * without it, and re-injection then falls back to an empty issueUrl.
-   */
-  externalUrl?: string;
-}
-
 export interface AssignIssueRequest {
   /**
    * The issue's externalId (e.g. `owner/repo#123`, `owner/repo#code-scanning-117`,
@@ -3150,8 +2784,6 @@ export interface JigDeleteConflictResponse {
   references: JigReference[];
 }
 
-export type JigDefaultSource = "issue-type-mapping" | "project" | "app" | "global";
-
 export interface ProjectDefaultJigResponse {
   jigId: string;
   source: JigDefaultSource;
@@ -3182,52 +2814,21 @@ export interface UpdateProjectIssueTypeMappingsRequest {
 
 // ── User preferences types ──
 
-export const THEME_MODES = ["light", "dark", "system"] as const;
-export type ThemeMode = (typeof THEME_MODES)[number];
 /** A `ThemeMode` with `system` resolved against the OS colour scheme. */
 export type ResolvedTheme = Exclude<ThemeMode, "system">;
-
-export interface BenchSettings {
-  enforceIssueDependencies: boolean;
-  autoStartComponents: boolean;
-  /** Application-wide cap on initialised benches. Positive integer (>= 1); absent means unlimited. */
-  maxGlobal?: number;
-}
 
 export const DEFAULT_BENCH_SETTINGS: BenchSettings = {
   enforceIssueDependencies: false,
   autoStartComponents: false,
 };
 
-export interface TestBenchSettings {
-  /** Master toggle for the TestBench feature. When false, no TestBench UI is offered. */
-  enabled: boolean;
-}
-
 export const DEFAULT_TESTBENCH_SETTINGS: TestBenchSettings = {
   enabled: true,
 };
 
-export interface GitHubSettings {
-  issueTypesCacheTtlSeconds: number;
-}
-
 export const DEFAULT_GITHUB_SETTINGS: GitHubSettings = {
   issueTypesCacheTtlSeconds: 300,
 };
-
-export interface UserPreferences {
-  theme: ThemeMode;
-  jigs?: JigSettings;
-  /**
-   * App-level agent tool presets (AP-FR-008, #1057). Built-in presets are
-   * never persisted here; only presets the user created in the editor are.
-   */
-  agentTools?: AgentToolPreset[];
-  benches?: BenchSettings;
-  testBench?: TestBenchSettings;
-  github?: GitHubSettings;
-}
 
 export interface SettingsResponse extends UserPreferences {
   contextWindow: number;
