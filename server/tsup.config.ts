@@ -1,7 +1,9 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: ["index.ts"],
+  // The main process of the desktop app opens the state before it loads the server, and also
+  // when the server cannot load, so the runner of the state steps is a file of its own.
+  entry: { index: "index.ts", "state-runner": "../shared/state-runner.ts" },
   format: ["esm"],
   platform: "node",
   target: "node24",

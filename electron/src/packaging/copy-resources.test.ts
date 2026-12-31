@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, mkdir, writeFile, symlink, readFile, lstat, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { copyResources } from "./copy-resources.js";
+import { copyRecoveryPage, copyResources } from "./copy-resources.js";
 
 let tmpDir: string;
 
@@ -168,5 +168,36 @@ describe("copyResources", () => {
     expect(stat.isFile()).toBe(true);
     const content = await readFile(destPath, "utf8");
     expect(content).toBe("real content");
+  });
+});
+
+describe("copyRecoveryPage", () => {
+  it("puts each file that the page loads beside the script of the page", async () => {
+    const electronRoot = path.join(tmpDir, "electron");
+    const files = {
+      "electron/src/recovery/recovery.html": "page",
+      "electron/src/recovery/recovery.css": "style",
+      "client/src/assets/fonts/plex.woff2": "font",
+      "design-tokens/tokens.tailwind.css": "/* managed */\n@theme {\n  --a: 1px;\n}\n",
+      "design-tokens/semantic-dark.css": ".dark {\n  --a: 2px;\n}\n",
+      "electron/dist/recovery/recovery-page.js": "script",
+    };
+    for (const [file, text] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(tmpDir, file)), { recursive: true });
+      await writeFile(path.join(tmpDir, file), text);
+    }
+
+    await copyRecoveryPage({ repoRoot: tmpDir, electronRoot });
+
+    const read = (file: string) =>
+      readFile(path.join(electronRoot, "dist", "recovery", file), "utf8");
+    expect(await read("recovery.html")).toBe("page");
+    expect(await read("recovery.css")).toBe("style");
+    expect(await read("recovery-page.js")).toBe("script");
+    expect(await read("fonts/plex.woff2")).toBe("font");
+    // A browser does not know `@theme`, which is for Tailwind.
+    expect(await read("recovery-tokens.css")).toBe(
+      "/* managed */\n:root {\n  --a: 1px;\n}\n\n.dark {\n  --a: 2px;\n}\n",
+    );
   });
 });

@@ -6,16 +6,18 @@ export const UPDATE_LOG_FILENAME = "updates.log";
 /**
  * An event of the updater. A later part of the updater adds its own. `download`: Roubo asked
  * for the download of a build. `ready`: that download ended. `apply`: its install starts.
+ * `step`: a step of the state ran. `start-failed`: the server did not start.
  */
-export type UpdateEvent = "check" | "check-result" | "download" | "ready" | "apply";
+export type UpdateEvent =
+  "check" | "check-result" | "download" | "ready" | "apply" | "step" | "start-failed";
 
 /**
  * The log of the updater: one line of JSON for each event, in a file of its own, because
  * the log of the server holds only warnings and errors.
  *
  * Give it only words of Roubo, values of the feed, and the version and the build date of the
- * running build. Never give it the message of an error, which can hold a path, and so the
- * name of the user.
+ * running build. The message of an error can hold a path, and so the name of the user: only
+ * `start-failed` has one, with `~` in place of the home folder.
  */
 export class UpdateEventLog {
   readonly #folder: string;

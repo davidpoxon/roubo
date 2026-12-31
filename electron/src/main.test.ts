@@ -58,7 +58,7 @@ vi.mock("electron", () => ({
   clipboard: { writeText: vi.fn() },
 }));
 
-vi.mock("./bootstrap.js", () => ({ resolveBootstrap: vi.fn() }));
+vi.mock("./bootstrap.js", () => ({ loadStateRunner: () => null, resolveBootstrap: vi.fn() }));
 vi.mock("./menu.js", () => ({ installApplicationMenu: vi.fn() }));
 vi.mock("./shutdown.js", () => ({ QuitPipeline: vi.fn() }));
 

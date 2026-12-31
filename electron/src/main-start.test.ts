@@ -1,10 +1,18 @@
+import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { within } from "@testing-library/dom";
+import { userEvent } from "@testing-library/user-event";
+// @ts-expect-error jsdom has no types in this repository.
+import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { oneTurn } from "../../server/test/waits.js";
+import * as runner from "../../shared/state-runner.js";
+import type { Step } from "../../shared/state-steps/registry.js";
 import { allowConsole, expectConsole } from "../../shared/test/console.js";
+import type { RecoveryBridge } from "./recovery-window.js";
 
 // The start of the desktop app, and what its page gets from it. `main.ts` and
 // `preload.cts` run together on one fake Electron, whose two sides are joined as
@@ -39,6 +47,7 @@ function fakeElectron({ lock = true, packaged = false } = {}) {
     flashFrame = vi.fn();
     close = () => void this.emit("closed");
     setTitleBarOverlay = vi.fn();
+    loadFile = vi.fn((_file: string) => Promise.resolve());
     loadURL = vi.fn((_url: string) => {
       const error = answers.shift();
       return error ? Promise.reject(error) : Promise.resolve();
@@ -111,7 +120,7 @@ function fakeElectron({ lock = true, packaged = false } = {}) {
   /** What the preload script of a page of `window` imports. */
   const preloadModule = (
     { toPage, webContents: sender }: Pick<AppWindow, "toPage" | "webContents">,
-    exposeInMainWorld: (name: string, api: PageApi) => void,
+    exposeInMainWorld: (name: string, api: never) => void,
   ) => ({
     contextBridge: { exposeInMainWorld },
     ipcRenderer: Object.assign(toPage, {
@@ -139,6 +148,7 @@ function fakeElectron({ lock = true, packaged = false } = {}) {
 
 let electron: ReturnType<typeof fakeElectron>;
 const resolveBootstrap = vi.fn();
+const loadStateRunner = vi.fn();
 const shutdown = vi.fn();
 const emptyFeed = async (url: string) => {
   const channel = path.basename(url, ".json");
@@ -200,7 +210,9 @@ const openLink = (url: string) => electron.app.emit("open-url", { preventDefault
 
 beforeEach(() => {
   vi.resetModules();
-  vi.doMock("./bootstrap.js", () => ({ resolveBootstrap }));
+  vi.doMock("./bootstrap.js", () => ({ loadStateRunner, resolveBootstrap }));
+  loadStateRunner.mockResolvedValue(runner);
+  resolveBootstrap.mockClear();
   resolveBootstrap.mockResolvedValue({ url: URL_OF_SERVER, serverHandle: { shutdown } });
   shutdown.mockResolvedValue(undefined);
   fetchFeed.mockClear();
@@ -214,6 +226,17 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+/** The build that the feed offers to a running 0.6.1. */
+const offered = {
+  version: "0.6.2",
+  kind: "stable",
+  buildDate: "2026-12-29T09:00:00Z",
+  url: "https://example.com/0.6.2.zip",
+  size: 1024,
+  sha256: "a".repeat(64),
+  stateFormat: 1,
+};
 
 describe("the start of the desktop app", () => {
   it("opens one window on the address of the server", async () => {
@@ -240,15 +263,6 @@ describe("the start of the desktop app", () => {
     expect(window.loadURL).toHaveBeenCalledTimes(3);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(window.loadURL).toHaveBeenCalledTimes(3);
-  });
-
-  it("quits, and opens no window, when the server cannot start", async () => {
-    expectConsole("error", "[roubo] bootstrap failed: Error: no port");
-    resolveBootstrap.mockRejectedValue(new Error("no port"));
-    await launch();
-    electron.setReady();
-    await vi.waitFor(() => expect(electron.app.quit).toHaveBeenCalled());
-    expect(electron.windows).toEqual([]);
   });
 
   it.each([
@@ -296,15 +310,6 @@ describe("a new release (HR-FR-018)", () => {
   const MINUTE = 60_000;
   const log = path.join(os.homedir(), ".roubo", "logs", "updates.log");
   const running = { version: "0.6.1", kind: "stable", buildDate: "2026-12-21T09:00:00Z" };
-  const offered = {
-    version: "0.6.2",
-    kind: "stable",
-    buildDate: "2026-12-29T09:00:00Z",
-    url: "https://example.com/0.6.2.zip",
-    size: 1024,
-    sha256: "a".repeat(64),
-    stateFormat: 1,
-  };
   const refuse = () => Promise.reject(new TypeError("connect failed"));
 
   beforeEach(() => {
@@ -387,6 +392,241 @@ describe("a new release (HR-FR-018)", () => {
     autoUpdater.emit("error", new Error("no space"));
     expect(app.quit).toHaveBeenCalledTimes(2);
     expect(electron.ended).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a start on state that Roubo cannot use", () => {
+  const PAGE = path.join(import.meta.dirname, "recovery", "recovery.html");
+  const STATE = path.join(os.homedir(), ".roubo");
+  const USER_DATA = path.join(os.homedir(), "user-data");
+  const RECORD = path.join(USER_DATA, "updates.json");
+  const COVERED = ["projects.json", "settings.json", "state.json"];
+  let running = { version: "0.6.1", kind: "stable", buildDate: "2026-12-21T09:00:00Z" };
+  let opened: runner.OpenStateResult[] = [];
+
+  const readJson = (file: string) =>
+    JSON.parse(fs.readFileSync(file, "utf-8")) as Record<string, unknown>;
+  const digests = () =>
+    COVERED.map((file) =>
+      createHash("sha256")
+        .update(fs.readFileSync(path.join(STATE, file)))
+        .digest("hex"),
+    );
+
+  /** Steps up to `head`. The one that fails changes the state before the last one is due. */
+  function useSteps(head: number, failing?: number) {
+    const steps = Array.from({ length: head }, (_, index): Step => {
+      const to = index + 1;
+      return {
+        to,
+        title: "layout of the bench windows",
+        root: "roubo",
+        touches: ["settings.json"],
+        up: () => {
+          if (to === failing) throw new Error("The layout has no windows");
+          return new Map([["settings.json", { step: to }]]);
+        },
+        oneWay: "A step of the test.",
+      };
+    });
+    loadStateRunner.mockResolvedValue({
+      ...runner,
+      openState: (input: Parameters<typeof runner.openState>[0]) => {
+        const result = runner.openState({ ...input, steps });
+        opened.push(result);
+        return result;
+      },
+    });
+  }
+
+  function putState(format: number, version: string) {
+    for (const file of COVERED) fs.writeFileSync(path.join(STATE, file), `{ "file": "${file}" }`);
+    const record = { recordFormat: 1, format, writtenBy: { version } };
+    fs.writeFileSync(path.join(STATE, "state-format.json"), JSON.stringify(record));
+  }
+
+  beforeEach(() => {
+    for (const folder of [STATE, USER_DATA]) {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.mkdirSync(folder);
+    }
+    running = { ...running, version: "0.6.1" };
+    opened = [];
+    // The build before this one was 0.6.0.
+    fs.writeFileSync(
+      RECORD,
+      JSON.stringify({
+        recordFormat: 1,
+        runningBuild: running,
+        previousBuild: { version: "0.6.0" },
+      }),
+    );
+    vi.doMock("./update-store.js", async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      readRunningBuild: () => running,
+    }));
+    stubProcess({ platform: "darwin", arch: "arm64" });
+  });
+
+  afterEach(() => {
+    vi.doUnmock("./update-store.js");
+    for (const folder of [STATE, USER_DATA]) fs.rmSync(folder, { recursive: true, force: true });
+  });
+
+  async function openRecovery() {
+    await launch({ packaged: true });
+    return showRecovery();
+  }
+
+  /** One window opens: the recovery window with its real page. */
+  async function showRecovery() {
+    const window = await openWindow();
+    expect(window.loadURL).not.toHaveBeenCalled();
+    expect(window.loadFile.mock.calls[0][0]).toMatch(/recovery\/recovery\.html$/);
+    const expose = vi.fn((_name: string, _api: RecoveryBridge) => undefined);
+    vi.resetModules();
+    vi.doMock("electron", () => electron.preloadModule(window, expose));
+    await import("./recovery-preload.cjs");
+    const [name, bridge] = expose.mock.calls[0];
+    expect(name).toBe("rouboRecovery");
+    const { openRecoveryPage } = await import("./recovery/recovery-page.js");
+    const document = new JSDOM(fs.readFileSync(PAGE, "utf-8")).window.document as Document;
+    const tryAgain = vi.spyOn(bridge, "tryAgain");
+    await openRecoveryPage(document, bridge);
+    return {
+      window,
+      bridge,
+      tryAgain,
+      page: within(document.body),
+      user: userEvent.setup({ document }),
+    };
+  }
+
+  type RecoveryPage = Awaited<ReturnType<typeof openRecovery>>["page"];
+
+  function expectButtons(page: RecoveryPage, ...names: string[]) {
+    expect(page.getAllByRole("button").map(({ textContent }) => textContent)).toEqual(names);
+    expect(page.getByText("~/.roubo/logs/updates.log")).toBeTruthy();
+  }
+
+  it("PU-TC-054 puts the copy back after a failed step, and offers the build before", async () => {
+    useSteps(5, 5);
+    putState(3, "0.6.0");
+    const before = digests();
+    const { page } = await openRecovery();
+
+    expect(opened).toEqual([
+      {
+        status: "failed",
+        step: 5,
+        title: "layout of the bench windows",
+        reason: "The layout has no windows",
+      },
+    ]);
+    expect(digests()).toEqual(before);
+    expect(readJson(path.join(STATE, "state-format.json"))).toMatchObject({ format: 3 });
+    expect(resolveBootstrap).not.toHaveBeenCalled();
+    expect(page.getByRole("heading", { name: "Roubo could not update your state" })).toBeTruthy();
+    expect(within(page.getByRole("alert")).getByText("The layout has no windows")).toBeTruthy();
+    expect(page.getByText("Step 5 failed: layout of the bench windows")).toBeTruthy();
+    expect(page.getByText("Roubo put your state back as it was.")).toBeTruthy();
+    expectButtons(page, "Quit", "Try again", "Return to 0.6.0");
+  });
+
+  it("PU-TC-055 does not start on state of a newer format, and does not change it", async () => {
+    running = { ...running, version: "0.5.2" };
+    useSteps(5);
+    putState(7, "0.6.1");
+    const before = digests();
+    const { page } = await openRecovery();
+
+    expect(opened).toEqual([{ status: "newer", found: 7, writtenBy: { version: "0.6.1" } }]);
+    expect(digests()).toEqual(before);
+    expect(fs.existsSync(path.join(STATE, "state-copy"))).toBe(false);
+    expect(resolveBootstrap).not.toHaveBeenCalled();
+    expect(page.getByRole("heading", { name: "This build cannot read your state" })).toBeTruthy();
+    const text = "Your state is from Roubo 0.6.1. This is Roubo 0.5.2. Roubo changed nothing.";
+    expect(page.getByText((_text, element) => element?.textContent === text)).toBeTruthy();
+    expectButtons(page, "Quit", "Install 0.6.1");
+  });
+
+  it("PU-TC-063 shows why the server did not start in a new process, until a try succeeds", async () => {
+    expectConsole("error", "[roubo] the server did not start: Error: listen EADDRINUSE");
+    resolveBootstrap.mockRejectedValue(new Error("listen EADDRINUSE 127.0.0.1:3334"));
+    await launch({ packaged: true });
+    electron.setReady();
+    await vi.waitFor(() => expect(electron.ended).toHaveBeenCalled());
+    expect(electron.app.relaunch).toHaveBeenCalledTimes(1);
+    expect(electron.windows).toEqual([]);
+    expect(readJson(RECORD).startFailure).toMatchObject({ version: "0.6.1" });
+    const log = fs.readFileSync(path.join(STATE, "logs", "updates.log"), "utf-8");
+    expect(log).toContain("Error: listen EADDRINUSE 127.0.0.1:3334");
+
+    // The process that Electron starts next.
+    vi.resetModules();
+    resolveBootstrap.mockClear();
+    const { window, page, user, tryAgain } = await openRecovery();
+    expect(resolveBootstrap).not.toHaveBeenCalled();
+    expect(page.getByRole("heading", { name: "Roubo could not start" })).toBeTruthy();
+    const callout = within(page.getByRole("alert"));
+    expect(callout.getByText("The server of Roubo did not start")).toBeTruthy();
+    expect(callout.getByText("Error: listen EADDRINUSE 127.0.0.1:3334")).toBeTruthy();
+    expectButtons(page, "Quit", "Return to 0.6.0", "Try again");
+    expect(electron.windows).toEqual([window]);
+
+    const closed = vi.fn();
+    window.on("closed", closed);
+    resolveBootstrap.mockResolvedValue({ url: URL_OF_SERVER, serverHandle: { shutdown } });
+    await user.click(page.getByRole("button", { name: "Try again" }));
+    await vi.waitFor(() => expect(closed).toHaveBeenCalled());
+    expect(tryAgain).toHaveBeenCalledTimes(1);
+    expect(electron.windows).toHaveLength(2);
+    expect(electron.windows[1].loadURL.mock.calls).toEqual([[URL_OF_SERVER]]);
+    expect(readJson(RECORD)).not.toHaveProperty("startFailure");
+  });
+
+  it("lets the install of a ready build start Roubo again after a try that fails", async () => {
+    const record = { ...readJson(RECORD), startFailure: { version: "0.6.1", message: "Error" } };
+    fs.writeFileSync(RECORD, JSON.stringify(record));
+    fetchFeed.mockImplementationOnce(async () =>
+      Response.json({ feedFormat: 1, channel: "stable", head: "0.6.2", builds: [offered] }),
+    );
+    await launch({ packaged: true });
+    electron.feed.release = "0.6.2";
+    const { bridge } = await showRecovery();
+    await vi.waitFor(() => expect(readJson(RECORD).ready).toBeDefined());
+
+    expectConsole("error", "[roubo] the server did not start: Error: no port");
+    resolveBootstrap.mockRejectedValue(new Error("no port"));
+    await bridge.tryAgain();
+    await vi.waitFor(() => expect(electron.autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1));
+    expect(electron.app.relaunch).not.toHaveBeenCalled();
+  });
+
+  it("deletes the safety copy only after the main window loaded", async () => {
+    const copy = path.join(STATE, "state-copy");
+    useSteps(5);
+    putState(3, "0.6.0");
+    expectConsole("error", "[roubo] page not loaded: Error: refused");
+    await launch({ packaged: true });
+    electron.answers.push(new Error("refused"));
+    await openWindow();
+    await oneTurn();
+    expect(fs.existsSync(copy)).toBe(true);
+
+    vi.resetModules();
+    await launch({ packaged: true });
+    await openWindow();
+    await vi.waitFor(() => expect(fs.existsSync(copy)).toBe(false));
+  });
+
+  it("brings the recovery window to the front at a second start of Roubo", async () => {
+    useSteps(5);
+    putState(7, "0.7.0");
+    const { window } = await openRecovery();
+    electron.app.emit("second-instance", {}, ["/usr/bin/roubo", LINK]);
+    expect(window.focus).toHaveBeenCalledTimes(1);
+    expect(electron.windows).toHaveLength(1);
   });
 });
 

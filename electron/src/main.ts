@@ -12,12 +12,19 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AttentionGate, type AttentionRequest } from "./attention-gate.js";
-import { resolveBootstrap, type ServerHandleLike } from "./bootstrap.js";
+import {
+  type BootstrapResult,
+  loadStateRunner,
+  resolveBootstrap,
+  type ServerHandleLike,
+} from "./bootstrap.js";
 import { deepLinkWindow } from "./deep-link-routing.js";
 import { LayoutFileStore } from "./layout-file-store.js";
 import { installApplicationMenu } from "./menu.js";
+import { RecoveryWindow, registerRecoveryIpc } from "./recovery-window.js";
 import { QuitPipeline } from "./shutdown.js";
-import { UpdateEventLog } from "./update-event-log.js";
+import { StartGate } from "./start-gate.js";
+import { UPDATE_LOG_FILENAME, UpdateEventLog } from "./update-event-log.js";
 import { readRunningBuild, UpdateStore } from "./update-store.js";
 import { UpdaterController } from "./updater-controller.js";
 import { registerUpdatesIpc, UPDATES_STATE_CHANNEL } from "./updates-ipc.js";
@@ -127,20 +134,31 @@ export function trackWindow(key: WindowKey, w: BrowserWindow): void {
   });
 }
 
-// The state folder of the packaged app. Only that app checks, so only it writes the log.
-const updateLog = new UpdateEventLog(path.join(os.homedir(), ".roubo", "logs"));
+// The state folder of the app that has a server of its own.
+const STATE_FOLDER = path.join(os.homedir(), ".roubo");
+const updateLog = new UpdateEventLog(path.join(STATE_FOLDER, "logs"));
+const updateStore = new UpdateStore(() => app.getPath("userData"));
+const runningBuild = readRunningBuild(path.join(__dirname, "..", "resources"), app.getVersion());
 
 // A build downloads in the background, and no dialog asks for a restart. Only the user ends
 // Roubo, with Apply now or with a quit (HR-FR-018), and `QuitPipeline` then installs.
 const updater = new UpdaterController({
   install: { isPackaged: app.isPackaged, platform: process.platform, arch: process.arch },
-  running: readRunningBuild(path.join(__dirname, "..", "resources"), app.getVersion()),
-  store: new UpdateStore(() => app.getPath("userData")),
+  running: runningBuild,
+  store: updateStore,
   log: updateLog,
   fetchFeed: (url, init) => fetch(url, init),
   nativeUpdater: autoUpdater,
   quit: () => app.quit(),
   onState: (state) => broadcast(UPDATES_STATE_CHANNEL, state),
+});
+
+const recovery = new RecoveryWindow({
+  running: runningBuild,
+  store: updateStore,
+  updater,
+  logFile: `~/.roubo/logs/${UPDATE_LOG_FILENAME}`,
+  windowOpenHandler,
 });
 
 const overlayTheme = {
@@ -162,7 +180,29 @@ function dropWaiting(key: WindowKey): void {
   if (key === MAIN_WINDOW_KEY) pendingMenuPath = null;
 }
 
-function createWindow(key: WindowKey, url: string): void {
+/**
+ * Load the page of a window. False when it did not load, and for a window that the user
+ * closes while it loads, which is no failure.
+ */
+async function loadPage(key: WindowKey, win: BrowserWindow, url: string): Promise<boolean> {
+  while (registry.get(key) === win) {
+    try {
+      await win.loadURL(url);
+      return true;
+    } catch (err) {
+      if (serverHandle !== null) {
+        if (registry.get(key) === win) console.error("[roubo] page not loaded:", err);
+        return false;
+      }
+      // Dev mode: Vite dev server may not be ready yet, so poll until it responds.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+  return false;
+}
+
+/** Open a window. The answer is that of `loadPage`. */
+function createWindow(key: WindowKey, url: string): Promise<boolean> {
   const macOS = process.platform === "darwin";
   // Only a window that was open when Roubo quit has a record: a window that closes loses it.
   const saved = layoutStore.get().windows.find((record) => record.key === key);
@@ -196,19 +236,7 @@ function createWindow(key: WindowKey, url: string): void {
     layoutStore.resume();
   });
   newWin.webContents.setWindowOpenHandler(windowOpenHandler);
-  if (serverHandle === null) {
-    // Dev mode: Vite dev server may not be ready yet — poll until it responds.
-    const attempt = (): void => {
-      if (registry.get(key) !== newWin) return;
-      newWin.loadURL(url).catch(() => setTimeout(attempt, 500));
-    };
-    attempt();
-  } else {
-    newWin.loadURL(url).catch((err: unknown) => {
-      // A window that the user closes while it loads is no failure.
-      if (registry.get(key) === newWin) console.error("[roubo] page not loaded:", err);
-    });
-  }
+  return loadPage(key, newWin, url);
 }
 
 /** Open a window of the last run, with the main window in front of it. */
@@ -216,17 +244,69 @@ function reopenWindow(key: WindowKey, url: string): void {
   // The user can quit, or open this window, before the server has answered. A window that
   // opens during a quit would keep Roubo running.
   if (layoutStore.paused || registry.get(key)) return;
-  createWindow(key, url);
+  void createWindow(key, url);
   registry.main()?.focus();
 }
 
 /**
  * Bring the main window to the front, and open it again when the user closed it. During a
  * quit it stays closed: the address of the page is still there until all windows closed.
+ * While Roubo has not started, the recovery window is in its place.
  */
 function showMainWindow(): void {
+  if (recovery.focus()) return;
   if (registry.reveal(MAIN_WINDOW_KEY) || !currentUrl || layoutStore.paused) return;
-  createWindow(MAIN_WINDOW_KEY, currentUrl);
+  void createWindow(MAIN_WINDOW_KEY, currentUrl);
+}
+
+/** Open the app on its server. True once the page of the main window has loaded. */
+async function openApp(started: BootstrapResult): Promise<boolean> {
+  serverHandle = started.serverHandle;
+  // Vite listens on 127.0.0.1, and a window of a bench opens on that address only.
+  currentUrl = started.url.replace("//localhost:", "//127.0.0.1:");
+  console.log("[roubo] loading", currentUrl);
+  installApplicationMenu(openMenuPage, () => void updater.check());
+  const loaded = createWindow(MAIN_WINDOW_KEY, currentUrl);
+  // After the main window is open: Roubo quits after its last window.
+  recovery.close();
+  await restoreBenchWindows({ serverUrl: currentUrl, layout: layoutStore, open: reopenWindow });
+  return loaded;
+}
+
+/** A file of the built server, which the packaged app has in its resources. */
+function builtServerFile(file: string): string {
+  const folder = app.isPackaged ? "../resources/server/dist/" : "../../server/dist/";
+  return new URL(folder + file, import.meta.url).href;
+}
+
+const gate = new StartGate({
+  store: updateStore,
+  running: runningBuild,
+  roots: () => ({ roubo: STATE_FOLDER, userData: app.getPath("userData") }),
+  log: (event, details) => updateLog.write(event, details),
+  loadRunner: () =>
+    loadStateRunner({
+      env: process.env,
+      importRunner: () => import(builtServerFile("state-runner.js")),
+    }),
+  startServer: () =>
+    resolveBootstrap({
+      env: process.env,
+      importServer: () => import(builtServerFile("index.js")),
+    }),
+  openApp,
+  showProblem: (problem) => recovery.show(problem),
+  startAgain: () => {
+    // The install of a ready build, at the end of this quit, starts Roubo itself.
+    if (!updater.getState().ready) app.relaunch();
+    app.quit();
+  },
+});
+
+/** Roubo has a server and cannot open its windows, so it ends. */
+function endWithoutWindows(err: unknown): void {
+  console.error("[roubo] bootstrap failed:", err);
+  app.quit();
 }
 
 /**
@@ -250,7 +330,7 @@ function openWindow(key: WindowKey | null, url: string | null): RouboWindowOpene
   }
   if (layoutStore.paused) throw new Error("Roubo quits, so it opens no window");
   const answer = admitWindow(registry.keys());
-  if (answer.status !== "refused") createWindow(key, url);
+  if (answer.status !== "refused") void createWindow(key, url);
   return answer;
 }
 
@@ -499,6 +579,11 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   registerUpdatesIpc(ipcMain, updater);
+  registerRecoveryIpc(ipcMain, {
+    recovery,
+    updater,
+    tryAgain: () => gate.tryAgain().catch(endWithoutWindows),
+  });
 
   ipcMain.handle("app-version", () => app.getVersion());
 
@@ -522,29 +607,12 @@ if (!app.requestSingleInstanceLock()) {
 
   app
     .whenReady()
-    .then(async () => {
+    .then(() => {
+      // Before the gate, because the recovery window offers the build that ran before.
       updater.start();
-
-      const serverEntryUrl = app.isPackaged
-        ? new URL("../resources/server/dist/index.js", import.meta.url).href
-        : new URL("../../server/dist/index.js", import.meta.url).href;
-
-      const result = await resolveBootstrap({
-        env: process.env,
-        importServer: () => import(serverEntryUrl),
-      });
-      serverHandle = result.serverHandle;
-      // Vite listens on 127.0.0.1, and a window of a bench opens on that address only.
-      currentUrl = result.url.replace("//localhost:", "//127.0.0.1:");
-      console.log("[roubo] loading", currentUrl);
-      installApplicationMenu(openMenuPage, () => void updater.check());
-      createWindow(MAIN_WINDOW_KEY, currentUrl);
-      await restoreBenchWindows({ serverUrl: currentUrl, layout: layoutStore, open: reopenWindow });
+      return gate.start();
     })
-    .catch((err: unknown) => {
-      console.error("[roubo] bootstrap failed:", err);
-      app.quit();
-    });
+    .catch(endWithoutWindows);
 
   // Before the windows close, so that none of them leaves the layout file. An update installs
   // at the end of a quit, so this event comes first for it too.

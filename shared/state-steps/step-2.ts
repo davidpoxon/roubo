@@ -112,6 +112,7 @@ const CHANGES = new Map([
  */
 export const step2: TwoWayStep = {
   to: 2,
+  title: "benches and settings of older versions",
   root: "roubo",
   touches: ["state.json", "settings.json", "projects.json", "permissions"],
   up: (files): StateFiles =>

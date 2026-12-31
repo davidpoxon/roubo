@@ -1,0 +1,204 @@
+/*
+ * The page of the recovery window. The build writes recovery-tokens.css beside this file, from
+ * the design tokens of the client, and copies the fonts (copyRecoveryPage of
+ * packaging/copy-resources.ts). Each colour, size and space is a role of DESIGN.md.
+ */
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 400;
+  src: url("./fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 500;
+  src: url("./fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 600;
+  src: url("./fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 700;
+  src: url("./fonts/ibm-plex-sans-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 400;
+  src: url("./fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  display: flex;
+  padding: var(--space-9);
+  overflow: auto;
+  background: var(--color-bg-base);
+  color: var(--color-text-body);
+  font-family: var(--type-family);
+  font-size: var(--type-scale-2);
+  line-height: 1.5;
+}
+
+/* The margin puts the panel in the middle, and keeps its top in reach in a low window. */
+main {
+  margin: auto;
+  width: 520px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+}
+
+h1,
+p {
+  margin: 0;
+}
+
+h1 {
+  color: var(--color-text-primary);
+  font-size: var(--type-scale-5);
+  font-weight: var(--type-weights-2);
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+h1:focus {
+  outline: none;
+}
+
+.wordmark {
+  color: var(--color-text-primary);
+  font-weight: var(--type-weights-3);
+  letter-spacing: 0.2em;
+}
+
+.mono {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.strong {
+  color: var(--color-text-primary);
+}
+
+.secondary,
+.log {
+  color: var(--color-text-secondary);
+}
+
+.log {
+  font-size: var(--type-scale-1);
+}
+
+#cause {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  font-size: var(--type-scale-3);
+  line-height: 1.45;
+}
+
+/* The text of an error can be long, can hold a path with no space, and can have lines. */
+.callout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-5);
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-1);
+  background: var(--color-danger-surface);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.callout-title {
+  color: var(--color-danger-text);
+  font-size: var(--type-scale-2);
+  font-weight: var(--type-weights-1);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+#choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-4);
+}
+
+button {
+  padding: var(--space-3) var(--space-5);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-1);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-weight: var(--type-weights-1);
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--color-bg-hover);
+}
+
+button:active {
+  background: var(--color-bg-pressed);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.primary:hover {
+  border-color: var(--color-accent-hover);
+  background: var(--color-accent-hover);
+}
+
+.primary:active {
+  border-color: var(--color-accent-active);
+  background: var(--color-accent-active);
+}
+
+.quiet,
+.quiet:hover,
+.quiet:active {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-weight: var(--type-weights-0);
+}
+
+.quiet:hover {
+  color: var(--color-text-primary);
+}

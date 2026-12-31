@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- The page of the recovery window. It loads files of the app only: no server, no React. -->
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'"
+    />
+    <title>Roubo</title>
+    <link rel="stylesheet" href="./recovery-tokens.css" />
+    <link rel="stylesheet" href="./recovery.css" />
+    <script type="module" src="./recovery-page.js"></script>
+  </head>
+  <body>
+    <main data-region="recovery-panel" aria-labelledby="title">
+      <p class="wordmark">ROUBO</p>
+      <h1 id="title" tabindex="-1"></h1>
+      <div id="cause"></div>
+      <p class="log">Log file: <span id="log-file" class="mono strong"></span></p>
+      <div class="actions">
+        <button type="button" id="quit" class="quiet">Quit</button>
+        <div id="choices"></div>
+      </div>
+    </main>
+  </body>
+</html>

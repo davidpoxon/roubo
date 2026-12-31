@@ -90,6 +90,7 @@ function trailStep(to: number): Step {
     );
   return {
     to,
+    title: `trail ${to}`,
     root: "roubo",
     touches: ["settings.json"],
     up: vi.fn((files: StateFiles) => change(files, (trail) => `${trail}${to}`)),
@@ -101,6 +102,7 @@ function trailStep(to: number): Step {
 /** Moves the permissions of each project into settings.json, and its down moves them back. */
 const moveStep: Step = {
   to: 5,
+  title: "permissions of each project",
   root: "roubo",
   touches: ["settings.json", "permissions"],
   up: (files) => {
@@ -126,6 +128,7 @@ const failingStep = (to: number, side: "up" | "down"): Step => {
 
 const oneWayStep: Step = {
   to: 1,
+  title: "number",
   root: "roubo",
   touches: [],
   up: (files) => files,
@@ -348,7 +351,12 @@ describe("a step that fails", () => {
 
     const result = openState({ roots: { roubo: folder, userData }, build: BUILD, log, steps });
 
-    expect(result).toEqual({ status: "failed", step: 5, reason: "The layout has no windows" });
+    expect(result).toEqual({
+      status: "failed",
+      step: 5,
+      title: "trail 5",
+      reason: "The layout has no windows",
+    });
     expect([digests(), digests(userData)]).toEqual(before);
     expect(record()).toEqual({ recordFormat: 1, format: 3, writtenBy: OLDER_BUILD });
     expect(exists("state-format.json", userData)).toBe(false);
@@ -531,6 +539,7 @@ describe("runDowns", () => {
     expect(down(3, steps)).toEqual({
       status: "failed",
       step: 4,
+      title: "trail 4",
       reason: "The layout has no windows",
     });
     expect(digests()).toEqual(before);
