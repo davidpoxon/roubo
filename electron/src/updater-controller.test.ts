@@ -23,6 +23,7 @@ const RUNNING = { version: "0.6.1", kind: "stable", buildDate: "2026-12-21T09:00
 const NOW = new Date("2026-12-31T14:02:00.000Z");
 const MAC = { isPackaged: true, platform: "darwin", arch: "arm64" } as const;
 const STABLE_URL = "https://updates.roubo.dev/v1/stable.json";
+const EDGE_URL = "https://updates.roubo.dev/v1/edge.json";
 
 const build = (version: string, day: string, more: object = {}) => ({
   version,
@@ -61,6 +62,11 @@ let states: RouboUpdatesState[];
 
 const serve = (feed: unknown) => {
   host = async () => new Response(typeof feed === "string" ? feed : JSON.stringify(feed));
+};
+/** Each release channel with its own feed. */
+const serveChannels = (stable: object, edge: object) => {
+  host = async () =>
+    Response.json(urls().at(-1) === STABLE_URL ? stable : { ...edge, channel: "edge" });
 };
 const refuse = () => {
   host = () => Promise.reject(new TypeError(`connect failed for ${os.homedir()}`));
@@ -165,7 +171,7 @@ describe("a check of the feed", () => {
     const updater = await start({
       running: { version: "0.6.2-rc.a1b2c3d", kind: "draft", buildDate: "2026-12-27T09:00:00Z" },
     });
-    expect(urls()).toEqual(["https://updates.roubo.dev/v1/edge.json"]);
+    expect(urls()).toEqual([EDGE_URL]);
     expect(updater.getState().offered?.version).toBe("0.6.1");
     expect(nativeUpdater.setFeedURL.mock.calls).toEqual([
       [{ url: "https://updates.roubo.dev/v1/builds/0.6.1.json", serverType: "default" }],
@@ -545,6 +551,95 @@ describe("the install of the ready build", () => {
     await second.willQuit();
     expect(steps).toEqual(["stop", "stopped", "install"]);
     expect(nativeUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the release channel", () => {
+  const DRAFT = build("0.6.2-rc.a1b2c3d", "2026-12-27", { kind: "draft" });
+
+  it("PU-TC-036 is stable with no update record", async () => {
+    serveChannels(feedOf(SAME), feedOf(DRAFT, SAME));
+    expect(fs.existsSync(path.join(folder, UPDATE_RECORD_FILENAME))).toBe(false);
+    const updater = await start();
+    expect(updater.getState().channel).toBe("stable");
+    expect(urls()).toEqual([STABLE_URL]);
+  });
+
+  it("PU-TC-037 keeps a daily user on the stable releases", async () => {
+    serveChannels(feedOf(SAME), feedOf(DRAFT, SAME));
+    const updater = await start();
+    expect(updater.getState().phase).toBe("current");
+    expect(updater.getState()).not.toHaveProperty("offered");
+    await vi.advanceTimersByTimeAsync(3 * CHECK_INTERVAL_MS);
+    expect(urls()).toEqual([STABLE_URL, STABLE_URL, STABLE_URL, STABLE_URL]);
+    expect(nativeUpdater.setFeedURL).not.toHaveBeenCalled();
+
+    updater.stop();
+    // The timer of the first run ends with its process.
+    vi.clearAllTimers();
+    nativeUpdater = makeNativeUpdater();
+    const next = await start();
+    expect(next.getState().channel).toBe("stable");
+
+    serveChannels(feedOf(LATER, SAME), feedOf(DRAFT, SAME));
+    await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
+    expect(next.getState()).toMatchObject({
+      phase: "downloading",
+      offered: { version: "0.6.2" },
+    });
+    expect(urls()).not.toContain(EDGE_URL);
+  });
+
+  it("PU-TC-038 keeps the edge release channel, and downloads the head of its feed", async () => {
+    serveChannels(feedOf(SAME), feedOf(DRAFT, SAME));
+    const updater = await start();
+    await updater.setChannel("edge");
+    expect(readRecord().channel).toBe("edge");
+    expect(urls()).toEqual([STABLE_URL, EDGE_URL]);
+    expect(states.at(-1)).toMatchObject({
+      channel: "edge",
+      phase: "downloading",
+      offered: { version: "0.6.2-rc.a1b2c3d" },
+    });
+    expect(pointedAt()).toEqual(["0.6.2-rc.a1b2c3d"]);
+  });
+
+  it("starts the check of the new channel at once, and drops the answer of the old one", async () => {
+    let answerStable: (response: Response) => void = () => undefined;
+    host = () => new Promise((resolve) => (answerStable = resolve));
+    const updater = await start();
+    serveChannels(feedOf(LATER, SAME), feedOf(DRAFT, SAME));
+    const change = updater.setChannel("edge");
+    expect(states.at(-1)).toMatchObject({ channel: "edge", phase: "checking" });
+    // A call during the new check waits for that one.
+    await Promise.all([change, updater.check()]);
+    answerStable(Response.json(feedOf(LATER, SAME)));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(urls()).toEqual([STABLE_URL, EDGE_URL]);
+    expect(updater.getState().offered?.version).toBe("0.6.2-rc.a1b2c3d");
+    expect(pointedAt()).toEqual(["0.6.2-rc.a1b2c3d"]);
+  });
+
+  it("shows no draft build on the stable channel, also when its feed is out of reach", async () => {
+    // The draft build is not later than the running one, so nothing downloads.
+    const earlier = build("0.6.1-rc.9f3e2d1", "2026-12-20", { kind: "draft" });
+    serveChannels(feedOf(SAME), feedOf(SAME, earlier, build("0.6.0", "2026-12-07")));
+    const updater = await start();
+    await updater.setChannel("edge");
+    expect(updater.getState().targets).toHaveLength(2);
+    refuse();
+    await updater.setChannel("stable");
+    expect(updater.getState()).toMatchObject({ channel: "stable", phase: "failed" });
+    expect(updater.getState().targets.map(({ version }) => version)).toEqual(["0.6.0"]);
+  });
+
+  it("does nothing for the present channel and for a text that is no channel", async () => {
+    serve(feedOf(SAME));
+    const updater = await start();
+    await updater.setChannel("stable");
+    await updater.setChannel("../beta" as "edge");
+    expect(updater.getState().channel).toBe("stable");
+    expect(requests).toHaveBeenCalledTimes(1);
   });
 });
 

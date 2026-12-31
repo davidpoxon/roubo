@@ -6,18 +6,21 @@ describe("registerUpdatesIpc", () => {
     const handlers = new Map<string, (...args: unknown[]) => unknown>();
     const state = { support: "full", phase: "current" } as RouboUpdatesState;
     const check = vi.fn(async () => undefined);
+    const setChannel = vi.fn(async () => undefined);
     const chooseTarget = vi.fn();
     const applyNow = vi.fn();
     const notes = { version: "0.6.2", reviewed: true, body: "" };
     const getNotes = vi.fn(async () => notes);
     registerUpdatesIpc(
       { handle: (channel, handler) => void handlers.set(channel, handler as () => unknown) },
-      { getState: () => state, check, chooseTarget, applyNow, getNotes },
+      { getState: () => state, check, setChannel, chooseTarget, applyNow, getNotes },
     );
     expect(await handlers.get("updates:getState")?.({})).toBe(state);
     expect(check).not.toHaveBeenCalled();
     await handlers.get("updates:check")?.({});
     expect(check).toHaveBeenCalledTimes(1);
+    await handlers.get("updates:setChannel")?.({}, "edge");
+    expect(setChannel.mock.calls).toEqual([["edge"]]);
     await handlers.get("updates:chooseTarget")?.({}, "0.6.2");
     expect(chooseTarget.mock.calls).toEqual([["0.6.2"]]);
     expect(applyNow).not.toHaveBeenCalled();
