@@ -5,7 +5,13 @@ import type { RunningSession } from "@roubo/shared";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
 import { refusal, server } from "../../test/fake-server";
-import { installUpdater, READY, renderUpdatesPage, UP_TO_DATE } from "../../test/updates";
+import {
+  installUpdater,
+  openDialog,
+  READY,
+  renderUpdatesPage,
+  UP_TO_DATE,
+} from "../../test/updates";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -21,11 +27,7 @@ const SESSIONS: RunningSession[] = [
   { ...OTHER, sessionId: "5", kind: "terminal", label: "npm test" },
 ];
 
-/** Selects `Apply now`, and gives the dialog that opens. */
-async function openConfirm() {
-  await userEvent.click(await screen.findByRole("button", { name: "Apply now" }));
-  return within(await screen.findByRole("dialog", { name: "Restart Roubo to apply 0.6.2?" }));
-}
+const openConfirm = () => openDialog("button", "Apply now", "Restart Roubo to apply 0.6.2?");
 
 const labelsOf = (list: HTMLElement) =>
   within(list)

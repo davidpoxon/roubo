@@ -17,7 +17,7 @@ export interface UpdateScreenFixture {
   /** The release that the page opens with. Without it, the newest one. */
   selected?: string;
   /** The dialog that is open when the page opens. */
-  dialog?: "apply";
+  dialog?: "apply" | "edge";
   /**
    * The work that a restart ends. Null when Roubo cannot read it. Without the field, the page
    * asks the server.

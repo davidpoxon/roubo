@@ -21,6 +21,13 @@ const SCREENS = [
     releases: 30,
     newest: "0.6.2",
   },
+  {
+    title:
+      "PU-TC-120 the updates-edge screen shows its 32 releases, and a label of 157 characters stays in its row",
+    screen: "updates-edge",
+    releases: 32,
+    newest: "0.6.2-rc.a1b2c3d",
+  },
 ];
 
 for (const { title, screen, releases, newest } of SCREENS) {

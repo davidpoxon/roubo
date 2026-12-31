@@ -60,6 +60,22 @@ describe("StatusHead", () => {
     expect(button).toHaveFocus();
   });
 
+  it("says that a draft build runs, and that it is the newest one", () => {
+    const running = {
+      version: "0.6.2-rc.a1b2c3d",
+      kind: "draft",
+      buildDate: "2026-12-27T09:00:00Z",
+    } as const;
+    const state = { ...STATE, running, phase: "current", checkedAt: running.buildDate } as const;
+    const { rerender } = render(
+      <StatusHead state={{ ...state, channel: "edge" }} onCheck={vi.fn()} onApply={vi.fn()} />,
+    );
+    expect(screen.getByText("draft build")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/ You run the newest draft build\.$/);
+    rerender(<StatusHead state={state} onCheck={vi.fn()} onApply={vi.fn()} />);
+    expect(screen.getByRole("status")).not.toHaveTextContent("newest draft build");
+  });
+
   it("gives no time of a check that never succeeded while the next one runs", () => {
     render(
       <StatusHead state={{ ...STATE, phase: "checking" }} onCheck={vi.fn()} onApply={vi.fn()} />,
