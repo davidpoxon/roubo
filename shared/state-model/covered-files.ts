@@ -33,8 +33,8 @@ export interface CoveredFile {
  * writes it.
  *
  * A file that an older build wrote can fail its schema, also after step 1, which
- * changes no file: the server corrects such content when it reads the file, and the
- * file has the shape of the schema after the next save.
+ * changes no file. The app corrects some of the older content when it reads a file,
+ * but not all of it, so do not take a file of format 1 as valid for its schema.
  *
  * No step covers `terminal-sessions`, `marketplace`, `issue-snapshots`, `logs`,
  * `workspaces`, `plugins`, `bin` and `jigs`, so they are not here.

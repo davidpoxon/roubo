@@ -15,11 +15,13 @@ integration:
         includeSecretScanningAlerts: false
         includeDependabotAlerts: true
     board:
-      - externalId: 12
+      - externalId: "12"
+        label: Demo board
         project: DEMO
         boardMode: active-sprint
+    mine:
       - externalId: mine
-        project: DEMO
+        label: Assigned to me
         mineScope: in-project
   advanced:
     allowSelfSignedTls: false

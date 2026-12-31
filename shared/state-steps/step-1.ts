@@ -2,8 +2,8 @@ import type { OneWayStep } from "./step.js";
 
 /**
  * Adopts state with no format number, which counts as format 0. It changes no
- * file: the state only gets its number. So content that the server corrects when it
- * reads a file keeps its older shape until the next save.
+ * file: the state only gets its number. So content that an older build wrote
+ * keeps its older shape.
  */
 export const step1: OneWayStep = {
   to: 1,

@@ -83,12 +83,16 @@ describe("the step registry", () => {
     expect(oneWaySteps.filter((step) => !step.oneWay?.trim())).toEqual([]);
   });
 
-  it("changes no input in the up of a step", () => {
+  it("changes no input in the up or the down of a step", () => {
     for (const step of STEPS) {
       for (const fixture of fixturesOf(step)) {
         const input = filesOf(fixture);
-        step.up(input);
+        const result = step.up(input);
         expect(input).toEqual(filesOf(fixture));
+
+        const resultBefore = structuredClone(result);
+        step.down?.(result);
+        expect(result).toEqual(resultBefore);
       }
     }
   });
