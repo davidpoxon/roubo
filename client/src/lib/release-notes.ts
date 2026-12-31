@@ -61,7 +61,8 @@ export function readReleaseNotes(body: string): NoteBand[] {
   let current: string[] | undefined;
   /** Whether the next line can go on with the last note. */
   let isOpen = false;
-  for (const line of body.replace(COMMENT, "").split(/\r?\n/)) {
+  // A space takes the place of a comment, so that the text on its two sides forms no new one.
+  for (const line of body.replace(COMMENT, " ").split(/\r?\n/)) {
     const heading = HEADING.exec(line)?.[1].trim().toLowerCase();
     const item = LIST_ITEM.exec(line)?.[1];
     const text = (item ?? line).trim();

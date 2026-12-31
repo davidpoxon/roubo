@@ -37,6 +37,11 @@ describe("readReleaseNotes", () => {
     expect(readReleaseNotes("")).toEqual([]);
   });
 
+  it("forms no new comment from the text on the two sides of a comment", () => {
+    const [{ notes }] = readReleaseNotes("## New\n- One <!<!-- hidden -->-- two.");
+    expect(notes).toEqual([{ content: ["One <! -- two."], pulls: [] }]);
+  });
+
   it("joins a note that goes on in the next line, and starts a new one after an empty line", () => {
     const [{ notes }] = readReleaseNotes("## New\n- One note\n  on two lines.\n\nAnother one.");
     expect(notes.map(({ content }) => content)).toEqual([
