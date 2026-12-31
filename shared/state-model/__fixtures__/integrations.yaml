@@ -14,6 +14,13 @@ integration:
         includeCodeQLAlerts: true
         includeSecretScanningAlerts: false
         includeDependabotAlerts: true
+    board:
+      - externalId: 12
+        project: DEMO
+        boardMode: active-sprint
+      - externalId: mine
+        project: DEMO
+        mineScope: in-project
   advanced:
     allowSelfSignedTls: false
   pluginSource: first-party

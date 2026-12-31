@@ -29,11 +29,15 @@ export interface CoveredFile {
 }
 
 /**
- * Each state file that the numbered steps cover, in the shape of the head format.
+ * Each state file that the numbered steps cover, in the shape in which this build
+ * writes it.
  *
- * What Roubo can make or fetch again is not here: `terminal-sessions`, `marketplace`,
- * `issue-snapshots`, `logs` and `bin`. Neither are `workspaces`, `plugins` and
- * `jigs`, whose content has its own format.
+ * A file that an older build wrote can fail its schema, also after step 1, which
+ * changes no file: the server corrects such content when it reads the file, and the
+ * file has the shape of the schema after the next save.
+ *
+ * No step covers `terminal-sessions`, `marketplace`, `issue-snapshots`, `logs`,
+ * `workspaces`, `plugins`, `bin` and `jigs`, so they are not here.
  */
 export const COVERED_FILES: readonly CoveredFile[] = [
   {

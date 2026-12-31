@@ -20,6 +20,11 @@ function fixturesOf(step: Step): StepFixture[] {
     .map((name) => JSON.parse(readFileSync(new URL(name, FIXTURES), "utf-8")) as StepFixture);
 }
 
+/** The input of a step. It is a copy, so a step that changes its input cannot change the fixture. */
+function filesOf({ files }: StepFixture): StateFiles {
+  return new Map(Object.entries(structuredClone(files)));
+}
+
 /** A copy of the files without the fields at these places. */
 function without(files: StateFiles, places: string[][] = []): Record<string, unknown> {
   const copy = structuredClone(Object.fromEntries(files));
@@ -58,11 +63,11 @@ describe("the step registry", () => {
   it("PU-TC-057: gives each fixture back after the up and the down of a step, or says why it cannot", () => {
     const twoWaySteps = STEPS.filter((step) => step.down !== undefined);
     const roundTrips = twoWaySteps.flatMap((step) =>
-      fixturesOf(step).map(({ files, dropped }) => {
-        const before: StateFiles = new Map(Object.entries(files));
-        const after = step.down(step.up(before));
+      fixturesOf(step).map((fixture) => {
+        const { dropped } = fixture;
+        const after = step.down(step.up(filesOf(fixture)));
         return {
-          before: without(before, dropped),
+          before: without(filesOf(fixture), dropped),
           after: without(after, dropped),
           unnamedLoss: dropped !== undefined && step.drops.length === 0,
         };
@@ -78,12 +83,21 @@ describe("the step registry", () => {
     expect(oneWaySteps.filter((step) => !step.oneWay?.trim())).toEqual([]);
   });
 
+  it("changes no input in the up of a step", () => {
+    for (const step of STEPS) {
+      for (const fixture of fixturesOf(step)) {
+        const input = filesOf(fixture);
+        step.up(input);
+        expect(input).toEqual(filesOf(fixture));
+      }
+    }
+  });
+
   it("adopts state with no format number as it is, with no way back", () => {
     const [step1] = STEPS;
 
-    for (const { files } of fixturesOf(step1)) {
-      const adopted = step1.up(new Map(Object.entries(files)));
-      expect(Object.fromEntries(adopted)).toEqual(files);
+    for (const fixture of fixturesOf(step1)) {
+      expect(step1.up(filesOf(fixture))).toEqual(filesOf(fixture));
     }
     expect(returnStatement(1, 0)).toEqual({ blocked: true, drops: [] });
   });

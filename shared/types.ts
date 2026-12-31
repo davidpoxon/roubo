@@ -973,8 +973,6 @@ export interface AgentCompatibilityState {
   cause?: AgentVersionProbeFailureCause;
 }
 
-/** The recovery affordances a failure surface offers (AP-TC-075 S001-O03). */
-
 /**
  * Result of GET /api/agents. `agents` is empty (not an error) when no agent
  * plugin is installed, which is what lets every agent surface render a usable
