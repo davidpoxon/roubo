@@ -46,16 +46,16 @@ export const READY: UpdatesState = { ...UP_TO_DATE, phase: "ready", ready: LATER
  * sends the page the next state. The test removes it with `vi.unstubAllGlobals()`.
  */
 export function installUpdater(state: UpdatesState | Error) {
-  let listener: (state: UpdatesState) => void = () => undefined;
+  const listeners = new Set<(state: UpdatesState) => void>();
   const check = vi.fn(() => Promise.resolve());
   const setChannel = vi.fn((_channel: UpdatesState["channel"]) => Promise.resolve());
   const applyNow = vi.fn(() => Promise.resolve());
   vi.stubGlobal("roubo", {
     updates: {
       getState: () => (state instanceof Error ? Promise.reject(state) : Promise.resolve(state)),
-      onState: (callback: typeof listener) => {
-        listener = callback;
-        return () => undefined;
+      onState: (callback: (state: UpdatesState) => void) => {
+        listeners.add(callback);
+        return () => void listeners.delete(callback);
       },
       getNotes: () => Promise.resolve(null),
       check,
@@ -63,7 +63,11 @@ export function installUpdater(state: UpdatesState | Error) {
       applyNow,
     },
   });
-  return { push: (next: UpdatesState) => act(() => listener(next)), check, setChannel, applyNow };
+  const push = (next: UpdatesState) =>
+    act(() => {
+      for (const listener of listeners) listener(next);
+    });
+  return { push, check, setChannel, applyNow };
 }
 
 export const renderUpdatesPage = (address = "/updates") =>
