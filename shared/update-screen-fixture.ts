@@ -1,4 +1,4 @@
-import type { UpdatesState } from "./update-contracts";
+import type { NotesFile, UpdatesState } from "./update-contracts";
 
 // The screen fixtures of the update page. On a server with ROUBO_E2E=1, the address
 // /updates?update-state=<screen> shows a screen with no updater behind it, for a browser
@@ -11,4 +11,8 @@ export const UPDATE_STATE_PARAM = "update-state";
 export interface UpdateScreenFixture {
   /** What the page shows in place of the state of an updater. */
   state: UpdatesState;
+  /** The notes that the updater would give, by version. A release that is not here has none. */
+  notes?: Record<string, NotesFile>;
+  /** The release that the page opens with. Without it, the newest one. */
+  selected?: string;
 }

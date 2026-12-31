@@ -1,9 +1,10 @@
 import type { UpdateEventLog } from "./update-event-log.js";
+import { UpdateNotes } from "./update-notes.js";
 import { isDateTime, isRecord, type UpdateStore } from "./update-store.js";
 
 export const FEED_URL = "https://updates.roubo.dev/v1";
 export const CHECK_INTERVAL_MS = 60 * 60_000;
-/** How long a check waits for the whole answer. */
+/** How long a request to the feed host waits for the whole answer. */
 export const CHECK_LIMIT_MS = 10_000;
 
 type Failure = NonNullable<RouboUpdatesState["error"]>;
@@ -113,6 +114,7 @@ function missingSupport({
 export class UpdaterController {
   readonly #options: UpdaterOptions;
   readonly #reason: RouboUpdatesState["reason"];
+  readonly #notes: UpdateNotes;
   #checking = false;
   /** Why the last check or the last download failed. */
   #error: Failure | undefined;
@@ -134,6 +136,13 @@ export class UpdaterController {
   constructor(options: UpdaterOptions) {
     this.#options = options;
     this.#reason = missingSupport(options.install);
+    this.#notes = new UpdateNotes({
+      folder: options.store.folder,
+      fetchText: async (version) => {
+        const answer = await this.#fetchFile(`notes/${encodeURIComponent(version)}.json`);
+        return "text" in answer ? answer.text : null;
+      },
+    });
   }
 
   /** Check now, and then each hour until Roubo quits. */
@@ -197,6 +206,14 @@ export class UpdaterController {
   /** Quit, and install the ready build. Nothing when no build is ready. */
   applyNow(): void {
     if (this.#ready()) this.#options.quit();
+  }
+
+  /**
+   * The notes of a version, from the feed one time and then from the disk. Null when Roubo
+   * cannot get them, and in an install that makes no request.
+   */
+  getNotes(version: string): Promise<RouboUpdateNotes | null> {
+    return this.#reason ? Promise.resolve(null) : this.#notes.get(version);
   }
 
   /** Check for a later build. A call during a check waits for that check. */
@@ -339,11 +356,23 @@ export class UpdaterController {
   }
 
   async #fetchFeed(channel: RouboUpdatesState["channel"]): Promise<Feed | Failure> {
+    const answer = await this.#fetchFile(`${channel}.json`);
+    if ("reason" in answer) return answer;
+    return (
+      readFeed(answer.text, channel) ?? {
+        reason: "bad-feed",
+        message: "The feed host sent an answer that is not an update feed.",
+      }
+    );
+  }
+
+  /** GET one file of the feed. The request names neither the user nor the machine. */
+  async #fetchFile(file: string): Promise<{ text: string } | Failure> {
     const abort = new AbortController();
     const limit = setTimeout(() => abort.abort(), CHECK_LIMIT_MS);
     try {
       // A redirect could leave HTTPS, and the feed has none.
-      const response = await this.#options.fetchFeed(`${FEED_URL}/${channel}.json`, {
+      const response = await this.#options.fetchFeed(`${FEED_URL}/${file}`, {
         credentials: "omit",
         redirect: "error",
         signal: abort.signal,
@@ -352,13 +381,7 @@ export class UpdaterController {
         const message = `The update feed answered with the status ${response.status}.`;
         return { reason: "unreachable", message };
       }
-      const feed = readFeed(await response.text(), channel);
-      return (
-        feed ?? {
-          reason: "bad-feed",
-          message: "The feed host sent an answer that is not an update feed.",
-        }
-      );
+      return { text: await response.text() };
     } catch {
       return abort.signal.aborted
         ? { reason: "timeout", message: "The update feed did not answer within 10 seconds." }

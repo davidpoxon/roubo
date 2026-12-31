@@ -71,12 +71,13 @@ export function readRunningBuild(folder: string, version: string): RouboUpdatesK
  * so a field that this build does not know stays in the file.
  */
 export class UpdateStore {
-  readonly #folder: () => string;
+  /** The `userData` folder. */
+  readonly folder: () => string;
   #record: UpdateRecord | null = null;
 
   /** `folder` is a function, because the app can still move `userData` as it starts. */
   constructor(folder: () => string) {
-    this.#folder = folder;
+    this.folder = folder;
   }
 
   get(): UpdateRecord {
@@ -99,7 +100,7 @@ export class UpdateStore {
   }
 
   #file(): string {
-    return path.join(this.#folder(), UPDATE_RECORD_FILENAME);
+    return path.join(this.folder(), UPDATE_RECORD_FILENAME);
   }
 
   #read(): UpdateRecord {

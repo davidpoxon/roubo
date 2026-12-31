@@ -548,6 +548,48 @@ describe("the install of the ready build", () => {
   });
 });
 
+describe("the notes of a version", () => {
+  const NOTES = { version: "0.6.2", reviewed: true, body: "## New\n- A note." };
+  /** A feed host with the feed and with the notes of 0.6.2. */
+  const serveNotes = () => {
+    serve(feedOf(LATER, SAME));
+    const serveFeed = host;
+    host = async (signal) =>
+      urls().at(-1)?.includes("/notes/") ? Response.json(NOTES) : serveFeed(signal);
+  };
+
+  it("PU-TC-018 makes one plain GET for a check and one for the notes, with no identifier", async () => {
+    serveNotes();
+    const updater = await start();
+    expect(updater.getState().offered?.version).toBe("0.6.2");
+    expect(await updater.getNotes("0.6.2")).toEqual(NOTES);
+    expect(await updater.getNotes("0.6.2")).toEqual(NOTES);
+    expect(urls()).toEqual([STABLE_URL, "https://updates.roubo.dev/v1/notes/0.6.2.json"]);
+    for (const [url, init] of requests.mock.calls) {
+      const request = new Request(url, init);
+      expect(request.method).toBe("GET");
+      expect(new URL(request.url).protocol).toBe("https:");
+      expect(new URL(request.url).search).toBe("");
+      expect(request.credentials).toBe("omit");
+      expect([...request.headers.keys()]).toEqual([]);
+    }
+  });
+
+  it("are null with the host out of reach, and that is no failed check", async () => {
+    serve(feedOf(SAME));
+    const updater = await start();
+    refuse();
+    expect(await updater.getNotes("0.6.2")).toBeNull();
+    expect(updater.getState().phase).toBe("current");
+  });
+
+  it("puts a version that a page sends in one part of the address", async () => {
+    refuse();
+    await makeUpdater().getNotes("../a?b=c");
+    expect(urls()).toEqual(["https://updates.roubo.dev/v1/notes/..%2Fa%3Fb%3Dc.json"]);
+  });
+});
+
 describe("the state that the updater pushes", () => {
   it("lists each build of the feed but the running one", async () => {
     const draft = build("0.7.0-rc.a1b2c3d", "2026-12-20", { kind: "draft", size: 2048 });
@@ -590,6 +632,7 @@ describe("PU-TC-016 the installs that check for updates", () => {
     const updater = await start({ install });
     await updater.check();
     await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
+    expect(await updater.getNotes("0.6.1")).toBeNull();
     expect(updater.getState()).toMatchObject({ support: "none", reason });
     expect(requests).not.toHaveBeenCalled();
     expect(fs.readdirSync(folder)).toEqual([]);

@@ -9,12 +9,12 @@ import ReleaseNotes, { NeedsAction } from "./ReleaseNotes";
 export default function ReleaseDetail({
   release,
   isNewest,
-  notes = null,
+  notes,
 }: {
   release: Release;
   isNewest: boolean;
   /** Null until the notes are there, and when Roubo has none. */
-  notes?: RouboUpdateNotes | null;
+  notes: RouboUpdateNotes | null;
 }) {
   const titleId = useId();
   const notesId = useId();
