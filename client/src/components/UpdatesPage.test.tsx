@@ -124,6 +124,7 @@ describe("UpdatesPage", () => {
       { ...UP_TO_DATE, phase: "checking" },
       { ...UP_TO_DATE, phase: "downloading", wanted: LATER_BUILD },
       { ...UP_TO_DATE, phase: "ready", ready: LATER_BUILD },
+      { ...UP_TO_DATE, phase: "failed", error: { reason: "timeout", message: "No answer." } },
     ];
     for (const [index, state] of states.entries()) {
       push(state);
@@ -135,7 +136,10 @@ describe("UpdatesPage", () => {
       "checking Roubo reads the update feed. Checked today at 14:02.",
       "downloading Roubo downloads 0.6.2 (142 MB).",
       "ready 0.6.2 is downloaded.",
+      "check failed Last good check: today at 14:02.",
     ]);
+    // An alert beside the status would announce the failure a second time.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("starts no second check while one runs", async () => {
@@ -172,8 +176,7 @@ describe("UpdatesPage", () => {
     push({ ...UP_TO_DATE, phase: "failed", error });
     expect(within(region).getByText("check failed")).toBeInTheDocument();
     expect(within(region).getByText("Last good check: today at 14:02.")).toBeInTheDocument();
-    const callout = within(screen.getByRole("alert"));
-    expect(callout.getByText("Roubo could not reach the update feed")).toBeInTheDocument();
+    expect(screen.getByText("Roubo could not reach the update feed")).toBeInTheDocument();
     expect(checkNow).toBeEnabled();
     expect(checkNow).not.toHaveAttribute("aria-disabled");
   });

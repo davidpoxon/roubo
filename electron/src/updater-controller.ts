@@ -353,11 +353,16 @@ export class UpdaterController {
         return { reason: "unreachable", message };
       }
       const feed = readFeed(await response.text(), channel);
-      return feed ?? { reason: "bad-feed", message: "Roubo cannot read the update feed." };
+      return (
+        feed ?? {
+          reason: "bad-feed",
+          message: "The feed host sent an answer that is not an update feed.",
+        }
+      );
     } catch {
       return abort.signal.aborted
         ? { reason: "timeout", message: "The update feed did not answer within 10 seconds." }
-        : { reason: "unreachable", message: "Roubo cannot reach the update feed." };
+        : { reason: "unreachable", message: "The feed host is out of reach." };
     } finally {
       clearTimeout(limit);
     }

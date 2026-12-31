@@ -133,7 +133,8 @@ export default function StatusHead({ state, onCheck }: StatusHeadProps) {
             Check now
           </Button>
         )}
-        {hasUpdater && state.phase === "ready" && (
+        {hasUpdater && state.ready && (
+          // Also while a check runs or after it failed, because the build stays ready.
           // Held until a confirm names the work that a restart ends (PU-FR-016).
           <Button variant="primary" isHeld>
             Apply now
@@ -141,10 +142,8 @@ export default function StatusHead({ state, onCheck }: StatusHeadProps) {
         )}
       </div>
       {hasUpdater && state.phase === "failed" && (
-        <Callout
-          role="alert"
-          title={state.error ? FAILURE_TITLES[state.error.reason] : UNREACHABLE}
-        >
+        // No role: the status announces the failure, and an alert would announce it again.
+        <Callout title={state.error ? FAILURE_TITLES[state.error.reason] : UNREACHABLE}>
           <p>{failureText(state.error)}</p>
         </Callout>
       )}

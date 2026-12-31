@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { UpdatesState } from "@roubo/shared/update-contracts";
@@ -13,27 +13,16 @@ const STATE: UpdatesState = {
 };
 
 describe("StatusHead", () => {
-  it("names the version and the size of the build that Roubo downloads", () => {
-    const wanted = {
-      version: "0.6.2",
-      kind: "stable",
-      buildDate: "2026-12-29T09:00:00Z",
-      size: 141_700_000,
-    } as const;
-    render(<StatusHead state={{ ...STATE, phase: "downloading", wanted }} onCheck={vi.fn()} />);
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "downloading Roubo downloads 0.6.2 (142 MB).",
-    );
-  });
-
   it("says why a check failed, and lets the user check again", async () => {
     const onCheck = vi.fn();
     const error = { reason: "timeout", message: "No answer." } as const;
     render(<StatusHead state={{ ...STATE, error }} onCheck={onCheck} />);
     expect(screen.getByRole("status")).toHaveTextContent("check failed No good check yet.");
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "The feed host did not answer in 10 seconds. Roubo tries again within the hour.",
-    );
+    expect(
+      screen.getByText(
+        "The feed host did not answer in 10 seconds. Roubo tries again within the hour.",
+      ),
+    ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Check now" }));
     expect(onCheck).toHaveBeenCalledTimes(1);
   });
@@ -46,9 +35,29 @@ describe("StatusHead", () => {
     const error = { reason, message: "The words of the updater." };
     render(<StatusHead state={{ ...STATE, error }} onCheck={vi.fn()} />);
     expect(screen.getByRole("status")).toHaveTextContent(label);
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      `${title}The words of the updater. Roubo tries again within the hour.`,
+    expect(screen.getByText(title)).toBeInTheDocument();
+    expect(
+      screen.getByText("The words of the updater. Roubo tries again within the hour."),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the focus on Apply now while a check runs and after it failed", () => {
+    const ready = {
+      version: "0.6.2",
+      kind: "stable",
+      buildDate: "2026-12-29T09:00:00Z",
+      size: 142_000_000,
+    } as const;
+    const headIn = (phase: UpdatesState["phase"]) => (
+      <StatusHead state={{ ...STATE, phase, ready }} onCheck={vi.fn()} />
     );
+    const { rerender } = render(headIn("ready"));
+    const button = screen.getByRole("button", { name: "Apply now" });
+    act(() => button.focus());
+    rerender(headIn("checking"));
+    expect(button).toHaveFocus();
+    rerender(headIn("failed"));
+    expect(button).toHaveFocus();
   });
 
   it("gives no time of a check that never succeeded while the next one runs", () => {

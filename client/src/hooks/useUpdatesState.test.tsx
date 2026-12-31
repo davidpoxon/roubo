@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UpdatesState } from "@roubo/shared/update-contracts";
-import { checkTime, releasesOf, useUpdatesState } from "./useUpdatesState";
+import { checkTime, megabytes, releasesOf, useUpdatesState } from "./useUpdatesState";
 
 const STATE: UpdatesState = {
   support: "full",
@@ -77,6 +77,12 @@ describe("releasesOf", () => {
     const targets = [target("0.6.0", "2026-12-07T09:00:00Z")];
     const versions = releasesOf({ ...STATE, running: { version: "0.6.1" }, targets });
     expect(versions.map(({ version }) => version)).toEqual(["0.6.0", "0.6.1"]);
+  });
+});
+
+describe("megabytes", () => {
+  it("rounds to whole megabytes, and gives at least one", () => {
+    expect([141_700_000, 1].map(megabytes)).toEqual(["142 MB", "1 MB"]);
   });
 });
 
