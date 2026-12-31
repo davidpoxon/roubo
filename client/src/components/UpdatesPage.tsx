@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { noFixtureText } from "@roubo/shared/delivery-v3/screen-fixture";
+import { useReleaseNotes } from "../hooks/useReleaseNotes";
 import { useUpdateScreenFixture } from "../hooks/useUpdateScreenFixture";
 import { releasesOf, useUpdatesState, type UpdatesRead } from "../hooks/useUpdatesState";
 import Callout from "./ui/Callout";
@@ -8,19 +9,26 @@ import ReleaseDetail from "./updates/ReleaseDetail";
 import ReleaseList from "./updates/ReleaseList";
 import StatusHead from "./updates/StatusHead";
 
+/** Show the row of the release that the page opens with, which can be below the first rows. */
+const showSelected = (panes: HTMLElement | null) =>
+  panes?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: "nearest" });
+
 /** Shows the state that the updater pushes. The page decides nothing. */
 export default function UpdatesPage() {
   const updater = useUpdatesState();
   const screen = useUpdateScreenFixture();
+  const fixture = screen.status === "found" ? screen.fixture : null;
   let read: UpdatesRead = updater;
-  if (screen.status === "found") read = { status: "known", state: screen.fixture.state };
+  if (fixture) read = { status: "known", state: fixture.state };
   // Not the updater, so the page of this install does not flash before the screen.
   if (screen.status === "pending" || screen.status === "missing") read = { status: "pending" };
   const state = read.status === "known" ? read.state : null;
   // Null until the user selects a release, so the newest one stays selected.
   const [chosen, setChosen] = useState<string | null>(null);
   const releases = state ? releasesOf(state) : [];
-  const selected = releases.find(({ version }) => version === chosen) ?? releases[0];
+  const open = chosen ?? fixture?.selected;
+  const selected = releases.find(({ version }) => version === open) ?? releases[0];
+  const notes = useReleaseNotes(selected?.version, fixture);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -46,12 +54,13 @@ export default function UpdatesPage() {
         </div>
       </div>
       {selected && (
-        <div className="flex min-h-0 max-w-[69rem] flex-1">
+        <div ref={showSelected} className="flex min-h-0 max-w-[69rem] flex-1">
           <ReleaseList releases={releases} selected={selected.version} onSelect={setChosen} />
           <ReleaseDetail
             key={selected.version}
             release={selected}
             isNewest={selected === releases[0]}
+            notes={notes}
           />
         </div>
       )}

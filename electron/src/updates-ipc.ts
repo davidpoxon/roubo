@@ -7,7 +7,7 @@ export const UPDATES_STATE_CHANNEL = "updates:onState";
 /** Answer the calls of `window.roubo.updates` (`preload.cts`) that the updater has now. */
 export function registerUpdatesIpc(
   ipcMain: Pick<IpcMain, "handle">,
-  updater: Pick<UpdaterController, "getState" | "check" | "chooseTarget" | "applyNow">,
+  updater: Pick<UpdaterController, "getState" | "check" | "chooseTarget" | "applyNow" | "getNotes">,
 ): void {
   ipcMain.handle("updates:getState", () => updater.getState());
   ipcMain.handle("updates:check", () => updater.check());
@@ -15,4 +15,5 @@ export function registerUpdatesIpc(
     updater.chooseTarget(version),
   );
   ipcMain.handle("updates:applyNow", () => updater.applyNow());
+  ipcMain.handle("updates:getNotes", (_event, version: string) => updater.getNotes(version));
 }

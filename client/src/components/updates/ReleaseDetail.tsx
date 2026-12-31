@@ -1,51 +1,77 @@
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { buildDay, megabytes, type Release } from "../../hooks/useUpdatesState";
+import { readReleaseNotes } from "../../lib/release-notes";
 import StatusIndicator from "../ui/StatusIndicator";
 import ReleaseListBadges from "./ReleaseListBadges";
+import ReleaseNotes, { NeedsAction } from "./ReleaseNotes";
 
-/** The details of the release that is selected in the list. */
+/**
+ * The details of the release that is selected in the list. Only its notes scroll. In a low
+ * window they keep a part of their height, and the panel scrolls too.
+ */
 export default function ReleaseDetail({
   release,
   isNewest,
+  notes,
 }: {
   release: Release;
   isNewest: boolean;
+  /** Null until the notes are there, and when Roubo has none. */
+  notes: RouboUpdateNotes | null;
 }) {
   const titleId = useId();
+  const notesId = useId();
+  const all = useMemo(() => readReleaseNotes(notes?.body ?? ""), [notes]);
+  const needsAction = all.find(({ kind }) => kind === "Needs action");
+  const bands = all.filter((band) => band !== needsAction);
   return (
     <div
       data-region="release-detail"
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto pt-5 pr-6 pb-6 pl-5"
+      className="flex min-w-0 flex-1 flex-col overflow-y-auto pt-5 pr-6 pb-6 pl-5"
     >
-      <section
-        aria-labelledby={titleId}
-        className="flex flex-col gap-1.5 rounded-card border border-border bg-bg-surface p-5"
-      >
-        {isNewest && (
-          <p className="text-11 font-semibold uppercase tracking-label text-text-secondary">
-            {release.kind === "draft" ? "Latest build" : "Latest release"}
-          </p>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          <h3
-            id={titleId}
-            className="min-w-0 break-all font-mono text-20 font-semibold text-text-primary"
-          >
-            {release.version}
-          </h3>
-          <ReleaseListBadges release={release} />
+      <section aria-labelledby={titleId} className="flex shrink-0 grow flex-col">
+        <div
+          className={`flex shrink-0 flex-col gap-3 rounded-card border border-border bg-bg-surface p-5 ${
+            bands.length > 0 ? "rounded-b-none" : ""
+          }`}
+        >
+          <div className="flex flex-col gap-1.5">
+            {isNewest && (
+              <p className="text-11 font-semibold uppercase tracking-label text-text-secondary">
+                {release.kind === "draft" ? "Latest build" : "Latest release"}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <h3
+                id={titleId}
+                className="min-w-0 break-all font-mono text-20 font-semibold text-text-primary"
+              >
+                {release.version}
+              </h3>
+              <ReleaseListBadges release={release} />
+              {notes?.reviewed === false && (
+                <StatusIndicator tone="preparing" pulse={false} label="notes not reviewed" />
+              )}
+              {release.downloadSize !== null && (
+                <StatusIndicator tone="preparing" label="downloading" />
+              )}
+            </div>
+            {release.buildDate && (
+              <p className="text-12 text-text-secondary">Built {buildDay(release.buildDate)}</p>
+            )}
+          </div>
           {release.downloadSize !== null && (
-            <StatusIndicator tone="preparing" label="downloading" />
+            <p className="text-13 text-text-body">
+              Roubo downloads this {release.kind === "draft" ? "build" : "release"} (
+              {megabytes(release.downloadSize)}).
+            </p>
           )}
+          {needsAction && <NeedsAction band={needsAction} id={`${notesId}-action`} />}
         </div>
-        {release.buildDate && (
-          <p className="text-12 text-text-secondary">Built {buildDay(release.buildDate)}</p>
-        )}
-        {release.downloadSize !== null && (
-          <p className="mt-1.5 text-13 text-text-body">
-            Roubo downloads this {release.kind === "draft" ? "build" : "release"} (
-            {megabytes(release.downloadSize)}).
-          </p>
+        {bands.length > 0 && (
+          <div className="max-h-max shrink-0 grow basis-32 overflow-y-auto rounded-b-card border border-t-0 border-border bg-bg-surface p-5">
+            <ReleaseNotes bands={bands} id={notesId} />
+          </div>
         )}
       </section>
     </div>
