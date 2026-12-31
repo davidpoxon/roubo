@@ -11,6 +11,7 @@ import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import StackBoard from "./StackBoard";
 import { deliveryV3Record } from "../../../../shared/test/delivery";
 import { v3Layer, v3RecordWithStacks } from "../../../../shared/test/delivery-v3";
+import { secondsAfter } from "../../../../shared/test/time";
 import { unitElement } from "../../test/delivery-v3";
 
 const NOW = "2026-12-15T09:40:00Z";
@@ -364,8 +365,16 @@ describe("StackBoard", () => {
   });
 
   it("shows the model and the effort of a layer with no pull request, and the pull request with its checks otherwise", () => {
-    board(deliveryV3Record());
-    // WU-005 has no pull request yet: the layer names its agent.
+    const { rerender } = board(deliveryV3Record());
+    // The layer whose agent runs is the live one.
+    expect(unitElement("WU-005")).toHaveAttribute("data-live", "true");
+    expect(unitElement("WU-005").querySelector(".animate-status-pulse")).not.toBeNull();
+    expect(unitElement("WU-004")).toHaveAttribute("data-live", "false");
+
+    const record = deliveryV3Record();
+    record.host.agents = [];
+    rerender(<StackBoard record={record} now={NOW} onSelect={vi.fn()} />);
+    // WU-005 has no pull request and no agent: the layer names the setting of the plan.
     expect(within(unitElement("WU-005")).getByTestId("layer-agent")).toHaveTextContent(
       "model-a, medium",
     );
@@ -373,9 +382,47 @@ describe("StackBoard", () => {
     // WU-004 is published: the layer shows its pull request and its checks.
     expect(within(unitElement("WU-004")).getByTestId("layer-checks")).toHaveTextContent(/^#\d+/);
     expect(within(unitElement("WU-004")).queryByTestId("layer-agent")).toBeNull();
-    // The layer whose agent runs is the live one.
-    expect(unitElement("WU-005")).toHaveAttribute("data-live", "true");
-    expect(unitElement("WU-004")).toHaveAttribute("data-live", "false");
+  });
+
+  it("dcb_fr_080_shows_each_agent_of_a_unit_with_the_wait_that_no_agent_ends", () => {
+    const record = v3RecordWithStacks([
+      {
+        id: "s1",
+        layers: ["paused", "conflict"].map((reason, index) =>
+          v3Layer(`WU-00${index + 1}`, "open", {
+            owed: { kind: "resolve", by: "coder", round: 1, limit: 3 },
+            wait: { reason, since: NOW, on: [] },
+          }),
+        ),
+      },
+    ]);
+    const agent = { role: "coder", kind: "running" as const, since: NOW, resumed: false };
+    record.host.agents = [
+      { ...agent, dispatch: "d-1", unit: "WU-001" },
+      { ...agent, dispatch: "d-2", unit: "WU-001", role: "helper" },
+      { ...agent, dispatch: "d-3", unit: "WU-002" },
+    ];
+    board(record);
+    const paused = within(unitElement("WU-001"));
+    expect(paused.getAllByTestId("agent-does").map((one) => one.textContent)).toEqual([
+      "Resolves a conflict, round 1 of 3",
+      "Helps another agent",
+    ]);
+    expect(paused.getByText(/^waits while the delivery is paused/)).toBeInTheDocument();
+    // The agent of WU-002 resolves the conflict, so the layer says it once.
+    const conflict = within(unitElement("WU-002"));
+    expect(conflict.getByText("Resolves a conflict, round 1 of 3")).toBeInTheDocument();
+    expect(conflict.queryByText(/^waits for a conflict/)).toBeNull();
+  });
+
+  it("dcb_fr_080_marks_no_layer_live_once_the_host_stopped", () => {
+    render(
+      <StackBoard record={deliveryV3Record()} now={secondsAfter(NOW, 600)} onSelect={vi.fn()} />,
+    );
+    const layer = unitElement("WU-005");
+    expect(layer).toHaveAttribute("data-live", "false");
+    expect(within(layer).getByText(/^Host stopped\. Last known: /)).toBeInTheDocument();
+    expect(layer.querySelector(".animate-status-pulse")).toBeNull();
   });
 
   it.each([

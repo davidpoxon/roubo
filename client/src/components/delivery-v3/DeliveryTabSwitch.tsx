@@ -1,5 +1,6 @@
 import type { Bench } from "@roubo/shared";
 import { DELIVERY_RECORD_FILE } from "@roubo/shared/delivery-bench";
+import type { DeliveryV3Activity } from "@roubo/shared/delivery-v3/activity";
 import type { DeliveryV3Plan } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryView, DeliveryViewError } from "@roubo/shared/delivery-v3/view";
 import { deliveryReaderOf, useDeliveryView } from "../../hooks/useDeliveryView";
@@ -81,6 +82,7 @@ export function DeliveryViewTab({
   onOpenTerminal,
   initialView,
   shownPlan,
+  shownActivity,
   countOn = true,
   isShown = true,
 }: {
@@ -90,6 +92,8 @@ export function DeliveryViewTab({
   initialView?: V3TabView | null;
   // The plan that a screen fixture showed before the plan of its record.
   shownPlan?: DeliveryV3Plan | undefined;
+  // What the agents of a screen fixture do right now.
+  shownActivity?: DeliveryV3Activity | null | undefined;
   countOn?: boolean;
   isShown?: boolean;
 }) {
@@ -117,6 +121,7 @@ export function DeliveryViewTab({
           benchId={bench.id}
           initialView={initialView}
           shownPlan={shownPlan}
+          shownActivity={shownActivity}
           countOn={countOn}
           isShown={isShown}
           agentPluginId={bench.deliveryAgentPluginId}

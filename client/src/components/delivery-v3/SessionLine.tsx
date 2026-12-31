@@ -1,10 +1,7 @@
 import { useMemo } from "react";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { selectHost } from "@roubo/shared/delivery-v3/selectors/host";
-import {
-  selectSessionLine,
-  type SessionLineModel,
-} from "@roubo/shared/delivery-v3/selectors/session-line";
+import { selectSessionLine } from "@roubo/shared/delivery-v3/selectors/session-line";
 import { useViewClock } from "../../hooks/useViewClock";
 import Button from "../ui/Button";
 import { STATUS_DOT_CLASSES } from "../ui/styles";
@@ -12,14 +9,15 @@ import { STATUS_DOT_CLASSES } from "../ui/styles";
 // The line "Main session" of the v3 Delivery tab (DCB-WU-004), one line: the
 // permission mode of each agent, the state of the host session as a sentence,
 // one chip for each piece of work with its unit, its role and its age, what
-// the state means and what the kernel waits for, the last sign of life of the
-// host, and the action that the bench has for the host (see
-// selectors/session-line.ts for the rules). Each state shows as text, so the
-// line reads the same with each color set to gray (DCB-TC-021).
+// the state means, the last sign of life of the host, and the action that the
+// bench has for the host (see selectors/session-line.ts for the rules). What a
+// layer waits for shows on the layer of the stack board, and not here. Each state
+// shows as text, so the line reads the same with each color set to gray
+// (DCB-TC-021).
 //
-// The note and the waits of the kernel stay on one line: a long text is cut
-// at the width of the line and keeps its full text in the `title` of the
-// line. On a narrow tab the parts wrap under each other.
+// The note stays on one line: a long text is cut at the width of the line and
+// keeps its full text in the `title` of the line. On a narrow tab the parts wrap
+// under each other.
 //
 // The line stays on the `unit` screen too, above the timeline of the unit.
 //
@@ -64,7 +62,6 @@ export default function SessionLine({
     [view.record, view.session, now],
   );
   const host = selectHost(view.record, view.session, now);
-  const waits = line.showsWaits ? waitsText(line) : null;
   // The warning of a long yield is the note of the long state: the state says
   // how long, and the full text of the warning is the `title` of the note. In
   // another state the warning has a line of its own.
@@ -129,7 +126,7 @@ export default function SessionLine({
         )}
         <p
           data-testid="session-note"
-          title={[line.note, waits].filter(Boolean).join(". ")}
+          title={line.note ?? undefined}
           className="min-w-0 flex-1 basis-40 truncate text-text-secondary"
         >
           {line.note !== null && (
@@ -147,20 +144,6 @@ export default function SessionLine({
             >
               {line.state === "long" && <span className="sr-only">warning </span>}
               {line.note}
-            </span>
-          )}
-          {waits !== null && (
-            <span data-testid="session-waits">
-              {line.note !== null && " · "}
-              {(line.yield !== null || line.waitsNothing) && "Kernel waits for "}
-              {line.waitsNothing && "nothing"}
-              {line.yield !== null && <span data-testid="session-yield">{line.yield.text}</span>}
-              {line.waits.map((wait, index) => (
-                <span key={wait.text} data-testid="session-wait" data-reason={wait.reason}>
-                  {index > 0 || line.yield !== null ? "; " : ""}
-                  <span className="font-mono">{wait.units.join(", ")}</span> {wait.text}
-                </span>
-              ))}
             </span>
           )}
         </p>
@@ -204,7 +187,7 @@ export default function SessionLine({
           </Button>
         )}
       </div>
-      {line.showsWaits && line.yield?.warning != null && yieldWarning === null && (
+      {line.warnsOfYield && line.yield?.warning != null && yieldWarning === null && (
         <p
           role="status"
           data-testid="session-yield-warning"
@@ -220,12 +203,4 @@ export default function SessionLine({
       )}
     </section>
   );
-}
-
-// What the kernel waits for, as the line shows it, for the `title` of the line.
-function waitsText(line: SessionLineModel): string {
-  const units = line.waits.map((wait) => `${wait.units.join(", ")} ${wait.text}`);
-  if (line.yield === null)
-    return units.length === 0 ? "Kernel waits for nothing" : units.join("; ");
-  return [`Kernel waits for ${line.yield.text}`, ...units].join("; ");
 }

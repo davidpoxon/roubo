@@ -1,22 +1,23 @@
 import { useMemo } from "react";
+import type { DeliveryV3Activity } from "@roubo/shared/delivery-v3/activity";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import {
   selectAgentPlaces,
   type AgentPlace,
 } from "@roubo/shared/delivery-v3/selectors/agent-places";
-import { durationText } from "@roubo/shared/delivery-v3/selectors/session-line";
 import { useViewClock } from "../../hooks/useViewClock";
 import { focusRing } from "../ui/focus-ring";
 import { agentOpener } from "./agent-opener";
+import AgentWorkLines from "./AgentWorkLines";
 import { RAIL_PANEL, RAIL_PANEL_HEADER } from "./panel-classes";
 
 // The panel "Agents" of the v3 Delivery tab (#2197): how many agents work now
 // against the most that can work at once, with one card for each place. The card
-// of a used place has the unit with its title, the role with its model and its
-// effort, what the agent does and for how long. Its title opens the view of the
-// unit, as the title of a layer on the board does. A free place is a dashed card,
-// and the head says why nothing starts when no work can (see
-// selectors/agent-places.ts). The head also has the progress of the delivery.
+// of a used place has the unit with its title, and the lines that say what the
+// agent does (see AgentWorkLines). Its title opens the view of the unit, as the
+// title of a layer on the board does. A free place is a dashed card, and the head
+// says why nothing starts when no work can (see selectors/agent-places.ts). The
+// head also has the progress of the delivery.
 //
 // The times count on from the `now` of the view (see useViewClock).
 
@@ -25,10 +26,13 @@ const CARD = "flex min-w-0 flex-col gap-0.5 rounded-control border px-3 py-2 tex
 
 export default function AgentPlaces({
   view,
+  activity = null,
   countOn = true,
   onSelectUnit,
 }: {
   view: Pick<DeliveryV3View, "record" | "now">;
+  // What the agents do right now, or null when it is not known.
+  activity?: DeliveryV3Activity | null;
   countOn?: boolean;
   // Opens the view of a unit.
   onSelectUnit: (unit: string) => void;
@@ -56,7 +60,13 @@ export default function AgentPlaces({
         className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2 p-3"
       >
         {places.used.map((place) => (
-          <UsedPlace key={place.dispatch} place={place} now={now} onSelectUnit={onSelectUnit} />
+          <UsedPlace
+            key={place.work.dispatch}
+            place={place}
+            activity={activity}
+            now={now}
+            onSelectUnit={onSelectUnit}
+          />
         ))}
         {Array.from({ length: places.free }, (_, index) => (
           <li
@@ -74,30 +84,26 @@ export default function AgentPlaces({
 
 function UsedPlace({
   place,
+  activity,
   now,
   onSelectUnit,
 }: {
   place: AgentPlace;
+  activity: DeliveryV3Activity | null;
   now: string;
   onSelectUnit: (unit: string) => void;
 }) {
-  const { unit, title, since } = place;
+  const { work, title } = place;
+  const { unit } = work;
   return (
     <li
       data-testid="agent-place"
       data-work-unit={unit ?? ""}
       className={`${CARD} border-border bg-bg-base`}
     >
-      <span className="flex min-w-0 items-baseline gap-2 font-mono text-11 text-text-secondary">
-        <span className="min-w-0 truncate">
-          {place.gate && <span className="font-sans">gate </span>}
-          {unit ?? "no unit"}
-        </span>
-        {since !== null && (
-          <time dateTime={since} className="ml-auto shrink-0">
-            {durationText(since, now)}
-          </time>
-        )}
+      <span className="min-w-0 truncate font-mono text-11 text-text-secondary">
+        {place.gate && <span className="font-sans">gate </span>}
+        {unit ?? "no unit"}
       </span>
       {unit !== null && (
         <button
@@ -111,10 +117,7 @@ function UsedPlace({
           {title ?? "Open the unit"}
         </button>
       )}
-      <span className="break-words text-text-secondary">
-        {place.setting === null ? place.role : `${place.role} · ${place.setting}`}
-      </span>
-      <span className="text-text-body">{place.does}</span>
+      <AgentWorkLines work={work} activity={activity} now={now} />
     </li>
   );
 }

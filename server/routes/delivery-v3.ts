@@ -29,6 +29,13 @@
 //        400 INVALID_QUERY + field: `unit` is not one non-empty id
 //        404 as GET /view
 //
+//   GET /v3/activity
+//     -> 200 DeliveryV3ActivityResponse (see @roubo/shared/delivery-v3/activity):
+//            {activity}, what each agent does right now, from the activity file
+//            that the kernel keeps in the folder of the delivery, or null when
+//            no file tells it (see lib/delivery-activity.ts)
+//        409 NOT_V3_DELIVERY, 404 as GET /v3/timeline
+//
 //   GET /v3/digest, POST /v3/digest/seen: see routes/delivery-v3-digest.ts
 //   POST /v3/controls: see routes/delivery-v3-controls.ts
 //   POST /v3/plan-confirm: see routes/delivery-v3-plan.ts
@@ -40,7 +47,9 @@
 import { Router, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import type { Bench } from "@roubo/shared";
-import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
+import type { DeliveryV3ActivityResponse } from "@roubo/shared/delivery-v3/activity";
+import type { DeliveryV3Event, DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import { readBenchDeliveryActivity } from "../lib/delivery-activity.js";
 import * as benchManager from "../services/bench-manager.js";
 import { readBenchDeliveryView } from "../services/delivery-v3/record-service.js";
 import { v3Timeline } from "../services/delivery-v3/event-log.js";
@@ -56,6 +65,27 @@ const deliveryViewRateLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
 });
+
+// The tab reads the activity every 2 seconds while an agent runs, so it has a
+// limit of its own and takes no read from the view.
+const deliveryActivityRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 600,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+});
+
+/** The v3 record of the bench, or undefined once the 409 is sent. */
+function v3RecordOf(bench: Bench, res: Response): DeliveryV3Record | undefined {
+  const view = readBenchDeliveryView(bench);
+  if (view.contract === "v3") return view.record;
+  res.status(409).json({
+    error: "The delivery of this bench is not of contract 3",
+    code: "NOT_V3_DELIVERY",
+    contract: view.contract,
+  });
+  return undefined;
+}
 
 /** The Spec Bench of the request, or undefined once the 404 is sent. */
 export function specBenchOf(req: Request, res: Response): Bench | undefined {
@@ -91,22 +121,25 @@ router.get("/:projectId/benches/:id/delivery/v3/timeline", deliveryViewRateLimit
     });
     return;
   }
-  const view = readBenchDeliveryView(bench);
-  if (view.contract !== "v3") {
-    res.status(409).json({
-      error: "The delivery of this bench is not of contract 3",
-      code: "NOT_V3_DELIVERY",
-      contract: view.contract,
-    });
-    return;
-  }
-  const events: DeliveryV3Event[] = v3Timeline(
-    bench.projectId,
-    bench.id,
-    view.record.delivery_id,
-    unit,
-  );
+  const record = v3RecordOf(bench, res);
+  if (!record) return;
+  const events: DeliveryV3Event[] = v3Timeline(bench.projectId, bench.id, record.delivery_id, unit);
   res.json({ events });
 });
+
+router.get(
+  "/:projectId/benches/:id/delivery/v3/activity",
+  deliveryActivityRateLimiter,
+  (req, res) => {
+    const bench = specBenchOf(req, res);
+    if (!bench) return;
+    const record = v3RecordOf(bench, res);
+    if (!record) return;
+    const answer: DeliveryV3ActivityResponse = {
+      activity: readBenchDeliveryActivity(bench, record.delivery_id),
+    };
+    res.json(answer);
+  },
+);
 
 export default router;

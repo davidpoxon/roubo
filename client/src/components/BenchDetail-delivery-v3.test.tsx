@@ -4,11 +4,14 @@ import "../test/bench-page-stubs";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DeliveryV3Activity } from "@roubo/shared/delivery-v3/activity";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useProjects } from "../hooks/useProjects";
+import { ACTIVITY_REFETCH_MS } from "../hooks/useV3Activity";
 import { deliveryV3Record } from "../../../shared/test/delivery";
 import { serveDeliveryView, v3View } from "../test/delivery-v3";
+import { passTime, useFakeClock } from "../test/fake-clock";
 import { refusal, server } from "../test/fake-server";
 import { makeBench } from "../test/projects";
 import { renderWithProviders } from "../test/renderWithProviders";
@@ -32,8 +35,12 @@ beforeEach(() => {
   server.answer(`DELETE ${BENCH}/notifications`, []);
 });
 
-function renderBench(view: DeliveryV3View) {
-  serveDeliveryView(view);
+function renderBench(view: DeliveryV3View, activity: DeliveryV3Activity | null = null) {
+  serveDeliveryView(view, activity);
+  renderPage();
+}
+
+function renderPage() {
   renderWithProviders(
     <MemoryRouter initialEntries={["/projects/demo/benches/4"]}>
       <Routes>
@@ -85,5 +92,45 @@ describe("the v3 Delivery tab while another tab of the bench is selected", () =>
     expect(screen.queryByRole("dialog")).toBeNull();
     await selectTab("Delivery");
     expect(await screen.findByRole("dialog")).toHaveTextContent("No such model");
+  });
+});
+
+describe("DCB-FR-085: what an agent does right now", () => {
+  const ACTIVITY = `GET ${BENCH}/delivery/v3/activity` as const;
+  const doing = (label: string): DeliveryV3Activity => ({
+    at: deliveryV3Record().updated_at,
+    agents: [
+      { dispatch: "d-11", kind: "run", label, since: "2026-12-15T09:39:20Z", said: "One to go." },
+    ],
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it("follows the activity on both cards of the unit, with no change of the record", async () => {
+    useFakeClock();
+    renderBench(v3View(deliveryV3Record()), doing("Run the tests"));
+    expect(await screen.findAllByText(/^Run the tests/)).toHaveLength(2);
+    expect(screen.getAllByText("One to go.")).toHaveLength(2);
+    server.answer(ACTIVITY, { activity: doing("Commit the change") });
+    await passTime(ACTIVITY_REFETCH_MS);
+    expect(await screen.findAllByText(/^Commit the change/)).toHaveLength(2);
+    expect(screen.queryByText(/^Run the tests/)).toBeNull();
+  });
+
+  it("shows the facts of the record alone when the read fails", async () => {
+    serveDeliveryView(v3View(deliveryV3Record()));
+    server.answer(ACTIVITY, refusal(500, { error: "No" }));
+    renderPage();
+    expect(await screen.findAllByText("Writes the code, round 1 of 3")).toHaveLength(2);
+    await waitFor(() => expect(server.requests(ACTIVITY).length).toBeGreaterThan(0));
+    expect(screen.queryByTestId("agent-now")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("reads no activity while no agent runs", async () => {
+    const record = deliveryV3Record();
+    renderBench(v3View({ ...record, host: { ...record.host, agents: [] } }));
+    expect(await screen.findByRole("region", { name: "Agents" })).toBeInTheDocument();
+    expect(server.requests(ACTIVITY)).toEqual([]);
   });
 });

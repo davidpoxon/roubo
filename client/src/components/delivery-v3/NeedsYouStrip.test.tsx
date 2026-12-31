@@ -435,15 +435,6 @@ describe("DCB-TC-021 each state has a text that names it, with each color set to
     expect(strip).toHaveTextContent("can merge now");
     expect(strip).toHaveTextContent("decision waits for you");
   });
-
-  it("dcb_tc_021_names_each_wait_reason_on_the_line_of_a_host_that_runs", () => {
-    // A stopped host shows no wait of the kernel, so the host beats here.
-    const tab = grayTab(everyStateRecord(NOW));
-    const line = within(tab).getByRole("region", { name: "Main session" });
-    for (const reason of V3_WAIT_REASONS) {
-      expect(line, reason).toHaveTextContent(WAIT_REASON_TEXT[reason]);
-    }
-  });
 });
 
 describe("the nothing screen", () => {

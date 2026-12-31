@@ -1,7 +1,7 @@
 // The line "Main session" of the v3 Delivery tab (DCB-WU-004): the state of
 // the host session in one sentence, each piece of work as a chip with its
-// age, what the kernel waits for, the last sign of life and the permission
-// mode (DCB-TC-098, DCB-TC-099, DCB-TC-100), and the `session-long` screen.
+// age, the last sign of life and the permission mode (DCB-TC-098, DCB-TC-099,
+// DCB-TC-100), and the `session-long` screen.
 import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
@@ -57,7 +57,7 @@ function tc098Record(): DeliveryV3Record {
   };
 }
 
-describe("DCB-TC-098 the line names the work, the waits of the kernel and the last sign of life", () => {
+describe("DCB-TC-098 the line names the work and the last sign of life", () => {
   it("dcb_tc_098_names_the_coder_of_wu_007_and_the_verifier_of_wu_006_each_with_its_age (the demonstration)", () => {
     render(<SessionLine view={viewOf(tc098Record())} />);
     const line = screen.getByRole("region", { name: "Main session" });
@@ -73,15 +73,9 @@ describe("DCB-TC-098 the line names the work, the waits of the kernel and the la
       "verifier of the gate WU-006",
     ]);
     expect(within(line).getByTestId("session-state")).toHaveTextContent("Runs 2 pieces of work");
-    expect(within(line).getByTestId("session-waits")).toHaveTextContent(
-      "Kernel waits for the host to report 2 items of yield y-9 · open 5 min; WU-002 waits for you to merge it; WU-003 waits for the units it depends on; WU-004 waits for the forge",
-    );
     expect(within(line).getByTestId("session-seen")).toHaveTextContent("alive 15 s ago");
-    // The line is one row: the full text of the note is its title.
-    expect(within(line).getByTestId("session-note")).toHaveAttribute(
-      "title",
-      expect.stringContaining("WU-004 waits for the forge"),
-    );
+    // What the open yield and each layer wait for is not on the line.
+    expect(line).not.toHaveTextContent(/waits for/i);
   });
 
   it("shows the permission mode of host.permission_mode", () => {
@@ -91,7 +85,7 @@ describe("DCB-TC-098 the line names the work, the waits of the kernel and the la
     );
   });
 
-  it("says that no agent runs and the kernel waits for nothing", () => {
+  it("says that no agent runs", () => {
     const record = deliveryV3Record();
     const quiet = {
       ...record,
@@ -101,7 +95,6 @@ describe("DCB-TC-098 the line names the work, the waits of the kernel and the la
     render(<SessionLine view={viewOf(quiet)} />);
     expect(screen.getByTestId("session-state")).toHaveTextContent("No agent runs");
     expect(screen.queryByTestId("session-work")).toBeNull();
-    expect(screen.getByTestId("session-waits")).toHaveTextContent("Kernel waits for nothing");
   });
 });
 
@@ -155,8 +148,6 @@ describe("DCB-TC-100 the line shows a stopped host from the record and the time 
     expect(within(line).getByTestId("session-state-note")).toHaveTextContent(
       "Last known work, from the record",
     );
-    // A stopped host shows no wait of the kernel.
-    expect(within(line).queryByTestId("session-waits")).toBeNull();
     expect(within(line).getByTestId("session-seen")).toHaveTextContent(
       "last sign of life 2 min ago",
     );
@@ -301,25 +292,12 @@ describe("each kind of work of the line", () => {
   });
 });
 
-describe("the note of the line and the waits of the kernel", () => {
-  it("dcb_fr_053_shows_what_the_kernel_waits_for_in_each_state, after the note of a state that has one", () => {
-    const record = tc098Record();
-    const { rerender } = render(<SessionLine view={viewOf(record)} countOn={false} />);
-    expect(screen.getByTestId("session-waits")).toHaveTextContent("Kernel waits for");
-    expect(screen.queryByTestId("session-state-note")).toBeNull();
-
-    // A paused delivery: the note, then the waits. The title of the row
-    // holds both, since the row cuts a long text.
-    rerender(<SessionLine view={viewOf({ ...record, phase: "paused" })} countOn={false} />);
-    expect(screen.getByTestId("session-state-note")).toHaveTextContent(
-      "The work that runs can finish",
-    );
-    expect(screen.getByTestId("session-note")).toHaveTextContent(
-      "The work that runs can finish · Kernel waits for the host to report 2 items of yield y-9",
-    );
-    expect(screen.getByTestId("session-note").getAttribute("title")).toContain(
-      "The work that runs can finish. Kernel waits for the host to report 2 items of yield y-9",
-    );
+describe("the note of the line", () => {
+  it("dcb_fr_053_has_the_whole_note_in_its_title_because_the_line_cuts_a_long_one", () => {
+    render(<SessionLine view={viewOf({ ...tc098Record(), phase: "paused" })} countOn={false} />);
+    const note = screen.getByTestId("session-note");
+    expect(note).toHaveTextContent(/^The work that runs can finish$/);
+    expect(note).toHaveAttribute("title", "The work that runs can finish");
   });
 
   it("says which units the open cap holds, on a host that runs", () => {
@@ -344,7 +322,7 @@ describe("the note of the line and the waits of the kernel", () => {
     expect(screen.getByTestId("session-state-note")).toHaveTextContent("The open cap holds WU-008");
   });
 
-  it("shows no warning of an old yield for a stopped host, whose waits the line hides", () => {
+  it("shows no warning of an old yield for a stopped host", () => {
     const record = tc098Record();
     const old: DeliveryV3Record = {
       ...record,

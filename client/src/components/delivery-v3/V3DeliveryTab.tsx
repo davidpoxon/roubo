@@ -11,11 +11,13 @@ import {
 import { selectProposal } from "@roubo/shared/delivery-v3/selectors/proposal";
 import { showsSummary } from "@roubo/shared/delivery-v3/selectors/summary";
 import { selectUnitFacts } from "@roubo/shared/delivery-v3/selectors/unit";
+import type { DeliveryV3Activity } from "@roubo/shared/delivery-v3/activity";
 import type { DeliveryV3Plan } from "@roubo/shared/delivery-v3/contract";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useDialogControl } from "../../hooks/useDialogControl";
 import { useFocusKeeper } from "../../hooks/useFocusKeeper";
 import { useHostRelaunch } from "../../hooks/useHostRelaunch";
+import { useV3Activity } from "../../hooks/useV3Activity";
 import { V3SentControlsProvider } from "../../hooks/useV3Control";
 import * as api from "../../lib/api";
 import { agentOpener } from "./agent-opener";
@@ -116,6 +118,11 @@ import V3Summary from "./V3Summary";
 // approval. In the phase `complete` the summary stays, and the strip
 // goes: nothing needs the operator, and the bench offers no control.
 //
+// What each agent does right now (DCB-FR-085) comes from the activity that the
+// kernel writes beside the record, and not from the record. The tab reads it
+// every 2 seconds and gives it to the agents and to the board, so both cards of
+// a unit say the same.
+//
 // The host session (DCB-WU-011): the line "Main session" and the item of a
 // stopped host in the strip offer the relaunch (see selectors/host.ts). The
 // relaunch opens a dialog over the tab when the session of the bench is still
@@ -209,6 +216,7 @@ export default function V3DeliveryTab({
   benchId,
   initialView = null,
   shownPlan,
+  shownActivity,
   countOn = true,
   isShown = true,
   agentPluginId,
@@ -222,6 +230,9 @@ export default function V3DeliveryTab({
   // The plan that the bench showed before the plan of the record: a screen
   // fixture gives it, so the plan confirmation marks what changed.
   shownPlan?: DeliveryV3Plan | undefined;
+  // What the agents do right now, from a screen fixture. The tab reads it from
+  // the bench while its clock counts on.
+  shownActivity?: DeliveryV3Activity | null | undefined;
   countOn?: boolean;
   // Whether the Delivery tab is the selected tab of the bench.
   isShown?: boolean;
@@ -310,6 +321,17 @@ export default function V3DeliveryTab({
   const summary = showsSummary(view.record);
   const stripShown = opened === null && !confirming && !complete;
   const relaunchError = relaunch.dialog === null ? relaunch.error : null;
+  // Only the panel "Agents" and the board show the activity, so the tab reads it
+  // while they are on it and an agent runs.
+  const readActivity = useV3Activity(
+    projectId,
+    benchId,
+    counts &&
+      opened === null &&
+      showsAgentPlaces(view.record) &&
+      view.record.host.agents.some((agent) => agent.kind === "running"),
+  );
+  const activity = shownActivity ?? readActivity;
   return (
     <V3SentControlsProvider key={view.record.delivery_id}>
       <section
@@ -425,6 +447,7 @@ export default function V3DeliveryTab({
             {showsAgentPlaces(view.record) && (
               <AgentPlaces
                 view={view}
+                activity={activity}
                 countOn={counts}
                 onSelectUnit={(unit) => openFrom({ name: "unit", unit }, agentOpener(unit))}
               />
@@ -436,6 +459,7 @@ export default function V3DeliveryTab({
                 <StackBoard
                   record={view.record}
                   now={view.now}
+                  activity={activity}
                   forgeOrigin={view.forgeOrigin}
                   countOn={counts}
                   shownUnit={opener?.startsWith("layer:") ? opener.slice("layer:".length) : null}

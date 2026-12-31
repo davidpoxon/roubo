@@ -227,6 +227,63 @@ describe("DCB-TC-008: each fact comes from the record and not from an event", ()
   });
 });
 
+describe("DCB-FR-085: what each agent does right now", () => {
+  const ACTIVITY = {
+    at: "2026-12-15T09:40:00Z",
+    agents: [
+      {
+        dispatch: "d-9",
+        kind: "test",
+        label: "Run the delivery tests",
+        since: "2026-12-15T09:39:20Z",
+        said: "Now I run the tests.",
+      },
+    ],
+  };
+  const read = () => request(app).get("/api/projects/demo/benches/1/delivery/v3/activity");
+  const activityFile = () =>
+    path.join(specFolder, "delivery", v3Record().delivery_id, "activity.jsonl");
+  const write = (text: string) => {
+    fs.mkdirSync(path.dirname(activityFile()), { recursive: true });
+    fs.writeFileSync(activityFile(), text);
+  };
+
+  it("gives the activity that the kernel wrote in the folder of the delivery", async () => {
+    writeDeliveryRecord(specFolder, v3Record());
+    write(`${JSON.stringify(ACTIVITY)}\n`);
+    const res = await read();
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ activity: ACTIVITY });
+  });
+
+  it.each([
+    ["is cut short", '{"at": "2026-12-15'],
+    ["has another shape", '{"at": "2026-12-15T09:40:00Z", "agents": [{"dispatch": 4}]}'],
+    ["is too large", JSON.stringify({ ...ACTIVITY, more: "x".repeat(300 * 1024) })],
+  ])("gives no activity for a file that %s", async (_name, text) => {
+    writeDeliveryRecord(specFolder, v3Record());
+    write(text);
+    expect((await read()).body).toEqual({ activity: null });
+  });
+
+  it("gives no activity with no file, or with a link that leaves the workspace", async () => {
+    writeDeliveryRecord(specFolder, v3Record());
+    expect((await read()).body).toEqual({ activity: null });
+    const outside = path.join(live.dir, "outside.jsonl");
+    fs.writeFileSync(outside, JSON.stringify(ACTIVITY));
+    fs.mkdirSync(path.dirname(activityFile()), { recursive: true });
+    fs.symlinkSync(outside, activityFile());
+    expect((await read()).body).toEqual({ activity: null });
+  });
+
+  it("answers 409 while the view is not v3", async () => {
+    writeDeliveryRecord(specFolder, retiredDeliveryRecord());
+    const res = await read();
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ code: "NOT_V3_DELIVERY", contract: "none" });
+  });
+});
+
 describe("the event endpoint with events of contract 3", () => {
   it("refuses no event because of a gap", async () => {
     writeDeliveryRecord(specFolder, v3Record());

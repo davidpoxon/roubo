@@ -133,7 +133,7 @@ The header is one line. It shows:
 
 ## The line "Main session"
 
-The main session is the session of the AI coding agent that runs the delivery. Its line shows the state of that session, its permission mode, the work in progress, what the kernel waits for and the last sign of life of the host.
+The main session is the session of the AI coding agent that runs the delivery. Its line shows the state of that session, its permission mode, the work in progress and the last sign of life of the host. What a layer waits for shows on the [layer](#wait-reasons).
 
 ### States
 
@@ -189,11 +189,10 @@ A host outside Roubo is a plain terminal that hosts the delivery. Roubo cannot o
 - Otherwise the host starts again, with the model and the effort that the bench keeps. When the agent plugin no longer declares the kept model or effort, the start is refused, and the bench opens **Start the host again** with the model and the effort menus. Choose a value, and the bench keeps it and starts the host.
 - An error of the start shows in the strip, or in the line while the strip is not on the tab.
 
-### The permission mode, the work and the waits
+### The permission mode, the work and the sign of life
 
 - **Permission mode**: the mode that the record names for the host session, as it is written. It is left out when the record names none.
 - **Work**: each agent that runs or was lost, as a chip with its unit, its role and the time it has run, such as `WU-007 coder 12 min` or `gate WU-006 verifier 3 min`. A lost agent is marked `lost`, and one that [waits](#an-agent-that-waits) is marked `waits`.
-- **Kernel waits for**: the open yield of the host, then the waits of the layers that are not merged, grouped by reason, such as `WU-002 waits for you to merge it`. With neither it reads `Kernel waits for nothing`. A state that has a note of its own, such as `Paused`, shows the note first and then the waits (DCB-FR-053). A stopped host shows no wait.
 - **The open cap**: while the strip shows the item of the open cap, a host that runs and has no other state names the units that the cap holds, such as `The open cap holds WU-008` (see [The open cap](#the-open-cap)).
 - **The last sign of life**: `alive <time> ago` for a live host, `last sign of life <time> ago` for a stopped one, and `ended at <time> UTC` once the delivery is wound down or complete.
 
@@ -288,14 +287,15 @@ The board shows each stack of the delivery as a column on the trunk. It scrolls 
 
 Each layer shows its unit, its state (planned, open, published, ready or conflict), the title of the unit, and then, where they apply:
 
-- the model and the effort of its agent, for a layer with no pull request yet
+- the model and the effort of the plan, for a layer with no pull request yet and no agent that runs
 - the facts of its pull request on the forge: its number, its merge state, the count of the required checks that passed and its head, then each required check by its name
 - `can merge`, for a ready layer that stands on the trunk, with the button **Merge on GitHub** and `Waits for the merge` with the age of the wait (see [Merge on the forge](#merge-on-the-forge))
-- its [obligation](#the-obligation-of-a-layer)
-- its [wait](#wait-reasons), with the age of the wait and what it waits on. A layer that can merge shows `Waits for the merge` in place of the wait `operator_merge`
+- what its agent does, while one runs for the unit: the same lines as on the card of [the agent](#what-an-agent-does)
+- its [obligation](#the-obligation-of-a-layer). While an agent runs for the unit, only what you owe shows
+- its [wait](#wait-reasons), with the age of the wait and what it waits on. A layer that can merge shows `Waits for the merge` in place of the wait `operator_merge`, and a layer with an agent shows no wait for that agent or for the conflict that it resolves
 - the [layers that must merge first](#layers-that-must-merge-first)
 
-A layer whose agent works has an accent edge and a dot that pulses. An agent that [waits](#an-agent-that-waits) gives neither.
+A layer whose agent works has an accent edge, and the dot of the agent pulses. An agent that [waits](#an-agent-that-waits) or whose host stopped gives neither.
 
 ### Wait reasons
 
@@ -319,7 +319,7 @@ A reason that this list does not hold reads `waits: <reason>`.
 
 ### The obligation of a layer
 
-A layer that owes something says what it owes, who discharges it and, from round 1, the round against the round limit of the delivery, such as `owes rework · coder, round 1 of 3`. The operator reads as `you`. The name is left out when no one owes it, or when it only repeats what is owed.
+A layer that owes something says what it owes, who discharges it and, from round 1, the round against the round limit of the delivery, such as `owes rework · coder, round 1 of 3`. The operator reads as `you`. The name is left out when no one owes it, or when it only repeats what is owed. While an agent runs for the unit, the layer shows [what the agent does](#what-an-agent-does) in its place, unless you owe it.
 
 ### Layers that must merge first
 
@@ -356,11 +356,22 @@ The map shows why a unit waits. **Dependencies** in the header opens it in place
 
 The panel **Agents** shows how many agents can work at once and what each one does. Its head has the places in use, such as `2 of 5 in use`, and the progress of the delivery, such as `6 of 26 units merged, 1 of 3 gates passed`. The panel shows while the delivery runs, verifies, is paused or winds down.
 
-- The card of an agent has its unit with the title, its role with the model and the effort, what it does, such as `Fixes the findings, round 2 of 3`, and how long it has run. Press the title to open the [unit view](#the-unit-view).
+- The card of an agent has its unit with the title and [what the agent does](#what-an-agent-does). Press the title to open the [unit view](#the-unit-view).
 - An agent that ended has no card: the kernel has read its result, and its place is free. The record gives no time for a verifier or a judge, and no model for a helper.
 - A place with no agent reads `Free`. When no work can start, the head says why, such as `The open cap is reached: no new unit starts until a layer merges.`
 
 The limit comes from the plan, or was fixed when the delivery started. It does not change from the tab.
+
+### What an agent does
+
+The card of an agent and the layer of its unit on the board show the same lines:
+
+- its role with the model and the effort, and how long it has run
+- what it does, such as `Fixes the findings, round 2 of 3`. The dot before it pulses while the agent works, and is still while the agent waits or once the host stopped. With a stopped host, the line reads `Host stopped. Last known: fixes the findings, round 2 of 3`
+- what it does right now, with a time that counts up, such as `Runs the tests · 40 s`. When the agent gave the work a name, the line shows that name
+- the start of the last message of the agent, at most two lines. The full text of the start is its tooltip
+
+The last two lines come from the kernel and not from the record. The kernel looks at each agent every 2 seconds and keeps what it sees in `activity.jsonl`, in the folder of the delivery in the bench workspace, and the tab reads it every 2 seconds. The file holds no command and no path of a tool call. The two lines are left out when the kernel writes no such file, as an older kernel does, or when it has not written it for 45 seconds.
 
 ### An agent that waits
 

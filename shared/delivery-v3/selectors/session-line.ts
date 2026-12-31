@@ -1,6 +1,5 @@
 // The line "Main session" of the v3 Delivery tab (DCB-WU-004): what the host
-// session does, what the kernel waits for and the last sign of life of the
-// host.
+// session does and the last sign of life of the host.
 //
 // Each fact comes from the record and the session of the view, at `now`, the
 // server time of the read. The line reads no event.
@@ -13,8 +12,8 @@
 //             usage limit, a login or an outage (see ./unattended), it does the
 //             same work for too long, or it runs.
 //   Note      What the state means for the operator, such as `It can do no
-//             new work until you answer`. A state with no note of its own
-//             shows only what the kernel waits for.
+//             new work until you answer`. What a layer waits for shows on the
+//             layer (see ./board).
 //   Stopped   The host stopped when its last sign of life (`host.run_seen_at`)
 //             is more than STOPPED_AFTER_SECONDS old, in each phase but
 //             `wound_down` and `complete`. A live host beats each 30 seconds,
@@ -24,18 +23,16 @@
 //   Work      Each agent of `host.agents` that runs or was lost, named by its
 //             role and its unit (`coder of WU-007`, `verifier of the gate
 //             WU-006`), with the time it has run.
-//   Waits     What the kernel waits for: the open yield of `host.yield`, and
-//             the wait of each layer (`layers[].wait`) by its reason. A yield
-//             open for more than YIELD_WARN_AFTER_SECONDS shows a warning,
-//             and the warning never calls the host stopped: a live host with
-//             an old yield still beats (DCB-TC-099). One agent that runs for
-//             more than LONG_WORK_AFTER_SECONDS shows the same warning. Each
-//             of the two is the state of a host that runs and has no other
-//             state: a paused delivery says that it is paused. A stopped
-//             host and an ended delivery show no wait: the record keeps the
-//             last ones, and no kernel waits. A delivery in auto mode goes on
-//             past a yield, so its old yield gives no warning, and the time of an
-//             agent that waits is no long work.
+//   Long      A yield of the host open for more than YIELD_WARN_AFTER_SECONDS
+//             shows a warning, and the warning never calls the host stopped: a
+//             live host with an old yield still beats (DCB-TC-099). One agent
+//             that runs for more than LONG_WORK_AFTER_SECONDS shows the same
+//             warning. Each of the two is the state of a host that runs and has
+//             no other state: a paused delivery says that it is paused. A stopped
+//             host and an ended delivery warn of no yield: the record keeps the
+//             last one, and no kernel waits for it. A delivery in auto mode goes
+//             on past a yield, so its old yield gives no warning, and the time of
+//             an agent that waits is no long work.
 //   Cap       While the strip shows the item of the open cap (see ./open-cap),
 //             a host that runs and has no other state names the units that
 //             the cap holds: `The open cap holds WU-008`.
@@ -46,7 +43,6 @@
 import type { DeliveryV3Phase, DeliveryV3Record } from "../contract";
 import type { DeliveryV3SessionView } from "../view";
 import { ageText } from "../view";
-import { selectWait } from "./board";
 import { selectOpenCapPrompt } from "./open-cap";
 import { utcClockText } from "./run-time";
 import {
@@ -152,22 +148,9 @@ export interface SessionWork {
 }
 
 export interface SessionYield {
-  id: string;
-  items: number;
-  since: string;
   age: string;
-  text: string;
   // The warning of a yield open too long, or null.
   warning: string | null;
-}
-
-export interface SessionWaitGroup {
-  reason: string;
-  // False for a reason of a later minor, which reads by its name.
-  known: boolean;
-  text: string;
-  // The units of the layers that wait for this reason, in record order.
-  units: string[];
 }
 
 export interface SessionLineModel {
@@ -180,11 +163,8 @@ export interface SessionLineModel {
   permissionMode: string | null;
   work: SessionWork[];
   yield: SessionYield | null;
-  waits: SessionWaitGroup[];
-  // True when the kernel waits for no yield and no layer waits.
-  waitsNothing: boolean;
-  // False for a stopped host and an ended delivery: no kernel waits.
-  showsWaits: boolean;
+  // False for a stopped host and an ended delivery: no kernel waits for the yield.
+  warnsOfYield: boolean;
   seen: { at: string; age: string; text: string };
 }
 
@@ -232,7 +212,7 @@ export function selectSessionWork(record: DeliveryV3Record, now: string): Sessio
     });
 }
 
-/** The open yield of the host in words, with its warning, or null. */
+/** The age of the open yield of the host, with its warning, or null. */
 export function selectSessionYield(
   record: Pick<DeliveryV3Record, "contract" | "mode" | "host">,
   now: string,
@@ -241,43 +221,13 @@ export function selectSessionYield(
   if (hostYield === null) return null;
   const age = durationText(hostYield.issued_at, now);
   const open = secondsBetween(hostYield.issued_at, now);
-  const items = hostYield.items === 1 ? "1 item" : `${hostYield.items} items`;
   return {
-    id: hostYield.id,
-    items: hostYield.items,
-    since: hostYield.issued_at,
     age,
-    text: `the host to report ${items} of yield ${hostYield.id} · open ${age}`,
     warning:
       open !== null && open > YIELD_WARN_AFTER_SECONDS && !goesOnAlone(record)
         ? `Yield ${hostYield.id} is open for ${age}: the host still shows signs of life, but it has not reported its items`
         : null,
   };
-}
-
-/** The waits of the layers that are not merged, by reason, in record order. */
-export function selectLayerWaits(record: DeliveryV3Record, now: string): SessionWaitGroup[] {
-  const groups = new Map<string, SessionWaitGroup>();
-  for (const stack of record.stacks) {
-    for (const layer of stack.layers) {
-      if (layer.state === "merged") continue;
-      const wait = selectWait(record, layer.wait, now);
-      if (wait === null) continue;
-      // One reason has two texts: a decision waits for the operator or for the judge.
-      const group = groups.get(wait.text);
-      if (group === undefined) {
-        groups.set(wait.text, {
-          reason: wait.reason,
-          known: wait.known,
-          text: wait.text,
-          units: [layer.unit],
-        });
-      } else {
-        group.units.push(layer.unit);
-      }
-    }
-  }
-  return [...groups.values()];
 }
 
 function runsText(work: readonly SessionWork[]): string {
@@ -383,7 +333,6 @@ export function selectSessionLine(
   const work = selectSessionWork(record, now);
   const hostYield = selectSessionYield(record, now);
   const { state, text, note } = hostState(record, session, stopped, work, hostYield, now);
-  const waits = selectLayerWaits(record, now);
   const seenAge = ageText(record.host.run_seen_at, now);
   // The run of a wound-down or complete delivery ended. A host session that
   // still asks for a permission keeps its state, but not the run.
@@ -406,9 +355,7 @@ export function selectSessionLine(
     permissionMode: record.host.permission_mode,
     work,
     yield: hostYield,
-    waits,
-    waitsNothing: hostYield === null && waits.length === 0,
-    showsWaits: !stopped && !ended,
+    warnsOfYield: !stopped && !ended,
     seen: { at: record.host.run_seen_at, age: seenAge, text: seenText },
   };
 }
