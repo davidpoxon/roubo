@@ -109,6 +109,7 @@ export default function ApplyConfirm({
   onClose: () => void;
   onApply: () => void;
 }) {
+  const title = `Restart Roubo to apply ${version}?`; // restart-guard: allow: only a restart installs a build
   const work = useRunningSessions(fixture);
   const hasWork = work.status === "known" && work.sessions.length > 0;
   return (
@@ -127,7 +128,7 @@ export default function ApplyConfirm({
           className={`${DIALOG_FRAME_CLASS} flex flex-col gap-3 p-5 text-13 text-text-body`}
         >
           <Heading slot="title" className={`${DIALOG_TITLE_CLASS} [overflow-wrap:anywhere]`}>
-            Restart Roubo to apply {version}?
+            {title}
           </Heading>
           {/* The work comes after the dialog opened, so a screen reader hears it too. */}
           <div aria-live="polite" className="flex flex-col gap-3">
