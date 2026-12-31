@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 export const UPDATE_RECORD_FILENAME = "updates.json";
+export const BUILD_FILENAME = "roubo-build.json";
 
 /**
  * The fields of `UpdateRecord` of `shared/update-contracts.ts` that the updater uses. The
@@ -33,6 +34,36 @@ export function isDateTime(value: unknown): value is string {
  */
 const codeOf = (error: unknown): string =>
   (error as NodeJS.ErrnoException | null)?.code ?? (error as Error | null)?.name ?? "unknown";
+
+/**
+ * The build that runs, from the file `roubo-build.json` in `folder`, which a release is to
+ * put there before it packages the app. A build with no such file, or with one that cannot
+ * be read, has only its version, so the updater offers it nothing.
+ */
+export function readRunningBuild(folder: string, version: string): RouboUpdatesKnownBuild {
+  try {
+    const file = path.join(folder, BUILD_FILENAME);
+    const build: unknown = JSON.parse(fs.readFileSync(file, "utf-8"));
+    if (
+      isRecord(build) &&
+      build.recordFormat === 1 &&
+      typeof build.version === "string" &&
+      build.version !== "" &&
+      (build.kind === "draft" || build.kind === "stable") &&
+      isDateTime(build.buildDate)
+    ) {
+      return { version: build.version, kind: build.kind, buildDate: build.buildDate };
+    }
+    console.error(`[roubo] ${BUILD_FILENAME} is not valid, so Roubo offers no update`);
+  } catch (err) {
+    if (codeOf(err) !== "ENOENT") {
+      console.error(
+        `[roubo] ${BUILD_FILENAME} not read, so Roubo offers no update (${codeOf(err)})`,
+      );
+    }
+  }
+  return { version };
+}
 
 /**
  * What the updater keeps between two starts, in one file of the `userData` folder. The file

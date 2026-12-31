@@ -19,7 +19,7 @@ import { LayoutFileStore } from "./layout-file-store.js";
 import { installApplicationMenu } from "./menu.js";
 import { shutdownWithTimeout } from "./shutdown.js";
 import { UpdateEventLog } from "./update-event-log.js";
-import { UpdateStore } from "./update-store.js";
+import { readRunningBuild, UpdateStore } from "./update-store.js";
 import { UpdaterController } from "./updater-controller.js";
 import { registerUpdatesIpc, UPDATES_STATE_CHANNEL } from "./updates-ipc.js";
 import { admitWindow, countForCap, WINDOW_CAP } from "./window-cap.js";
@@ -139,7 +139,7 @@ export function trackWindow(key: WindowKey, w: BrowserWindow): void {
 
 const updater = new UpdaterController({
   install: { isPackaged: app.isPackaged, platform: process.platform, arch: process.arch },
-  running: { version: app.getVersion() },
+  running: readRunningBuild(path.join(__dirname, "..", "resources"), app.getVersion()),
   store: new UpdateStore(() => app.getPath("userData")),
   // The state folder of the packaged app. Only that app checks, so only it writes the log.
   log: new UpdateEventLog(path.join(os.homedir(), ".roubo", "logs")),

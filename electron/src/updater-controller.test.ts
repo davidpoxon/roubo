@@ -153,6 +153,31 @@ describe("a check of the feed", () => {
     ]);
   });
 
+  it("takes back an offer that the feed no longer has", async () => {
+    serve(feedOf(LATER, SAME));
+    const updater = await start();
+    expect(updater.getState().offered?.version).toBe("0.6.2");
+    serve(feedOf(SAME));
+    await updater.check();
+    expect(updater.getState().phase).toBe("current");
+    expect(updater.getState()).not.toHaveProperty("offered");
+  });
+
+  it("keeps the offer and the builds when the next check fails, and gives its time", async () => {
+    serve(feedOf(LATER, SAME));
+    const updater = await start();
+    const { offered, targets } = updater.getState();
+    refuse();
+    vi.setSystemTime("2026-12-31T15:30:00.000Z");
+    await updater.check();
+    expect(updater.getState()).toMatchObject({
+      phase: "failed",
+      checkedAt: "2026-12-31T15:30:00.000Z",
+      offered,
+      targets,
+    });
+  });
+
   it("offers no build when the running build has no build date", async () => {
     serve(feedOf(LATER));
     const updater = await start({ running: { version: "0.6.1" } });
@@ -184,6 +209,19 @@ describe("a check of the feed", () => {
     expect(CHECK_LIMIT_MS).toBe(10_000);
   });
 
+  it("also ends after 10 seconds when the host starts an answer and does not finish it", async () => {
+    host = async (signal) =>
+      new Response(
+        new ReadableStream({
+          start: (body) => signal.addEventListener("abort", () => body.error(signal.reason)),
+        }),
+      );
+    const updater = await start();
+    expect(updater.getState().phase).toBe("checking");
+    await vi.advanceTimersByTimeAsync(CHECK_LIMIT_MS);
+    expect(updater.getState().error?.reason).toBe("timeout");
+  });
+
   it("PU-TC-014 keeps the start alive with the host out of reach, and checks again each hour", async () => {
     refuse();
     const updater = await start();
@@ -191,9 +229,10 @@ describe("a check of the feed", () => {
     await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
     expect(requests).toHaveBeenCalledTimes(2);
     serve(feedOf(SAME));
+    states = [];
     await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
-    expect(updater.getState().phase).toBe("current");
-    expect(updater.getState()).not.toHaveProperty("error");
+    expect(states.map(({ phase }) => phase)).toEqual(["checking", "current"]);
+    for (const state of states) expect(state).not.toHaveProperty("error");
   });
 
   it("fails with the status in the message when the host answers with an error", async () => {
@@ -309,7 +348,7 @@ describe("the log of the updater", () => {
     await start();
     const at = NOW.toISOString();
     expect(events()).toEqual([
-      { at, event: "check", channel: "stable" },
+      { at, event: "check", channel: "stable", running: "0.6.1", built: RUNNING.buildDate },
       { at, event: "check-result", channel: "stable", result: "offered", head: "0.6.2" },
     ]);
   });
@@ -352,11 +391,12 @@ describe("readFeed", () => {
     ["a build that is null", { ...good, builds: [LATER, null] }, false],
   ])("agrees with the schema of the feed on %s", (_name, feed, valid) => {
     expect(ChannelFeedSchema.safeParse(feed).success).toBe(valid);
-    expect(readFeed(JSON.stringify(feed)) !== null).toBe(valid);
+    expect(readFeed(JSON.stringify(feed), "stable") !== null).toBe(valid);
   });
 
-  it("refuses a text that is not JSON, and a head that is not in the builds", () => {
-    expect(readFeed("<html>")).toBeNull();
-    expect(readFeed(JSON.stringify({ ...good, head: "9.9.9" }))).toBeNull();
+  it("refuses a text that is not JSON, a head with no build, and the feed of another channel", () => {
+    expect(readFeed("<html>", "stable")).toBeNull();
+    expect(readFeed(JSON.stringify({ ...good, head: "9.9.9" }), "stable")).toBeNull();
+    expect(readFeed(JSON.stringify({ ...good, channel: "edge" }), "stable")).toBeNull();
   });
 });

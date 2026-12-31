@@ -10,8 +10,9 @@ export type UpdateEvent = "check" | "check-result";
  * The log of the updater: one line of JSON for each event, in a file of its own, because
  * the log of the server holds only warnings and errors.
  *
- * Give it only words of Roubo and values of the feed, and never the message of an error. A
- * message can hold a path, and so the name of the user.
+ * Give it only words of Roubo, values of the feed, and the version and the build date of the
+ * running build. Never give it the message of an error, which can hold a path, and so the
+ * name of the user.
  */
 export class UpdateEventLog {
   readonly #folder: string;

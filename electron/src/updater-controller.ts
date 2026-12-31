@@ -52,11 +52,12 @@ function readBuild(value: unknown): RouboUpdatesFeedBuild | null {
 }
 
 /**
- * Read the feed of a channel. Null for one that does not match `ChannelFeedSchema` of
- * `shared/update-contracts.ts`, which the build of the desktop app cannot import, and for
- * one whose head is not in its builds. A field that this build does not know is no fault.
+ * Read the feed of `channel`. Null for a text that does not match `ChannelFeedSchema` of
+ * `shared/update-contracts.ts`, which the build of the desktop app cannot import. Null also
+ * for the feed of another channel, and for a feed whose head is not in its builds. A field
+ * that this build does not know is no fault.
  */
-export function readFeed(text: string): Feed | null {
+export function readFeed(text: string, channel: RouboUpdatesState["channel"]): Feed | null {
   let feed: unknown;
   try {
     feed = JSON.parse(text);
@@ -64,7 +65,7 @@ export function readFeed(text: string): Feed | null {
     return null;
   }
   if (!isRecord(feed) || feed.feedFormat !== 1 || !Array.isArray(feed.builds)) return null;
-  if (feed.channel !== "stable" && feed.channel !== "edge") return null;
+  if (feed.channel !== channel) return null;
   const builds: RouboUpdatesFeedBuild[] = [];
   for (const entry of feed.builds) {
     const build = readBuild(entry);
@@ -140,9 +141,14 @@ export class UpdaterController {
   }
 
   async #check(): Promise<void> {
-    const { store, log } = this.#options;
+    const { store, log, running } = this.#options;
     const { channel } = store.get();
-    log.write("check", { channel });
+    // With no build date, a later head is no offer, and only this line says why.
+    log.write("check", {
+      channel,
+      running: running.version,
+      built: running.buildDate ?? "unknown",
+    });
     this.#error = undefined;
     this.#setPhase("checking");
     const answer = await this.#fetchFeed(channel);
@@ -154,7 +160,6 @@ export class UpdaterController {
       return;
     }
     const { head, builds } = answer;
-    const { running } = this.#options;
     this.#targets = builds
       .filter(({ version }) => version !== running.version)
       .map((build) => ({ ...build, drops: [], held: false, blocked: false }));
@@ -196,7 +201,7 @@ export class UpdaterController {
         const message = `The update feed answered with the status ${response.status}.`;
         return { reason: "unreachable", message };
       }
-      const feed = readFeed(await response.text());
+      const feed = readFeed(await response.text(), channel);
       return feed ?? { reason: "bad-feed", message: "Roubo cannot read the update feed." };
     } catch {
       return abort.signal.aborted
