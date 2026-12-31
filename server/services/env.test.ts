@@ -58,12 +58,10 @@ describe("cleanEnv", () => {
   it("strips ROUBO_ prefixed vars from the returned env", async () => {
     process.env.ROUBO_PRODUCTION = "1";
     process.env.ROUBO_PORT = "3333";
-    process.env.ROUBO_QUIET = "1";
     const { cleanEnv } = await import("./env.js");
     const result = cleanEnv();
     expect(result.ROUBO_PRODUCTION).toBeUndefined();
     expect(result.ROUBO_PORT).toBeUndefined();
-    expect(result.ROUBO_QUIET).toBeUndefined();
   });
 
   it("preserves non-ROUBO_ vars", async () => {
@@ -359,14 +357,7 @@ describe("loadEnvFile called again", () => {
   }
 
   describe("a boot-only key a save changes", () => {
-    const BOOT_KEYS = [
-      "ROUBO_APP_LOG_DIR",
-      "ROUBO_USER_PLUGINS_DIR",
-      "NODE_ENV",
-      "ROUBO_VERSION",
-      "ROUBO_QUIET",
-      "ROUBO_DIR",
-    ];
+    const BOOT_KEYS = ["ROUBO_APP_LOG_DIR", "ROUBO_USER_PLUGINS_DIR", "NODE_ENV", "ROUBO_DIR"];
 
     beforeEach(() => {
       for (const key of BOOT_KEYS) Reflect.deleteProperty(process.env, key);
@@ -382,16 +373,6 @@ describe("loadEnvFile called again", () => {
         needsRelaunch: ["ROUBO_APP_LOG_DIR"],
       });
       expect(process.env.ROUBO_APP_LOG_DIR).toBe("/x/a");
-    });
-
-    it("HR-TC-024 names ROUBO_VERSION and ROUBO_QUIET, which only reads at boot use", async () => {
-      await load("ROUBO_VERSION=1.0.0");
-      expect(await report("ROUBO_VERSION=2.0.0\nROUBO_QUIET=1")).toEqual({
-        changed: [],
-        needsRelaunch: ["ROUBO_VERSION", "ROUBO_QUIET"],
-      });
-      expect(process.env.ROUBO_VERSION).toBe("1.0.0");
-      expect(process.env.ROUBO_QUIET).toBeUndefined();
     });
 
     it("HR-TC-024 applies ROUBO_DIR as an ordinary key, since nothing reads it and a relaunch would change nothing", async () => {
@@ -642,7 +623,7 @@ describe("importLoginShellEnv", () => {
 
   it("preserves existing PATH when the shell command throws", async () => {
     process.env.PATH = "/original/path";
-    process.env.ROUBO_QUIET = "1";
+    expectConsole("warn", "could not import the login-shell environment: spawn failed");
     vi.mocked(execFileSync).mockImplementation(() => {
       throw new Error("spawn failed");
     });
@@ -651,8 +632,8 @@ describe("importLoginShellEnv", () => {
     expect(process.env.PATH).toBe("/original/path");
   });
 
-  it("imports nothing when the shell command throws", async () => {
-    process.env.ROUBO_QUIET = "1";
+  it("imports nothing and logs a warning when the shell command throws", async () => {
+    expectConsole("warn", "could not import the login-shell environment: spawn failed");
     delete process.env.ROUBO_TEST_SHELL_ONLY;
     vi.mocked(execFileSync).mockImplementation(() => {
       throw new Error("spawn failed");
@@ -662,29 +643,22 @@ describe("importLoginShellEnv", () => {
     expect(process.env.ROUBO_TEST_SHELL_ONLY).toBeUndefined();
   });
 
-  it("logs a warn message when the import fails and ROUBO_QUIET is not set", async () => {
-    delete process.env.ROUBO_QUIET;
-    expectConsole("warn", "could not import the login-shell environment: Error: spawn failed");
+  it("keeps what the shell printed out of the warning, since it holds the user's secrets", async () => {
+    const lines = expectConsole("warn", "could not import the login-shell environment");
     vi.mocked(execFileSync).mockImplementation(() => {
-      throw new Error("spawn failed");
+      const stdout = envOutput({ API_TOKEN: "dummy-secret" });
+      throw Object.assign(new Error("Command failed"), { stdout, output: [null, stdout, null] });
     });
     const { importLoginShellEnv } = await import("./env.js");
     importLoginShellEnv();
-  });
-
-  it("does not log when the import fails and ROUBO_QUIET is set", async () => {
-    process.env.ROUBO_QUIET = "1";
-    vi.mocked(execFileSync).mockImplementation(() => {
-      throw new Error("spawn failed");
-    });
-    const { importLoginShellEnv } = await import("./env.js");
-    importLoginShellEnv();
-    expect(unexpectedConsole()).toEqual([]);
+    expect(lines).toEqual([
+      "importLoginShellEnv: could not import the login-shell environment: Command failed",
+    ]);
   });
 
   it("does not throw and leaves PATH undefined when PATH is unset and shell throws", async () => {
     delete process.env.PATH;
-    process.env.ROUBO_QUIET = "1";
+    expectConsole("warn", "could not import the login-shell environment: spawn failed");
     vi.mocked(execFileSync).mockImplementation(() => {
       throw new Error("spawn failed");
     });
@@ -712,7 +686,6 @@ describe("importLoginShellEnv on a slow login shell (#1487)", () => {
 
   beforeEach(() => {
     process.env = { ...originalEnv, SHELL: "/bin/zsh", PATH: "/usr/bin:/bin" };
-    delete process.env.ROUBO_QUIET;
     vi.resetAllMocks();
   });
 
@@ -818,8 +791,9 @@ describe("importLoginShellEnv well-known CLI dirs", () => {
   const originalPlatform = process.platform;
 
   beforeEach(() => {
-    process.env = { ...originalEnv, SHELL: "/bin/zsh", ROUBO_QUIET: "1" };
+    process.env = { ...originalEnv, SHELL: "/bin/zsh" };
     vi.resetAllMocks();
+    expectConsole("warn", "could not import the login-shell environment: skip");
     vi.mocked(execFileSync).mockImplementation(() => {
       throw new Error("skip");
     });

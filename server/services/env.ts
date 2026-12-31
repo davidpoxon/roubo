@@ -159,16 +159,17 @@ export function importLoginShellEnv(): void {
 
   if (output === undefined) {
     // Keep the existing environment if the shell cannot be run.
-    // Log at warn level so failures are visible in normal output.
-    if (!process.env.ROUBO_QUIET) {
-      console.warn("importLoginShellEnv: could not import the login-shell environment:", lastError);
-    }
+    // Log at warn level so failures are visible in normal output. Only the
+    // message: the error also holds what the shell printed, which is the
+    // environment of the user with its secrets.
+    const detail = lastError instanceof Error ? lastError.message : String(lastError);
+    console.warn(`importLoginShellEnv: could not import the login-shell environment: ${detail}`);
     loginShellImportStatus = {
       state: "failed",
       reason: timedOut ? "timeout" : "error",
       shell,
       timeoutMs: LOGIN_SHELL_IMPORT_TIMEOUT_MS,
-      detail: lastError instanceof Error ? lastError.message : String(lastError),
+      detail,
     };
   } else {
     loginShellImportStatus = { state: "ok" };
@@ -458,10 +459,8 @@ const loginShellLayer = new Map<string, string>();
  * publishes the bound port back into ROUBO_PORT. ROUBO_PRODUCTION picks the
  * state dir, where this .env lives, once at module load, and boot checks
  * ROUBO_E2E against it. Nothing reads ROUBO_DIR, so it is not one of them, and
- * an edit of it is no relaunch to ask for. The update check reads ROUBO_VERSION
- * and ROUBO_QUIET once per launch, and the login-shell import, which runs once
- * at boot, is the only other read of ROUBO_QUIET. Plugin discovery reads
- * its two plugin roots once at boot. The app log reads ROUBO_APP_LOG_DIR on
+ * an edit of it is no relaunch to ask for. Plugin discovery reads its two
+ * plugin roots once at boot. The app log reads ROUBO_APP_LOG_DIR on
  * each write but creates the folder and counts its bytes only on the first
  * write and after a rotation. NODE_ENV is read once by plugin discovery, to
  * pick the isolation probes, and by the app log install, and the plugin log
@@ -485,8 +484,6 @@ const BOOT_ONLY_ENV_KEYS: ReadonlySet<string> = new Set([
   "ROUBO_BUNDLED_PLUGINS_DIR",
   "ROUBO_APP_LOG_DIR",
   "NODE_ENV",
-  "ROUBO_VERSION",
-  "ROUBO_QUIET",
 ]);
 
 /** Whether process.env holds `key` as the .env load left it, so a reload may change it. */
