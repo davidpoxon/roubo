@@ -1,12 +1,15 @@
-// Create a draft GitHub release for the latest code and dispatch the build.
+// Cut a draft build of the latest code: create its release and dispatch the build.
 //
 // Computes the next patch/minor/major version from the latest published
 // release, appends a "-rc.<short-sha>" pre-release identifier built from
-// origin/main HEAD (SemVer item 9), creates the draft + pre-release with
-// generated notes, then triggers the release.yml build workflow.
+// origin/main HEAD (SemVer item 9), creates the tag and the draft + pre-release
+// with generated notes, then triggers the workflow release.yml. That workflow
+// builds the app, publishes the pre-release and sends it to the edge feed.
 //
 // Usage:
-//   node scripts/draft-release.mjs <patch|minor|major> [--dry-run] [--no-dispatch]
+//   node scripts/draft-release.mjs [patch|minor|major] [--dry-run] [--no-dispatch]
+//
+// With no level, it bumps the patch version.
 //
 // Requires an authenticated GitHub CLI (`gh auth status`).
 
@@ -15,7 +18,7 @@ import { execFileSync } from "node:child_process";
 import { pickLatestPublishedTag, resolveNextTag } from "./release-version.mjs";
 
 const USAGE =
-  "Usage: node scripts/draft-release.mjs <patch|minor|major> [--dry-run] [--no-dispatch]";
+  "Usage: node scripts/draft-release.mjs [patch|minor|major] [--dry-run] [--no-dispatch]";
 const LEVELS = ["patch", "minor", "major"];
 
 /** Run a command and return its trimmed stdout. Throws on non-zero exit. */
@@ -40,11 +43,11 @@ function fail(message) {
 
 function main() {
   const argv = process.argv.slice(2);
-  const level = argv.find((a) => !a.startsWith("-"));
+  const level = argv.find((a) => !a.startsWith("-")) ?? "patch";
   const dryRun = argv.includes("--dry-run");
   const noDispatch = argv.includes("--no-dispatch");
 
-  if (!level || !LEVELS.includes(level)) {
+  if (!LEVELS.includes(level)) {
     console.error(USAGE);
     process.exit(1);
   }
@@ -61,13 +64,25 @@ function main() {
   console.log("Fetching origin/main ...");
   execFileSync("git", ["fetch", "origin", "main"], { stdio: "ignore" });
   const fullSha = capture("git", ["rev-parse", "origin/main"]);
-  const shortSha = capture("git", ["rev-parse", "--short=7", "origin/main"]);
+  let shortSha = capture("git", ["rev-parse", "--short=7", "origin/main"]);
+  // SemVer refuses a number with a leading zero, so take digits up to the first letter.
+  while (/^0\d+$/.test(shortSha) && shortSha.length < fullSha.length) {
+    shortSha = fullSha.slice(0, shortSha.length + 1);
+  }
 
   // Resolve the base version from the latest published GitHub release.
   let releases;
   try {
     releases = JSON.parse(
-      capture("gh", ["release", "list", "--json", "tagName,isLatest,isDraft,isPrerelease"]) || "[]",
+      capture("gh", [
+        "release",
+        "list",
+        // The list has 30 entries, and the draft builds would push each stable release out of it.
+        "--exclude-pre-releases",
+        "--exclude-drafts",
+        "--json",
+        "tagName,isLatest,isDraft,isPrerelease",
+      ]) || "[]",
     );
   } catch {
     fail("Could not parse `gh release list` output.");
@@ -96,12 +111,21 @@ function main() {
   console.log(`New tag:       ${tag}`);
   console.log("");
 
+  // The tag comes first, and the release names no target. Without the tag, the publish of the
+  // workflow creates it, and GitHub refuses that to the token of a workflow when the commit and
+  // `main` differ in a workflow file.
+  const tagArgs = [
+    "api",
+    "repos/{owner}/{repo}/git/refs",
+    "-f",
+    `ref=refs/tags/${tag}`,
+    "-f",
+    `sha=${fullSha}`,
+  ];
   const createArgs = [
     "release",
     "create",
     tag,
-    "--target",
-    fullSha,
     "--title",
     tag,
     "--draft",
@@ -112,11 +136,18 @@ function main() {
 
   if (dryRun) {
     console.log("Dry run. No changes made. Would run:");
+    console.log(`  gh ${tagArgs.join(" ")}`);
     console.log(`  gh ${createArgs.join(" ")}`);
     if (!noDispatch) {
       console.log(`  gh ${dispatchArgs.join(" ")}`);
     }
     process.exit(0);
+  }
+
+  // The tag can be there from a run that stopped before it created the release.
+  if (!succeeds("gh", ["api", `repos/{owner}/{repo}/git/ref/tags/${tag}`])) {
+    console.log("Creating the tag ...");
+    capture("gh", tagArgs);
   }
 
   console.log("Creating draft release ...");
@@ -130,6 +161,7 @@ function main() {
     console.log("Dispatching release build workflow ...");
     execFileSync("gh", dispatchArgs, { stdio: "inherit" });
     console.log("Build workflow dispatched. Watch it with: gh run list --workflow release.yml");
+    console.log("It publishes the draft build as a pre-release and sends it to the edge feed.");
   }
 
   console.log("\nDone.");
