@@ -4,7 +4,14 @@ This guide walks maintainers through cutting a release. It is reference material
 
 ## What the release workflow does
 
-The release workflow ([`.github/workflows/release.yml`](../.github/workflows/release.yml)) triggers on `release: [created]` and on `workflow_dispatch`. It validates the tag format, stamps the version, builds via `electron-forge make`, then uploads every `.dmg`, `.zip`, `.deb`, and `.AppImage` it finds to the GitHub release. macOS builds are signed and notarized when the Apple secrets below are configured, and the workflow then verifies the signature and the notarization of the app before it uploads anything (see [Publishing a public release](#publishing-a-public-release), step 2). After the upload, a `verify-public-listing` job asserts that a published release actually reached the public releases listing, which is the one thing auto-updates depend on and the one thing nothing else fails on. See [Verifying a public release](#verifying-a-public-release).
+The release workflow ([`.github/workflows/release.yml`](../.github/workflows/release.yml)) builds on `workflow_dispatch`, for a release that is still a draft on GitHub. It validates the tag format, stamps the version and the [build record](#the-build-record), builds via `electron-forge make`, then uploads every `.dmg`, `.zip`, `.deb`, and `.AppImage` it finds to the GitHub release, with the file `roubo-build.json`. macOS builds are signed and notarized when the Apple secrets below are configured, and the workflow then verifies the signature and the notarization of the app before it uploads anything (see [Publishing a public release](#publishing-a-public-release), step 2).
+
+What comes next depends on the pre-release flag of the release:
+
+- **A draft build** is a pre-release. The workflow publishes it and calls [`feed.yml`](../.github/workflows/feed.yml), which puts it into the edge feed. No manual step is needed.
+- **A stable release** stays a draft until you publish it. That publish starts `feed.yml`, and it starts `release.yml` again with the job `verify-public-listing` only. This job asserts that the release reached the public releases listing, which the updates of an earlier install depend on and which nothing else fails on. See [Verifying a public release](#verifying-a-public-release).
+
+A published release cannot get new files, so the workflow refuses to build one. Always save a release as a draft first.
 
 Only one matrix entry is active: `macos-latest` / `arm64`. The `macos-latest` / `x64` and `ubuntu-22.04` / `x64` entries are commented out, so a release currently ships two macOS arm64 artifacts and nothing else:
 
@@ -20,6 +27,15 @@ The `.zip` is the artifact that matters for auto-updates. `update.electronjs.org
 ## How versioning works
 
 The git tag is the single source of truth for the release version. `electron/package.json` on `main` is permanently set to `0.0.0`; do not edit it. When the release workflow runs, it stamps the real version into `electron/package.json` at build time by stripping the `v` prefix from the tag (e.g. tag `v1.2.3` becomes version `1.2.3`). This happens on every matrix runner before `electron-forge make` is called; the change is never committed back.
+
+## The build record
+
+`roubo-build.json` says which build this is. [`scripts/release/stamp-build-record.mjs`](../scripts/release/stamp-build-record.mjs) writes it two times, with one build date:
+
+- Before the packaging, into the app, with the version, the kind (`draft` or `stable`), the build date and the format of the state that the build writes. The app compares this date with the feed.
+- After the signature check, as a file of the release. This one also has the address, the size and the SHA-256 of the `.zip`, and the feed job reads it.
+
+An app that is not signed gets no record on its release. No feed then lists the release, and the workflow does not publish a draft build.
 
 ## Packaging dependencies
 
@@ -56,20 +72,22 @@ The format is reverse-DNS: the organisation domain (`roubo.dev`) reversed to `de
 - Repo admin access (to set GitHub Actions secrets)
 - macOS with Keychain Access (to export the `.p12` certificate)
 
-## Scripted draft release (recommended)
+## Draft build from one command
 
-For day-to-day pre-release builds, `npm run release:draft` does the whole dance in one command: it computes the next version, creates the draft release, and dispatches the build workflow.
+`npm run release:draft` sends the latest code to each user on the edge release channel. It computes the next version, creates the release, and dispatches the build workflow, which does the rest.
 
 ```bash
-npm run release:draft -- <patch|minor|major>
+npm run release:draft
 ```
+
+It bumps the patch version. For another level, use `npm run release:draft -- minor` or `npm run release:draft -- major`.
 
 What it does, in order:
 
-1. Reads the latest published release (the one GitHub marks as `Latest`) and bumps it by the level you pass. Drafts and existing pre-releases are ignored.
+1. Reads the latest published release (the one GitHub marks as `Latest`) and bumps it by the level. Drafts and existing pre-releases are ignored.
 2. Fetches `origin/main` and appends a SemVer pre-release identifier (per [spec item 9](https://semver.org/#spec-item-9)) built from that commit's short sha: `-rc.<short-sha>`. For example, a `patch` bump off a `v0.1.2` base at commit `a1b2c3d` becomes `v0.1.3-rc.a1b2c3d`. The `rc.` keeps the first identifier non-numeric, which sidesteps the SemVer rule that a numeric identifier must not have a leading zero.
 3. Creates the GitHub release as `--draft --prerelease` with `--generate-notes`, targeting the `origin/main` HEAD commit. The build always uses the latest pushed code regardless of your local checkout.
-4. Dispatches `release.yml` with the matching `tag_name`, kicking off the platform builds.
+4. Dispatches `release.yml` with the matching `tag_name`. The workflow builds and signs the app, publishes the pre-release, and calls `feed.yml`, whose self-check fails the run when the public edge feed does not list the version.
 
 Flags:
 
@@ -80,11 +98,11 @@ Requirements:
 
 - An authenticated GitHub CLI. Check with `gh auth status`; run `gh auth login` if needed.
 
-These are draft, pre-release builds. `update.electronjs.org` does not serve them to users. Review the artifacts on the draft, then take it public by following [Publishing a public release](#publishing-a-public-release) from step 4; publishing alone is not enough, the verification steps are part of the release.
+A draft build is public as soon as its workflow is done. Only an install on the edge release channel gets it: the stable feed does not list it, and `update.electronjs.org` serves no pre-release. Do not turn a draft build into a stable release, because its build record says `draft`. Make a stable release as [Publishing a public release](#publishing-a-public-release) says.
 
 ## Publishing a public release
 
-This is the full path for a release that reaches users. The scripted flow above only ever produces a draft pre-release, which `update.electronjs.org` will not serve, so every public release finishes with the publish and verification steps below. Steps 1 and 2 are also the fallback for that scripted flow when you need full control over the tag, target, or notes.
+This is the full path for a stable release, which reaches each user.
 
 Do not stop at step 4. A release can be published, correctly signed, and still invisible to the updater; step 5 is what catches that, and it has caught it in production before (see [Troubleshooting](#troubleshooting-a-published-release-is-not-offered-to-users)).
 
@@ -94,7 +112,8 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
    3. Leave **Target** as `main`
    4. Set the release title to match the tag (e.g. `v1.2.3`)
    5. Click **Generate release notes** to auto-populate the description
-   6. Click **Save draft**, not **Publish release**. Publishing now would upload artifacts to an already-live release
+   6. Leave **Set as a pre-release** off. The workflow publishes a pre-release by itself, as a draft build
+   7. Click **Save draft**, not **Publish release**. A published release cannot get its files
 
    Or via the `gh` CLI:
 
@@ -130,7 +149,7 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
    gh release edit v1.2.3 --draft=false --latest
    ```
 
-5. **Verify the release is publicly visible.** Run the checks in [Verifying a public release](#verifying-a-public-release). This step is mandatory and cannot be done with `gh`, because `gh` authenticates as you and will show a release the public cannot see.
+5. **Verify the release is publicly visible.** Run the checks in [Verifying a public release](#verifying-a-public-release). This step is mandatory. Do not check the listing with `gh`, because `gh` authenticates as you and will show a release the public cannot see.
 
 6. **Check the update on a Mac that has the previous release.** No automated test covers the install itself: `PU-TC-012` in [`electron/src/main-start.test.ts`](../electron/src/main-start.test.ts) runs the updater on a fake Electron, and the real one needs a signed app and a published release. Use an Apple silicon Mac with the previous public release in `/Applications`. The updater that runs is the one of the previous release, so a change to the updater itself shows only in the check of the release after it.
    1. Wait until the updater of the previous release can find the new version. One that logs to `~/.roubo/logs/updates.log` reads `https://updates.roubo.dev/v1/stable.json`, which must have the new version as its `head`. An earlier one reads `update.electronjs.org`: see check 2 of [Verifying a public release](#verifying-a-public-release).
@@ -157,14 +176,18 @@ It walks that list in order, skips drafts and pre-releases, and takes the **firs
 
 Run all three checks unauthenticated. Do not substitute `gh`, which would mask the exact failure this catches.
 
-Check 1 is enforced automatically, but only when the release workflow runs against an already-published release. The `verify-public-listing` job in [`.github/workflows/release.yml`](../.github/workflows/release.yml) runs it unauthenticated after the artifact upload, polls for two minutes to absorb ordinary propagation lag, and fails the release when the tag is missing or not first. It warns (never fails) when the update feed in check 2 has not flipped yet.
+Check 1 runs automatically when you publish a stable release. The `verify-public-listing` job in [`.github/workflows/release.yml`](../.github/workflows/release.yml) runs it unauthenticated, polls for two minutes to absorb ordinary propagation lag, and fails when the tag is missing or not first. It warns (never fails) when the update feed in check 2 has not flipped yet. Confirm that the job passed:
 
-On the draft-then-publish flow above, the workflow is dispatched at step 2 while the release is still a draft, so the job takes its draft-skip branch, and publishing at step 4 does not re-trigger it. **Check 1 in step 5 therefore remains mandatory by hand on that flow.** The job is the safety net for a release built or rebuilt against an already-published tag, not a replacement for step 5. Checks 2 and 3 are always manual.
+```bash
+gh run list --workflow release.yml --event release --limit 1
+```
 
-1. **The new tag appears in the public listing**, and appears first:
+Checks 2 and 3 are always manual.
+
+1. **The new tag appears in the public listing**, and appears first. The command leaves out the draft builds, as the service does:
 
    ```bash
-   curl -s "https://api.github.com/repos/davidpoxon/roubo/releases?per_page=100" | jq -r '.[].tag_name'
+   curl -s "https://api.github.com/repos/davidpoxon/roubo/releases?per_page=100" | jq -r '.[] | select(.prerelease | not) | .tag_name'
    ```
 
    The new tag must be in the output, and it must be the first entry. Because the service takes the first matching release rather than the highest version, a new release listed below an older one would leave users on the older build. If the tag is absent or not first, stop and go to [Troubleshooting](#troubleshooting-a-published-release-is-not-offered-to-users); the release is not reaching users.
@@ -213,12 +236,14 @@ Re-run check 1; the tag should appear immediately. Then re-run check 2, allowing
 
 Releases report `immutable: true`, which locks published assets but does not block these metadata edits. Marking the release as a pre-release briefly is safe: the updater already ignores it in that state, which is the state it was effectively stuck in anyway.
 
-**If the toggle does not take.** Delete and recreate the release against the existing tag, then re-run the build to re-upload the artifacts:
+**If the toggle does not take.** Delete and recreate the release as a draft against the existing tag, build it again, and publish it:
 
 ```bash
 gh release delete v1.2.3 --yes            # the git tag is left in place
-gh release create v1.2.3 --title "v1.2.3" --generate-notes
+gh release create v1.2.3 --draft --title "v1.2.3" --generate-notes
 gh workflow run release.yml -f tag_name=v1.2.3
+# When the run is done:
+gh release edit v1.2.3 --draft=false --latest
 ```
 
 Failing that, cut the next patch version and abandon the stuck tag.

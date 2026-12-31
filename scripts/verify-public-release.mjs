@@ -14,6 +14,9 @@
 // even when the public cannot, and would mask the exact failure being guarded
 // against. Do not "tidy" any of this into `gh`.
 //
+// A draft build is a public pre-release, and it can be listed above the release. The
+// service skips it, so this check leaves it out too.
+//
 // See docs/releasing.md, "Verifying a public release", for the manual equivalent
 // and "Troubleshooting: a published release is not offered to users" for the fix.
 
@@ -179,11 +182,12 @@ export async function pollPublicListing({
 
     if (result.outcome === "ok") {
       const tags = (result.releases ?? [])
+        .filter((r) => r?.draft !== true && r?.prerelease !== true)
         .map((r) => (r && typeof r.tag_name === "string" ? r.tag_name : null))
         .filter((t) => t !== null);
       const check = assertTagIsFirst(tags, tag);
       log(
-        `Attempt ${attempt}/${attempts}: ${tags.length} release(s) listed publicly, ${tag} is ${check.verdict}.`,
+        `Attempt ${attempt}/${attempts}: ${tags.length} stable release(s) listed publicly, ${tag} is ${check.verdict}.`,
       );
       if (check.verdict === "ok") {
         return { verdict: "ok", attempts: attempt, check, releases: result.releases };
@@ -296,7 +300,7 @@ async function main() {
   if (result.verdict === "not-first") {
     console.error(
       `::error::Release ${tag} appears in the public releases listing at position ` +
-        `${result.check.index + 1}, behind ${result.check.first}, after ${result.attempts} ` +
+        `${result.check.index + 1} of the stable releases, behind ${result.check.first}, after ${result.attempts} ` +
         `attempts over roughly ${windowSeconds}s. update.electronjs.org takes the first ` +
         `matching release rather than the highest version, so users would be offered ` +
         `${result.check.first} instead of ${tag}. ${LIKELY_CAUSE} ${FIX_POINTER}`,
