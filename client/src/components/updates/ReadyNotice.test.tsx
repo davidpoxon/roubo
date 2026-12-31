@@ -11,6 +11,7 @@ import { renderWithProviders } from "../../test/renderWithProviders";
 import ToastProvider from "../ToastProvider";
 import { installUpdater, LATER_BUILD, READY, UP_TO_DATE } from "../../test/updates";
 
+const ANNOUNCEMENT = "Roubo 0.6.2 is ready. It applies when you select Apply now or quit.";
 const NEXT = { ...LATER_BUILD, version: "0.6.3" };
 
 /** The app on the page of the projects, beside a text field, with an updater in this state. */
@@ -66,8 +67,9 @@ describe("ReadyNotice", () => {
     await userEvent.click(field);
     expect(queryNotice()).not.toBeInTheDocument();
     push(READY);
-    expect(queryNotice()).toBeInTheDocument();
-    expect(document.body).toHaveTextContent("Roubo 0.6.2 is ready");
+    const notice = screen.getByRole("region", { name: "Update notice" });
+    expect(notice).toHaveTextContent("Roubo 0.6.2 is ready");
+    expect(notice).toHaveTextContent("It applies when you select Apply now or quit.");
     expect(field).toHaveFocus();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(queryMark()).not.toBeInTheDocument();
@@ -109,6 +111,38 @@ describe("ReadyNotice", () => {
     push({ ...READY, ready: NEXT });
     expect(queryNotice()).toBeInTheDocument();
     expect(queryMark()).not.toBeInTheDocument();
+  });
+
+  it("stays closed when the user comes back to its build from another one", async () => {
+    const { push } = renderApp(READY);
+    await userEvent.click(await button("Close"));
+    push({ ...READY, ready: NEXT });
+    await userEvent.click(await button("Close"));
+    push(READY);
+    expect(queryNotice()).not.toBeInTheDocument();
+  });
+
+  it("is announced one time, in a live region that stays on the page", async () => {
+    const { push } = renderApp(READY);
+    await button("Close");
+    const region = screen.getByText(ANNOUNCEMENT);
+    expect(region).toHaveAttribute("aria-live", "polite");
+
+    await userEvent.click(await button("See what changes"));
+    await userEvent.click(await button("Projects"));
+    expect(queryNotice()).toBeInTheDocument();
+    expect(region).toBeInTheDocument();
+    expect(region).toBeEmptyDOMElement();
+
+    push({ ...READY, ready: NEXT });
+    expect(region).toHaveTextContent("Roubo 0.6.3 is ready.");
+  });
+
+  it("leaves its mark on the collapsed sidebar too", async () => {
+    renderApp(READY);
+    await userEvent.click(await button("Close"));
+    await userEvent.click(await button("Collapse sidebar"));
+    expect(queryMark()).toBeInTheDocument();
   });
 
   it("goes when the user closes the notice in another window", async () => {

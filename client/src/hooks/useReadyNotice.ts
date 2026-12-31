@@ -5,18 +5,27 @@ import { useUpdatesState } from "./useUpdatesState";
 
 const STORAGE_KEY = "roubo-ready-notice-closed";
 
-/** The version whose notice the user closed last, in this window or in another one. */
-function readClosed(): string | null {
+/** A user who changes the release channel comes back to a build whose notice he closed. */
+const MAX_CLOSED = 10;
+
+/** The versions whose notice the user closed, one on each line, the newest first. */
+function readClosed(): string {
   try {
-    return localStorage.getItem(STORAGE_KEY);
+    return localStorage.getItem(STORAGE_KEY) ?? "";
   } catch {
-    return null;
+    return "";
   }
 }
 
 function writeClosed(version: string): void {
+  const versions = [
+    version,
+    ...readClosed()
+      .split("\n")
+      .filter((other) => other !== version),
+  ];
   try {
-    localStorage.setItem(STORAGE_KEY, version);
+    localStorage.setItem(STORAGE_KEY, versions.slice(0, MAX_CLOSED).join("\n"));
   } catch {
     // Without storage, the notice stays closed until this window loads again.
   }
@@ -43,7 +52,7 @@ export function useReadyNotice(): ReadyBuildNotice | null {
   const updater = useUpdatesState();
   const screen = useUpdateScreenFixture();
   const stored = useSyncExternalStore(subscribe, readClosed);
-  const [closedHere, setClosedHere] = useState<string | null>(null);
+  const [closedHere, setClosedHere] = useState<string[]>([]);
 
   const fixture = screen.status === "found" ? screen.fixture : null;
   let state = updater.status === "known" ? updater.state : null;
@@ -52,12 +61,12 @@ export function useReadyNotice(): ReadyBuildNotice | null {
 
   const { version } = state.ready;
   // A screen does not depend on what the user closed before, and leaves no trace of its own.
-  const closedBefore = fixture ? fixture.noticeClosedFor : stored;
+  const closedBefore = fixture ? [fixture.noticeClosedFor] : stored.split("\n");
   return {
     version,
-    isClosed: version === closedHere || version === closedBefore,
+    isClosed: closedHere.includes(version) || closedBefore.includes(version),
     close: () => {
-      setClosedHere(version);
+      setClosedHere([...closedHere, version]);
       if (!fixture) writeClosed(version);
     },
     sessions: fixture?.sessions,
