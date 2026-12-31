@@ -45,11 +45,11 @@ const FILE_OR_FIELD_NAME = /\w\.\w|[/_`]|\b[a-z]+[A-Z]/;
 const noChange = (files: StateFiles): StateFiles => files;
 
 function twoWay(to: number, ...drops: string[]): Step {
-  return { to, root: "roubo", touches: [], up: noChange, down: noChange, drops };
+  return { to, title: "A step.", root: "roubo", touches: [], up: noChange, down: noChange, drops };
 }
 
 function oneWay(to: number): Step {
-  return { to, root: "roubo", touches: [], up: noChange, oneWay: "A reason." };
+  return { to, title: "A step.", root: "roubo", touches: [], up: noChange, oneWay: "A reason." };
 }
 
 describe("the step registry", () => {

@@ -7,6 +7,7 @@ import type { OneWayStep } from "./step.js";
  */
 export const step1: OneWayStep = {
   to: 1,
+  title: "format number of the state",
   root: "roubo",
   touches: [],
   up: (files) => files,

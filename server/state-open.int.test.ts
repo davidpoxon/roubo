@@ -19,6 +19,7 @@ const events = vi.hoisted((): string[] => []);
 vi.mock("../shared/state-steps/registry.js", () => {
   const STEPS = [1, 2, 3, 4, 5].map((to): Step => ({
     to,
+    title: "a step of the test",
     root: "roubo",
     touches: ["settings.json"],
     up: (files) => {

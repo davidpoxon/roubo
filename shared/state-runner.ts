@@ -71,6 +71,8 @@ export interface StateFailure {
   status: "failed";
   /** The step that failed, or the last one due when the failure is not of one step. */
   step: number;
+  /** What the step changes. Absent when the failure is not of one step. */
+  title?: string;
   /** For the user. It names no folder above the root and no content of a file. */
   reason: string;
 }
@@ -444,6 +446,7 @@ function runTransitions(input: Transitions): { status: "ready" } | StateFailure 
   const ran: number[] = [];
   const runs: RootRun[] = [];
   let step = kind === "up" ? to : to + 1;
+  let title: string | undefined;
   const report = (number: number, result: "done" | "undone" | "failed") =>
     log("step", { kind, step: String(number), result });
   try {
@@ -462,11 +465,12 @@ function runTransitions(input: Transitions): { status: "ready" } | StateFailure 
       .sort((a, b) => inOrder(a.each, b.each));
     const last = step;
     for (const { run, each } of due) {
-      step = each.to;
+      ({ to: step, title } = each);
       ran.push(step);
       run.apply(each, kind);
     }
     step = last;
+    title = undefined;
     for (const run of runs) run.open(kind, to, build);
     for (const run of runs) run.writeFiles();
     for (const run of runs) run.writeNumber(to, build);
@@ -480,7 +484,7 @@ function runTransitions(input: Transitions): { status: "ready" } | StateFailure 
       }
     }
     for (const each of ran) report(each, each === step ? "failed" : "undone");
-    return { status: "failed", step, reason };
+    return { status: "failed", step, ...(title !== undefined && { title }), reason };
   }
   for (const each of ran) report(each, "done");
   return { status: "ready" };

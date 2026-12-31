@@ -16,6 +16,8 @@ export type StateChange = (files: StateFiles) => StateFiles;
 interface StepUp {
   /** The format that the step leads to, from the one before it. */
   to: number;
+  /** What the step changes, as the user reads it after `Step 2 failed:`. */
+  title: string;
   root: StateRoot;
   /** The paths below the root that the step reads or changes. A folder stands for each file in it. */
   touches: readonly string[];
