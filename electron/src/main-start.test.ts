@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -79,8 +80,8 @@ function fakeElectron({ lock = true, packaged = false } = {}) {
     requestSingleInstanceLock: () => lock,
     setAsDefaultProtocolClient: vi.fn(),
     getVersion: () => "1.2.3",
-    // No window here has bounds to save, so nothing makes this folder.
-    getPath: () => path.join(os.tmpdir(), "roubo-main-start"),
+    // Only the packaged app writes here, the record of the updater.
+    getPath: () => path.join(os.homedir(), "user-data"),
     dock: { setBadge: vi.fn() },
   });
   // Each check downloads the release that the feed has, when it has one.
@@ -145,9 +146,14 @@ function fakeElectron({ lock = true, packaged = false } = {}) {
 let electron: ReturnType<typeof fakeElectron>;
 const resolveBootstrap = vi.fn();
 const shutdown = vi.fn();
+/** The host of the update feed, whose channel has no build. */
+const fetchFeed = vi.fn(async (url: string) => {
+  const channel = path.basename(url, ".json");
+  return Response.json({ feedFormat: 1, channel, head: null, builds: [] });
+});
 
 /** What the code reads from `process`, with the rest as it is. */
-function stubProcess(values: { platform?: NodeJS.Platform; argv?: string[] }) {
+function stubProcess(values: { platform?: NodeJS.Platform; arch?: string; argv?: string[] }) {
   vi.stubGlobal("process", Object.create(process, Object.getOwnPropertyDescriptors(values)));
 }
 
@@ -179,11 +185,12 @@ async function loadPage(window: FakeWindow = electron.windows[0]) {
   return expose.mock.calls[0][1];
 }
 
-/** The user picks Settings in the menu. */
-function openSettings() {
+function pickInMenu(label: string) {
   const items = electron.setApplicationMenu.mock.calls[0][0].flatMap((menu) => menu.submenu);
-  items.find((item) => item?.label?.startsWith("Settings"))?.click?.();
+  items.find((item) => item?.label === label)?.click?.();
 }
+
+const openSettings = () => pickInMenu("Settings…");
 
 /** The app is open on its main window, and on a window for each of the benches. */
 async function openBenchWindows(...benchIds: number[]) {
@@ -202,6 +209,8 @@ beforeEach(() => {
   vi.doMock("./bootstrap.js", () => ({ resolveBootstrap }));
   resolveBootstrap.mockResolvedValue({ url: URL_OF_SERVER, serverHandle: { shutdown } });
   shutdown.mockResolvedValue(undefined);
+  fetchFeed.mockClear();
+  vi.stubGlobal("fetch", fetchFeed);
   allowConsole("log", /^\[roubo\] (loading http|shutting down server)/);
   allowConsole("info", /^\{"event":"window-(open|close)"/);
 });
@@ -317,7 +326,7 @@ describe("a new release (HR-FR-018)", () => {
 
   /** The packaged app is open, on a clock that the test moves. */
   async function openPackagedApp() {
-    stubProcess({ platform: "darwin" });
+    stubProcess({ platform: "darwin", arch: "arm64" });
     await launch({ packaged: true });
     await openWindow();
     vi.useFakeTimers();
@@ -365,6 +374,44 @@ describe("a new release (HR-FR-018)", () => {
     expect(electron.dialog.showMessageBox).toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(60 * MINUTE);
     expectStillRunning();
+  });
+});
+
+describe("Check for Updates in the menu", () => {
+  const STABLE_URL = "https://updates.roubo.dev/v1/stable.json";
+
+  it("PU-TC-011 opens the update page in the main window, which has the focus, and starts one check", async () => {
+    stubProcess({ platform: "darwin", arch: "arm64" });
+    await launch({ packaged: true });
+    const window = await openWindow();
+    window.isFocused = () => true;
+    const page = await loadPage();
+    const navigate = vi.fn();
+    page.onNavigate(navigate);
+    // The check of the start has ended, so the next one makes a request of its own.
+    await vi.waitFor(async () => expect((await page.updates.getState()).phase).toBe("current"));
+    expect(fetchFeed.mock.calls.map(([url]) => url)).toEqual([STABLE_URL]);
+
+    const phases: string[] = [];
+    page.updates.onState(({ phase }) => phases.push(phase));
+    pickInMenu("Check for Updates…");
+    await vi.waitFor(() => expect(phases).toEqual(["checking", "current"]));
+    expect(navigate.mock.calls).toEqual([["/updates"]]);
+    expect(fetchFeed.mock.calls.map(([url]) => url)).toEqual([STABLE_URL, STABLE_URL]);
+  });
+});
+
+describe("the files of the updater", () => {
+  it("are updates.log in the state folder and updates.json in the data folder of the app", async () => {
+    stubProcess({ platform: "darwin", arch: "arm64" });
+    const log = path.join(os.homedir(), ".roubo", "logs", "updates.log");
+    const record = path.join(os.homedir(), "user-data", "updates.json");
+    for (const file of [log, record]) fs.rmSync(file, { force: true });
+    await launch({ packaged: true });
+    await openWindow();
+    const events = () => fs.readFileSync(log, "utf-8").match(/"event":"[a-z-]+"/g);
+    await vi.waitFor(() => expect(events()).toEqual(['"event":"check"', '"event":"check-result"']));
+    expect(fs.existsSync(record)).toBe(true);
   });
 });
 
