@@ -620,6 +620,19 @@ describe("applyStateFileEdit (HR-FR-013)", () => {
     expect(readStateFile()).toEqual({ benches: bootRecords() });
   });
 
+  it("keeps the corrected record of a bench that the start left out", () => {
+    loadBenches();
+    vi.mocked(stateService.isLeftOutBench).mockImplementation((_, id) => id === 9);
+    const corrected = makePersistedBench({ id: 9, branch: "bench-9", ports: { backend: 5009 } });
+
+    // The refused edit of the active bench 2 writes the file back.
+    handEdit([record(2, { ports: { backend: 6002 } }), record(3, {}), corrected]);
+
+    expect(readStateFile().benches).toContainEqual(corrected);
+    expect(benchManager.getBench("test-project", 9)).toBeUndefined();
+    vi.mocked(stateService.isLeftOutBench).mockReset();
+  });
+
   it("reports a bench whose record the edit removed, keeps the bench, and puts its record back in state.json", () => {
     loadBenches();
 

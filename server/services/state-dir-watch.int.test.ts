@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { InputChangedEvent, PluginConsentState } from "@roubo/shared";
+import type { InputChangedEvent, PersistedState, PluginConsentState } from "@roubo/shared";
 
 const hoisted = vi.hoisted(() => ({
   rouboDir: "",
@@ -28,6 +28,7 @@ vi.mock("./state.js", async (importOriginal) => {
     loadSettings: vi.fn(() => ({ theme: "dark" })),
     // The real one creates the process's own state dir, never the temp one.
     ensureDirs: () => {},
+    isLeftOutBench: vi.fn(() => false),
   };
 });
 
@@ -51,6 +52,7 @@ vi.mock("./bench-manager.js", () => ({
     unmatched: [],
     removed: [],
   })),
+  getBench: vi.fn(() => undefined),
 }));
 
 vi.mock("./plugin-manager.js", () => ({
@@ -642,6 +644,43 @@ describe("state dir watch", () => {
     expect(noticeOf(hoisted.events[0])).toBe(
       "Bench state not applied. state.json: bench 3 on lantern cannot be removed by hand.",
     );
+  });
+
+  describe("with a bench whose record the start left out", () => {
+    const benchAt = (id: number, fields: object = {}) => ({
+      ...(JSON.parse(benchFile("main")) as PersistedState).benches[0],
+      id,
+      ...fields,
+    });
+    const save = (...benches: object[]) =>
+      fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ benches }));
+
+    beforeEach(() => {
+      vi.mocked(state.isLeftOutBench).mockImplementation((_, id) => id === 9);
+    });
+    afterEach(() => {
+      vi.mocked(state.isLeftOutBench).mockReset().mockReturnValue(false);
+    });
+
+    it("applies an edit of another bench", async () => {
+      save(benchAt(9, { branch: 7 }), benchAt(3));
+
+      await waitFor(() => vi.mocked(benchManager.applyStateFileEdit).mock.calls.length === 1);
+
+      expect(benchManager.applyStateFileEdit).toHaveBeenCalledWith({ benches: [benchAt(3)] });
+    });
+
+    it("says when the bench loads after a correction of its record", async () => {
+      save(benchAt(9), benchAt(3));
+
+      await waitFor(() => hoisted.events.length === 1);
+
+      expect(hoisted.events[0]).toMatchObject({
+        outcome: "applied",
+        benchIds: [9],
+        summary: "The record of bench 9 on lantern is valid. The bench loads at the next start.",
+      });
+    });
   });
 
   it("a state.json edit that changes no bench sends no notice and logs no applied line", async () => {

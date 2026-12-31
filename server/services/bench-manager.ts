@@ -95,15 +95,6 @@ import {
 export const RESOLVE_DEFAULT_BRANCH_PHASE = "Resolving default branch";
 const benches = new Map<string, Bench>();
 
-/** The notification types of removed features, which an earlier state.json can still hold. */
-const RETIRED_NOTIFICATION_TYPES: ReadonlySet<string> = new Set([
-  "inspection-complete",
-  "delivery-jam",
-  "delivery-decision",
-  "delivery-crosscheck",
-  "delivery-sitting",
-]);
-
 // Worktree-provisioning promise per in-flight bench, so a caller that needs the
 // workspace directory to exist (e.g. issue-assignment launching an agent, or
 // checking out a branch) can await readiness instead of racing it. Populated in
@@ -401,11 +392,7 @@ export function initialize() {
       createdAt: ps.createdAt,
       provisioningSteps: [],
       teardownSteps: [],
-      // A type of a removed feature: drop any that an earlier state.json still
-      // carries, so no orphan type is rehydrated.
-      notifications: (ps.notifications ?? []).filter(
-        (n) => !RETIRED_NOTIFICATION_TYPES.has(n.type),
-      ),
+      notifications: ps.notifications ?? [],
       assignedContainers: ps.assignedContainers,
       assignedIssue: ps.assignedIssue,
       baseBranch: ps.baseBranch,
@@ -671,7 +658,10 @@ function findNextBenchNumber(projectId: string, maxBenches: number): number | nu
       usedIds.add(bench.id);
     }
   }
-  const free = Array.from({ length: maxBenches }, (_, i) => i + 1).filter((n) => !usedIds.has(n));
+  const free = Array.from({ length: maxBenches }, (_, i) => i + 1).filter(
+    // The record and the workspace of a bench that was left out are still there.
+    (n) => !usedIds.has(n) && !stateService.isLeftOutBench(projectId, n),
+  );
   // The containers of a bench that was removed by force can wait for the startup
   // sweep. A new bench of the same number would get their data, so take another
   // number when there is one (#2065). By name: a row written before #1499 names no
@@ -4649,6 +4639,11 @@ export function applyStateFileEdit(persisted: PersistedState): BenchStateEdit {
     const key = benchKey(record.projectId, record.id);
     recorded.add(key);
     const bench = benches.get(key);
+    if (!bench && stateService.isLeftOutBench(record.projectId, record.id)) {
+      // The user corrected the record: it stays, and the next start loads the bench.
+      restored.push(record);
+      continue;
+    }
     if (!bench) {
       result.unmatched.push({ projectId: record.projectId, benchId: record.id });
       continue;

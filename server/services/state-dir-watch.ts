@@ -66,9 +66,11 @@ import {
   PluginConsentStateSchema,
   PluginEnableStateSchema,
   type InputSurface,
+  type PersistedBench,
   type PersistedProjects,
 } from "@roubo/shared";
 import { PersistedAuthSchema } from "@roubo/shared/state-model/auth-file";
+import { PersistedBenchSchema } from "@roubo/shared/state-model/bench-record";
 import { UserPreferencesSchema } from "@roubo/shared/state-model/settings-file";
 import { PersistedStateSchema } from "@roubo/shared/state-model/state-file";
 import { firstSchemaIssue } from "../lib/schema-issue.js";
@@ -457,10 +459,19 @@ async function handleBenchState(absPath: string): Promise<HandlerResult> {
   if (!Array.isArray(benches) || !benches.every(isBenchRecord)) {
     return rejected("state.json", "Bench state", "benches must be a list of bench records");
   }
-  const parsed = PersistedStateSchema.safeParse(read.value);
+  // A record that the start left out does not stop an edit of the other benches.
+  const waits = ({ projectId, id }: PersistedBench) =>
+    state.isLeftOutBench(projectId, id) && benchManager.getBench(projectId, id) === undefined;
+  const parsed = PersistedStateSchema.safeParse({
+    ...read.value,
+    benches: benches.filter(
+      (record) => !waits(record) || PersistedBenchSchema.safeParse(record).success,
+    ),
+  });
   if (!parsed.success) {
     return rejected("state.json", "Bench state", firstSchemaIssue(parsed.error));
   }
+  const corrected = parsed.data.benches.find(waits);
   const edit = benchManager.applyStateFileEdit(parsed.data);
   const touched = [
     ...edit.refused,
@@ -472,7 +483,12 @@ async function handleBenchState(absPath: string): Promise<HandlerResult> {
   // An edit that changed nothing of any bench, such as a save of the same
   // records reformatted, is no change to report: it sends no notice, and the
   // watch logs no line for it.
-  if (touched.length === 0) return "ignored";
+  if (touched.length === 0) {
+    if (corrected === undefined) return "ignored";
+    const { projectId, id } = corrected;
+    const summary = `The record of bench ${id} on ${projectId} is valid. The bench loads at the next start.`;
+    return applied({ projectId, benchIds: [id], summary });
+  }
   const projects = new Set(touched.map((r) => r.projectId));
   const benchIds = [...new Set(touched.map((r) => r.benchId))].sort((a, b) => a - b);
   const target = projects.size === 1 ? { projectId: [...projects][0], benchIds } : {};

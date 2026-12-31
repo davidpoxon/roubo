@@ -180,6 +180,17 @@ interface StateFile {
   refused: unknown[];
 }
 
+/** The benches whose record a read of state.json left out in this process. */
+const leftOutBenches = new Set<string>();
+
+/**
+ * Whether a read of state.json left out the record of this bench. The bench is then not
+ * in memory, also after a correction of the record: it loads at the next start.
+ */
+export function isLeftOutBench(projectId: string, benchId: number): boolean {
+  return leftOutBenches.has(recordKey({ projectId, id: benchId }));
+}
+
 /** The parsed content of state.json. Throws when more than a bench record is not valid. */
 function parseStateFile(content: unknown): StateFile {
   const file = StateFileSchema.safeParse(content);
@@ -187,6 +198,11 @@ function parseStateFile(content: unknown): StateFile {
     throw new Error(`state.json is not valid: ${firstSchemaIssue(file.error)}`);
   }
   const { valid, refused } = parseRecords("state.json", PersistedBenchSchema, file.data.benches);
+  for (const record of refused) {
+    const { projectId, id } = (record ?? {}) as Partial<PersistedBench>;
+    if (projectId !== undefined && id !== undefined)
+      leftOutBenches.add(recordKey({ projectId, id }));
+  }
   return { state: { ...file.data, benches: valid }, refused };
 }
 
