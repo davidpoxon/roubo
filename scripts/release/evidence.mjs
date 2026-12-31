@@ -8,6 +8,7 @@
 //
 // It prints one line with PASS or FAIL for each observation of the case, and what it found.
 // Exit code 0: each line has PASS. 1: a line has FAIL. 2: the arguments are wrong, and no check ran.
+// A line whose read failed also has FAIL, and names the error. Run `npm ci` before the command.
 //
 // It only reads: it starts no workflow and changes no release. PU-TC-061 changes a temporary
 // copy of the commit that is checked out, so a change with no commit is not in the check.
@@ -183,7 +184,6 @@ const CHANGED = {
 function copyRepository(folder) {
   const git = (...args) => execFileSync("git", args, { encoding: "utf8", stdio: "pipe" }).trim();
   const modules = path.join(repoRoot, "node_modules");
-  if (!fs.existsSync(modules)) throw new Error("no node_modules: run `npm ci` first");
   git("clone", "--quiet", "--shared", "--single-branch", "--no-tags", repoRoot, folder);
   // A clone takes the local `main` for `origin/main`, and the guard compares with the real one.
   const main = "refs/remotes/origin/main";
@@ -479,7 +479,18 @@ function feedSelfCheck({ runs }) {
       },
     },
     conclusion(2, second, "feed", "success"),
-    conclusion(2, second, "self-check", "success"),
+    {
+      ...conclusion(2, second, "self-check", "success"),
+      find: async () => {
+        const job = jobOf(await second(), "self-check");
+        // With no expected version, the job only reads the feed, and that shows nothing here.
+        const version = /The public feed has the version (\S+)\./.exec(readLog(job))?.[1];
+        return [
+          job.conclusion === "success" && version !== undefined,
+          `${job.conclusion}, ${version ? `for the version ${version}` : "and it found no expected version"}`,
+        ];
+      },
+    },
     {
       step: 3,
       expect: "The self-check job in feed.yml has no secrets. and no github.token expression",
@@ -514,7 +525,11 @@ function deletedBuild({ runs, deleted }) {
     {
       step: 1,
       expect: "The event of the run is release",
-      find: async () => is((await run()).event, "release"),
+      find: async () => {
+        // A publish also gives this event, so show the tag of the run.
+        const { event, head_branch: ref } = await run();
+        return [event === "release", `${event}, on ${ref}`];
+      },
     },
     {
       step: 1,
@@ -665,7 +680,7 @@ function readArguments() {
   ) {
     throw new Error(`${id} takes ${CASES[id].args || "no argument"}.`);
   }
-  if (!values.run.every((run) => /^\d+$/.test(run)) || new Set(values.run).size !== runs) {
+  if (!values.run.every((run) => /^[1-9]\d*$/.test(run)) || new Set(values.run).size !== runs) {
     throw new Error("Each run id is a number, and each one is of another run.");
   }
   const version = values.deleted?.replace(/^v/, "");
