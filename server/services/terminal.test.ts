@@ -1149,6 +1149,27 @@ describe("ghost sessions", () => {
     expect(mockAtomicWrite).not.toHaveBeenCalled();
   });
 
+  it.each<[string, { id?: string; buffer: unknown }]>([
+    [
+      "a scrollback that is not a list",
+      { id: "11111111-2222-4333-8444-555555555555", buffer: { chunks: ["data"] } },
+    ],
+    ["a session with no id", { buffer: ["data"] }],
+  ])("PU-TC-060 leaves a session file with %s as it is", async (_name, { id, buffer }) => {
+    mockReaddirSync.mockReturnValue(["later.json"]);
+    mockReadFileSync.mockReturnValue(
+      JSON.stringify({ session: { id, benchKey: "project1:1" }, buffer }),
+    );
+    const warnings = expectConsole("warn", /session file/);
+
+    const { loadPersistedSessions, getSessions } = await loadModule();
+    loadPersistedSessions();
+
+    expect(warnings).toEqual([expect.stringContaining("later.json")]);
+    expect(getSessions("project1", 1)).toEqual([]);
+    expect(mockAtomicWrite).not.toHaveBeenCalled();
+  });
+
   it("restores an unexpected exit and a launch failure, and replays both after a restart", async () => {
     const unexpectedExit = {
       exitCode: 137,

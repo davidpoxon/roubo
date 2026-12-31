@@ -1542,6 +1542,11 @@ export function loadPersistedSessions(): void {
     try {
       const raw = fs.readFileSync(path.join(SESSIONS_DIR, file), "utf-8");
       const persisted: PersistedTerminalSession = JSON.parse(raw);
+      // A file of another shape, such as one of a later build, cannot be read either:
+      // the write below would put an empty scrollback over the one in the file.
+      if (typeof persisted.session.id !== "string" || !Array.isArray(persisted.buffer)) {
+        throw new Error("not a session file");
+      }
 
       // Mark as ended: the PTY is gone after a server restart
       persisted.session.status = "ended";
@@ -1580,9 +1585,9 @@ export function loadPersistedSessions(): void {
     } catch {
       // The file stays on disk as it is. The log does not take the error, because
       // the message of JSON.parse quotes the file, which holds terminal output.
+      // The path is in the text itself, because the app log does not fill in `%s`.
       console.warn(
-        "[terminal] skipped a session file that cannot be read: %s",
-        path.join(SESSIONS_DIR, file),
+        `[terminal] skipped a session file that cannot be read: ${path.join(SESSIONS_DIR, file)}`,
       );
     }
   }
