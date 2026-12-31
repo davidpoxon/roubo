@@ -665,12 +665,13 @@ describe("a bench record that is not valid", () => {
       ["a text", "2"],
       ["not there", undefined],
     ])("is of a left-out bench when its number is %s", (_, id) => {
-      put({ ...bench(2), id, workspacePath: "/w2" });
+      const record = { ...bench(2), workspacePath: "/w/bench-2-main" };
+      put({ ...record, id });
       stateModule.loadState();
+      expect([isLeftOut(1), isLeftOut(2)]).toEqual([false, true]);
 
-      expect(stateModule.isLeftOutBench({ ...bench(2), workspacePath: "/w2" })).toBe(true);
-      expect(stateModule.getLeftOutBenches()).toHaveLength(1);
-      expect(isLeftOut(1)).toBe(false);
+      put(record);
+      expect([isLeftOut(1), isLeftOut(2)]).toEqual([false, true]);
     });
 
     it("is not of a left-out bench when only a later edit broke it", () => {

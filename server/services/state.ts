@@ -183,16 +183,21 @@ interface StateFile {
 /** The bench records that the first read of state.json left out, which is the one of the start. */
 let leftOutAtStart: unknown[] | null = null;
 
-/**
- * Whether two records of state.json, which may not match their schema, are of one bench. An
- * id can have the wrong type, and a record with no id still has its workspace.
- */
+/** The number of a bench record. One with no usable id has it in the name of its workspace. */
+function benchNumberOf({ id, workspacePath }: Partial<PersistedBench>): string | undefined {
+  if (/^\d+$/.test(String(id))) return String(id);
+  return /^bench-(\d+)/.exec(path.basename(String(workspacePath)))?.[1];
+}
+
+/** Whether two records of state.json, which may not match their schema, are of one bench. */
 function isSameBench(a: unknown, b: unknown): boolean {
   if (sameJson(a, b)) return true;
-  const { projectId, id, workspacePath } = (a ?? {}) as Partial<PersistedBench>;
+  const one = (a ?? {}) as Partial<PersistedBench>;
   const other = (b ?? {}) as Partial<PersistedBench>;
-  if (workspacePath && workspacePath === other.workspacePath) return true;
-  return !!projectId && projectId === other.projectId && String(id) === String(other.id);
+  if (one.workspacePath && one.workspacePath === other.workspacePath) return true;
+  if (!one.projectId || one.projectId !== other.projectId) return false;
+  const number = benchNumberOf(one);
+  return number !== undefined && number === benchNumberOf(other);
 }
 
 /**
