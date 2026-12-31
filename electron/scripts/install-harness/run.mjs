@@ -13,6 +13,10 @@
 // `electron/out/install-harness`, and offers it a build in a local feed. That folder keeps the
 // installed app and its events until the next run. The harness uses no file of Roubo and
 // does not touch an installed Roubo.
+//
+// macOS also keeps files for `dev.roubo.install-harness` in `~/Library`, and a launchd job. The
+// harness removes them after each scenario. When you stop it before that, the next run does.
+// Do not start two runs at the same time, also not from two checkouts: they share those places.
 
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
