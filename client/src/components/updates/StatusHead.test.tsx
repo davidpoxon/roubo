@@ -72,8 +72,17 @@ describe("StatusHead", () => {
     );
     expect(screen.getByText("draft build")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(/ You run the newest draft build\.$/);
-    rerender(<StatusHead state={state} onCheck={vi.fn()} onApply={vi.fn()} />);
-    expect(screen.getByRole("status")).not.toHaveTextContent("newest draft build");
+    const later = { ...running, version: "0.6.2-rc.b2c3d4e", buildDate: "2026-12-28T09:00:00Z" };
+    const target = { ...later, size: 142_000_000, drops: [], held: false, blocked: false };
+    const others: UpdatesState[] = [
+      state,
+      { ...state, channel: "edge", running: STATE.running },
+      { ...state, channel: "edge", targets: [target] },
+    ];
+    for (const other of others) {
+      rerender(<StatusHead state={other} onCheck={vi.fn()} onApply={vi.fn()} />);
+      expect(screen.getByRole("status")).not.toHaveTextContent("newest draft build");
+    }
   });
 
   it("gives no time of a check that never succeeded while the next one runs", () => {

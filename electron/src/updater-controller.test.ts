@@ -620,16 +620,30 @@ describe("the release channel", () => {
     expect(pointedAt()).toEqual(["0.6.2-rc.a1b2c3d"]);
   });
 
+  it("waits for the check of the new channel, also after the old one ends", async () => {
+    const answers: ((response: Response) => void)[] = [];
+    host = () => new Promise((resolve) => void answers.push(resolve));
+    const updater = await start();
+    const change = updater.setChannel("edge");
+    answers[0](Response.json(feedOf(SAME)));
+    await vi.advanceTimersByTimeAsync(0);
+    const again = updater.check();
+    expect(urls()).toEqual([STABLE_URL, EDGE_URL]);
+    answers[1](Response.json({ ...feedOf(DRAFT, SAME), channel: "edge" }));
+    await Promise.all([change, again]);
+    expect(updater.getState().offered?.version).toBe("0.6.2-rc.a1b2c3d");
+  });
+
   it("shows no draft build on the stable channel, also when its feed is out of reach", async () => {
-    // The draft build is not later than the running one, so nothing downloads.
-    const earlier = build("0.6.1-rc.9f3e2d1", "2026-12-20", { kind: "draft" });
-    serveChannels(feedOf(SAME), feedOf(SAME, earlier, build("0.6.0", "2026-12-07")));
+    serveChannels(feedOf(SAME), feedOf(DRAFT, SAME, build("0.6.0", "2026-12-07")));
     const updater = await start();
     await updater.setChannel("edge");
+    expect(updater.getState().offered?.version).toBe("0.6.2-rc.a1b2c3d");
     expect(updater.getState().targets).toHaveLength(2);
     refuse();
     await updater.setChannel("stable");
     expect(updater.getState()).toMatchObject({ channel: "stable", phase: "failed" });
+    expect(updater.getState()).not.toHaveProperty("offered");
     expect(updater.getState().targets.map(({ version }) => version)).toEqual(["0.6.0"]);
   });
 

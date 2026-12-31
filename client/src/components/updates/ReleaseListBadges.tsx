@@ -2,7 +2,7 @@ import type { Release } from "../../hooks/useUpdatesState";
 
 const BADGE = "whitespace-nowrap rounded-chip px-1.5 py-px text-11 font-medium";
 
-/** What a release is, beside its version in the list and in the details. */
+/** What a release is, beside its version in the list, in the details and in the status head. */
 export default function ReleaseListBadges({
   release,
 }: {
