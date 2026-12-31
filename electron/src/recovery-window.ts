@@ -72,8 +72,7 @@ export class RecoveryWindow {
   /** Open the window on this problem. A window that is open reads the new state itself. */
   show(problem: StartProblem): void {
     this.#problem = problem;
-    // Only another build can use this state.
-    if (problem.kind === "newer") void this.#look(problem);
+    void this.#look(problem);
     if (this.#window) return;
     const win = new BrowserWindow({
       width: 720,
@@ -127,9 +126,21 @@ export class RecoveryWindow {
   }
 
   /** Look for a build that reads the state, or try again to get the one that the user chose. */
-  #look({ writtenBy, format }: Extract<StartProblem, { kind: "newer" }>): Promise<void> {
-    if (this.#options.updater.getState().support === "none") return Promise.resolve();
-    return this.#chosen === undefined ? this.#find(writtenBy, format) : this.choose(this.#chosen);
+  async #look(problem: StartProblem): Promise<void> {
+    const { updater } = this.#options;
+    if (updater.getState().support === "none") return;
+    const chosen = this.#chosen;
+    if (problem.kind !== "newer") {
+      // Another try can also help here, so Roubo reads the feed only for a chosen build.
+      if (chosen === undefined || this.#update()?.phase !== "failed") return;
+      this.#found = undefined;
+      return this.choose(chosen);
+    }
+    await this.#find(problem.writtenBy, problem.format);
+    if (chosen === undefined || this.#found === undefined) return;
+    // The feed can have dropped the chosen build. The page then offers the other one.
+    if (this.#found === chosen) updater.chooseTarget(chosen);
+    else this.#chosen = undefined;
   }
 
   async #find(version: string, format?: number): Promise<void> {
@@ -145,9 +156,10 @@ export class RecoveryWindow {
   }
 
   #update(): RecoveryUpdate | undefined {
+    if (this.#search) return this.#search;
     const { wanted, ready, error } = this.#options.updater.getState();
     // The updater also downloads the head of the feed, which is not the build of this page.
-    if (this.#chosen === undefined || this.#chosen !== wanted?.version) return this.#search;
+    if (this.#chosen === undefined || this.#chosen !== wanted?.version) return undefined;
     if (ready) return { phase: "ready" };
     if (error) return { phase: "failed", reason: error.reason };
     return { phase: "downloading", size: wanted.size };

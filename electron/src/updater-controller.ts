@@ -344,7 +344,10 @@ export class UpdaterController {
     this.#push();
   }
 
-  /** The target that the user chose, until the feed drops it or gets another head. */
+  /**
+   * The build that the user chose, until the feed gets another head or drops it. One that
+   * `findBuild` gave stays also when the feed of the release channel does not have it.
+   */
   #chosenTarget(): RouboUpdatesFeedBuild | undefined {
     if (this.#chosen?.head !== this.#head) this.#chosen = undefined;
     return this.#chosen && this.#choosable(this.#chosen.version);

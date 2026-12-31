@@ -102,6 +102,13 @@ describe("the page of the recovery window", () => {
     expect(bridge.tryAgain).toHaveBeenCalledTimes(2);
   });
 
+  it("gives its buttons back after a try that ends with the same problem", async () => {
+    const { page, user, bridge } = await openPage(FAILED, "0.6.0");
+    await user.click(button(page, "Try again"));
+    await user.click(button(page, "Return to 0.6.0"));
+    expect(bridge.chooseTarget).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ["bad-feed", "0.7.0", "Roubo could not read the update feed"],
     ["timeout", "0.7.0", "Roubo could not reach the update feed"],

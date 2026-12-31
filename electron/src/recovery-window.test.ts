@@ -258,6 +258,36 @@ describe("the install of a build from the recovery window", () => {
     expect(buttons()).toEqual(["Quit", "Restart to install"]);
   });
 
+  it("offers another build when the feed has dropped the chosen one", async () => {
+    feeds = { stable: [release("0.6.1", "2026-12-21")], edge: [] };
+    putNewerState("0.6.1");
+    const { press, passTime, buttons, nativeUpdater } = await startApp();
+    await press("Install 0.6.1");
+    nativeUpdater.emit("error", new Error("not found"));
+    await passTime();
+    feeds = { stable: [release("0.6.2", "2026-12-29")], edge: [] };
+    await press("Try again");
+    await passTime();
+    expect(buttons()).toEqual(["Quit", "Install 0.6.2"]);
+  });
+
+  it("gets the chosen build at another try of a step that fails again", async () => {
+    feeds = null;
+    fs.writeFileSync(path.join(folder, "state-format.json"), "{");
+    new UpdateStore(() => folder).update({
+      runningBuild: RUNNING,
+      previousBuild: { version: "0.5.1" },
+    });
+    const { page, press, passTime, buttons } = await startApp();
+    await press("Return to 0.5.1");
+    expect(page.getByText(UNREACHABLE)).toBeTruthy();
+    feeds = { stable: [release("0.5.1", "2026-10-01")], edge: [] };
+    await press("Try again");
+    await passTime();
+    expect(page.queryByText(UNREACHABLE)).toBeNull();
+    expect(buttons()).toEqual(["Quit", "Try again", "Restart to install"]);
+  });
+
   it("returns to the build before when the server does not start, also after a check that failed", async () => {
     feeds = null;
     new UpdateStore(() => folder).update({

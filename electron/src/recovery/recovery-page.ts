@@ -125,7 +125,7 @@ function screenOf(page: Document, state: RecoveryState, bridge: RecoveryBridge):
           ". Roubo changed nothing.",
         ),
       ];
-      // Until Roubo has read the feed, and when the feed has no such build, it names none.
+      // The page names no build while Roubo reads the feed, and when the feed has none.
       const isUnknown =
         update?.phase === "checking" ||
         (update?.phase === "failed" && update.reason === "no-build");
@@ -205,6 +205,8 @@ export async function openRecoveryPage(page: Document, bridge: RecoveryBridge): 
       await choice.run();
     } finally {
       isRunning = false;
+      // The state can be the same as before, and the buttons are still disabled.
+      shown = "";
       await show();
       // The buttons are new, so the focus would be on none of them.
       part("title").focus();
