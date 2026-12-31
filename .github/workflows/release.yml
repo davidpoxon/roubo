@@ -1,16 +1,26 @@
 name: release
 
+# Builds a release that is still a draft on GitHub, and gives it its files. A dispatch
+# starts it, because GitHub sends no event for a draft release.
+#
+# - A pre-release is a draft build: this workflow publishes it and sends it to the edge feed.
+# - Each other release is a stable release: it stays a draft until the maintainer publishes it.
+#   That publish starts `feed.yml`, and here only the job `verify-public-listing`.
+#
+# A publish of this workflow starts no other workflow, because it uses the token of the
+# workflow. So the workflow calls `feed.yml` itself.
+
 concurrency:
   group: release-${{ github.event.inputs.tag_name || github.event.release.tag_name }}
   cancel-in-progress: false
 
 on:
   release:
-    types: [created]
+    types: [published]
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release tag to upload artifacts to (must already exist as a GitHub Release)'
+        description: 'Tag of the release to build (must already exist as a draft release on GitHub)'
         required: true
 
 jobs:
@@ -38,6 +48,8 @@ jobs:
 
   build:
     needs: [validate-version]
+    # A published release holds its files, and GitHub locks them.
+    if: github.event_name == 'workflow_dispatch'
     name: build (${{ matrix.os }} / ${{ matrix.arch }})
     timeout-minutes: 30
     permissions:
@@ -53,7 +65,28 @@ jobs:
           # - os: ubuntu-22.04
           #   arch: x64
     runs-on: ${{ matrix.os }}
+    outputs:
+      kind: ${{ steps.release.outputs.kind }}
+      # `success` only for a signed app. A release with no build record is in no feed.
+      record: ${{ steps.record.outcome }}
     steps:
+      - name: Read the kind of the build from the release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag_name }}
+        run: |
+          set -euo pipefail
+          release="$(gh release view "$RELEASE_TAG" --json isDraft,isPrerelease)"
+          if [[ "$(jq -r .isDraft <<<"$release")" != "true" ]]; then
+            echo "::error::The release ${RELEASE_TAG} is public already, so its files cannot change. Build a new version."
+            exit 1
+          fi
+          kind="$(jq -r 'if .isPrerelease then "draft" else "stable" end' <<<"$release")"
+          echo "kind=${kind}" >> "$GITHUB_OUTPUT"
+          echo "${RELEASE_TAG} is a ${kind} build."
+
       - uses: actions/checkout@v7.0.1
 
       - uses: actions/setup-node@v7.1.0
@@ -72,6 +105,13 @@ jobs:
           jq --arg v "$version" '.version = $v' electron/package.json > electron/package.json.tmp
           mv electron/package.json.tmp electron/package.json
           echo "Stamped electron/package.json version to ${version}"
+
+      # The one place that takes the build date. The app and the release both have it.
+      - name: Stamp the build record of the app
+        env:
+          RELEASE_TAG: ${{ inputs.tag_name }}
+          KIND: ${{ steps.release.outputs.kind }}
+        run: npx tsx scripts/release/stamp-build-record.mjs app "$RELEASE_TAG" "$KIND"
 
       - run: npm run build
 
@@ -151,6 +191,7 @@ jobs:
       # leaves the notarization out when a notarize value is empty. In both
       # cases the step above can pass with an app that Gatekeeper refuses.
       - name: Verify the signature and the notarization of the app
+        id: signature
         if: runner.os == 'macOS'
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -163,7 +204,7 @@ jobs:
           # The same condition as electron/forge.config.ts: no signing without
           # the certificate. A build of a fork has none, and that is legal.
           if [[ -z "$CSC_LINK" || -z "$CSC_KEY_PASSWORD" ]]; then
-            echo "::warning::CSC_LINK or CSC_KEY_PASSWORD not set. The app is not signed, and its signature is not checked."
+            echo "::warning::CSC_LINK or CSC_KEY_PASSWORD not set. The app is not signed, and its signature is not checked. The release gets no build record, so no feed lists it, and a draft build is not published."
             exit 0
           fi
           # A signed app must be notarized too. The config skips the
@@ -182,6 +223,23 @@ jobs:
             exit 1
           fi
           VERIFY_NOTARIZATION=1 scripts/verify-macos-signature.sh "$app"
+          echo "verified=true" >> "$GITHUB_OUTPUT"
+
+      # The updater runs on macOS arm64 only, and a release has one record.
+      - name: Write the build record of the release
+        id: record
+        if: steps.signature.outputs.verified == 'true' && matrix.arch == 'arm64'
+        run: |
+          set -euo pipefail
+          zips=()
+          while IFS= read -r -d '' f; do
+            zips+=("$f")
+          done < <(find electron/out/make -name '*-darwin-arm64-*.zip' -type f -print0)
+          if [[ ${#zips[@]} -ne 1 ]]; then
+            echo "::error::Expected one zip of the app under electron/out/make, found ${#zips[@]}."
+            exit 1
+          fi
+          npx tsx scripts/release/stamp-build-record.mjs release "${zips[0]}" electron/out/make
 
       - name: Install squashfs-tools for AppImage packaging
         if: runner.os == 'Linux'
@@ -202,7 +260,7 @@ jobs:
           while IFS= read -r -d '' f; do
             files+=("$f")
           done < <(find electron/out/make \
-            \( -name '*.dmg' -o -name '*.zip' -o -name '*.deb' -o -name '*.AppImage' \) \
+            \( -name '*.dmg' -o -name '*.zip' -o -name '*.deb' -o -name '*.AppImage' -o -name 'roubo-build.json' \) \
             -type f -print0)
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::No artifacts produced for ${{ matrix.os }}/${{ matrix.arch }}. Check electron/forge.config.ts makers."
@@ -214,20 +272,43 @@ jobs:
         if: always() && runner.os == 'macOS'
         run: security delete-keychain "$RUNNER_TEMP/roubo-signing.keychain-db" || true
 
-  verify-public-listing:
+  # No checkout and no script of the repository: this job can write to the repository.
+  publish-draft-build:
     needs: [build]
+    if: needs.build.outputs.kind == 'draft' && needs.build.outputs.record == 'success'
+    name: publish the draft build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the release as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag_name }}
+        run: gh release edit "$RELEASE_TAG" --draft=false --prerelease
+
+  feed:
+    needs: [publish-draft-build]
+    uses: ./.github/workflows/feed.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    with:
+      expected_version: ${{ inputs.tag_name }}
+
+  verify-public-listing:
+    needs: [validate-version]
+    # `update.electronjs.org`, which this job checks for, serves no pre-release.
+    if: github.event_name == 'release' && !github.event.release.prerelease
     name: verify public listing
     runs-on: ubuntu-latest
     # 6 attempts 20s apart is 2 minutes of polling, plus checkout and setup.
     timeout-minutes: 10
     permissions:
-      # `contents: write`, not `read`, and not for writing anything. The releases
-      # API exposes a DRAFT release only to a principal with push access, so under
-      # `contents: read` the draft gate below cannot read the release at all and
-      # would fail every draft dispatch, which is the routine pre-release path.
-      # The `build` job already holds the same scope to upload assets to that same
-      # draft. Nothing in this job writes.
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -235,49 +316,14 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      # No `npm ci`: scripts/verify-public-release.mjs deliberately has no
-      # dependencies, so it runs straight off the checkout.
+      # Give this step no token. A token authenticates as a principal that sees the release
+      # even when the public cannot, which would mask the exact failure being guarded against.
+      # scripts/verify-public-release.mjs uses bare fetch for the same reason. See
+      # docs/releasing.md, "Verifying a public release".
+      #
+      # No `npm ci`: the script deliberately has no dependencies, so it runs straight off
+      # the checkout.
       - name: Assert the release is publicly listed
         env:
-          # This token is used for the draft gate ONLY, and the two halves of this
-          # step authenticate differently on purpose:
-          #
-          #   1. The draft gate MUST authenticate. A draft release is not publicly
-          #      readable at all, so an unauthenticated read cannot tell "draft" from
-          #      "missing", and drafts are the normal pre-release path (the workflow is
-          #      dispatched against them, and workflow_dispatch carries only tag_name).
-          #   2. The listing assertion MUST NOT authenticate. A token authenticates as
-          #      a principal with push access, which sees the release even when the
-          #      public cannot, which would mask the exact failure being guarded
-          #      against. scripts/verify-public-release.mjs therefore uses bare fetch
-          #      and never reads GH_TOKEN.
-          #
-          # Do not "tidy" the second half into `gh`. See docs/releasing.md,
-          # "Verifying a public release".
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ github.event.inputs.tag_name || github.event.release.tag_name }}
-          # Present on the `release` trigger only; a fallback for when `gh` cannot
-          # read the release record.
-          EVENT_DRAFT: ${{ github.event.release.draft }}
-        run: |
-          set -euo pipefail
-
-          # Gate on the release's own draft field, not on the trigger type.
-          draft=""
-          if resolved="$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft' 2>/dev/null)"; then
-            draft="$resolved"
-          elif [[ -n "${EVENT_DRAFT}" ]]; then
-            draft="${EVENT_DRAFT}"
-          fi
-
-          if [[ -z "$draft" ]]; then
-            echo "::error::Could not determine whether ${RELEASE_TAG} is a draft, so the public-listing assertion cannot run safely."
-            exit 1
-          fi
-
-          if [[ "$draft" == "true" ]]; then
-            echo "Release ${RELEASE_TAG} is still a draft, which is legitimately absent from the public listing. Skipping the assertion."
-            exit 0
-          fi
-
-          node scripts/verify-public-release.mjs
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: node scripts/verify-public-release.mjs

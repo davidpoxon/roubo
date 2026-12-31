@@ -1,12 +1,15 @@
-// Create a draft GitHub release for the latest code and dispatch the build.
+// Cut a draft build of the latest code: create its release and dispatch the build.
 //
 // Computes the next patch/minor/major version from the latest published
 // release, appends a "-rc.<short-sha>" pre-release identifier built from
 // origin/main HEAD (SemVer item 9), creates the draft + pre-release with
-// generated notes, then triggers the release.yml build workflow.
+// generated notes, then triggers the workflow release.yml. That workflow
+// builds the app, publishes the pre-release and sends it to the edge feed.
 //
 // Usage:
-//   node scripts/draft-release.mjs <patch|minor|major> [--dry-run] [--no-dispatch]
+//   node scripts/draft-release.mjs [patch|minor|major] [--dry-run] [--no-dispatch]
+//
+// With no level, it bumps the patch version.
 //
 // Requires an authenticated GitHub CLI (`gh auth status`).
 
@@ -15,7 +18,7 @@ import { execFileSync } from "node:child_process";
 import { pickLatestPublishedTag, resolveNextTag } from "./release-version.mjs";
 
 const USAGE =
-  "Usage: node scripts/draft-release.mjs <patch|minor|major> [--dry-run] [--no-dispatch]";
+  "Usage: node scripts/draft-release.mjs [patch|minor|major] [--dry-run] [--no-dispatch]";
 const LEVELS = ["patch", "minor", "major"];
 
 /** Run a command and return its trimmed stdout. Throws on non-zero exit. */
@@ -40,11 +43,11 @@ function fail(message) {
 
 function main() {
   const argv = process.argv.slice(2);
-  const level = argv.find((a) => !a.startsWith("-"));
+  const level = argv.find((a) => !a.startsWith("-")) ?? "patch";
   const dryRun = argv.includes("--dry-run");
   const noDispatch = argv.includes("--no-dispatch");
 
-  if (!level || !LEVELS.includes(level)) {
+  if (!LEVELS.includes(level)) {
     console.error(USAGE);
     process.exit(1);
   }
@@ -67,7 +70,15 @@ function main() {
   let releases;
   try {
     releases = JSON.parse(
-      capture("gh", ["release", "list", "--json", "tagName,isLatest,isDraft,isPrerelease"]) || "[]",
+      capture("gh", [
+        "release",
+        "list",
+        // The list has 30 entries, and the draft builds would push each stable release out of it.
+        "--exclude-pre-releases",
+        "--exclude-drafts",
+        "--json",
+        "tagName,isLatest,isDraft,isPrerelease",
+      ]) || "[]",
     );
   } catch {
     fail("Could not parse `gh release list` output.");
@@ -130,6 +141,7 @@ function main() {
     console.log("Dispatching release build workflow ...");
     execFileSync("gh", dispatchArgs, { stdio: "inherit" });
     console.log("Build workflow dispatched. Watch it with: gh run list --workflow release.yml");
+    console.log("It publishes the draft build as a pre-release and sends it to the edge feed.");
   }
 
   console.log("\nDone.");
