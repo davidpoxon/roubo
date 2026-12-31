@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { releasesOf, useUpdatesState } from "../hooks/useUpdatesState";
+import { noFixtureText } from "@roubo/shared/delivery-v3/screen-fixture";
+import { useUpdateScreenFixture } from "../hooks/useUpdateScreenFixture";
+import { releasesOf, useUpdatesState, type UpdatesRead } from "../hooks/useUpdatesState";
 import Callout from "./ui/Callout";
 import ReleaseChannelSwitch from "./updates/ReleaseChannelSwitch";
 import ReleaseDetail from "./updates/ReleaseDetail";
@@ -8,7 +10,12 @@ import StatusHead from "./updates/StatusHead";
 
 /** Shows the state that the updater pushes. The page decides nothing. */
 export default function UpdatesPage() {
-  const read = useUpdatesState();
+  const updater = useUpdatesState();
+  const screen = useUpdateScreenFixture();
+  let read: UpdatesRead = updater;
+  if (screen.status === "found") read = { status: "known", state: screen.fixture.state };
+  // Not the updater, so the page of this install does not flash before the screen.
+  if (screen.status === "pending" || screen.status === "missing") read = { status: "pending" };
   const state = read.status === "known" ? read.state : null;
   // Null until the user selects a release, so the newest one stays selected.
   const [chosen, setChosen] = useState<string | null>(null);
@@ -30,6 +37,7 @@ export default function UpdatesPage() {
               onCheck={() => void window.roubo?.updates.check().catch(() => undefined)}
             />
           )}
+          {screen.status === "missing" && <p>{noFixtureText(screen.screen)}</p>}
           {read.status === "failed" && (
             <Callout role="alert" title="Roubo could not read the state of the updater">
               This page shows the state after the next check for updates.
