@@ -32,8 +32,7 @@
                   "containerName": { "type": "string" },
                   "port": { "type": "number" }
                 },
-                "required": ["containerId", "containerName", "port"],
-                "additionalProperties": false
+                "required": ["containerId", "containerName", "port"]
               }
             },
             "assignedIssue": {
@@ -48,8 +47,7 @@
                 "raw": {},
                 "externalUrl": { "type": "string" }
               },
-              "required": ["integrationId", "externalId", "title"],
-              "additionalProperties": false
+              "required": ["externalId", "integrationId", "title"]
             },
             "notifications": {
               "type": "array",
@@ -61,17 +59,17 @@
                     "type": "string",
                     "enum": [
                       "agent-exited",
-                      "agent-waiting",
-                      "terminal-waiting",
-                      "bench-ready",
-                      "bench-error",
-                      "component-error",
-                      "agent-launch-failed",
+                      "agent-exited-unexpectedly",
                       "agent-fallback",
-                      "agent-exited-unexpectedly"
+                      "agent-launch-failed",
+                      "agent-waiting",
+                      "bench-error",
+                      "bench-ready",
+                      "component-error",
+                      "terminal-waiting"
                     ]
                   },
-                  "priority": { "type": "string", "enum": ["info", "action-needed"] },
+                  "priority": { "type": "string", "enum": ["action-needed", "info"] },
                   "sourceSessionId": { "type": "string" },
                   "metadata": {
                     "type": "object",
@@ -86,11 +84,11 @@
                       "class": {
                         "type": "string",
                         "enum": [
-                          "missing-binary",
-                          "host-install-broken",
                           "below-floor-version",
-                          "version-probe-failed",
+                          "host-install-broken",
                           "launch-failure",
+                          "missing-binary",
+                          "version-probe-failed",
                           "workspace-unavailable"
                         ]
                       },
@@ -117,8 +115,7 @@
                         "items": { "type": "string", "enum": ["open-plugin-settings", "retry"] }
                       }
                     },
-                    "required": ["class", "message", "actions"],
-                    "additionalProperties": false
+                    "required": ["actions", "class", "message"]
                   },
                   "unexpectedExit": {
                     "type": "object",
@@ -129,12 +126,10 @@
                       "endedAt": { "type": "string" },
                       "agentPluginId": { "type": "string" }
                     },
-                    "required": ["exitCode", "signal", "timeToExitMs", "endedAt"],
-                    "additionalProperties": false
+                    "required": ["endedAt", "exitCode", "signal", "timeToExitMs"]
                   }
                 },
-                "required": ["id", "type", "priority", "createdAt"],
-                "additionalProperties": false
+                "required": ["createdAt", "id", "priority", "type"]
               }
             },
             "baseBranch": { "type": "string" },
@@ -142,17 +137,16 @@
             "injectedJigId": { "type": "string" },
             "injectedJigSource": {
               "type": "string",
-              "enum": ["issue-type-mapping", "project", "app", "global"]
+              "enum": ["app", "global", "issue-type-mapping", "project"]
             },
-            "variant": { "type": "string", "enum": ["testbench", "specbench"] },
+            "variant": { "type": "string", "enum": ["specbench", "testbench"] },
             "focusedSpecPath": { "type": "string" },
-            "deliveryBindMode": { "type": "string", "enum": ["launch", "attach"] },
+            "deliveryBindMode": { "type": "string", "enum": ["attach", "launch"] },
             "deliveryDecisionMode": { "type": "string", "enum": ["attended", "auto"] },
             "deliveryAgentPluginId": { "type": "string" },
             "deliveryAgentParams": {
               "type": "object",
-              "properties": { "model": { "type": "string" }, "effort": { "type": "string" } },
-              "additionalProperties": false
+              "properties": { "model": { "type": "string" }, "effort": { "type": "string" } }
             },
             "deliveryTokenHash": { "type": "string" },
             "deliveryV3Controls": {
@@ -201,7 +195,7 @@
                                         "model": { "type": "string", "minLength": 1 },
                                         "effort": { "type": "string", "minLength": 1 }
                                       },
-                                      "required": ["unit", "model", "effort"],
+                                      "required": ["effort", "model", "unit"],
                                       "additionalProperties": false
                                     }
                                   },
@@ -218,18 +212,18 @@
                                     ]
                                   }
                                 },
-                                "required": ["plan_hash", "overrides", "soft_budget_usd", "mode"],
+                                "required": ["mode", "overrides", "plan_hash", "soft_budget_usd"],
                                 "additionalProperties": false
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -259,7 +253,7 @@
                                       "model": { "type": "string", "minLength": 1 },
                                       "effort": { "type": "string", "minLength": 1 }
                                     },
-                                    "required": ["unit", "model", "effort"],
+                                    "required": ["effort", "model", "unit"],
                                     "additionalProperties": false
                                   },
                                   {
@@ -269,20 +263,20 @@
                                       "model": { "type": "string", "minLength": 1 },
                                       "effort": { "type": "string", "minLength": 1 }
                                     },
-                                    "required": ["role", "model", "effort"],
+                                    "required": ["effort", "model", "role"],
                                     "additionalProperties": false
                                   }
                                 ]
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -330,13 +324,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -385,13 +379,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -421,13 +415,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -460,13 +454,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -501,13 +495,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -538,13 +532,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -573,13 +567,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -618,13 +612,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -645,7 +639,7 @@
                               "author": { "type": "string" },
                               "kind": {
                                 "type": "string",
-                                "enum": ["pause", "resume", "wind_down", "approval"]
+                                "enum": ["approval", "pause", "resume", "wind_down"]
                               },
                               "target": { "type": "null" },
                               "data": {
@@ -655,13 +649,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -690,18 +684,18 @@
                                   "title": { "type": "string", "minLength": 1, "maxLength": 4000 },
                                   "text": { "type": "string", "maxLength": 4000 }
                                 },
-                                "required": ["gate", "ref", "title", "text"],
+                                "required": ["gate", "ref", "text", "title"],
                                 "additionalProperties": false
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -732,13 +726,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -767,13 +761,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           }
@@ -782,8 +776,7 @@
                         "title": "A control of the operator, contract 3.3.0"
                       }
                     },
-                    "required": ["delivery_id", "control"],
-                    "additionalProperties": false
+                    "required": ["control", "delivery_id"]
                   }
                 },
                 "handled": {
@@ -824,7 +817,7 @@
                                         "model": { "type": "string", "minLength": 1 },
                                         "effort": { "type": "string", "minLength": 1 }
                                       },
-                                      "required": ["unit", "model", "effort"],
+                                      "required": ["effort", "model", "unit"],
                                       "additionalProperties": false
                                     }
                                   },
@@ -841,18 +834,18 @@
                                     ]
                                   }
                                 },
-                                "required": ["plan_hash", "overrides", "soft_budget_usd", "mode"],
+                                "required": ["mode", "overrides", "plan_hash", "soft_budget_usd"],
                                 "additionalProperties": false
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -882,7 +875,7 @@
                                       "model": { "type": "string", "minLength": 1 },
                                       "effort": { "type": "string", "minLength": 1 }
                                     },
-                                    "required": ["unit", "model", "effort"],
+                                    "required": ["effort", "model", "unit"],
                                     "additionalProperties": false
                                   },
                                   {
@@ -892,20 +885,20 @@
                                       "model": { "type": "string", "minLength": 1 },
                                       "effort": { "type": "string", "minLength": 1 }
                                     },
-                                    "required": ["role", "model", "effort"],
+                                    "required": ["effort", "model", "role"],
                                     "additionalProperties": false
                                   }
                                 ]
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -953,13 +946,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -1008,13 +1001,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -1044,13 +1037,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -1083,13 +1076,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -1124,13 +1117,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -1161,13 +1154,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -1196,13 +1189,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -1241,13 +1234,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -1268,7 +1261,7 @@
                               "author": { "type": "string" },
                               "kind": {
                                 "type": "string",
-                                "enum": ["pause", "resume", "wind_down", "approval"]
+                                "enum": ["approval", "pause", "resume", "wind_down"]
                               },
                               "target": { "type": "null" },
                               "data": {
@@ -1278,13 +1271,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -1313,18 +1306,18 @@
                                   "title": { "type": "string", "minLength": 1, "maxLength": 4000 },
                                   "text": { "type": "string", "maxLength": 4000 }
                                 },
-                                "required": ["gate", "ref", "title", "text"],
+                                "required": ["gate", "ref", "text", "title"],
                                 "additionalProperties": false
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -1355,13 +1348,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           },
@@ -1390,13 +1383,13 @@
                               }
                             },
                             "required": [
-                              "contract",
-                              "control_seq",
                               "at",
                               "author",
+                              "contract",
+                              "control_seq",
+                              "data",
                               "kind",
-                              "target",
-                              "data"
+                              "target"
                             ],
                             "additionalProperties": false
                           }
@@ -1405,13 +1398,11 @@
                         "title": "A control of the operator, contract 3.3.0"
                       }
                     },
-                    "required": ["delivery_id", "control"],
-                    "additionalProperties": false
+                    "required": ["control", "delivery_id"]
                   }
                 }
               },
-              "required": ["seqs", "controls"],
-              "additionalProperties": false
+              "required": ["controls", "seqs"]
             },
             "deliveryLastViewedSeq": { "type": "number" },
             "deliveryLastViewedDeliveryId": { "type": "string" },
@@ -1452,7 +1443,7 @@
                       },
                       "dependsOn": { "type": "array", "items": { "type": "string" } }
                     },
-                    "required": ["plugin", "config"],
+                    "required": ["plugin"],
                     "additionalProperties": false
                   }
                 },
@@ -1482,12 +1473,10 @@
                 "configHash": { "type": "string" },
                 "takenAt": { "type": "string" }
               },
-              "required": ["components", "ports", "benches", "configHash", "takenAt"],
-              "additionalProperties": false
+              "required": ["benches", "components", "configHash", "ports", "takenAt"]
             }
           },
-          "required": ["id", "projectId", "branch", "workspacePath", "ports", "createdAt"],
-          "additionalProperties": false
+          "required": ["branch", "createdAt", "id", "ports", "projectId", "workspacePath"]
         }
       },
       "resourceOwnership": {
@@ -1502,21 +1491,19 @@
             "composeProjects": { "type": "array", "items": { "type": "string" } },
             "stoppedComposeProjects": { "type": "array", "items": { "type": "string" } }
           },
-          "required": ["pluginId", "benchId", "processIds", "composeProjects"],
-          "additionalProperties": false
+          "required": ["benchId", "composeProjects", "pluginId", "processIds"]
         }
       },
       "schemaVersion": { "type": "number" },
       "migration": {
         "type": "object",
         "properties": {
-          "status": { "type": "string", "enum": ["success", "rolled-back"] },
+          "status": { "type": "string", "enum": ["rolled-back", "success"] },
           "at": { "type": "string" },
           "reason": { "type": "string" },
           "migratedProjectIds": { "type": "array", "items": { "type": "string" } }
         },
-        "required": ["status", "at", "migratedProjectIds"],
-        "additionalProperties": false
+        "required": ["at", "migratedProjectIds", "status"]
       },
       "notices": {
         "type": "object",
@@ -1524,7 +1511,6 @@
         "additionalProperties": { "type": "string" }
       }
     },
-    "required": ["benches"],
-    "additionalProperties": false
+    "required": ["benches"]
   }
 }

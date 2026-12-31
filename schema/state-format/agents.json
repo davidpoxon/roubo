@@ -14,7 +14,7 @@
         "additionalProperties": {}
       }
     },
-    "required": ["schemaVersion", "config"],
+    "required": ["config", "schemaVersion"],
     "additionalProperties": false
   }
 }

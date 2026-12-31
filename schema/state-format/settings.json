@@ -7,7 +7,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {
-      "theme": { "type": "string", "enum": ["light", "dark", "system"] },
+      "theme": { "type": "string", "enum": ["dark", "light", "system"] },
       "jigs": {
         "type": "object",
         "properties": {
@@ -21,8 +21,7 @@
           },
           "defaultAgentPluginId": { "type": "string" }
         },
-        "required": ["autoInject", "autoExecute"],
-        "additionalProperties": false
+        "required": ["autoExecute", "autoInject"]
       },
       "agentTools": {
         "type": "array",
@@ -40,8 +39,7 @@
             },
             "jig": { "type": "string" }
           },
-          "required": ["id", "name", "agent"],
-          "additionalProperties": false
+          "required": ["agent", "id", "name"]
         }
       },
       "benches": {
@@ -51,23 +49,19 @@
           "autoStartComponents": { "type": "boolean" },
           "maxGlobal": { "type": "number" }
         },
-        "required": ["enforceIssueDependencies", "autoStartComponents"],
-        "additionalProperties": false
+        "required": ["autoStartComponents", "enforceIssueDependencies"]
       },
       "testBench": {
         "type": "object",
         "properties": { "enabled": { "type": "boolean" } },
-        "required": ["enabled"],
-        "additionalProperties": false
+        "required": ["enabled"]
       },
       "github": {
         "type": "object",
         "properties": { "issueTypesCacheTtlSeconds": { "type": "number" } },
-        "required": ["issueTypesCacheTtlSeconds"],
-        "additionalProperties": false
+        "required": ["issueTypesCacheTtlSeconds"]
       }
     },
-    "required": ["theme"],
-    "additionalProperties": false
+    "required": ["theme"]
   }
 }

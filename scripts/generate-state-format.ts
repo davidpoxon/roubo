@@ -58,9 +58,13 @@ export function liveRenders(): Map<string, Render> {
         ...place,
         schema: z.toJSONSchema(schema, {
           target: "draft-2020-12",
-          // A description is a text for the reader. It says nothing about the shape.
+          // What a read accepts. The output of zod does not show a strict object.
+          io: "input",
+          // A description, and the order of these two lists, say nothing about the shape.
           override: ({ jsonSchema }) => {
             delete jsonSchema.description;
+            jsonSchema.required?.sort();
+            jsonSchema.enum?.sort();
           },
         }),
       },

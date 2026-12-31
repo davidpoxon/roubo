@@ -22,12 +22,10 @@
                 "width": { "type": "number" },
                 "height": { "type": "number" }
               },
-              "required": ["x", "y", "width", "height"],
-              "additionalProperties": false
+              "required": ["height", "width", "x", "y"]
             }
           },
-          "required": ["key", "bounds"],
-          "additionalProperties": false
+          "required": ["bounds", "key"]
         }
       },
       "splits": {
@@ -36,7 +34,6 @@
         "additionalProperties": {}
       }
     },
-    "required": ["version", "windows", "splits"],
-    "additionalProperties": false
+    "required": ["splits", "version", "windows"]
   }
 }

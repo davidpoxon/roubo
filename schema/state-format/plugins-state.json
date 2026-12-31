@@ -13,12 +13,12 @@
         "propertyNames": { "type": "string", "minLength": 1 },
         "additionalProperties": {
           "type": "string",
-          "enum": ["enabled", "disabled", "awaiting-consent", "disabled-awaiting-consent"]
+          "enum": ["awaiting-consent", "disabled", "disabled-awaiting-consent", "enabled"]
         }
       },
       "installInitialized": { "type": "boolean" }
     },
-    "required": ["schemaVersion", "plugins", "installInitialized"],
+    "required": ["installInitialized", "plugins", "schemaVersion"],
     "additionalProperties": false
   }
 }

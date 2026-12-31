@@ -11,7 +11,9 @@
 //   - a committed render, or the committed ledger, is not what the code gives.
 //   - the shape of a file is not the shape on `main`, and no new step touches the
 //     file. Without this check, a new run of the generator would hide the change.
-//   - a step that is on `main` changed or is gone.
+//   - a step that is on `main` is gone, or its entry in the ledger changed. The
+//     ledger does not show the code of an `up` or a `down`, nor `touches`, so a
+//     change of those does not fail here.
 //
 // The last two compare with the merge base of `HEAD` and `origin/main`, so a step
 // can still change until it is on `main`. CI needs the full history for that, and

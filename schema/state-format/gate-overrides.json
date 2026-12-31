@@ -22,7 +22,7 @@
                 "op": { "type": "string", "const": "merge" },
                 "gateIds": { "minItems": 2, "type": "array", "items": { "type": "string" } }
               },
-              "required": ["op", "gateIds"],
+              "required": ["gateIds", "op"],
               "additionalProperties": false
             },
             {
@@ -43,19 +43,19 @@
                         "items": { "type": "string" }
                       }
                     },
-                    "required": ["label", "coversWorkUnitIds"],
+                    "required": ["coversWorkUnitIds", "label"],
                     "additionalProperties": false
                   }
                 }
               },
-              "required": ["op", "gateId", "parts"],
+              "required": ["gateId", "op", "parts"],
               "additionalProperties": false
             }
           ]
         }
       }
     },
-    "required": ["$schema", "schemaVersion", "ops"],
+    "required": ["$schema", "ops", "schemaVersion"],
     "additionalProperties": false,
     "$id": "https://roubo.dev/schema/gate-overrides/v1.0.0.json"
   }

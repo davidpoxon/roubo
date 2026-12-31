@@ -10,9 +10,8 @@
       "allow": { "type": "array", "items": { "type": "string" } },
       "deny": { "type": "array", "items": { "type": "string" } },
       "ask": { "type": "array", "items": { "type": "string" } },
-      "posture": { "type": "string", "enum": ["read-only", "guarded", "auto-edit", "full-auto"] }
+      "posture": { "type": "string", "enum": ["auto-edit", "full-auto", "guarded", "read-only"] }
     },
-    "required": ["allow", "deny"],
-    "additionalProperties": false
+    "required": ["allow", "deny"]
   }
 }

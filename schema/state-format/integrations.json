@@ -30,7 +30,7 @@
                       "sublabel": { "type": "string" },
                       "project": { "type": "string" },
                       "boardMode": { "type": "string", "enum": ["active-sprint", "whole-board"] },
-                      "mineScope": { "type": "string", "enum": ["in-project", "anywhere"] },
+                      "mineScope": { "type": "string", "enum": ["anywhere", "in-project"] },
                       "excludedStatuses": {
                         "type": "array",
                         "items": { "type": "string", "minLength": 1 }
@@ -59,7 +59,7 @@
               "externalId": { "type": "string", "minLength": 1 },
               "displayName": { "type": "string", "minLength": 1 }
             },
-            "required": ["externalId", "displayName"],
+            "required": ["displayName", "externalId"],
             "additionalProperties": false
           },
           "excludedStatuses": { "type": "array", "items": { "type": "string", "minLength": 1 } },
@@ -73,7 +73,7 @@
         "additionalProperties": false
       }
     },
-    "required": ["schemaVersion", "integration"],
+    "required": ["integration", "schemaVersion"],
     "additionalProperties": false
   }
 }

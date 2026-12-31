@@ -21,12 +21,12 @@
             },
             "consentedAt": { "type": "string", "minLength": 1 }
           },
-          "required": ["pluginId", "acknowledgedCategories", "consentedAt"],
+          "required": ["acknowledgedCategories", "consentedAt", "pluginId"],
           "additionalProperties": false
         }
       }
     },
-    "required": ["schemaVersion", "plugins"],
+    "required": ["plugins", "schemaVersion"],
     "additionalProperties": false
   }
 }

@@ -20,7 +20,7 @@
             "allowHttp": { "type": "boolean" },
             "registeredAt": { "type": "string", "minLength": 1 }
           },
-          "required": ["id", "url", "unsigned", "hasCredential", "allowHttp", "registeredAt"],
+          "required": ["allowHttp", "hasCredential", "id", "registeredAt", "unsigned", "url"],
           "additionalProperties": false
         }
       }

@@ -23,20 +23,16 @@
                     "branchFromDefault": { "type": "boolean" },
                     "pullLatest": { "type": "boolean" }
                   },
-                  "required": ["branchFromDefault", "pullLatest"],
-                  "additionalProperties": false
+                  "required": ["branchFromDefault", "pullLatest"]
                 }
               },
-              "required": ["worktreeSource"],
-              "additionalProperties": false
+              "required": ["worktreeSource"]
             }
           },
-          "required": ["id", "repoPath"],
-          "additionalProperties": false
+          "required": ["id", "repoPath"]
         }
       }
     },
-    "required": ["projects"],
-    "additionalProperties": false
+    "required": ["projects"]
   }
 }
