@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
-import type { z } from "zod";
+import { z } from "zod";
 import { PersistedBenchSchema } from "@roubo/shared/state-model/bench-record";
 import { ProjectPermissionsSchema } from "@roubo/shared/state-model/permissions-file";
 import { PersistedProjectEntrySchema } from "@roubo/shared/state-model/projects-file";
@@ -521,6 +521,19 @@ const defaultSettings = (): UserPreferences => UserPreferencesSchema.parse({});
  */
 let lastGoodSettings: UserPreferences | null = null;
 
+/** The last reason that settings.json was not used, so that each read does not repeat it. */
+let reportedSettings: string | null = null;
+
+function warnOfSettings(err: Error): void {
+  const reason = err instanceof z.ZodError ? firstSchemaIssue(err) : "it does not parse";
+  if (reason === reportedSettings) return;
+  reportedSettings = reason;
+  console.warn(
+    `[state] settings.json is not valid, so it is not used: ${reason}. ` +
+      "The next save of the settings keeps a copy of it in settings.json.broken-<time>.",
+  );
+}
+
 export function loadSettings(opts?: { throwOnCorrupt?: boolean }): UserPreferences {
   ensureDirs();
   if (!fs.existsSync(SETTINGS_FILE)) {
@@ -549,7 +562,10 @@ export function loadSettings(opts?: { throwOnCorrupt?: boolean }): UserPreferenc
     if (opts?.throwOnCorrupt) {
       throw err;
     }
-    return lastGoodSettings === null ? defaultSettings() : structuredClone(lastGoodSettings);
+    if (lastGoodSettings !== null) return structuredClone(lastGoodSettings);
+    // Only here: with good settings of this process, the state dir watch reports the edit.
+    warnOfSettings(err as Error);
+    return defaultSettings();
   }
 }
 
@@ -587,6 +603,7 @@ export function builtInSettings(): UserPreferences {
 export function resetLastGoodSettings(): void {
   lastGoodSettings = null;
   announcedSettings = null;
+  reportedSettings = null;
 }
 
 export function saveSettings(data: UserPreferences) {
@@ -602,6 +619,21 @@ export function saveSettings(data: UserPreferences) {
 }
 
 /**
+ * Keep a copy of a settings.json that is not valid before a write replaces it, under the
+ * name that the plugin state files use. Its settings are not in what the write holds.
+ */
+function keepBrokenSettings(): void {
+  if (!fs.existsSync(SETTINGS_FILE)) return;
+  const text = fs.readFileSync(SETTINGS_FILE, "utf-8");
+  try {
+    UserPreferencesSchema.parse(JSON.parse(text));
+  } catch {
+    const kept = `${SETTINGS_FILE}.broken-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    fs.writeFileSync(kept, text);
+  }
+}
+
+/**
  * Write settings.json and make what was written the last good settings, so a
  * later hand edit that leaves the file unparseable serves this write rather
  * than the read before it (HR-TC-034), and the settings last announced, so the
@@ -614,6 +646,7 @@ function writeSettingsFile(payload: unknown): void {
   const text = JSON.stringify(payload, null, 2);
   // Before the write, so a content that the next read would refuse is not written.
   const settings = UserPreferencesSchema.parse(JSON.parse(text));
+  keepBrokenSettings();
   atomicWrite(SETTINGS_FILE, text);
   lastGoodSettings = settings;
   announcedSettings = structuredClone(lastGoodSettings);

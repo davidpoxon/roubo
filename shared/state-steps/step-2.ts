@@ -23,6 +23,20 @@ const RENAMED_NOTIFICATION_TYPES = new Map<unknown, string>([
   ["claude-waiting", "agent-waiting"],
 ]);
 
+/** The types of a notification of a feature that is gone. */
+const RETIRED_NOTIFICATION_TYPES = new Set<unknown>([
+  "inspection-complete",
+  "delivery-jam",
+  "delivery-decision",
+  "delivery-crosscheck",
+  "delivery-sitting",
+  "teardown-blocked",
+  "sync-error",
+]);
+
+const isRetiredNotification = (value: unknown): boolean =>
+  isFields(value) && RETIRED_NOTIFICATION_TYPES.has(value.type);
+
 /** An issue of a bench from before the plugins has a number and a title only. */
 function issue(value: unknown): unknown {
   if (!isFields(value) || (value.integrationId && value.externalId)) return value;
@@ -51,7 +65,9 @@ function bench(value: unknown): unknown {
   }
   if ("assignedIssue" in changed) changed.assignedIssue = issue(changed.assignedIssue);
   if (Array.isArray(changed.notifications)) {
-    changed.notifications = changed.notifications.map(notification);
+    changed.notifications = changed.notifications
+      .filter((each) => !isRetiredNotification(each))
+      .map(notification);
   }
   return changed;
 }
@@ -101,5 +117,5 @@ export const step2: TwoWayStep = {
   up: (files): StateFiles =>
     new Map([...files].map(([file, content]) => [file, CHANGES.get(file)?.(content) ?? content])),
   down: (files) => files,
-  drops: ["The data of deliveries that a much older version of Roubo ran."],
+  drops: ["The data and the notices of features that a much older version of Roubo had."],
 };

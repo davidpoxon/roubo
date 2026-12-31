@@ -131,8 +131,6 @@ describe("a server with no desktop app", () => {
   it("PU-TC-123 stops with one message on state of a newer format, and changes no file", async () => {
     putState(folder, 7, "0.6.1");
     const before = digests();
-    const { ROUBO_PRODUCTION: _production, ROUBO_PORT: _port, ...env } = process.env;
-
     const child = spawn(
       process.execPath,
       [
@@ -142,7 +140,17 @@ describe("a server with no desktop app", () => {
         `data:text/javascript,${encodeURIComponent(HOOK)}`,
         path.join(import.meta.dirname, "index.ts"),
       ],
-      { env: { ...env, HOME: home, USERPROFILE: home, SHELL: "/bin/sh" } },
+      {
+        env: {
+          ...process.env,
+          HOME: home,
+          USERPROFILE: home,
+          SHELL: "/bin/sh",
+          // Those of the terminal that runs this test, such as #877.
+          ROUBO_PRODUCTION: undefined,
+          ROUBO_PORT: undefined,
+        },
+      },
     );
     let output = "";
     child.stdout.on("data", (data: Buffer) => (output += data.toString()));

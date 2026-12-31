@@ -27,7 +27,7 @@ Roubo keeps the state of its server under `~/.roubo/`. The desktop app keeps the
 ├── state.json                     # All benches: ports, branches, statuses
 ├── state-format.json              # The format of the files here, and the build that wrote them
 ├── state-copy/                    # The files as they were before an update of the format,
-│                                   # kept until a good start
+│                                   # which a server that runs alone deletes after a good start
 ├── auth.json                      # GitHub OAuth token (mode 0600)
 ├── terminal-sessions/
 │   └── <sessionId>.json           # One bench terminal session: its record, scrollback and,

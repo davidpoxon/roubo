@@ -6,7 +6,6 @@ import type {
   ConfigFieldError,
   LoginConfig,
   ToolConfig,
-  JigSettings,
 } from "./config-schema.js";
 import type { AgentPosture } from "./agent-launch-descriptor-schema.js";
 import type {
@@ -267,14 +266,7 @@ import type {
   SessionUnexpectedExit,
 } from "./state-model/bench-notification.js";
 import type { ProjectSettings } from "./state-model/projects-file.js";
-import type {
-  AgentToolPreset,
-  BenchSettings,
-  GitHubSettings,
-  TestBenchSettings,
-  ThemeMode,
-  UserPreferences,
-} from "./state-model/settings-file.js";
+import type { AgentToolPreset, ThemeMode, UserPreferences } from "./state-model/settings-file.js";
 import type { CapturedUserId, IntegrationConfig } from "./config-schema.js";
 import type {
   AgentCompatibility,
@@ -1841,7 +1833,7 @@ export interface Bench {
    * runs once; the flag is inert until a command exists, since both the step
    * seeding and the run block also gate on `benches.setup` being set.
    * Absent on benches created before this field existed;
-   * load-time migration coerces those to `true` (they were provisioned under
+   * the load of a bench takes those as `true` (they were provisioned under
    * the old flow, which always ran setup).
    */
   benchSetupComplete?: boolean;

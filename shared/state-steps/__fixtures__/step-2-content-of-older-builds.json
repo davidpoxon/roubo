@@ -17,6 +17,12 @@
               "type": "claude-waiting",
               "priority": "action-needed",
               "createdAt": "2026-01-01T00:00:00.000Z"
+            },
+            {
+              "id": "n2",
+              "type": "inspection-complete",
+              "priority": "info",
+              "createdAt": "2026-01-01T00:00:00.000Z"
             }
           ],
           "assignedIssue": {
@@ -60,9 +66,9 @@
     ["state.json", "benches", "0", "deliveryKernel"],
     ["state.json", "benches", "0", "assignedIssue", "integrationId"],
     ["state.json", "benches", "0", "assignedIssue", "externalId"],
-    ["state.json", "benches", "0", "notifications", "0", "type"],
     ["settings.json", "blueprints"],
     ["settings.json", "jigs"],
-    ["settings.json", "benches", "maxGlobal"]
+    ["settings.json", "benches", "maxGlobal"],
+    ["state.json", "benches", "0", "notifications"]
   ]
 }

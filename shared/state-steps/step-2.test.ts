@@ -46,6 +46,21 @@ describe("step 2 on a bench of state.json", () => {
   });
 });
 
+it.each([
+  "inspection-complete",
+  "delivery-jam",
+  "delivery-decision",
+  "delivery-crosscheck",
+  "delivery-sitting",
+  "teardown-blocked",
+  "sync-error",
+])("step 2 drops a notification of the type %s", (type) => {
+  const other = { type: "agent-exited" };
+  expect(up("state.json", { benches: [{ notifications: [{ type }, other] }] })).toEqual({
+    benches: [{ notifications: [other] }],
+  });
+});
+
 describe("step 2 on settings.json", () => {
   it.each([
     [

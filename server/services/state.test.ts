@@ -180,8 +180,11 @@ describe("loadSettings", () => {
   });
 
   it("returns default settings with jig defaults when file contains malformed JSON", () => {
+    // Each later read is silent.
+    expectConsole("warn", "settings.json is not valid, so it is not used: it does not parse");
     existsSync.mockReturnValue(true);
     readFileSync.mockReturnValue("not valid json{{{");
+    stateModule.loadSettings();
     expect(stateModule.loadSettings()).toEqual({
       theme: "dark",
       jigs: DEFAULT_JIG_SETTINGS,
@@ -239,7 +242,21 @@ describe("loadSettings", () => {
     expect(() => stateModule.loadSettings({ throwOnCorrupt: true })).toThrow(/maxGlobal/);
   });
 
+  it("keeps a copy of a settings.json that is not valid when a save replaces it", () => {
+    existsSync.mockReturnValue(true);
+    const broken = JSON.stringify({ theme: "light", benches: { maxGlobal: "4" } });
+    readFileSync.mockReturnValue(broken);
+
+    stateModule.saveSettings({ theme: "dark" });
+
+    expect(writeFileSync.mock.calls.map(([file, text]) => [file, text])).toEqual([
+      [expect.stringMatching(/\/settings\.json\.broken-[\dTZ-]+$/), broken],
+      ["/mock-home/.roubo/settings.json.tmp", expect.stringContaining('"dark"')],
+    ]);
+  });
+
   it("HR-TC-034 serves the built-in defaults for an unparseable settings.json only when no read has parsed yet", () => {
+    allowConsole("warn", "settings.json is not valid, so it is not used");
     existsSync.mockReturnValue(true);
     readFileSync.mockReturnValue("{");
     expect(stateModule.loadSettings().theme).toBe("dark");
@@ -268,6 +285,7 @@ describe("loadSettings", () => {
   });
 
   it("throws on malformed JSON when throwOnCorrupt is set, but stays fail-open by default", () => {
+    allowConsole("warn", "settings.json is not valid, so it is not used");
     existsSync.mockReturnValue(true);
     readFileSync.mockReturnValue("not valid json{{{");
     // Default callers keep the fail-open contract.
@@ -391,6 +409,7 @@ describe("loadSettings", () => {
   });
 
   it("defaults testBench when file contains malformed JSON", () => {
+    allowConsole("warn", "settings.json is not valid, so it is not used");
     existsSync.mockReturnValue(true);
     readFileSync.mockReturnValue("not valid json{{{");
     expect(stateModule.loadSettings().testBench).toEqual(DEFAULT_TESTBENCH_SETTINGS);

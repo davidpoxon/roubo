@@ -91,7 +91,7 @@ export function openServerState(moduleDir: string): void {
   if (result.status === "failed") {
     throw new StateNotReadyError(
       `Roubo ${build.version} did not start. It could not update the state in ${folder} ` +
-        `(step ${result.step}): ${result.reason}. The next start tries it again.`,
+        `(step ${result.step}): ${result.reason}. Correct the cause and start it again.`,
     );
   }
 }
