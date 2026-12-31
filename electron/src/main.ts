@@ -298,11 +298,7 @@ const gate = new StartGate({
   showProblem: (problem) => recovery.show(problem),
   startAgain: () => {
     // The install of a ready build, at the end of this quit, starts Roubo itself.
-    if (!updater.getState().ready) {
-      // The program of an AppImage is in a folder that goes away when Roubo ends.
-      const image = process.env.APPIMAGE;
-      app.relaunch(image ? { execPath: image } : {});
-    }
+    if (!updater.getState().ready) app.relaunch();
     app.quit();
   },
 });

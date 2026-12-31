@@ -109,6 +109,15 @@ describe("StartGate", () => {
     expect(startAgain).toHaveBeenCalledTimes(1);
   });
 
+  it("logs the failure without the home folder of the user", async () => {
+    expectConsole("error", "[roubo] the server did not start");
+    const log = vi.fn();
+    const error = new Error(`EACCES: open '${path.join(os.homedir(), ".roubo", "state.json")}'`);
+    await makeGate({ log, startServer: () => Promise.reject(error) }).gate.start();
+    const message = "Error: EACCES: open '~/.roubo/state.json'";
+    expect(log.mock.calls).toEqual([["start-failed", { version: "0.6.1", message }]]);
+  });
+
   it("starts the server one time for two tries at once", async () => {
     const { gate, startServer } = makeGate();
     await Promise.all([gate.tryAgain(), gate.tryAgain()]);

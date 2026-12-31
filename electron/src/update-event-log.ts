@@ -16,8 +16,8 @@ export type UpdateEvent =
  * the log of the server holds only warnings and errors.
  *
  * Give it only words of Roubo, values of the feed, and the version and the build date of the
- * running build. Never give it the message of an error, which can hold a path, and so the
- * name of the user.
+ * running build. The message of an error can hold a path, and so the name of the user: only
+ * `start-failed` has one, with `~` in place of the home folder.
  */
 export class UpdateEventLog {
   readonly #folder: string;

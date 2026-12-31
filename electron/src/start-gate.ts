@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { BootstrapResult, StateRunner } from "./bootstrap.js";
 import { isRecord, UpdateStore } from "./update-store.js";
@@ -136,7 +137,9 @@ export class StartGate {
     const { store, running, log, showProblem, startAgain } = this.#options;
     console.error("[roubo] the server did not start:", error);
     const message = String(error);
-    log("start-failed", { version: running.version, message });
+    // The home folder has the name of the user, and a user can share this log.
+    const logged = message.replaceAll(os.homedir(), "~");
+    log("start-failed", { version: running.version, message: logged });
     const at = new Date().toISOString();
     store.update({ startFailure: { version: running.version, message, at } });
     // Without the record on the disk, a new process would fail and start again without end.
