@@ -14,9 +14,20 @@ interface Feed {
   builds: RouboUpdatesFeedBuild[];
 }
 
-/** The part of `autoUpdater` of Electron that the controller uses. */
+/**
+ * The part of `autoUpdater` of Electron that the controller uses. Only `QuitPipeline` of
+ * `shutdown.ts` installs a build.
+ */
 export interface NativeUpdater {
+  /** Point at the file of one build. This deletes a build that is ready. */
   setFeedURL(options: { url: string; serverType: "default" }): void;
+  /** Download the build. */
+  checkForUpdates(): void;
+  on(
+    event: "update-downloaded",
+    listener: (event: unknown, releaseNotes: string, releaseName: string) => void,
+  ): unknown;
+  on(event: "error", listener: () => void): unknown;
 }
 
 export interface UpdaterOptions {
@@ -27,6 +38,8 @@ export interface UpdaterOptions {
   log: UpdateEventLog;
   fetchFeed: typeof fetch;
   nativeUpdater: NativeUpdater;
+  /** Quit Roubo. The quit installs the ready build. */
+  quit: () => void;
   /** Gets each new state. */
   onState: (state: RouboUpdatesState) => void;
 }
@@ -93,17 +106,30 @@ function missingSupport({
  * Reads the feed of the release channel at each start, each hour and on demand, and offers
  * the head of the feed when it was built after the running build. The version does not
  * decide: a stable release can be later than a draft build with a higher version.
+ *
+ * It downloads the wanted build: the offered one, or the one that the user chose. That
+ * build is ready when the native updater has downloaded it.
  */
 export class UpdaterController {
   readonly #options: UpdaterOptions;
   readonly #reason: RouboUpdatesState["reason"];
-  #phase: RouboUpdatesState["phase"] = "current";
+  #checking = false;
+  /** Why the last check or the last download failed. */
   #error: Failure | undefined;
   #offered: RouboUpdatesFeedBuild | undefined;
   #targets: RouboUpdatesState["targets"] = [];
+  /** The build of the feed that the updater downloads, or has ready. */
+  #wanted: RouboUpdatesFeedBuild | undefined;
+  /** The target that the user chose, and the head of the feed at that time. */
+  #chosen: { version: string; head: string | undefined } | undefined;
+  /** The version of the head of the feed. */
+  #head: string | undefined;
   /** The version that the native updater points at. Each new call deletes a ready build. */
   #pointedAt: string | undefined;
+  /** What the native updater did with the build that it points at. */
+  #download: "none" | "running" | "done" | "failed" = "none";
   #inFlight: Promise<void> | null = null;
+  #hasStopped = false;
 
   constructor(options: UpdaterOptions) {
     this.#options = options;
@@ -113,29 +139,69 @@ export class UpdaterController {
   /** Check now, and then each hour until Roubo quits. */
   start(): void {
     if (this.#reason) return;
+    const { store, nativeUpdater, running } = this.#options;
+    nativeUpdater.on("update-downloaded", (_event, _notes, name) => this.#downloaded(name));
+    nativeUpdater.on("error", () => this.#downloadFailed());
+    const { runningBuild: last } = store.get();
+    const isNewVersion = isRecord(last) && isText(last.version) && last.version !== running.version;
+    store.update({
+      runningBuild: running,
+      ...(isNewVersion && { previousBuild: last }),
+      // The native updater forgets a build that it downloaded in the last run.
+      wanted: undefined,
+      ready: undefined,
+    });
     void this.check();
     setInterval(() => void this.check(), CHECK_INTERVAL_MS);
   }
 
+  /**
+   * Keep the ready build as it is, because Roubo ends. A check that ends while the server
+   * stops could otherwise replace the build that the quit is to install.
+   */
+  stop(): void {
+    this.#hasStopped = true;
+  }
+
   getState(): RouboUpdatesState {
     const { channel, lastCheck } = this.#options.store.get();
+    const ready = this.#ready();
     return {
       support: this.#reason ? "none" : "full",
       ...(this.#reason && { reason: this.#reason }),
       running: this.#options.running,
       channel,
-      phase: this.#phase,
+      phase: this.#phase(),
       ...(lastCheck !== null && { checkedAt: lastCheck }),
       ...(this.#error && { error: this.#error }),
       ...(this.#offered && { offered: this.#offered }),
-      ...(this.#phase === "downloading" && { wanted: this.#offered }),
+      ...(this.#wanted && { wanted: this.#wanted }),
+      ...(ready && { ready }),
       targets: this.#targets,
     };
   }
 
+  /**
+   * Download the build of this version, which can be older than the running one. Nothing
+   * for a version that is no target, because a page sent it.
+   */
+  chooseTarget(version: string): void {
+    const target = this.#targets.find((build) => build.version === version);
+    if (!target) return;
+    this.#chosen = { version, head: this.#head };
+    this.#error = undefined;
+    this.#want(target);
+    this.#push();
+  }
+
+  /** Quit, and install the ready build. Nothing when no build is ready. */
+  applyNow(): void {
+    if (this.#ready()) this.#options.quit();
+  }
+
   /** Check for a later build. A call during a check waits for that check. */
   check(): Promise<void> {
-    if (this.#reason) return Promise.resolve();
+    if (this.#reason || this.#hasStopped) return Promise.resolve();
     this.#inFlight ??= this.#check().finally(() => (this.#inFlight = null));
     return this.#inFlight;
   }
@@ -150,13 +216,16 @@ export class UpdaterController {
       built: running.buildDate ?? "unknown",
     });
     this.#error = undefined;
-    this.#setPhase("checking");
+    this.#checking = true;
+    this.#push();
     const answer = await this.#fetchFeed(channel);
+    if (this.#hasStopped) return;
+    this.#checking = false;
     store.update({ lastCheck: new Date().toISOString() });
     if ("reason" in answer) {
       log.write("check-result", { channel, result: "failed", reason: answer.reason });
       this.#error = answer;
-      this.#setPhase("failed");
+      this.#push();
       return;
     }
     const { head, builds } = answer;
@@ -164,13 +233,32 @@ export class UpdaterController {
       .filter(({ version }) => version !== running.version)
       .map((build) => ({ ...build, drops: [], held: false, blocked: false }));
     this.#offered = head && this.#isLater(head) ? head : undefined;
+    this.#head = head?.version;
     log.write("check-result", {
       channel,
       result: this.#offered ? "offered" : "current",
       ...(head && { head: head.version }),
     });
-    if (this.#offered) this.#pointAt(this.#offered.version);
-    this.#setPhase(this.#offered ? "downloading" : "current");
+    // A download can have failed during the check. The next line starts it again.
+    this.#error = undefined;
+    this.#want(this.#chosenTarget() ?? this.#offered ?? this.#started());
+    this.#push();
+  }
+
+  /** The target that the user chose, until the feed drops it or gets another head. */
+  #chosenTarget(): RouboUpdatesFeedBuild | undefined {
+    if (this.#chosen?.head !== this.#head) this.#chosen = undefined;
+    return this.#targets.find(({ version }) => version === this.#chosen?.version);
+  }
+
+  /**
+   * The wanted build, when its download runs or is done. macOS installs it at the next quit,
+   * also when the feed has dropped it, and only another download replaces it. So it stays
+   * the wanted one, and the user sees what the quit installs.
+   */
+  #started(): RouboUpdatesFeedBuild | undefined {
+    const isStarted = this.#download === "running" || this.#download === "done";
+    return isStarted && this.#pointedAt === this.#wanted?.version ? this.#wanted : undefined;
   }
 
   #isLater({ buildDate }: RouboUpdatesFeedBuild): boolean {
@@ -178,13 +266,76 @@ export class UpdaterController {
     return running.buildDate !== undefined && Date.parse(buildDate) > Date.parse(running.buildDate);
   }
 
-  #pointAt(version: string): void {
-    if (this.#pointedAt === version) return;
-    this.#pointedAt = version;
-    this.#options.nativeUpdater.setFeedURL({
-      url: `${FEED_URL}/builds/${encodeURIComponent(version)}.json`,
-      serverType: "default",
-    });
+  /** Make `build` the wanted one, and download it unless that runs or is done. */
+  #want(build: RouboUpdatesFeedBuild | undefined): void {
+    this.#wanted = build && {
+      version: build.version,
+      kind: build.kind,
+      buildDate: build.buildDate,
+      size: build.size,
+    };
+    if (build) this.#startDownload(build.version);
+    this.#keep();
+  }
+
+  #startDownload(version: string): void {
+    const { nativeUpdater, log } = this.#options;
+    const isPointed = this.#pointedAt === version;
+    if (isPointed && !this.#hasFailed()) return;
+    this.#download = "running";
+    log.write("download", { version });
+    if (!isPointed) {
+      this.#pointedAt = version;
+      nativeUpdater.setFeedURL({
+        url: `${FEED_URL}/builds/${encodeURIComponent(version)}.json`,
+        serverType: "default",
+      });
+      // The native updater refuses an address with an `error` event during the call, such as
+      // in an app with no signature. The next check then gives it the address again.
+      if (this.#hasFailed()) {
+        this.#pointedAt = undefined;
+        return;
+      }
+    }
+    nativeUpdater.checkForUpdates();
+  }
+
+  #hasFailed(): boolean {
+    return this.#download === "failed";
+  }
+
+  #downloaded(releaseName: string): void {
+    // The download of a build that was wanted before can still end.
+    if (releaseName !== this.#pointedAt || this.#download === "done") return;
+    this.#download = "done";
+    if (!this.#ready()) return;
+    this.#error = undefined;
+    this.#keep();
+    this.#push();
+  }
+
+  #downloadFailed(): void {
+    // The native updater also reports an install that failed.
+    if (this.#download !== "running") return;
+    this.#download = "failed";
+    if (!this.#wanted) return;
+    // The message of the native updater can hold a path, and so the name of the user.
+    const message = `Roubo could not download ${this.#wanted.version}.`;
+    this.#error = { reason: "download-failed", message };
+    this.#push();
+  }
+
+  #ready(): RouboUpdatesFeedBuild | undefined {
+    const isDone = this.#download === "done" && this.#pointedAt === this.#wanted?.version;
+    return isDone ? this.#wanted : undefined;
+  }
+
+  #keep(): void {
+    const { store, log } = this.#options;
+    const ready = this.#ready();
+    const kept = store.get().ready as RouboUpdatesFeedBuild | undefined;
+    if (ready && ready.version !== kept?.version) log.write("ready", { version: ready.version });
+    store.update({ wanted: this.#wanted, ready });
   }
 
   async #fetchFeed(channel: RouboUpdatesState["channel"]): Promise<Feed | Failure> {
@@ -212,8 +363,14 @@ export class UpdaterController {
     }
   }
 
-  #setPhase(phase: RouboUpdatesState["phase"]): void {
-    this.#phase = phase;
+  #phase(): RouboUpdatesState["phase"] {
+    if (this.#checking) return "checking";
+    if (this.#error) return "failed";
+    if (this.#ready()) return "ready";
+    return this.#wanted ? "downloading" : "current";
+  }
+
+  #push(): void {
     this.#options.onState(this.getState());
   }
 }

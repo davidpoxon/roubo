@@ -3,8 +3,11 @@ import path from "node:path";
 
 export const UPDATE_LOG_FILENAME = "updates.log";
 
-/** An event of the updater. A later part of the updater adds its own. */
-export type UpdateEvent = "check" | "check-result";
+/**
+ * An event of the updater. A later part of the updater adds its own. `download`: Roubo asked
+ * for the download of a build. `ready`: that download ended. `apply`: its install starts.
+ */
+export type UpdateEvent = "check" | "check-result" | "download" | "ready" | "apply";
 
 /**
  * The log of the updater: one line of JSON for each event, in a file of its own, because

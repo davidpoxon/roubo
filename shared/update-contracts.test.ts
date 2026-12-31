@@ -93,6 +93,7 @@ describe("PU-TC-078: the update contracts change only by added fields", () => {
       lastCheck: DATE,
       wanted: build,
       ready: build,
+      runningBuild: { version: "1.2.0", kind: "draft", buildDate: DATE, addedLater },
       previousBuild: { version: "1.0.0", addedLater },
       returnedFrom: { version: "1.3.0", kind: "stable", buildDate: DATE, addedLater },
       notesShownFor: "1.2.0",
@@ -116,6 +117,7 @@ describe("PU-TC-078: the update contracts change only by added fields", () => {
   it.each([
     ["wanted", { version: "1.2.0", kind: "draft", buildDate: DATE, size: 1024 }],
     ["ready", { version: "1.2.0", kind: "draft", buildDate: DATE, size: 1024 }],
+    ["runningBuild", { version: "1.2.0" }],
     ["previousBuild", { version: "1.2.0" }],
     ["returnedFrom", { version: "1.2.0" }],
     ["startFailure", { version: "1.2.0", message: "No port is free", at: DATE }],
