@@ -79,6 +79,13 @@ function putState(format: number): void {
   }
 }
 
+/** Only the files that the steps of this file change, for a test that runs them at each write. */
+function putSmallState(format: number): void {
+  put("settings.json", `{"trail": ""}`);
+  put("permissions/demo.json", `{ "allow": [] }`);
+  put("state-format.json", JSON.stringify({ recordFormat: 1, format, writtenBy: OLDER_BUILD }));
+}
+
 /** Adds the number of the step to `trail` of settings.json, and its down takes it away. */
 function trailStep(to: number): Step {
   const change = (files: StateFiles, edit: (trail: string) => string): StateFiles =>
@@ -393,14 +400,38 @@ describe("a step that fails", () => {
     }
   });
 
+  it("leaves both roots as they were for a fault at each write", () => {
+    const steps: Step[] = [
+      ...trailSteps().slice(0, 4),
+      { ...trailStep(5), root: "userData", touches: ["window-layout.json"] },
+    ];
+    let before: Record<string, string>[] = [];
+    const writes = forEachWrite(
+      () => {
+        fs.rmSync(userData, { recursive: true });
+        put("window-layout.json", `{"trail":""}`, 0o644, userData);
+        putSmallState(3);
+        before = [digests(), digests(userData)];
+      },
+      () => openState({ roots: { roubo: folder, userData }, build: BUILD, log, steps }),
+      (result) => {
+        expect(result.status).toBe("failed");
+        expect([digests(), digests(userData)]).toEqual(before);
+        expect(record().format).toBe(3);
+        expect(exists("state-format.json", userData)).toBe(false);
+      },
+    );
+    expect(writes).toBeGreaterThan(20);
+  });
+
   it("goes on at the next start when the disk also refuses the way back", () => {
     const steps = [...trailSteps().slice(0, 4), moveStep];
-    putState(3);
+    putSmallState(4);
     open(steps);
     const done = digests();
 
     const writes = forEachWrite(
-      () => putState(3),
+      () => putSmallState(4),
       () => open(steps),
       (result) => {
         expect(result.status).toBe("failed");
@@ -409,7 +440,29 @@ describe("a step that fails", () => {
       },
       true,
     );
-    expect(writes).toBeGreaterThan(20);
+    expect(writes).toBeGreaterThan(15);
+  });
+
+  it("keeps each edit since an interruption when it puts the copy back", () => {
+    const steps = trailSteps();
+    putState(3);
+    const fault = failAtWrite(Infinity);
+    open(steps);
+    fault.stop();
+    putState(3);
+    // The last write is the rename of the record with the new number.
+    const interruption = failAtWrite(fault.count, true);
+    expect(open(steps).status).toBe("failed");
+    interruption.stop();
+    expect(json("settings.json")).toMatchObject({ trail: "45" });
+    put("settings.json", `{"theme":"light","trail":"45"}`);
+    put("auth.json", `{"githubToken":"new-token"}`, 0o600);
+
+    expect(open(steps)).toEqual({ status: "ready" });
+
+    expect(json("settings.json")).toEqual({ theme: "dark", trail: "45" });
+    expect(json("settings.json.edited")).toEqual({ theme: "light", trail: "45" });
+    expect(json("auth.json")).toEqual({ githubToken: "new-token" });
   });
 });
 

@@ -114,6 +114,9 @@ function writeFile(target: string, data: Buffer, mode: number): void {
 /** Only the user reads a file that a step adds. Its data can come from `auth.json`. */
 const NEW_FILE_MODE = 0o600;
 
+/** Marks an edit that a return of the safety copy replaced. No service reads such a file. */
+const EDITED_SUFFIX = ".edited";
+
 const temporaryOf = (target: string): string => `${target}.tmp`;
 
 function replaceFile(target: string, data: Buffer, mode: number): void {
@@ -126,6 +129,10 @@ function replaceFile(target: string, data: Buffer, mode: number): void {
     throw error;
   }
 }
+
+/** The record of a transition that ended. Format 0 is state with no record. */
+const withoutTransition = (record: StateFormatRecord): StateFormatRecord | undefined =>
+  record.format === 0 ? undefined : { ...record, transition: undefined };
 
 /** One root on disk, with its format record and its safety copy. */
 class StateFolder {
@@ -209,25 +216,29 @@ class StateFolder {
     fs.rmSync(path.join(this.#folder, STATE_COPY_FOLDER), { recursive: true, force: true });
   }
 
-  /** The copy goes first, so no copy stays behind without a transition that names it. */
+  /** The record goes first, so an open transition always has its copy. */
   closeTransition(): void {
+    if (this.record?.transition) this.save(withoutTransition(this.record));
     this.removeCopy();
-    if (!this.record?.transition) return;
-    // Format 0 is state with no record.
-    this.save(this.format === 0 ? undefined : { ...this.record, transition: undefined });
   }
 
   /**
-   * Put each file back as it was before the open transition. The record first gets the
-   * format of the copy, so that the next start goes on with a return that did not end.
+   * Put each file that the steps changed back as it was before the open transition. The
+   * record first gets the format of the copy, so that the next start goes on with a return
+   * that did not end. An edit since the steps stays: in its file when no step changed that
+   * file, and else beside it.
    */
   putBack(): void {
     const { record } = this;
     if (!record?.transition) return;
     const { from, copy } = record.transition;
     if (record.format !== from) this.save({ ...record, format: from });
-    for (const { path: file, mode, sha256Before } of copy) {
-      if (this.#digest(file) === sha256Before) continue;
+    for (const { path: file, mode, sha256Before, sha256After } of copy) {
+      const present = this.#digest(file);
+      if (sha256Before === sha256After || present === sha256Before) continue;
+      if (present !== null && present !== sha256After) {
+        fs.renameSync(this.pathOf(file), `${this.pathOf(file)}${EDITED_SUFFIX}`);
+      }
       if (sha256Before === null) {
         fs.rmSync(this.pathOf(file), { force: true });
         continue;
@@ -354,7 +365,7 @@ class RootRun {
     this.#opened = opened;
   }
 
-  /** Each new file is complete on the disk before the first one replaces a state file. */
+  /** Writes each new file in full before the first one replaces a state file, so a full disk fails early. */
   writeFiles(): void {
     const targets = [...this.#changes].map(([file, change]) => ({
       target: this.folder.pathOf(file),
@@ -389,8 +400,9 @@ class RootRun {
     }
     // The close of an earlier transition failed. That one ended, so its record can stay.
     if (this.folder.record?.transition) return;
+    const before = this.#before && withoutTransition(this.#before);
+    if (this.folder.format !== (before?.format ?? 0)) this.folder.save(before);
     this.folder.removeCopy();
-    if (this.folder.record !== this.#before) this.folder.save(this.#before);
   }
 
   #findChanges(): void {
@@ -487,7 +499,8 @@ const isProduction = ({ roubo }: StateRoots): boolean =>
  *
  * On `ready`, call `markGoodStart` when Roubo started. On each other status, do not
  * start on the state. `failed` leaves each state file and the format number as before.
- * When the disk also refuses the way back, the next call goes on with it.
+ * When the disk also refuses the way back, the next call goes on with it. When the safety
+ * copy of an aborted return went back first, that return stays undone also on `failed`.
  */
 export function openState(input: {
   roots: StateRoots;
