@@ -9,7 +9,7 @@ const LOG_FILE = "~/.roubo/logs/updates.log";
 
 const NEWER: RecoveryState = {
   running: "0.5.2",
-  problem: { kind: "newer", writtenBy: "0.6.1" },
+  problem: { kind: "newer", writtenBy: "0.6.1", format: 7 },
   offered: "0.6.1",
   logFile: LOG_FILE,
 };

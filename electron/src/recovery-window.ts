@@ -38,7 +38,7 @@ export interface RecoveryBridge {
   tryAgain: () => Promise<void>;
 }
 
-type Updater = Pick<UpdaterController, "getState" | "check" | "chooseTarget" | "applyNow">;
+type Updater = Pick<UpdaterController, "getState" | "findBuild" | "chooseTarget" | "applyNow">;
 
 export interface RecoveryWindowOptions {
   running: RouboUpdatesKnownBuild;
@@ -60,6 +60,10 @@ export class RecoveryWindow {
   #problem: StartProblem | null = null;
   /** The version that the user chose to install. The updater can download another one. */
   #chosen: string | undefined;
+  /** The version of the build that the updater found last. */
+  #found: string | undefined;
+  /** The search for a build, while it runs and when it failed. */
+  #search: RecoveryUpdate | undefined;
 
   constructor(options: RecoveryWindowOptions) {
     this.#options = options;
@@ -68,11 +72,9 @@ export class RecoveryWindow {
   /** Open the window on this problem. A window that is open reads the new state itself. */
   show(problem: StartProblem): void {
     this.#problem = problem;
-    if (this.#window) {
-      // The user tried again, and only another build can use this state.
-      if (problem.kind === "newer") void this.#lookAgain();
-      return;
-    }
+    // Only another build can use this state.
+    if (problem.kind === "newer") void this.#look(problem);
+    if (this.#window) return;
     const win = new BrowserWindow({
       width: 720,
       height: 520,
@@ -106,7 +108,7 @@ export class RecoveryWindow {
     const { running, logFile } = this.#options;
     if (!this.#problem) return null;
     const offered = this.#offered(this.#problem);
-    const update = this.#update(this.#problem);
+    const update = this.#update();
     return {
       running: running.version,
       problem: this.#problem,
@@ -118,48 +120,45 @@ export class RecoveryWindow {
 
   /** Download the build of this version. */
   async choose(version: string): Promise<void> {
-    const { updater } = this.#options;
     this.#chosen = version;
-    // The user can be faster than the check of the start, and the updater takes only a
-    // build that it knows from the feed.
-    if (!this.#isListed(version)) await updater.check();
-    updater.chooseTarget(version);
+    // The updater takes only a build that it knows from a feed.
+    if (this.#found !== version) await this.#find(version);
+    this.#options.updater.chooseTarget(version);
   }
 
-  #lookAgain(): Promise<void> {
-    return this.#chosen === undefined ? this.#options.updater.check() : this.choose(this.#chosen);
+  /** Look for a build that reads the state, or try again to get the one that the user chose. */
+  #look({ writtenBy, format }: Extract<StartProblem, { kind: "newer" }>): Promise<void> {
+    if (this.#options.updater.getState().support === "none") return Promise.resolve();
+    return this.#chosen === undefined ? this.#find(writtenBy, format) : this.choose(this.#chosen);
   }
 
-  #isListed(version: string): boolean {
-    return this.#options.updater.getState().targets.some((build) => build.version === version);
-  }
-
-  #update(problem: StartProblem): RecoveryUpdate | undefined {
-    const { support, phase, wanted, ready, error } = this.#options.updater.getState();
-    if (support === "none") return undefined;
-    const chosen = this.#chosen;
-    if (chosen !== undefined && chosen === wanted?.version) {
-      if (ready) return { phase: "ready" };
-      if (error) return { phase: "failed", reason: error.reason };
-      return { phase: "downloading", size: wanted.size };
+  async #find(version: string, format?: number): Promise<void> {
+    this.#found = undefined;
+    this.#search = { phase: "checking" };
+    const answer = await this.#options.updater.findBuild(version, format);
+    if (answer && "version" in answer) {
+      this.#found = answer.version;
+      this.#search = undefined;
+    } else {
+      this.#search = { phase: "failed", reason: answer?.reason ?? "no-build" };
     }
-    // Another try can also help here, so the feed is of no interest before the choice.
-    if (chosen === undefined && problem.kind !== "newer") return undefined;
-    if (phase === "checking") return { phase: "checking" };
+  }
+
+  #update(): RecoveryUpdate | undefined {
+    const { wanted, ready, error } = this.#options.updater.getState();
     // The updater also downloads the head of the feed, which is not the build of this page.
-    if (error && error.reason !== "download-failed") {
-      return { phase: "failed", reason: error.reason };
-    }
-    if (chosen === undefined || this.#isListed(chosen)) return undefined;
-    return { phase: "failed", reason: "no-build" };
+    if (this.#chosen === undefined || this.#chosen !== wanted?.version) return this.#search;
+    if (ready) return { phase: "ready" };
+    if (error) return { phase: "failed", reason: error.reason };
+    return { phase: "downloading", size: wanted.size };
   }
 
-  /** The build that wrote the state, or else the one that ran before this one. */
+  /** A build that reads the state, or else the one that ran before this one. */
   #offered(problem: StartProblem): string | undefined {
     const { updater, store } = this.#options;
     // An install with no updater can install no build.
     if (updater.getState().support === "none") return undefined;
-    if (problem.kind === "newer") return problem.writtenBy;
+    if (problem.kind === "newer") return this.#found;
     const { previousBuild } = store.get();
     return isRecord(previousBuild) && typeof previousBuild.version === "string"
       ? previousBuild.version

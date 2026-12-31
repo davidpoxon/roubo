@@ -9,7 +9,7 @@ type OpenStateInput = Parameters<StateRunner["openState"]>[0];
 /** Why Roubo did not start. */
 export type StartProblem =
   /** A later build wrote the state, in a format that this build does not know. */
-  | { kind: "newer"; writtenBy: string }
+  | { kind: "newer"; writtenBy: string; format: number }
   /** A step of the state failed. `title` says what the step changes. */
   | { kind: "failed-step"; step: number; title?: string; reason: string; isPutBack: boolean }
   /** The server did not start. `message` is the text of the error. */
@@ -118,7 +118,9 @@ export class StartGate {
     const before = this.#openTransitions();
     const result = this.#runner.openState({ roots: roots(), build, log });
     if (result.status === "ready") return null;
-    if (result.status === "newer") return { kind: "newer", writtenBy: result.writtenBy.version };
+    if (result.status === "newer") {
+      return { kind: "newer", writtenBy: result.writtenBy.version, format: result.found };
+    }
     const { step, title, reason } = result;
     // An update of an earlier start can still wait for a good start. That one is no change.
     const isPutBack = this.#openTransitions().every(

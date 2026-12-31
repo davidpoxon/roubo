@@ -476,6 +476,31 @@ describe("the download of the wanted build", () => {
     expect(pointedAt()).toEqual(["0.6.2", "0.6.0", "0.6.3"]);
   });
 
+  it("finds a draft build on the stable channel, and keeps it as the choice at the next check", async () => {
+    const draft = build("0.6.3-rc.4c7b8a0", "2026-12-30", { kind: "draft", stateFormat: 2 });
+    serveChannels(feedOf(LATER, SAME), feedOf(draft, LATER, SAME));
+    const updater = await start();
+    expect(await updater.findBuild("0.6.3-rc.a1b2c3d", 2)).toMatchObject({
+      version: draft.version,
+    });
+    updater.chooseTarget(draft.version);
+    await updater.check();
+    expect(pointedAt()).toEqual(["0.6.2", draft.version]);
+    const { channel, wanted, targets } = updater.getState();
+    expect([channel, wanted?.version]).toEqual(["stable", draft.version]);
+    expect(targets.map(({ version }) => version)).toEqual(["0.6.2"]);
+  });
+
+  it("finds a build with the edge feed out of reach only when the release channel has one", async () => {
+    host = async () => {
+      if (urls().at(-1) === EDGE_URL) throw new TypeError("connect failed");
+      return Response.json(feedOf(LATER, SAME));
+    };
+    const updater = await start();
+    expect(await updater.findBuild("0.6.3", 1)).toMatchObject({ version: "0.6.2" });
+    expect(await updater.findBuild("0.6.3", 2)).toMatchObject({ reason: "unreachable" });
+  });
+
   it("does nothing for a version that is no target", async () => {
     const updater = await startReady();
     updater.chooseTarget("0.6.1");

@@ -53,7 +53,7 @@ const button = (page: Awaited<ReturnType<typeof openPage>>["page"], name: string
 
 describe("the page of the recovery window", () => {
   it.each([
-    ["Install 0.7.0", { kind: "newer", writtenBy: "0.7.0" }],
+    ["Install 0.7.0", { kind: "newer", writtenBy: "0.7.0", format: 7 }],
     ["Return to 0.7.0", FAILED],
   ] as const)("chooses the build of %s", async (name, problem) => {
     const { page, user, bridge } = await openPage(problem, "0.7.0");
@@ -107,7 +107,7 @@ describe("the page of the recovery window", () => {
     ["timeout", "0.7.0", "Roubo could not reach the update feed"],
     ["no-build", undefined, "No build in the update feed reads this state"],
   ] as const)("offers another try after the failure %s", async (reason, offered, title) => {
-    const problem = { kind: "newer", writtenBy: "0.7.0" } as const;
+    const problem = { kind: "newer", writtenBy: "0.7.0", format: 7 } as const;
     const { page } = await openPage(problem, offered, { phase: "failed", reason });
     expect(page.getByRole("alert").textContent).toContain(title);
     expect(page.queryByRole("button", { name: /Install/ })).toBeNull();
@@ -115,7 +115,7 @@ describe("the page of the recovery window", () => {
   });
 
   it("names no build while Roubo reads the feed", async () => {
-    const { page } = await openPage({ kind: "newer", writtenBy: "0.7.0" }, undefined, {
+    const { page } = await openPage({ kind: "newer", writtenBy: "0.7.0", format: 7 }, undefined, {
       phase: "checking",
     });
     expect(page.getByRole("status").textContent).toContain("checking");

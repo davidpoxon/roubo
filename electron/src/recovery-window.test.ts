@@ -208,6 +208,40 @@ describe("the install of a build from the recovery window", () => {
     expect(buttons()).toEqual(["Quit", "Install 0.6.1"]);
   });
 
+  it("PU-TC-124 offers a build that reads the state when no feed lists the one that wrote it", async () => {
+    putNewerState("0.6.2-rc.a1b2c3d");
+    const older = release("0.6.0", "2026-12-28", 5);
+    feeds = { stable: [older, release("0.6.2", "2026-12-20")], edge: [] };
+    const first = await startApp();
+    expect(first.page.getByRole("heading", { name: NOT_READ })).toBeTruthy();
+    expect(first.buttons()).toEqual(["Quit", "Install 0.6.2"]);
+
+    const draft = release("0.6.3-rc.4c7b8a0", "2026-12-30");
+    feeds = { stable: [older], edge: [draft, older] };
+    const second = await startApp();
+    expect(second.buttons()).toEqual(["Quit", "Install 0.6.3-rc.4c7b8a0"]);
+    await second.press("Install 0.6.3-rc.4c7b8a0");
+    expect(second.pointedAt()).toBe("0.6.3-rc.4c7b8a0");
+    expect(second.buttons()).toEqual(["Quit", "Restart to install"]);
+    expect(second.store.get().channel).toBe("stable");
+  });
+
+  it("offers the draft build that wrote the state on the stable release channel", async () => {
+    putNewerState("0.6.2-rc.a1b2c3d");
+    const stable = release("0.6.2", "2026-12-20");
+    feeds = { stable: [stable], edge: [stable, release("0.6.2-rc.a1b2c3d", "2026-12-10")] };
+    const { buttons } = await startApp();
+    expect(buttons()).toEqual(["Quit", "Install 0.6.2-rc.a1b2c3d"]);
+  });
+
+  it("offers no build when no feed has one that reads the state", async () => {
+    putNewerState("0.6.1");
+    feeds = { stable: [release("0.6.0", "2026-12-01", 5)], edge: [] };
+    const { page, buttons } = await startApp();
+    expect(page.getByText("No build in the update feed reads this state")).toBeTruthy();
+    expect(buttons()).toEqual(["Quit", "Try again"]);
+  });
+
   it("downloads the chosen build again after a download that failed", async () => {
     feeds = { stable: [release("0.6.1", "2026-12-21")], edge: [] };
     putNewerState("0.6.1");
