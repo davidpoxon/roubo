@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "plugins": {
+    "demo-process": {
+      "pluginId": "demo-process",
+      "acknowledgedCategories": ["processes", "ports"],
+      "consentedAt": "2026-12-15T09:40:00.000Z"
+    }
+  }
+}

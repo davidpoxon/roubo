@@ -1,0 +1,6 @@
+{
+  "allow": ["Bash(npm test)"],
+  "deny": ["Bash(rm *)"],
+  "ask": ["Bash(git push *)"],
+  "posture": "guarded"
+}

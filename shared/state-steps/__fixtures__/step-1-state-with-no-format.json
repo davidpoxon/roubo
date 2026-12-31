@@ -1,0 +1,25 @@
+{
+  "files": {
+    "projects.json": {
+      "projects": [{ "id": "demo", "repoPath": "/repos/demo" }]
+    },
+    "state.json": {
+      "benches": [
+        {
+          "id": 1,
+          "projectId": "demo",
+          "branch": "feature/one",
+          "workspacePath": "/workspaces/demo/bench-1",
+          "ports": { "web": 3001 },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "assignedIssue": { "number": 7, "title": "An issue of an older build" },
+          "injectedBlueprintId": "default"
+        }
+      ]
+    },
+    "integrations/_global/github-com.yaml": {
+      "schemaVersion": 1,
+      "integration": { "plugin": "github-com" }
+    }
+  }
+}

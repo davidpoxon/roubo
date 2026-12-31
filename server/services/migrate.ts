@@ -5,6 +5,7 @@ import {
   PLUGIN_ENABLE_STATE_SCHEMA_VERSION,
   type IntegrationOverride,
   type MigrationRecord,
+  type PersistedAuth,
   type PluginEnableState,
   type PluginEnableStateValue,
 } from "@roubo/shared";
@@ -45,10 +46,6 @@ function buildEnableStateSeed(value: PluginEnableStateValue): PluginEnableState 
 export type MigrationOutcome =
   { status: "noop" } | (MigrationRecord & { status: "success" | "rolled-back" });
 
-interface AuthFile {
-  githubToken: string;
-}
-
 interface ProjectPlan {
   projectId: string;
   githubProjectNumber: number | undefined;
@@ -64,7 +61,7 @@ function authFilePath(): string {
   return path.join(getRouboDir(), "auth.json");
 }
 
-function readAuth(): AuthFile | null {
+function readAuth(): PersistedAuth | null {
   const p = authFilePath();
   if (!fs.existsSync(p)) return null;
   try {

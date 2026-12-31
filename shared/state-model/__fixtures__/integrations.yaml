@@ -1,0 +1,38 @@
+schemaVersion: 1
+integration:
+  plugin: github-com
+  instance: https://example.com
+  sources:
+    project:
+      - "7"
+    repo:
+      - externalId: demo/app
+        label: demo/app
+        sublabel: The app
+        excludedStatuses:
+          - Done
+        includeCodeQLAlerts: true
+        includeSecretScanningAlerts: false
+        includeDependabotAlerts: true
+    board:
+      - externalId: "12"
+        label: Demo board
+        project: DEMO
+        boardMode: active-sprint
+    mine:
+      - externalId: mine
+        label: Assigned to me
+        mineScope: in-project
+  advanced:
+    allowSelfSignedTls: false
+  pluginSource: first-party
+  pageSize: 50
+  capturedUserId:
+    externalId: "1"
+    displayName: Operator
+  excludedStatuses:
+    - Done
+  excludedStatusCategories:
+    - Done
+  sortBy: updated
+  sortDir: desc
