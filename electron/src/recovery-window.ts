@@ -7,6 +7,14 @@ import type { UpdaterController } from "./updater-controller.js";
 
 const FOLDER = path.dirname(fileURLToPath(import.meta.url));
 
+/** What the updater does for the build that the page offers. */
+export type RecoveryUpdate =
+  | { phase: "checking" }
+  | { phase: "downloading"; size: number }
+  | { phase: "ready" }
+  /** `no-build`: the feed answered, and does not have the build. */
+  | { phase: "failed"; reason: NonNullable<RouboUpdatesState["error"]>["reason"] | "no-build" };
+
 /** What the page of the recovery window shows. */
 export interface RecoveryState {
   /** The version of the build that runs. */
@@ -14,6 +22,8 @@ export interface RecoveryState {
   problem: StartProblem;
   /** The version that the page offers in place of this build. Absent when Roubo knows none. */
   offered?: string;
+  /** Absent while the user has not chosen the build and Roubo can install it. */
+  update?: RecoveryUpdate;
   logFile: string;
 }
 
@@ -28,7 +38,7 @@ export interface RecoveryBridge {
   tryAgain: () => Promise<void>;
 }
 
-type Updater = Pick<UpdaterController, "getState" | "check" | "chooseTarget" | "applyNow">;
+type Updater = Pick<UpdaterController, "getState" | "findBuild" | "chooseTarget" | "applyNow">;
 
 export interface RecoveryWindowOptions {
   running: RouboUpdatesKnownBuild;
@@ -48,6 +58,12 @@ export class RecoveryWindow {
   readonly #options: RecoveryWindowOptions;
   #window: BrowserWindow | null = null;
   #problem: StartProblem | null = null;
+  /** The version that the user chose to install. The updater can download another one. */
+  #chosen: string | undefined;
+  /** The version of the build that the updater found last. */
+  #found: string | undefined;
+  /** The search for a build, while it runs and when it failed. */
+  #search: RecoveryUpdate | undefined;
 
   constructor(options: RecoveryWindowOptions) {
     this.#options = options;
@@ -55,7 +71,10 @@ export class RecoveryWindow {
 
   /** Open the window on this problem. A window that is open reads the new state itself. */
   show(problem: StartProblem): void {
+    // A build that the user chose for another problem can be one that cannot read this state.
+    if (problem.kind === "newer" && this.#problem?.kind !== "newer") this.#chosen = undefined;
     this.#problem = problem;
+    void this.#look(problem);
     if (this.#window) return;
     const win = new BrowserWindow({
       width: 720,
@@ -90,20 +109,74 @@ export class RecoveryWindow {
     const { running, logFile } = this.#options;
     if (!this.#problem) return null;
     const offered = this.#offered(this.#problem);
+    const update = this.#update();
     return {
       running: running.version,
       problem: this.#problem,
       ...(offered !== undefined && { offered }),
+      ...(update && { update }),
       logFile,
     };
   }
 
-  /** The build that wrote the state, or else the one that ran before this one. */
+  /** Download the build of this version. */
+  async choose(version: string): Promise<void> {
+    this.#chosen = version;
+    // The updater takes only a build that it knows from a feed.
+    if (this.#found !== version) await this.#find(version);
+    // After a search that failed, the updater can still know the build from an older feed.
+    if (this.#found === version) this.#options.updater.chooseTarget(version);
+  }
+
+  /** Look for a build that reads the state, or try again to get the one that the user chose. */
+  async #look(problem: StartProblem): Promise<void> {
+    const { updater } = this.#options;
+    if (updater.getState().support === "none") return;
+    const chosen = this.#chosen;
+    if (problem.kind !== "newer") {
+      // Another try can also help here, so Roubo reads the feed only for a chosen build.
+      if (chosen === undefined || this.#update()?.phase !== "failed") return;
+      this.#found = undefined;
+      return this.choose(chosen);
+    }
+    await this.#find(problem.writtenBy, problem.format);
+    if (chosen === undefined || this.#found === undefined) return;
+    // The feed can have dropped the chosen build. The page then offers the other one.
+    if (this.#found === chosen) updater.chooseTarget(chosen);
+    else this.#chosen = undefined;
+  }
+
+  async #find(version: string, format?: number): Promise<void> {
+    this.#found = undefined;
+    this.#search = { phase: "checking" };
+    const answer = await this.#options.updater.findBuild(version, format);
+    if (answer && "version" in answer) {
+      this.#found = answer.version;
+      this.#search = undefined;
+    } else {
+      this.#search = { phase: "failed", reason: answer?.reason ?? "no-build" };
+    }
+  }
+
+  #update(): RecoveryUpdate | undefined {
+    const { wanted, ready, error } = this.#options.updater.getState();
+    // The updater also downloads the head of the feed, which is not the build of this page.
+    const isChosen = this.#chosen !== undefined && this.#chosen === wanted?.version;
+    // The user can install a ready build also when the feed is out of reach.
+    if (isChosen && ready) return { phase: "ready" };
+    if (this.#search || !isChosen) return this.#search;
+    if (error) return { phase: "failed", reason: error.reason };
+    return { phase: "downloading", size: wanted.size };
+  }
+
+  /** A build that reads the state, or else the one that ran before this one. */
   #offered(problem: StartProblem): string | undefined {
     const { updater, store } = this.#options;
     // An install with no updater can install no build.
     if (updater.getState().support === "none") return undefined;
-    if (problem.kind === "newer") return problem.writtenBy;
+    if (problem.kind === "newer") {
+      return this.#update()?.phase === "ready" ? this.#chosen : this.#found;
+    }
     const { previousBuild } = store.get();
     return isRecord(previousBuild) && typeof previousBuild.version === "string"
       ? previousBuild.version
@@ -118,16 +191,14 @@ export function registerRecoveryIpc(
     recovery,
     updater,
     tryAgain,
-  }: { recovery: RecoveryWindow; updater: Updater; tryAgain: () => Promise<void> },
+  }: {
+    recovery: RecoveryWindow;
+    updater: Pick<Updater, "applyNow">;
+    tryAgain: () => Promise<void>;
+  },
 ): void {
   ipcMain.handle("recovery:getState", () => recovery.getState());
-  ipcMain.handle("recovery:chooseTarget", async (_event, version: string) => {
-    // The user can be faster than the check of the start, and the updater takes only a
-    // build that it knows from the feed.
-    const isKnown = updater.getState().targets.some((build) => build.version === version);
-    if (!isKnown) await updater.check();
-    updater.chooseTarget(version);
-  });
+  ipcMain.handle("recovery:chooseTarget", (_event, version: string) => recovery.choose(version));
   ipcMain.handle("recovery:applyNow", () => updater.applyNow());
   ipcMain.handle("recovery:tryAgain", tryAgain);
 }

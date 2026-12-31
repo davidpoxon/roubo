@@ -492,6 +492,9 @@ describe("a start on state that Roubo cannot use", () => {
     const { openRecoveryPage } = await import("./recovery/recovery-page.js");
     const document = new JSDOM(fs.readFileSync(PAGE, "utf-8")).window.document as Document;
     const tryAgain = vi.spyOn(bridge, "tryAgain");
+    await vi.waitFor(async () =>
+      expect((await bridge.getState())?.update?.phase).not.toBe("checking"),
+    );
     await openRecoveryPage(document, bridge);
     return {
       window,
@@ -537,6 +540,10 @@ describe("a start on state that Roubo cannot use", () => {
     running = { ...running, version: "0.5.2" };
     useSteps(5);
     putState(7, "0.6.1");
+    const builds = [{ ...offered, version: "0.6.1", stateFormat: 7 }];
+    fetchFeed.mockImplementationOnce(async () =>
+      Response.json({ feedFormat: 1, channel: "stable", head: "0.6.1", builds }),
+    );
     const before = digests();
     const { page } = await openRecovery();
 

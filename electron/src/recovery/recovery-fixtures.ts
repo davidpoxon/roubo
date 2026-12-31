@@ -7,13 +7,18 @@ import type { RecoveryState } from "../recovery-window.js";
 
 const LOG_FILE = "~/.roubo/logs/updates.log";
 
+const NEWER: RecoveryState = {
+  running: "0.5.2",
+  problem: { kind: "newer", writtenBy: "0.6.1", format: 7 },
+  offered: "0.6.1",
+  logFile: LOG_FILE,
+};
+
 const SCREENS: Record<string, RecoveryState> = {
-  "recovery-newer": {
-    running: "0.5.2",
-    problem: { kind: "newer", writtenBy: "0.6.1" },
-    offered: "0.6.1",
-    logFile: LOG_FILE,
-  },
+  "recovery-newer": NEWER,
+  "recovery-downloading": { ...NEWER, update: { phase: "downloading", size: 142_000_000 } },
+  "recovery-ready": { ...NEWER, update: { phase: "ready" } },
+  "recovery-offline": { ...NEWER, update: { phase: "failed", reason: "unreachable" } },
   "recovery-failed-step": {
     running: "0.6.1",
     problem: {

@@ -100,12 +100,63 @@ h1:focus {
   font-size: var(--type-scale-1);
 }
 
+.body {
+  font-size: var(--type-scale-3);
+  line-height: 1.45;
+}
+
 #cause {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  font-size: var(--type-scale-3);
-  line-height: 1.45;
+}
+
+#status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+#status:not(:empty) {
+  margin-top: var(--space-4);
+}
+
+.indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--type-scale-0);
+  font-weight: var(--type-weights-1);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: var(--radius-3);
+}
+
+.dot-active {
+  background: var(--color-status-active);
+}
+
+.dot-preparing {
+  background: var(--color-status-preparing);
+  animation: status-pulse 2s ease-in-out infinite;
+}
+
+@keyframes status-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot-preparing {
+    animation: none;
+  }
 }
 
 /* The text of an error can be long, can hold a path with no space, and can have lines. */

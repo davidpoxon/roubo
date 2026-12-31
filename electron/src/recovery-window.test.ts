@@ -1,12 +1,24 @@
+import { hash } from "node:crypto";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { within } from "@testing-library/dom";
+import { userEvent } from "@testing-library/user-event";
+// @ts-expect-error jsdom has no types in this repository.
+import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RecoveryWindow, registerRecoveryIpc } from "./recovery-window.js";
-import type { StartProblem } from "./start-gate.js";
+import * as runner from "../../shared/state-runner.js";
+import { openRecoveryPage, READ_INTERVAL_MS } from "./recovery/recovery-page.js";
+import { type RecoveryBridge, RecoveryWindow, registerRecoveryIpc } from "./recovery-window.js";
+import { StartGate } from "./start-gate.js";
+import { UpdateEventLog } from "./update-event-log.js";
 import { UpdateStore } from "./update-store.js";
+import { UpdaterController } from "./updater-controller.js";
 
-// What the window shows and the start of the app behind it are in main-start.test.ts.
+// The recovery window with its page, the updater and the gate behind it. The feed host, the
+// native updater of Electron and the clock are fakes. What the window shows when the whole
+// app starts is in main-start.test.ts.
 
 vi.mock("electron", () => ({
   BrowserWindow: class {
@@ -16,96 +28,363 @@ vi.mock("electron", () => ({
   },
 }));
 
-const NEWER: StartProblem = { kind: "newer", writtenBy: "0.6.1" };
-const SERVER: StartProblem = { kind: "server", message: "Error: no port", isStateChanged: false };
-const TARGET = {
-  version: "0.6.1",
-  kind: "stable" as const,
-  buildDate: "2026-12-21T09:00:00Z",
-  size: 1,
-  drops: [],
-  held: false,
-  blocked: false,
-};
+const PAGE = fs.readFileSync(path.join(import.meta.dirname, "recovery", "recovery.html"), "utf-8");
+const COVERED = ["projects.json", "settings.json", "state.json"];
+const RUNNING = { version: "0.5.2", kind: "stable", buildDate: "2026-11-02T09:00:00Z" } as const;
+
+const release = (version: string, day: string, stateFormat = 7) => ({
+  version,
+  kind: version.includes("-") ? "draft" : "stable",
+  buildDate: `${day}T09:00:00Z`,
+  url: `https://example.com/${version}.zip`,
+  size: 142_000_000,
+  sha256: "b".repeat(64),
+  stateFormat,
+});
+type Release = ReturnType<typeof release>;
 
 let folder: string;
-let state: RouboUpdatesState;
+/** The builds in the feed of each release channel. Null while the host refuses the connection. */
+let feeds: { stable: Release[]; edge: Release[] } | null;
 
 beforeEach(() => {
   folder = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-recovery-"));
-  state = {
-    support: "full",
-    running: { version: "0.5.2" },
-    channel: "stable",
-    phase: "current",
-    targets: [],
-  };
+  feeds = { stable: [], edge: [] };
+  vi.useFakeTimers();
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   fs.rmSync(folder, { recursive: true, force: true });
 });
 
-function makeRecovery() {
+async function fetchFeed(url: Parameters<typeof fetch>[0]): Promise<Response> {
+  if (!feeds) throw new TypeError("connect ECONNREFUSED");
+  const channel = String(url).endsWith("/edge.json") ? "edge" : "stable";
+  const builds = feeds[channel];
+  return Response.json({ feedFormat: 1, channel, head: builds[0]?.version ?? null, builds });
+}
+
+const digestOf = (file: string) => hash("sha256", fs.readFileSync(path.join(folder, file)));
+
+/** State of the format 7, which a later build wrote. The head format of the runner is lower. */
+function putNewerState(version: string) {
+  for (const file of COVERED) fs.writeFileSync(path.join(folder, file), `{ "file": "${file}" }`);
+  const record = { recordFormat: 1, format: 7, writtenBy: { version } };
+  fs.writeFileSync(path.join(folder, "state-format.json"), JSON.stringify(record));
+}
+
+/** Start 0.5.2, whose recovery window opens with its page. */
+async function startApp({ platform = "darwin", serverError = "" } = {}) {
   const store = new UpdateStore(() => folder);
-  const updater = {
-    getState: () => state,
-    check: vi.fn(async () => undefined),
-    chooseTarget: vi.fn(),
-    applyNow: vi.fn(),
-  };
+  const nativeUpdater = Object.assign(new EventEmitter(), {
+    setFeedURL: vi.fn((_options: { url: string }) => undefined),
+    checkForUpdates: vi.fn(),
+  });
+  const quit = vi.fn();
+  const updater = new UpdaterController({
+    install: { isPackaged: true, platform: platform as NodeJS.Platform, arch: "arm64" },
+    running: RUNNING,
+    store,
+    log: new UpdateEventLog(folder),
+    fetchFeed,
+    nativeUpdater,
+    quit,
+    onState: () => undefined,
+  });
   const recovery = new RecoveryWindow({
-    running: state.running,
+    running: RUNNING,
     store,
     updater,
     logFile: "~/updates.log",
     windowOpenHandler: () => ({ action: "deny" }),
   });
+  const startServer = vi.fn(async () => ({ url: "http://127.0.0.1:4711", serverHandle: null }));
+  const gate = new StartGate({
+    store,
+    running: RUNNING,
+    roots: () => ({ roubo: folder }),
+    log: vi.fn(),
+    loadRunner: async () => runner,
+    startServer,
+    openApp: async () => true,
+    showProblem: (problem) => recovery.show(problem),
+    startAgain: vi.fn(),
+  });
+  if (serverError) {
+    store.update({ startFailure: { version: RUNNING.version, message: serverError, at: "" } });
+  }
+
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
   const ipcMain = {
     handle: (channel: string, handler: (...args: never[]) => unknown) =>
       void handlers.set(channel, handler as (...args: unknown[]) => unknown),
   };
-  registerRecoveryIpc(ipcMain, { recovery, updater, tryAgain: async () => undefined });
-  const call = (name: string, ...args: unknown[]) =>
-    handlers.get(`recovery:${name}`)?.({}, ...args);
-  return { store, updater, recovery, call };
+  registerRecoveryIpc(ipcMain, { recovery, updater, tryAgain: () => gate.tryAgain() });
+  const call = (name: string) =>
+    vi.fn(async (...args: unknown[]) => handlers.get(`recovery:${name}`)?.({}, ...args));
+  const bridge = {
+    getState: call("getState") as RecoveryBridge["getState"],
+    chooseTarget: call("chooseTarget"),
+    applyNow: call("applyNow"),
+    tryAgain: call("tryAgain"),
+  };
+
+  updater.start();
+  await gate.start();
+  const document = new JSDOM(PAGE).window.document as Document;
+  await openRecoveryPage(document, bridge as unknown as RecoveryBridge);
+  const page = within(document.body);
+  /** The time after which the page shows what changed in the app. */
+  const passTime = () => vi.advanceTimersByTimeAsync(READ_INTERVAL_MS);
+  await passTime();
+  const user = userEvent.setup({ document, advanceTimers: vi.advanceTimersByTimeAsync });
+  return {
+    store,
+    bridge,
+    nativeUpdater,
+    page,
+    passTime,
+    quit,
+    startServer,
+    press: (name: string) => user.click(page.getByRole("button", { name })),
+    buttons: () => page.getAllByRole("button").map(({ textContent }) => textContent),
+    isHeld: (name: string) => (page.getByRole("button", { name }) as HTMLButtonElement).disabled,
+    /** The build whose file the native updater points at. */
+    pointedAt: () =>
+      path.basename(nativeUpdater.setFeedURL.mock.calls.at(-1)?.[0].url ?? "", ".json"),
+  };
 }
 
-describe("the build that the recovery window offers", () => {
-  it("is the one that wrote newer state, and else the one that ran before", () => {
-    const { recovery, store, call } = makeRecovery();
-    recovery.show(SERVER);
-    expect(call("getState")).not.toHaveProperty("offered");
-    store.update({ previousBuild: { version: "0.5.1" } });
-    expect(call("getState")).toEqual({
-      running: "0.5.2",
-      problem: SERVER,
-      offered: "0.5.1",
-      logFile: "~/updates.log",
-    });
-    recovery.show(NEWER);
-    expect(call("getState")).toMatchObject({ problem: NEWER, offered: "0.6.1" });
+const NOT_READ = "This build cannot read your state";
+const UNREACHABLE = "Roubo could not reach the update feed";
+
+describe("the install of a build from the recovery window", () => {
+  it("PU-TC-062 downloads and installs the build that reads the state, and changes no state", async () => {
+    // The updater also downloads the head of the feed, before the user chooses 0.6.1.
+    feeds = { stable: [release("0.6.2", "2026-12-29"), release("0.6.1", "2026-12-21")], edge: [] };
+    putNewerState("0.6.1");
+    const before = COVERED.map(digestOf);
+    const app = await startApp();
+    const { page, bridge, nativeUpdater, passTime, press, buttons } = app;
+    expect(page.getByRole("heading", { name: NOT_READ })).toBeTruthy();
+    expect(app.startServer).not.toHaveBeenCalled();
+    expect(app.pointedAt()).toBe("0.6.2");
+    expect(buttons()).toEqual(["Quit", "Install 0.6.1"]);
+
+    await press("Install 0.6.1");
+    expect(bridge.chooseTarget.mock.calls).toEqual([["0.6.1"]]);
+    expect(app.pointedAt()).toBe("0.6.1");
+    const status = within(page.getByRole("status"));
+    expect(status.getByText("downloading")).toBeTruthy();
+    expect(page.getByRole("status").textContent).toContain("Roubo downloads 0.6.1 (142 MB).");
+    expect(buttons()).toEqual(["Quit", "Restart to install"]);
+    expect(app.isHeld("Restart to install")).toBe(true);
+
+    nativeUpdater.emit("update-downloaded", {}, "", "0.6.1");
+    await passTime();
+    expect(status.getByText("ready")).toBeTruthy();
+    expect(app.isHeld("Restart to install")).toBe(false);
+    await press("Restart to install");
+    expect(bridge.applyNow).toHaveBeenCalledTimes(1);
+    expect(app.quit).toHaveBeenCalledTimes(1);
+    expect(app.startServer).not.toHaveBeenCalled();
+    expect(COVERED.map(digestOf)).toEqual(before);
   });
 
-  it("is none in an install that cannot update itself", () => {
-    state.support = "none";
-    const { recovery, call } = makeRecovery();
-    recovery.show(NEWER);
-    expect(call("getState")).not.toHaveProperty("offered");
-  });
-});
+  it("PU-TC-064 says that the feed is out of reach, until a try gets it", async () => {
+    feeds = null;
+    putNewerState("0.6.1");
+    const { page, press, passTime, buttons } = await startApp();
+    const callout = within(page.getByRole("alert"));
+    expect(callout.getByText(UNREACHABLE)).toBeTruthy();
+    expect(callout.getByText("Connect this Mac to a network, then try again.")).toBeTruthy();
+    expect(buttons()).toEqual(["Quit", "Try again"]);
 
-describe("the choice of a build in the recovery window", () => {
-  it("waits for the check when the updater does not know the build yet", async () => {
-    const { updater, call } = makeRecovery();
-    updater.check.mockImplementation(async () => {
-      expect(updater.chooseTarget).not.toHaveBeenCalled();
-      state.targets = [TARGET];
+    feeds = { stable: [release("0.6.1", "2026-12-21")], edge: [] };
+    await press("Try again");
+    await passTime();
+    expect(page.queryByRole("alert")).toBeNull();
+    expect(buttons()).toEqual(["Quit", "Install 0.6.1"]);
+  });
+
+  it("PU-TC-124 offers a build that reads the state when no feed lists the one that wrote it", async () => {
+    putNewerState("0.6.2-rc.a1b2c3d");
+    const older = release("0.6.0", "2026-12-28", 5);
+    feeds = { stable: [older, release("0.6.2", "2026-12-20")], edge: [] };
+    const first = await startApp();
+    expect(first.page.getByRole("heading", { name: NOT_READ })).toBeTruthy();
+    expect(first.buttons()).toEqual(["Quit", "Install 0.6.2"]);
+
+    const draft = release("0.6.3-rc.4c7b8a0", "2026-12-30");
+    feeds = { stable: [older], edge: [draft, older] };
+    const second = await startApp();
+    expect(second.buttons()).toEqual(["Quit", "Install 0.6.3-rc.4c7b8a0"]);
+    await second.press("Install 0.6.3-rc.4c7b8a0");
+    expect(second.pointedAt()).toBe("0.6.3-rc.4c7b8a0");
+    expect(second.buttons()).toEqual(["Quit", "Restart to install"]);
+    expect(second.store.get().channel).toBe("stable");
+  });
+
+  it("offers the draft build that wrote the state on the stable release channel", async () => {
+    putNewerState("0.6.2-rc.a1b2c3d");
+    const stable = release("0.6.2", "2026-12-20");
+    feeds = { stable: [stable], edge: [stable, release("0.6.2-rc.a1b2c3d", "2026-12-10")] };
+    const { buttons } = await startApp();
+    expect(buttons()).toEqual(["Quit", "Install 0.6.2-rc.a1b2c3d"]);
+  });
+
+  it("offers no build when no feed has one that reads the state", async () => {
+    putNewerState("0.6.1");
+    feeds = { stable: [release("0.6.0", "2026-12-01", 5)], edge: [] };
+    const { page, buttons } = await startApp();
+    expect(page.getByText("No build in the update feed reads this state")).toBeTruthy();
+    expect(buttons()).toEqual(["Quit", "Try again"]);
+  });
+
+  it("downloads the chosen build again after a download that failed", async () => {
+    feeds = { stable: [release("0.6.1", "2026-12-21")], edge: [] };
+    putNewerState("0.6.1");
+    const { page, press, passTime, buttons, nativeUpdater } = await startApp();
+    await press("Install 0.6.1");
+    nativeUpdater.emit("error", new Error("no space"));
+    await passTime();
+    expect(page.getByText("Roubo could not download 0.6.1")).toBeTruthy();
+    expect(buttons()).toEqual(["Quit", "Try again"]);
+    nativeUpdater.checkForUpdates.mockClear();
+    await press("Try again");
+    await passTime();
+    expect(nativeUpdater.checkForUpdates).toHaveBeenCalledTimes(1);
+    expect(buttons()).toEqual(["Quit", "Restart to install"]);
+  });
+
+  it("offers another build when the feed has dropped the chosen one", async () => {
+    feeds = { stable: [release("0.6.1", "2026-12-21")], edge: [] };
+    putNewerState("0.6.1");
+    const { press, passTime, buttons, nativeUpdater } = await startApp();
+    await press("Install 0.6.1");
+    nativeUpdater.emit("error", new Error("not found"));
+    await passTime();
+    feeds = { stable: [release("0.6.2", "2026-12-29")], edge: [] };
+    await press("Try again");
+    await passTime();
+    expect(buttons()).toEqual(["Quit", "Install 0.6.2"]);
+  });
+
+  it("names no build when the feed has dropped the chosen one and has no other", async () => {
+    feeds = { stable: [release("0.6.1", "2026-12-21")], edge: [] };
+    putNewerState("0.6.1");
+    const { page, press, passTime, nativeUpdater } = await startApp();
+    await press("Install 0.6.1");
+    nativeUpdater.emit("error", new Error("not found"));
+    await passTime();
+    feeds = { stable: [], edge: [] };
+    await press("Try again");
+    await passTime();
+    expect(page.getByText("No build in the update feed reads this state")).toBeTruthy();
+  });
+
+  it("drops the build of another problem when the state is of a newer build", async () => {
+    feeds = { stable: [release("0.5.1", "2026-10-01", 5)], edge: [] };
+    fs.writeFileSync(path.join(folder, "state-format.json"), "{");
+    new UpdateStore(() => folder).update({
+      runningBuild: RUNNING,
+      previousBuild: { version: "0.5.1" },
     });
-    await call("chooseTarget", "0.6.1");
-    expect(updater.chooseTarget.mock.calls).toEqual([["0.6.1"]]);
-    await call("chooseTarget", "0.6.1");
-    expect(updater.check).toHaveBeenCalledTimes(1);
+    const { press, passTime, buttons, nativeUpdater } = await startApp();
+    await press("Return to 0.5.1");
+    nativeUpdater.emit("update-downloaded", {}, "", "0.5.1");
+    await passTime();
+    putNewerState("0.6.1");
+    await press("Try again");
+    await passTime();
+    expect(buttons()).toEqual(["Quit", "Try again"]);
+  });
+
+  it("installs the chosen build when its download ends while the feed is out of reach", async () => {
+    feeds = { stable: [release("0.6.1", "2026-12-21")], edge: [] };
+    putNewerState("0.6.1");
+    const { page, bridge, press, passTime, buttons, nativeUpdater } = await startApp();
+    await press("Install 0.6.1");
+    feeds = null;
+    await bridge.tryAgain();
+    await passTime();
+    expect(page.getByText(UNREACHABLE)).toBeTruthy();
+    nativeUpdater.emit("update-downloaded", {}, "", "0.6.1");
+    await passTime();
+    expect(page.queryByText(UNREACHABLE)).toBeNull();
+    expect(page.getByRole("status").textContent).toContain("0.6.1 is downloaded.");
+    expect(buttons()).toEqual(["Quit", "Restart to install"]);
+  });
+
+  it("starts no download at another try while the feed is out of reach", async () => {
+    feeds = { stable: [release("0.5.1", "2026-10-01")], edge: [] };
+    fs.writeFileSync(path.join(folder, "state-format.json"), "{");
+    new UpdateStore(() => folder).update({
+      runningBuild: RUNNING,
+      previousBuild: { version: "0.5.1" },
+    });
+    const { page, press, passTime, nativeUpdater } = await startApp();
+    await press("Return to 0.5.1");
+    nativeUpdater.emit("error", new Error("no space"));
+    await passTime();
+    nativeUpdater.checkForUpdates.mockClear();
+    feeds = null;
+    await press("Try again");
+    await passTime();
+    expect(page.getByText(UNREACHABLE)).toBeTruthy();
+    expect(nativeUpdater.checkForUpdates).not.toHaveBeenCalled();
+  });
+
+  it("gets the chosen build at another try of a step that fails again", async () => {
+    feeds = null;
+    fs.writeFileSync(path.join(folder, "state-format.json"), "{");
+    new UpdateStore(() => folder).update({
+      runningBuild: RUNNING,
+      previousBuild: { version: "0.5.1" },
+    });
+    const { page, press, passTime, buttons } = await startApp();
+    await press("Return to 0.5.1");
+    expect(page.getByText(UNREACHABLE)).toBeTruthy();
+    feeds = { stable: [release("0.5.1", "2026-10-01")], edge: [] };
+    await press("Try again");
+    await passTime();
+    expect(page.queryByText(UNREACHABLE)).toBeNull();
+    expect(buttons()).toEqual(["Quit", "Try again", "Restart to install"]);
+  });
+
+  it("returns to the build before when the server does not start, also after a check that failed", async () => {
+    feeds = null;
+    new UpdateStore(() => folder).update({
+      runningBuild: RUNNING,
+      previousBuild: { version: "0.5.1" },
+    });
+    const app = await startApp({ serverError: "Error: no port" });
+    expect(app.buttons()).toEqual(["Quit", "Return to 0.5.1", "Try again"]);
+    await app.press("Return to 0.5.1");
+    expect(app.page.getByText(UNREACHABLE)).toBeTruthy();
+
+    feeds = { stable: [release("0.6.2", "2026-12-29"), release("0.5.1", "2026-10-01")], edge: [] };
+    await app.press("Return to 0.5.1");
+    expect(app.pointedAt()).toBe("0.5.1");
+    expect(app.buttons()).toEqual(["Quit", "Try again", "Restart to install"]);
+  });
+
+  it("says when the feed does not have the build before", async () => {
+    new UpdateStore(() => folder).update({
+      runningBuild: RUNNING,
+      previousBuild: { version: "0.5.1" },
+    });
+    const { page, press, buttons } = await startApp({ serverError: "Error: no port" });
+    await press("Return to 0.5.1");
+    expect(page.getByText("The update feed does not have 0.5.1")).toBeTruthy();
+    expect(buttons()).toEqual(["Quit", "Return to 0.5.1", "Try again"]);
+  });
+
+  it("offers no build in an install that cannot update itself", async () => {
+    putNewerState("0.6.1");
+    const { page, buttons } = await startApp({ platform: "linux" });
+    expect(page.getByText("Install 0.6.1 to continue with this state.")).toBeTruthy();
+    expect(buttons()).toEqual(["Quit"]);
   });
 });

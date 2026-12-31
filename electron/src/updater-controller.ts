@@ -9,10 +9,15 @@ export const CHECK_LIMIT_MS = 10_000;
 
 type Failure = NonNullable<RouboUpdatesState["error"]>;
 
+/** A build of a feed, with the format of the state that it writes. */
+interface ListedBuild extends RouboUpdatesFeedBuild {
+  stateFormat: number;
+}
+
 interface Feed {
   /** The newest build of the channel. Null when the channel has none. */
-  head: RouboUpdatesFeedBuild | null;
-  builds: RouboUpdatesFeedBuild[];
+  head: ListedBuild | null;
+  builds: ListedBuild[];
 }
 
 /**
@@ -49,7 +54,7 @@ const isWhole = (value: unknown, least: number): boolean =>
   Number.isSafeInteger(value) && (value as number) >= least;
 const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
 
-function readBuild(value: unknown): RouboUpdatesFeedBuild | null {
+function readBuild(value: unknown): ListedBuild | null {
   if (!isRecord(value)) return null;
   const { version, kind, buildDate, url, size, sha256, stateFormat } = value;
   const valid =
@@ -62,7 +67,25 @@ function readBuild(value: unknown): RouboUpdatesFeedBuild | null {
     typeof sha256 === "string" &&
     /^[0-9a-f]{64}$/.test(sha256) &&
     isWhole(stateFormat, 0);
-  return valid ? { version, kind, buildDate, size: size as number } : null;
+  return valid
+    ? { version, kind, buildDate, size: size as number, stateFormat: stateFormat as number }
+    : null;
+}
+
+/** The build as the pages and the update record have it. */
+const withoutFormat = ({
+  version,
+  kind,
+  buildDate,
+  size,
+}: RouboUpdatesFeedBuild): RouboUpdatesFeedBuild => ({ version, kind, buildDate, size });
+
+/** The newest of the builds that read state of this format. A build also reads older formats. */
+function newestReader(builds: ListedBuild[], format: number): ListedBuild | undefined {
+  return builds
+    .filter(({ stateFormat }) => stateFormat >= format)
+    .sort((a, b) => Date.parse(b.buildDate) - Date.parse(a.buildDate))
+    .at(0);
 }
 
 /**
@@ -80,7 +103,7 @@ export function readFeed(text: string, channel: RouboUpdatesState["channel"]): F
   }
   if (!isRecord(feed) || feed.feedFormat !== 1 || !Array.isArray(feed.builds)) return null;
   if (feed.channel !== channel) return null;
-  const builds: RouboUpdatesFeedBuild[] = [];
+  const builds: ListedBuild[] = [];
   for (const entry of feed.builds) {
     const build = readBuild(entry);
     if (!build) return null;
@@ -120,6 +143,10 @@ export class UpdaterController {
   #error: Failure | undefined;
   #offered: RouboUpdatesFeedBuild | undefined;
   #targets: RouboUpdatesState["targets"] = [];
+  /** Each build of the last good feed of the release channel. */
+  #listed: ListedBuild[] = [];
+  /** The build that `findBuild` gave. It can be no target, because it is of the edge feed. */
+  #found: RouboUpdatesFeedBuild | undefined;
   /** The build of the feed that the updater downloads, or has ready. */
   #wanted: RouboUpdatesFeedBuild | undefined;
   /** The target that the user chose, and the head of the feed at that time. */
@@ -208,11 +235,39 @@ export class UpdaterController {
   }
 
   /**
+   * Find the build of this version, or else the newest one that reads state of `format`.
+   * The feed of the release channel comes first, and then the edge feed, which has each
+   * build. This keeps the release channel. `chooseTarget` then takes the build. Null when no
+   * feed has one.
+   */
+  async findBuild(
+    version: string,
+    format?: number,
+  ): Promise<RouboUpdatesFeedBuild | Failure | null> {
+    const { store, running } = this.#options;
+    await this.check();
+    if (this.#error && this.#error.reason !== "download-failed") return this.#error;
+    const own = this.#listed.filter((build) => build.version !== running.version);
+    let build = own.find((each) => each.version === version);
+    let failure: Failure | null = null;
+    if (!build) {
+      const edge = store.get().channel === "edge" ? { builds: [] } : await this.#fetchFeed("edge");
+      if ("reason" in edge) failure = edge;
+      const others = "reason" in edge ? [] : edge.builds;
+      build = others.find((each) => each.version === version);
+      if (format !== undefined) build ??= newestReader(own, format) ?? newestReader(others, format);
+    }
+    if (!build) return failure;
+    this.#found = withoutFormat(build);
+    return this.#found;
+  }
+
+  /**
    * Download the build of this version, which can be older than the running one. Nothing
-   * for a version that is no target, because a page sent it.
+   * for a version that is no target and that `findBuild` did not give, because a page sent it.
    */
   chooseTarget(version: string): void {
-    const target = this.#targets.find((build) => build.version === version);
+    const target = this.#choosable(version);
     if (!target) return;
     this.#chosen = { version, head: this.#head };
     this.#error = undefined;
@@ -272,10 +327,11 @@ export class UpdaterController {
     }
     store.update({ lastCheck: new Date().toISOString() });
     const { head, builds } = answer;
+    this.#listed = builds;
     this.#targets = builds
       .filter(({ version }) => version !== running.version)
-      .map((build) => ({ ...build, drops: [], held: false, blocked: false }));
-    this.#offered = head && this.#isLater(head) ? head : undefined;
+      .map((build) => ({ ...withoutFormat(build), drops: [], held: false, blocked: false }));
+    this.#offered = head && this.#isLater(head) ? withoutFormat(head) : undefined;
     this.#head = head?.version;
     log.write("check-result", {
       channel,
@@ -288,10 +344,18 @@ export class UpdaterController {
     this.#push();
   }
 
-  /** The target that the user chose, until the feed drops it or gets another head. */
+  /**
+   * The build that the user chose, until the feed gets another head or drops it. One that
+   * `findBuild` gave stays also when the feed of the release channel does not have it.
+   */
   #chosenTarget(): RouboUpdatesFeedBuild | undefined {
     if (this.#chosen?.head !== this.#head) this.#chosen = undefined;
-    return this.#targets.find(({ version }) => version === this.#chosen?.version);
+    return this.#chosen && this.#choosable(this.#chosen.version);
+  }
+
+  #choosable(version: string): RouboUpdatesFeedBuild | undefined {
+    const target = this.#targets.find((build) => build.version === version);
+    return target ?? (this.#found?.version === version ? this.#found : undefined);
   }
 
   /**
@@ -311,12 +375,7 @@ export class UpdaterController {
 
   /** Make `build` the wanted one, and download it unless that runs or is done. */
   #want(build: RouboUpdatesFeedBuild | undefined): void {
-    this.#wanted = build && {
-      version: build.version,
-      kind: build.kind,
-      buildDate: build.buildDate,
-      size: build.size,
-    };
+    this.#wanted = build && withoutFormat(build);
     if (build) this.#startDownload(build.version);
     this.#keep();
   }
