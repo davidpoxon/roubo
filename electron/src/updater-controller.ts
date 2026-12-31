@@ -129,6 +129,7 @@ export class UpdaterController {
   /** What the native updater did with the build that it points at. */
   #download: "none" | "running" | "done" | "failed" = "none";
   #inFlight: Promise<void> | null = null;
+  #hasStopped = false;
 
   constructor(options: UpdaterOptions) {
     this.#options = options;
@@ -152,6 +153,14 @@ export class UpdaterController {
     });
     void this.check();
     setInterval(() => void this.check(), CHECK_INTERVAL_MS);
+  }
+
+  /**
+   * Keep the ready build as it is, because Roubo ends. A check that ends while the server
+   * stops could otherwise replace the build that the quit is to install.
+   */
+  stop(): void {
+    this.#hasStopped = true;
   }
 
   getState(): RouboUpdatesState {
@@ -192,7 +201,7 @@ export class UpdaterController {
 
   /** Check for a later build. A call during a check waits for that check. */
   check(): Promise<void> {
-    if (this.#reason) return Promise.resolve();
+    if (this.#reason || this.#hasStopped) return Promise.resolve();
     this.#inFlight ??= this.#check().finally(() => (this.#inFlight = null));
     return this.#inFlight;
   }
@@ -210,6 +219,7 @@ export class UpdaterController {
     this.#checking = true;
     this.#push();
     const answer = await this.#fetchFeed(channel);
+    if (this.#hasStopped) return;
     this.#checking = false;
     store.update({ lastCheck: new Date().toISOString() });
     if ("reason" in answer) {
@@ -231,7 +241,7 @@ export class UpdaterController {
     });
     // A download can have failed during the check. The next line starts it again.
     this.#error = undefined;
-    this.#want(this.#chosenTarget() ?? this.#offered);
+    this.#want(this.#chosenTarget() ?? this.#offered ?? this.#started());
     this.#push();
   }
 
@@ -239,6 +249,16 @@ export class UpdaterController {
   #chosenTarget(): RouboUpdatesFeedBuild | undefined {
     if (this.#chosen?.head !== this.#head) this.#chosen = undefined;
     return this.#targets.find(({ version }) => version === this.#chosen?.version);
+  }
+
+  /**
+   * The wanted build, when its download runs or is done. macOS installs it at the next quit,
+   * also when the feed has dropped it, and only another download replaces it. So it stays
+   * the wanted one, and the user sees what the quit installs.
+   */
+  #started(): RouboUpdatesFeedBuild | undefined {
+    const isStarted = this.#download === "running" || this.#download === "done";
+    return isStarted && this.#pointedAt === this.#wanted?.version ? this.#wanted : undefined;
   }
 
   #isLater({ buildDate }: RouboUpdatesFeedBuild): boolean {

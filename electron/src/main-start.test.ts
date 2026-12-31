@@ -367,6 +367,9 @@ describe("a new release (HR-FR-018)", () => {
   it("installs at Apply now, after the server stopped, and logs each step", async () => {
     const { updates } = await openWithReadyBuild();
     await updates.applyNow();
+    // A check could replace the ready build, so none starts while the server stops.
+    await updates.check();
+    expect(fetchFeed).toHaveBeenCalledTimes(1);
     const { app, autoUpdater } = electron;
     await vi.waitFor(() => expect(autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1));
     expect(shutdown).toHaveBeenCalledTimes(1);

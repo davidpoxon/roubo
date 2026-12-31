@@ -178,7 +178,6 @@ describe("a check of the feed", () => {
     expect(updater.getState().offered?.version).toBe("0.6.2");
     serve(feedOf(SAME));
     await updater.check();
-    expect(updater.getState().phase).toBe("current");
     expect(updater.getState()).not.toHaveProperty("offered");
   });
 
@@ -356,13 +355,36 @@ describe("the download of the wanted build", () => {
     expect(readRecord()).not.toHaveProperty("ready");
   });
 
-  it("drops the ready build when the feed no longer offers it", async () => {
+  it("keeps a build that the feed drops, because macOS installs it at the next quit", async () => {
     const updater = await startReady();
+    serve(feedOf(SAME));
+    await updater.check();
+    expect(updater.getState()).toMatchObject({ phase: "ready", ready: { version: "0.6.2" } });
+    expect(updater.getState()).not.toHaveProperty("offered");
+    expect(readRecord().ready?.version).toBe("0.6.2");
+  });
+
+  it("forgets a build that the feed drops after its download failed", async () => {
+    serve(feedOf(LATER, SAME));
+    const updater = await start();
+    nativeUpdater.emit("error", new Error("no space"));
     serve(feedOf(SAME));
     await updater.check();
     expect(updater.getState().phase).toBe("current");
     expect(readRecord()).not.toHaveProperty("wanted");
-    expect(readRecord()).not.toHaveProperty("ready");
+  });
+
+  it("keeps the ready build when a check ends after the quit began", async () => {
+    const updater = await startReady();
+    serve(feedOf(build("0.6.3", "2026-12-30"), LATER, SAME));
+    const check = updater.check();
+    updater.stop();
+    await check;
+    expect(pointedAt()).toEqual(["0.6.2"]);
+    expect(updater.getState().ready?.version).toBe("0.6.2");
+    // No later check starts either.
+    await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
+    expect(requests).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the ready build when the next check fails", async () => {

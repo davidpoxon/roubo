@@ -546,9 +546,8 @@ if (!app.requestSingleInstanceLock()) {
       app.quit();
     });
 
-  // Before the windows close, so that none of them leaves the layout file. For an update,
-  // `before-quit` comes after they closed, and the updater has an event of its own.
-  autoUpdater.on("before-quit-for-update", () => layoutStore.pause());
+  // Before the windows close, so that none of them leaves the layout file. An update installs
+  // at the end of a quit, so this event comes first for it too.
   app.on("before-quit", () => layoutStore.pause());
 
   app.on("window-all-closed", () => app.quit());
@@ -568,6 +567,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("will-quit", (event) => {
     // The server stops, so a link that comes now opens no window.
     currentUrl = null;
+    updater.stop();
     quitPipeline.onWillQuit(event);
   });
 }
