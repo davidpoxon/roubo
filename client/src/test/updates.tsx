@@ -1,5 +1,6 @@
 // The update page with a fake updater of the desktop app behind it.
-import { act } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 import type { UpdatesState, UpdatesTarget } from "@roubo/shared/update-contracts";
@@ -47,6 +48,7 @@ export const READY: UpdatesState = { ...UP_TO_DATE, phase: "ready", ready: LATER
 export function installUpdater(state: UpdatesState | Error) {
   let listener: (state: UpdatesState) => void = () => undefined;
   const check = vi.fn(() => Promise.resolve());
+  const setChannel = vi.fn((_channel: UpdatesState["channel"]) => Promise.resolve());
   const applyNow = vi.fn(() => Promise.resolve());
   vi.stubGlobal("roubo", {
     updates: {
@@ -57,10 +59,11 @@ export function installUpdater(state: UpdatesState | Error) {
       },
       getNotes: () => Promise.resolve(null),
       check,
+      setChannel,
       applyNow,
     },
   });
-  return { push: (next: UpdatesState) => act(() => listener(next)), check, applyNow };
+  return { push: (next: UpdatesState) => act(() => listener(next)), check, setChannel, applyNow };
 }
 
 export const renderUpdatesPage = (address = "/updates") =>
@@ -69,3 +72,9 @@ export const renderUpdatesPage = (address = "/updates") =>
       <UpdatesPage />
     </MemoryRouter>,
   );
+
+/** Selects a control of the page, and gives the dialog with this title that it opens. */
+export async function openDialog(role: "button" | "radio", name: string, title: string) {
+  await userEvent.click(await screen.findByRole(role, { name }));
+  return within(await screen.findByRole("dialog", { name: title }));
+}

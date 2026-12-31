@@ -1,7 +1,9 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import type { ReleaseChannel } from "@roubo/shared/update-contracts";
+import type { UpdateScreenFixture } from "@roubo/shared/update-screen-fixture";
 import { focusRing } from "../ui/focus-ring";
+import EdgeConfirm from "./EdgeConfirm";
 
 const CHANNELS: { id: ReleaseChannel; label: string; note: string }[] = [
   { id: "stable", label: "Stable", note: "You get each stable release." },
@@ -19,8 +21,23 @@ const segmentClass = (isSelected: boolean) =>
       : "text-text-body data-[hovered]:bg-bg-hover data-[pressed]:bg-bg-pressed"
   }`;
 
-/** DESIGN.md Mode switch, for the release channel. It shows the kept channel and changes nothing. */
-export default function ReleaseChannelSwitch({ channel }: { channel: ReleaseChannel }) {
+/**
+ * DESIGN.md Mode switch, for the release channel. It shows the channel that the updater keeps,
+ * so a press marks the other segment only when the updater has changed it. The switch to edge
+ * asks first.
+ */
+export default function ReleaseChannelSwitch({
+  channel,
+  onSwitch,
+  fixture,
+}: {
+  channel: ReleaseChannel;
+  /** Change the release channel. The user confirmed a switch to edge. */
+  onSwitch: (channel: ReleaseChannel) => void;
+  /** The screen that the page shows in place of an updater. */
+  fixture?: UpdateScreenFixture | null;
+}) {
+  const [isConfirming, setIsConfirming] = useState(fixture?.dialog === "edge");
   const labelId = useId();
   const noteId = useId();
   return (
@@ -42,6 +59,13 @@ export default function ReleaseChannelSwitch({ channel }: { channel: ReleaseChan
           selectionMode="single"
           disallowEmptySelection
           selectedKeys={[channel]}
+          onSelectionChange={(keys) => {
+            // The group also reports a press of the segment that is selected.
+            const isEdge = keys.has("edge");
+            if (isEdge === (channel === "edge")) return;
+            if (isEdge) setIsConfirming(true);
+            else onSwitch("stable");
+          }}
           className="flex gap-0.5 p-0.5 rounded-control border border-border-strong bg-bg-surface"
         >
           {CHANNELS.map(({ id, label }) => (
@@ -54,6 +78,9 @@ export default function ReleaseChannelSwitch({ channel }: { channel: ReleaseChan
       <p id={noteId} className="max-w-[32rem] text-right text-11 text-text-secondary">
         {CHANNELS.find(({ id }) => id === channel)?.note}
       </p>
+      {isConfirming && (
+        <EdgeConfirm onClose={() => setIsConfirming(false)} onConfirm={() => onSwitch("edge")} />
+      )}
     </section>
   );
 }

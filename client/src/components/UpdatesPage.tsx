@@ -35,7 +35,16 @@ export default function UpdatesPage() {
       <div className="flex shrink-0 flex-col gap-4 border-b border-border px-6 pt-5 pb-4">
         <div className="flex max-w-[66rem] items-start gap-4">
           <h2 className="flex-1 text-20 font-semibold text-text-primary">Updates</h2>
-          {state?.support === "full" && <ReleaseChannelSwitch channel={state.channel} />}
+          {state?.support === "full" && (
+            <ReleaseChannelSwitch
+              channel={state.channel}
+              // The updater pushes the state with the new channel.
+              onSwitch={(channel) =>
+                void window.roubo?.updates.setChannel(channel).catch(() => undefined)
+              }
+              fixture={fixture}
+            />
+          )}
         </div>
         <div className="max-w-[66rem]">
           {(state || read.status === "absent") && (

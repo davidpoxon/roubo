@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from "react";
 import type { UpdatesState } from "@roubo/shared/update-contracts";
 import type { UpdateScreenFixture } from "@roubo/shared/update-screen-fixture";
-import { buildDay, checkTime, megabytes } from "../../hooks/useUpdatesState";
+import { buildDay, checkTime, megabytes, releasesOf } from "../../hooks/useUpdatesState";
 import Button from "../ui/Button";
 import Callout from "../ui/Callout";
 import StatusIndicator from "../ui/StatusIndicator";
 import type { StatusTone } from "../ui/styles";
 import ApplyConfirm from "./ApplyConfirm";
+import ReleaseListBadges from "./ReleaseListBadges";
 
 const RELEASES_URL = "https://github.com/davidpoxon/roubo/releases";
 
@@ -28,13 +29,17 @@ const mono = (text: string) => (
   <span className="break-all font-mono text-text-primary">{text}</span>
 );
 
-function statusOf({ phase, checkedAt, error, wanted, ready }: UpdatesState): Status {
+function statusOf(state: UpdatesState): Status {
+  const { phase, checkedAt, error, wanted, ready, running, channel } = state;
   const checked = checkedAt && `Checked ${checkTime(checkedAt)}.`;
   switch (phase) {
-    case "current":
-      return checked
-        ? { tone: "active", label: "up to date", text: quiet(checked) }
-        : { tone: "idle", label: "not checked", text: quiet("Not checked yet.") };
+    case "current": {
+      if (!checked) return { tone: "idle", label: "not checked", text: quiet("Not checked yet.") };
+      const isNewestDraft =
+        channel === "edge" && running.kind === "draft" && releasesOf(state)[0].isRunning;
+      const text = isNewestDraft ? `${checked} You run the newest draft build.` : checked;
+      return { tone: "active", label: "up to date", text: quiet(text) };
+    }
     case "checking":
       return {
         tone: "preparing",
@@ -154,6 +159,7 @@ export default function StatusHead({ state, onCheck, onApply, fixture }: StatusH
                 {state.channel} release channel
               </span>
             )}
+            <ReleaseListBadges release={{ kind: state.running.kind, isRunning: false }} />
             {state.running.buildDate && (
               <span className="text-12 text-text-secondary">
                 Built {buildDay(state.running.buildDate)}

@@ -131,6 +131,8 @@ export class UpdaterController {
   /** What the native updater did with the build that it points at. */
   #download: "none" | "running" | "done" | "failed" = "none";
   #inFlight: Promise<void> | null = null;
+  /** The number of the newest check. An older one that still runs changes nothing. */
+  #newest = 0;
   #hasStopped = false;
 
   constructor(options: UpdaterOptions) {
@@ -191,6 +193,21 @@ export class UpdaterController {
   }
 
   /**
+   * Keep this release channel, and check its feed at once. Nothing for the present one, and
+   * for a text that is no release channel, because a page sent it.
+   */
+  setChannel(channel: RouboUpdatesState["channel"]): Promise<void> {
+    const { store } = this.#options;
+    const isKnown = channel === "stable" || channel === "edge";
+    if (!isKnown || channel === store.get().channel) return Promise.resolve();
+    store.update({ channel });
+    this.#offered = undefined;
+    // The edge feed has each stable release too, and only it has the draft builds.
+    if (channel === "stable") this.#targets = this.#targets.filter(({ kind }) => kind === "stable");
+    return this.#startCheck();
+  }
+
+  /**
    * Download the build of this version, which can be older than the running one. Nothing
    * for a version that is no target, because a page sent it.
    */
@@ -218,14 +235,23 @@ export class UpdaterController {
 
   /** Check for a later build. A call during a check waits for that check. */
   check(): Promise<void> {
+    return this.#inFlight ?? this.#startCheck();
+  }
+
+  /** Check now, also while a check of the other release channel runs. */
+  #startCheck(): Promise<void> {
     if (this.#reason || this.#hasStopped) return Promise.resolve();
-    this.#inFlight ??= this.#check().finally(() => (this.#inFlight = null));
-    return this.#inFlight;
+    const check = this.#check().finally(() => {
+      if (this.#inFlight === check) this.#inFlight = null;
+    });
+    this.#inFlight = check;
+    return check;
   }
 
   async #check(): Promise<void> {
     const { store, log, running } = this.#options;
     const { channel } = store.get();
+    const number = ++this.#newest;
     // With no build date, a later head is no offer, and only this line says why.
     log.write("check", {
       channel,
@@ -236,7 +262,7 @@ export class UpdaterController {
     this.#checking = true;
     this.#push();
     const answer = await this.#fetchFeed(channel);
-    if (this.#hasStopped) return;
+    if (this.#hasStopped || number !== this.#newest) return;
     this.#checking = false;
     if ("reason" in answer) {
       log.write("check-result", { channel, result: "failed", reason: answer.reason });

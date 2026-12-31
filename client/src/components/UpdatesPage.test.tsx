@@ -39,13 +39,6 @@ describe("UpdatesPage", () => {
     expect(channel.getByRole("radio", { name: "Edge" })).not.toBeChecked();
   });
 
-  it("keeps the shown release channel, whatever the user presses", async () => {
-    installUpdater(UP_TO_DATE);
-    renderUpdatesPage();
-    await userEvent.click(await screen.findByRole("radio", { name: "Edge" }));
-    expect(screen.getByRole("radio", { name: "Stable" })).toBeChecked();
-  });
-
   it("PU-TC-028 shows the kept time of the last check while a check never ends", async () => {
     const { check, push } = installUpdater(UP_TO_DATE);
     check.mockReturnValue(new Promise(() => undefined));
