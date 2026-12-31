@@ -1,0 +1,67 @@
+{
+  "root": "roubo",
+  "path": "settings.json",
+  "kind": "file",
+  "encoding": "json",
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "theme": { "type": "string", "enum": ["dark", "light", "system"] },
+      "jigs": {
+        "type": "object",
+        "properties": {
+          "autoInject": { "type": "boolean" },
+          "autoExecute": { "type": "boolean" },
+          "defaultJigId": { "type": "string" },
+          "issueTypeMappings": {
+            "type": "object",
+            "propertyNames": { "type": "string" },
+            "additionalProperties": { "type": "string" }
+          },
+          "defaultAgentPluginId": { "type": "string" }
+        },
+        "required": ["autoExecute", "autoInject"]
+      },
+      "agentTools": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string" },
+            "name": { "type": "string" },
+            "icon": { "type": "string" },
+            "agent": { "type": "string" },
+            "params": {
+              "type": "object",
+              "propertyNames": { "type": "string" },
+              "additionalProperties": {}
+            },
+            "jig": { "type": "string" }
+          },
+          "required": ["agent", "id", "name"]
+        }
+      },
+      "benches": {
+        "type": "object",
+        "properties": {
+          "enforceIssueDependencies": { "type": "boolean" },
+          "autoStartComponents": { "type": "boolean" },
+          "maxGlobal": { "type": "number" }
+        },
+        "required": ["autoStartComponents", "enforceIssueDependencies"]
+      },
+      "testBench": {
+        "type": "object",
+        "properties": { "enabled": { "type": "boolean" } },
+        "required": ["enabled"]
+      },
+      "github": {
+        "type": "object",
+        "properties": { "issueTypesCacheTtlSeconds": { "type": "number" } },
+        "required": ["issueTypesCacheTtlSeconds"]
+      }
+    },
+    "required": ["theme"]
+  }
+}

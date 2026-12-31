@@ -1,0 +1,17 @@
+{
+  "root": "roubo",
+  "path": "permissions",
+  "kind": "folder",
+  "encoding": "json",
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "allow": { "type": "array", "items": { "type": "string" } },
+      "deny": { "type": "array", "items": { "type": "string" } },
+      "ask": { "type": "array", "items": { "type": "string" } },
+      "posture": { "type": "string", "enum": ["auto-edit", "full-auto", "guarded", "read-only"] }
+    },
+    "required": ["allow", "deny"]
+  }
+}

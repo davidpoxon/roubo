@@ -1,0 +1,38 @@
+{
+  "root": "roubo",
+  "path": "projects.json",
+  "kind": "file",
+  "encoding": "json",
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projects": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string" },
+            "repoPath": { "type": "string" },
+            "settings": {
+              "type": "object",
+              "properties": {
+                "worktreeSource": {
+                  "type": "object",
+                  "properties": {
+                    "branchFromDefault": { "type": "boolean" },
+                    "pullLatest": { "type": "boolean" }
+                  },
+                  "required": ["branchFromDefault", "pullLatest"]
+                }
+              },
+              "required": ["worktreeSource"]
+            }
+          },
+          "required": ["id", "repoPath"]
+        }
+      }
+    },
+    "required": ["projects"]
+  }
+}

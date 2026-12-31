@@ -1,0 +1,32 @@
+{
+  "root": "roubo",
+  "path": "plugins-provenance.json",
+  "kind": "file",
+  "encoding": "json",
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "schemaVersion": { "type": "number", "const": 1 },
+      "plugins": {
+        "type": "object",
+        "propertyNames": { "type": "string", "minLength": 1 },
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "pluginId": { "type": "string", "minLength": 1 },
+            "sourceId": { "type": "string", "minLength": 1 },
+            "sourceUrl": { "type": "string", "minLength": 1 },
+            "unverified": { "type": "boolean" },
+            "orphaned": { "type": "boolean" },
+            "installedAt": { "type": "string", "minLength": 1 }
+          },
+          "required": ["installedAt", "pluginId", "sourceId", "sourceUrl", "unverified"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["plugins", "schemaVersion"],
+    "additionalProperties": false
+  }
+}
