@@ -1,3 +1,4 @@
+import { requests } from "./test/fake-network.js";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -163,7 +164,8 @@ describe("startServer", { concurrent: false }, () => {
       await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
       await handle.shutdown();
 
-      const urls = fetchSpy.mock.calls.map(([input]) => new Request(input).url);
+      // The server has two ways to send a request: the global fetch, and the one of undici.
+      const urls = [...fetchSpy.mock.calls.map(([input]) => new Request(input).url), ...requests];
       expect(urls.filter((url) => new URL(url).host === "registry.npmjs.org")).toEqual([]);
     } finally {
       fetchSpy.mockRestore();

@@ -75,10 +75,7 @@ describe("bench terminal PATH after a failed login-shell import", () => {
     Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
     vi.stubEnv("PATH", "/usr/bin:/bin");
     vi.stubEnv("SHELL", "/bin/zsh");
-    expectConsole(
-      "warn",
-      "could not import the login-shell environment: Error: login shell failed",
-    );
+    expectConsole("warn", "could not import the login-shell environment: login shell failed");
   });
 
   afterEach(() => {

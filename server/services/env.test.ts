@@ -623,7 +623,7 @@ describe("importLoginShellEnv", () => {
 
   it("preserves existing PATH when the shell command throws", async () => {
     process.env.PATH = "/original/path";
-    expectConsole("warn", "could not import the login-shell environment: Error: spawn failed");
+    expectConsole("warn", "could not import the login-shell environment: spawn failed");
     vi.mocked(execFileSync).mockImplementation(() => {
       throw new Error("spawn failed");
     });
@@ -633,7 +633,7 @@ describe("importLoginShellEnv", () => {
   });
 
   it("imports nothing and logs a warning when the shell command throws", async () => {
-    expectConsole("warn", "could not import the login-shell environment: Error: spawn failed");
+    expectConsole("warn", "could not import the login-shell environment: spawn failed");
     delete process.env.ROUBO_TEST_SHELL_ONLY;
     vi.mocked(execFileSync).mockImplementation(() => {
       throw new Error("spawn failed");
@@ -643,9 +643,22 @@ describe("importLoginShellEnv", () => {
     expect(process.env.ROUBO_TEST_SHELL_ONLY).toBeUndefined();
   });
 
+  it("keeps what the shell printed out of the warning, since it holds the user's secrets", async () => {
+    const lines = expectConsole("warn", "could not import the login-shell environment");
+    vi.mocked(execFileSync).mockImplementation(() => {
+      const stdout = envOutput({ API_TOKEN: "dummy-secret" });
+      throw Object.assign(new Error("Command failed"), { stdout, output: [null, stdout, null] });
+    });
+    const { importLoginShellEnv } = await import("./env.js");
+    importLoginShellEnv();
+    expect(lines).toEqual([
+      "importLoginShellEnv: could not import the login-shell environment: Command failed",
+    ]);
+  });
+
   it("does not throw and leaves PATH undefined when PATH is unset and shell throws", async () => {
     delete process.env.PATH;
-    expectConsole("warn", "could not import the login-shell environment: Error: spawn failed");
+    expectConsole("warn", "could not import the login-shell environment: spawn failed");
     vi.mocked(execFileSync).mockImplementation(() => {
       throw new Error("spawn failed");
     });
@@ -780,7 +793,7 @@ describe("importLoginShellEnv well-known CLI dirs", () => {
   beforeEach(() => {
     process.env = { ...originalEnv, SHELL: "/bin/zsh" };
     vi.resetAllMocks();
-    expectConsole("warn", "could not import the login-shell environment: Error: skip");
+    expectConsole("warn", "could not import the login-shell environment: skip");
     vi.mocked(execFileSync).mockImplementation(() => {
       throw new Error("skip");
     });

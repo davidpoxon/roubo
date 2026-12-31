@@ -159,14 +159,17 @@ export function importLoginShellEnv(): void {
 
   if (output === undefined) {
     // Keep the existing environment if the shell cannot be run.
-    // Log at warn level so failures are visible in normal output.
-    console.warn("importLoginShellEnv: could not import the login-shell environment:", lastError);
+    // Log at warn level so failures are visible in normal output. Only the
+    // message: the error also holds what the shell printed, which is the
+    // environment of the user with its secrets.
+    const detail = lastError instanceof Error ? lastError.message : String(lastError);
+    console.warn(`importLoginShellEnv: could not import the login-shell environment: ${detail}`);
     loginShellImportStatus = {
       state: "failed",
       reason: timedOut ? "timeout" : "error",
       shell,
       timeoutMs: LOGIN_SHELL_IMPORT_TIMEOUT_MS,
-      detail: lastError instanceof Error ? lastError.message : String(lastError),
+      detail,
     };
   } else {
     loginShellImportStatus = { state: "ok" };
