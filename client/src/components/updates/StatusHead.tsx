@@ -1,5 +1,6 @@
+import type { ReactNode } from "react";
 import type { UpdatesState } from "@roubo/shared/update-contracts";
-import { buildDay, checkTime } from "../../hooks/useUpdatesState";
+import { buildDay, checkTime, megabytes } from "../../hooks/useUpdatesState";
 import Button from "../ui/Button";
 import Callout from "../ui/Callout";
 import StatusIndicator from "../ui/StatusIndicator";
@@ -10,7 +11,7 @@ const RELEASES_URL = "https://github.com/davidpoxon/roubo/releases";
 interface Status {
   tone: StatusTone;
   label: string;
-  text: string;
+  text: ReactNode;
 }
 
 const NO_UPDATER: Status = {
@@ -19,24 +20,34 @@ const NO_UPDATER: Status = {
   text: "This install does not update itself.",
 };
 
-function statusOf({ phase, checkedAt, wanted, ready, error }: UpdatesState): Status {
-  const checked = checkedAt ? `Checked ${checkTime(checkedAt)}.` : "Not checked yet.";
+const quiet = (text: string) => <span className="text-text-secondary">{text}</span>;
+
+function statusOf({ phase, checkedAt, error, wanted, ready }: UpdatesState): Status {
+  const checked = checkedAt && `Checked ${checkTime(checkedAt)}.`;
   switch (phase) {
     case "current":
-      return checkedAt
-        ? { tone: "active", label: "up to date", text: checked }
-        : { tone: "idle", label: "not checked", text: checked };
+      return checked
+        ? { tone: "active", label: "up to date", text: quiet(checked) }
+        : { tone: "idle", label: "not checked", text: quiet("Not checked yet.") };
     case "checking":
       return {
         tone: "preparing",
         label: "checking",
-        text: `Roubo reads the update feed. ${checked}`,
+        text: quiet(`Roubo reads the update feed. ${checked ?? ""}`.trim()),
       };
     case "downloading":
       return {
         tone: "preparing",
         label: "downloading",
-        text: `Roubo downloads ${wanted?.version ?? "a later build"}.`,
+        text: wanted ? (
+          <>
+            Roubo downloads{" "}
+            <span className="break-all font-mono text-text-primary">{wanted.version}</span> (
+            {megabytes(wanted.size)}).
+          </>
+        ) : (
+          "Roubo downloads a later build."
+        ),
       };
     case "ready":
       return {
@@ -45,8 +56,29 @@ function statusOf({ phase, checkedAt, wanted, ready, error }: UpdatesState): Sta
         text: `${ready?.version ?? "A later build"} is downloaded.`,
       };
     case "failed":
-      return { tone: "error", label: "check failed", text: `${error?.message ?? ""} ${checked}` };
+      return {
+        tone: "error",
+        label: error?.reason === "download-failed" ? "download failed" : "check failed",
+        text: quiet(checkedAt ? `Last good check: ${checkTime(checkedAt)}.` : "No good check yet."),
+      };
   }
+}
+
+const UNREACHABLE = "Roubo could not reach the update feed";
+const FAILURE_TITLES: Record<NonNullable<UpdatesState["error"]>["reason"], string> = {
+  timeout: UNREACHABLE,
+  unreachable: UNREACHABLE,
+  "bad-feed": "Roubo could not read the update feed",
+  "download-failed": "Roubo could not download the update",
+};
+
+/** Why the last check or the last download failed, and what Roubo does next. */
+function failureText(error: UpdatesState["error"]): string {
+  const cause =
+    error?.reason === "timeout"
+      ? "The feed host did not answer in 10 seconds."
+      : (error?.message ?? "");
+  return `${cause} Roubo tries again within the hour.`.trim();
 }
 
 export interface StatusHeadProps {
@@ -101,7 +133,20 @@ export default function StatusHead({ state, onCheck }: StatusHeadProps) {
             Check now
           </Button>
         )}
+        {hasUpdater && state.ready && (
+          // Also while a check runs or after it failed, because the build stays ready.
+          // Held until a confirm names the work that a restart ends (PU-FR-016).
+          <Button variant="primary" isHeld>
+            Apply now
+          </Button>
+        )}
       </div>
+      {hasUpdater && state.phase === "failed" && (
+        // No role: the status announces the failure, and an alert would announce it again.
+        <Callout title={state.error ? FAILURE_TITLES[state.error.reason] : UNREACHABLE}>
+          <p>{failureText(state.error)}</p>
+        </Callout>
+      )}
       {!hasUpdater && (
         <Callout variant="neutral" title="Only the packaged app updates itself">
           <p>

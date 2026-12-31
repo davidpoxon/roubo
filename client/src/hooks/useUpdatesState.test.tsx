@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UpdatesState } from "@roubo/shared/update-contracts";
-import { checkTime, releasesOf, useUpdatesState } from "./useUpdatesState";
+import { checkTime, megabytes, releasesOf, useUpdatesState } from "./useUpdatesState";
 
 const STATE: UpdatesState = {
   support: "full",
@@ -64,10 +64,25 @@ describe("releasesOf", () => {
     ]);
   });
 
+  it("gives the size of the wanted build while it downloads, and not after that", () => {
+    const wanted = target("0.6.2", "2026-12-29T09:00:00Z");
+    const targets = [wanted, target("0.6.0", "2026-12-07T09:00:00Z")];
+    const sizes = (phase: UpdatesState["phase"]) =>
+      releasesOf({ ...STATE, phase, wanted, targets }).map(({ downloadSize }) => downloadSize);
+    expect(sizes("downloading")).toEqual([1, null, null]);
+    expect(sizes("ready")).toEqual([null, null, null]);
+  });
+
   it("puts a running build with no build date last", () => {
     const targets = [target("0.6.0", "2026-12-07T09:00:00Z")];
     const versions = releasesOf({ ...STATE, running: { version: "0.6.1" }, targets });
     expect(versions.map(({ version }) => version)).toEqual(["0.6.0", "0.6.1"]);
+  });
+});
+
+describe("megabytes", () => {
+  it("rounds to whole megabytes, and gives at least one", () => {
+    expect([141_700_000, 1].map(megabytes)).toEqual(["142 MB", "1 MB"]);
   });
 });
 
