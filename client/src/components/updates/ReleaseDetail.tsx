@@ -55,6 +55,7 @@ export default function ReleaseDetail({
               {release.downloadSize !== null && (
                 <StatusIndicator tone="preparing" label="downloading" />
               )}
+              {release.isReady && <StatusIndicator tone="active" label="ready" />}
             </div>
             {release.buildDate && (
               <p className="text-12 text-text-secondary">Built {buildDay(release.buildDate)}</p>
@@ -64,6 +65,12 @@ export default function ReleaseDetail({
             <p className="text-13 text-text-body">
               Roubo downloads this {release.kind === "draft" ? "build" : "release"} (
               {megabytes(release.downloadSize)}).
+            </p>
+          )}
+          {release.isReady && (
+            <p className="text-13 text-text-body">
+              This {release.kind === "draft" ? "build" : "release"} is downloaded. It applies at
+              Apply now or when you quit.
             </p>
           )}
           {needsAction && <NeedsAction band={needsAction} id={`${notesId}-action`} />}

@@ -1,0 +1,71 @@
+// The update page with a fake updater of the desktop app behind it.
+import { act } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { vi } from "vitest";
+import type { UpdatesState, UpdatesTarget } from "@roubo/shared/update-contracts";
+import UpdatesPage from "../components/UpdatesPage";
+import { renderWithProviders } from "./renderWithProviders";
+
+export const target = (version: string, buildDate: string): UpdatesTarget => ({
+  version,
+  kind: "stable",
+  buildDate,
+  size: 1,
+  drops: [],
+  held: false,
+  blocked: false,
+});
+
+export const LATER_BUILD = {
+  version: "0.6.2",
+  kind: "stable",
+  buildDate: "2026-12-29T09:00:00Z",
+  size: 142_000_000,
+} as const;
+
+export const UP_TO_DATE: UpdatesState = {
+  support: "full",
+  running: { version: "0.6.1", kind: "stable", buildDate: "2026-12-21T09:00:00Z" },
+  channel: "stable",
+  phase: "current",
+  // On the clock of the user, so the page shows 14:02 in each time zone.
+  checkedAt: new Date(2026, 11, 31, 14, 2).toISOString(),
+  targets: [
+    target("0.5.2", "2026-09-22T09:00:00Z"),
+    target("0.6.0", "2026-12-07T09:00:00Z"),
+    // The feed also has the running build.
+    target("0.6.1", "2026-12-21T09:00:00Z"),
+  ],
+};
+
+export const READY: UpdatesState = { ...UP_TO_DATE, phase: "ready", ready: LATER_BUILD };
+
+/**
+ * Puts an updater with this state behind the page, or one that cannot give its state. `push`
+ * sends the page the next state. The test removes it with `vi.unstubAllGlobals()`.
+ */
+export function installUpdater(state: UpdatesState | Error) {
+  let listener: (state: UpdatesState) => void = () => undefined;
+  const check = vi.fn(() => Promise.resolve());
+  const applyNow = vi.fn(() => Promise.resolve());
+  vi.stubGlobal("roubo", {
+    updates: {
+      getState: () => (state instanceof Error ? Promise.reject(state) : Promise.resolve(state)),
+      onState: (callback: typeof listener) => {
+        listener = callback;
+        return () => undefined;
+      },
+      getNotes: () => Promise.resolve(null),
+      check,
+      applyNow,
+    },
+  });
+  return { push: (next: UpdatesState) => act(() => listener(next)), check, applyNow };
+}
+
+export const renderUpdatesPage = (address = "/updates") =>
+  renderWithProviders(
+    <MemoryRouter initialEntries={[address]}>
+      <UpdatesPage />
+    </MemoryRouter>,
+  );

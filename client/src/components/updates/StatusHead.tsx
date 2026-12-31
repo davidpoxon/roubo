@@ -1,10 +1,12 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { UpdatesState } from "@roubo/shared/update-contracts";
+import type { UpdateScreenFixture } from "@roubo/shared/update-screen-fixture";
 import { buildDay, checkTime, megabytes } from "../../hooks/useUpdatesState";
 import Button from "../ui/Button";
 import Callout from "../ui/Callout";
 import StatusIndicator from "../ui/StatusIndicator";
 import type { StatusTone } from "../ui/styles";
+import ApplyConfirm from "./ApplyConfirm";
 
 const RELEASES_URL = "https://github.com/davidpoxon/roubo/releases";
 
@@ -21,6 +23,10 @@ const NO_UPDATER: Status = {
 };
 
 const quiet = (text: string) => <span className="text-text-secondary">{text}</span>;
+
+const mono = (text: string) => (
+  <span className="break-all font-mono text-text-primary">{text}</span>
+);
 
 function statusOf({ phase, checkedAt, error, wanted, ready }: UpdatesState): Status {
   const checked = checkedAt && `Checked ${checkTime(checkedAt)}.`;
@@ -41,9 +47,7 @@ function statusOf({ phase, checkedAt, error, wanted, ready }: UpdatesState): Sta
         label: "downloading",
         text: wanted ? (
           <>
-            Roubo downloads{" "}
-            <span className="break-all font-mono text-text-primary">{wanted.version}</span> (
-            {megabytes(wanted.size)}).
+            Roubo downloads {mono(wanted.version)} ({megabytes(wanted.size)}).
           </>
         ) : (
           "Roubo downloads a later build."
@@ -53,7 +57,12 @@ function statusOf({ phase, checkedAt, error, wanted, ready }: UpdatesState): Sta
       return {
         tone: "active",
         label: "ready",
-        text: `${ready?.version ?? "A later build"} is downloaded.`,
+        text: (
+          <>
+            {ready ? mono(ready.version) : "A later build"} is downloaded. It applies at Apply now
+            or when you quit.
+          </>
+        ),
       };
     case "failed":
       return {
@@ -81,14 +90,49 @@ function failureText(error: UpdatesState["error"]): string {
   return `${cause} Roubo tries again within the hour.`.trim();
 }
 
+/**
+ * The button that installs the ready build, after the user confirms the restart. The page
+ * shows it only while a build is ready, so the dialog also closes when that build is gone.
+ */
+function ApplyNow({
+  version,
+  onApply,
+  fixture,
+}: {
+  version: string;
+  onApply: () => void;
+  fixture?: UpdateScreenFixture | null | undefined;
+}) {
+  const [isOpen, setIsOpen] = useState(fixture?.dialog === "apply");
+  return (
+    <>
+      <Button variant="primary" onPress={() => setIsOpen(true)}>
+        Apply now
+      </Button>
+      {isOpen && (
+        <ApplyConfirm
+          version={version}
+          fixture={fixture?.sessions}
+          onClose={() => setIsOpen(false)}
+          onApply={onApply}
+        />
+      )}
+    </>
+  );
+}
+
 export interface StatusHeadProps {
   /** Null when the page has no updater to ask, as in a plain browser. */
   state: UpdatesState | null;
   onCheck: () => void;
+  /** Quit, and install the ready build. The user confirmed it. */
+  onApply: () => void;
+  /** The screen that the page shows in place of an updater. */
+  fixture?: UpdateScreenFixture | null;
 }
 
 /** The running build, and what its updater does now. */
-export default function StatusHead({ state, onCheck }: StatusHeadProps) {
+export default function StatusHead({ state, onCheck, onApply, fixture }: StatusHeadProps) {
   const hasUpdater = state?.support === "full";
   const { tone, label, text } = hasUpdater ? statusOf(state) : NO_UPDATER;
   const isBusy = state?.phase === "checking" || state?.phase === "downloading";
@@ -135,10 +179,7 @@ export default function StatusHead({ state, onCheck }: StatusHeadProps) {
         )}
         {hasUpdater && state.ready && (
           // Also while a check runs or after it failed, because the build stays ready.
-          // Held until a confirm names the work that a restart ends (PU-FR-016).
-          <Button variant="primary" isHeld>
-            Apply now
-          </Button>
+          <ApplyNow version={state.ready.version} onApply={onApply} fixture={fixture} />
         )}
       </div>
       {hasUpdater && state.phase === "failed" && (

@@ -6,45 +6,62 @@ import { UPDATE_STATE_PARAM } from "@roubo/shared/update-screen-fixture";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test("PU-TC-118 the updates screen shows its 29 releases, and a label of 157 characters stays in its row", async ({
-  page,
-}) => {
-  await page.goto(`/updates?${UPDATE_STATE_PARAM}=updates`);
-  const rows = page.getByRole("list", { name: "Releases" }).getByRole("listitem");
-  await expect(rows).toHaveCount(29);
-  for (const row of await rows.all()) {
-    await row.scrollIntoViewIfNeeded();
-    await expect(row).toBeInViewport({ ratio: 0.9 });
-    const rowBox = await row.boundingBox();
-    const buttonBox = await row.getByRole("button").boundingBox();
-    if (rowBox === null || buttonBox === null) throw new Error("no box");
-    expect(buttonBox.x).toBeGreaterThanOrEqual(rowBox.x);
-    expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
-  }
+const SCREENS = [
+  {
+    title:
+      "PU-TC-118 the updates screen shows its 29 releases, and a label of 157 characters stays in its row",
+    screen: "updates",
+    releases: 29,
+    newest: "0.6.1",
+  },
+  {
+    title:
+      "PU-TC-119 the updates-ready screen shows its 30 releases, and a label of 157 characters stays in its row",
+    screen: "updates-ready",
+    releases: 30,
+    newest: "0.6.2",
+  },
+];
 
-  const last = rows.last();
-  const label = last.getByTitle(/^.{157}$/);
-  const [labelBox, rowBox, detailBox] = await Promise.all([
-    label.boundingBox(),
-    last.boundingBox(),
-    page.getByRole("region", { name: "0.6.1" }).boundingBox(),
-  ]);
-  if (labelBox === null || rowBox === null || detailBox === null) throw new Error("no box");
-  expect(labelBox.x).toBeGreaterThanOrEqual(rowBox.x);
-  expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
-  expect(rowBox.x + rowBox.width).toBeLessThanOrEqual(detailBox.x);
+for (const { title, screen, releases, newest } of SCREENS) {
+  test(title, async ({ page }) => {
+    await page.goto(`/updates?${UPDATE_STATE_PARAM}=${screen}`);
+    const rows = page.getByRole("list", { name: "Releases" }).getByRole("listitem");
+    await expect(rows).toHaveCount(releases);
+    for (const row of await rows.all()) {
+      await row.scrollIntoViewIfNeeded();
+      await expect(row).toBeInViewport({ ratio: 0.9 });
+      const rowBox = await row.boundingBox();
+      const buttonBox = await row.getByRole("button").boundingBox();
+      if (rowBox === null || buttonBox === null) throw new Error("no box");
+      expect(buttonBox.x).toBeGreaterThanOrEqual(rowBox.x);
+      expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
+    }
 
-  // The box of the label has the width of its row, also when its text runs out of it. A text
-  // that does so makes the list wider than what it shows.
-  const overflow = await page
-    .getByRole("list", { name: "Releases" })
-    .evaluate((element) => element.scrollWidth - element.clientWidth);
-  expect(overflow).toBe(0);
+    const last = rows.last();
+    const label = last.getByTitle(/^.{157}$/);
+    const [labelBox, rowBox, detailBox] = await Promise.all([
+      label.boundingBox(),
+      last.boundingBox(),
+      page.getByRole("region", { name: newest }).boundingBox(),
+    ]);
+    if (labelBox === null || rowBox === null || detailBox === null) throw new Error("no box");
+    expect(labelBox.x).toBeGreaterThanOrEqual(rowBox.x);
+    expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
+    expect(rowBox.x + rowBox.width).toBeLessThanOrEqual(detailBox.x);
 
-  // The list cuts the label short, and the details give the whole text.
-  await last.getByRole("button").click();
-  const title = page.getByRole("heading", { name: /^.{157}$/ });
-  await expect(title).toBeVisible();
-  const isCut = await title.evaluate((element) => element.scrollWidth > element.clientWidth);
-  expect(isCut).toBe(false);
-});
+    // The box of the label has the width of its row, also when its text runs out of it. A text
+    // that does so makes the list wider than what it shows.
+    const overflow = await page
+      .getByRole("list", { name: "Releases" })
+      .evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(overflow).toBe(0);
+
+    // The list cuts the label short, and the details give the whole text.
+    await last.getByRole("button").click();
+    const heading = page.getByRole("heading", { name: /^.{157}$/ });
+    await expect(heading).toBeVisible();
+    const isCut = await heading.evaluate((element) => element.scrollWidth > element.clientWidth);
+    expect(isCut).toBe(false);
+  });
+}
