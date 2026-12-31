@@ -167,10 +167,14 @@ export interface UpdatesFeedBuild {
   size: number;
 }
 
-/** A build that the user can change to. */
+/** A build that the page lists, with what a change to it means. */
 export interface UpdatesTarget extends UpdatesFeedBuild {
   /** What the user loses with a return to this build. */
   drops: string[];
+  /**
+   * True for a build that the updater does not offer by itself after a return: each later
+   * one, up to the one that the user left. The user can still choose it.
+   */
   held: boolean;
   /** True when a one-way step prevents a return to this build. */
   blocked: boolean;
@@ -194,8 +198,11 @@ export interface UpdatesState {
   checkedAt?: string;
   /** Present in the phase `failed`. */
   error?: { reason: "timeout" | "unreachable" | "bad-feed" | "download-failed"; message: string };
+  /** The build that the updater offers to the user. */
   offered?: UpdatesFeedBuild;
+  /** The build that the updater downloads, or has ready. */
   wanted?: UpdatesFeedBuild;
+  /** The build that installs at the next quit, or at once with `applyNow`. */
   ready?: UpdatesFeedBuild;
   /** The build that the user left for an older one. */
   returnedFrom?: UpdatesKnownBuild;

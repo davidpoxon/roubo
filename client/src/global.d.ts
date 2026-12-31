@@ -33,8 +33,8 @@ interface RouboUpdatesFeedBuild {
 }
 
 /**
- * A copy of `UpdatesState` of `shared/update-contracts.ts`, which says what each field
- * means. The desktop app reads this file too, and its build cannot import from `shared`.
+ * A copy of `UpdatesState` of `shared/update-contracts.ts`, which describes the
+ * fields. The desktop app reads this file too, and its build cannot import from `shared`.
  */
 interface RouboUpdatesState {
   support: "full" | "none";

@@ -112,6 +112,23 @@ describe("PU-TC-078: the update contracts change only by added fields", () => {
     expect(paths).toEqual([[field]]);
   });
 
+  // The feed files have a baseline that shows such a change. The update record has none.
+  it.each([
+    ["wanted", { version: "1.2.0", kind: "draft", buildDate: DATE, size: 1024 }],
+    ["ready", { version: "1.2.0", kind: "draft", buildDate: DATE, size: 1024 }],
+    ["previousBuild", { version: "1.2.0" }],
+    ["returnedFrom", { version: "1.2.0" }],
+    ["startFailure", { version: "1.2.0", message: "No port is free", at: DATE }],
+    ["failedReturn", { version: "1.2.0" }],
+  ])("the update record refuses a part %s without one of its fields", (part, value) => {
+    const record = { recordFormat: 1, channel: "edge", lastCheck: null };
+    const refused = UpdateRecordSchema.safeParse({ ...record, [part]: {} }).error?.issues;
+    expect(refused?.map((issue) => issue.path)).toEqual(
+      Object.keys(value).map((field) => [part, field]),
+    );
+    expect(UpdateRecordSchema.safeParse({ ...record, [part]: value }).success).toBe(true);
+  });
+
   it("reads the feed of a channel that has no build", () => {
     const empty = { feedFormat: 1, channel: "stable", head: null, builds: [] };
     expect(ChannelFeedSchema.parse(empty)).toEqual(empty);
