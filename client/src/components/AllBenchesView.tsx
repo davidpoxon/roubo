@@ -61,7 +61,7 @@ export default function AllBenchesView() {
 
   return (
     <NeedsResponsePile>
-      <div className="p-8 max-w-[1200px]">
+      <div data-region="projects" className="p-8 max-w-[1200px]">
         <div className="flex items-start justify-between mb-8">
           <div>
             <h2 className="text-20 font-semibold text-text-primary">All Benches</h2>

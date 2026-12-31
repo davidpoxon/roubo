@@ -73,7 +73,23 @@ function HiddenPileItem({
   );
 }
 
-export default function ProjectSidebar() {
+const UPDATE_READY = "Updates, an update is ready";
+
+/** The mark of `Updates` while a build is ready and the user closed its notice. The name says it too. */
+const UpdateMark = ({ className }: { className: string }) => (
+  <span
+    aria-hidden="true"
+    title="An update is ready"
+    className={`w-1.5 h-1.5 rounded-full shrink-0 ${STATUS_DOT_CLASSES.preparing} ${className}`}
+  />
+);
+
+export default function ProjectSidebar({
+  hasClosedUpdate = false,
+}: {
+  /** A build is ready, and the user closed its notice. */
+  hasClosedUpdate?: boolean | undefined;
+}) {
   const location = useLocation();
   const navigate = useNavigate();
   const { data: projects } = useProjects();
@@ -176,11 +192,12 @@ export default function ProjectSidebar() {
           </NavItem>
           <NavItem
             onPress={() => navigate("/updates")}
-            aria-label="Updates"
+            aria-label={hasClosedUpdate ? UPDATE_READY : "Updates"}
             isSelected={isActive("/updates")}
-            className="justify-center w-9 h-9 px-0 py-0"
+            className="relative justify-center w-9 h-9 px-0 py-0"
           >
             <ArrowDownToLine size={16} />
+            {hasClosedUpdate && <UpdateMark className="absolute top-1.5 right-1.5" />}
           </NavItem>
         </div>
       </aside>
@@ -268,11 +285,13 @@ export default function ProjectSidebar() {
         </div>
         <NavItem
           onPress={() => navigate("/updates")}
+          aria-label={hasClosedUpdate ? UPDATE_READY : undefined}
           isSelected={isActive("/updates")}
           className="w-full gap-2"
         >
           <ArrowDownToLine size={14} />
           Updates
+          {hasClosedUpdate && <UpdateMark className="ml-auto" />}
         </NavItem>
       </div>
     </aside>

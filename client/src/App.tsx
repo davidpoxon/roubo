@@ -20,12 +20,14 @@ import { useAppBadge } from "./hooks/useAppBadge";
 import { useMenuNav } from "./hooks/useMenuNav";
 import { useDeepLink } from "./hooks/useDeepLink";
 import { useFocusSession } from "./hooks/useFocusSession";
+import { useReadyNotice } from "./hooks/useReadyNotice";
 import { RegisterProjectModalProvider } from "./components/RegisterProjectModalProvider";
 import { DeclinedSourceOffersProvider } from "./components/DeclinedSourceOffersProvider";
 import ProjectDeclaredSourceOffer from "./components/marketplace/ProjectDeclaredSourceOffer";
 import SystemStatusBanner from "./components/SystemStatusBanner";
 import InputChangeNotices from "./components/InputChangeNotices";
 import WindowCapNotice from "./components/WindowCapNotice";
+import ReadyNotice from "./components/updates/ReadyNotice";
 import { fetchAllBenches } from "./lib/api";
 import FacetRoute from "./components/FacetRoute";
 import { onShowBench, ownBench, ownFacet } from "./lib/window-mode";
@@ -37,6 +39,7 @@ export default function App() {
   useDeepLink();
   useFocusSession();
   useMenuNav();
+  const readyNotice = useReadyNotice();
   const projectMatch = useMatch({ path: "/projects/:projectId", end: false });
   const projectId = projectMatch?.params.projectId;
   const location = useLocation();
@@ -105,7 +108,7 @@ export default function App() {
             <ProjectDeclaredSourceOffer projectId={projectId} project={currentProject} />
           )}
           <div className="flex flex-1 min-h-0">
-            {!isBenchWindow && <ProjectSidebar />}
+            {!isBenchWindow && <ProjectSidebar hasClosedUpdate={readyNotice?.isClosed} />}
             <main className="flex-1 overflow-auto flex flex-col">
               {/* A render error in any route shows a recoverable panel instead of
                   blanking the whole window. Keyed on pathname so navigating away
@@ -142,6 +145,7 @@ export default function App() {
           </div>
           <InputChangeNotices />
           <WindowCapNotice />
+          <ReadyNotice notice={readyNotice} />
         </div>
       </RegisterProjectModalProvider>
     </DeclinedSourceOffersProvider>
