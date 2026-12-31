@@ -36,6 +36,7 @@
     "./lifecycle-resolver": "./lifecycle-resolver.ts",
     "./gate-evaluator": "./gate-evaluator.ts",
     "./state-model/covered-files": "./state-model/covered-files.ts",
+    "./state-runner": "./state-runner.ts",
     "./state-steps/registry": "./state-steps/registry.ts",
     "./state-steps/return-statement": "./state-steps/return-statement.ts",
     "./delivery-v3/contract": "./delivery-v3/contract.ts",
