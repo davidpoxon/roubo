@@ -45,8 +45,14 @@ function WorkList({ sessions }: { sessions: RunningSession[] }) {
   const benches = byBench(sessions);
   return (
     <>
-      <p>The restart ends this work:</p>
-      <ul className="max-h-[50vh] divide-y divide-border overflow-y-auto rounded-control border border-border">
+      <p id={`${id}-title`}>The restart ends this work:</p>
+      <ul
+        aria-labelledby={`${id}-title`}
+        // A tab stop, because the list scrolls and holds no control: without it the keyboard
+        // cannot reach the work below the first rows.
+        tabIndex={0}
+        className="max-h-[50vh] divide-y divide-border overflow-y-auto rounded-control border border-border outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+      >
         {benches.map((bench, index) => {
           const [{ projectId, projectName, benchId, benchName }] = bench;
           return (

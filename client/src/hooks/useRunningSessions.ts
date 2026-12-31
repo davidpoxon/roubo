@@ -7,8 +7,8 @@ export type RunningWork =
   { status: "pending" } | { status: "failed" } | { status: "known"; sessions: RunningSession[] };
 
 /**
- * Reads the running work of all benches, again each time a dialog opens: an old list could
- * leave out the work that a restart ends. `fixture` takes the place of the read, and null is
+ * Reads the running work of all benches, again each time a dialog opens and while it is open:
+ * an old list could leave out the work that a restart ends. `fixture` takes the place of the read, and null is
  * a read that failed.
  */
 export function useRunningSessions(fixture?: RunningSession[] | null): RunningWork {
@@ -16,6 +16,8 @@ export function useRunningSessions(fixture?: RunningSession[] | null): RunningWo
     queryKey: ["running-sessions"],
     queryFn: api.fetchRunningSessions,
     enabled: fixture === undefined,
+    // Work can start in another window while the dialog is open.
+    refetchInterval: 5000,
     // The server is on this machine, so it also answers with no network.
     networkMode: "always",
     // The user waits, and can also confirm when Roubo does not know the work.

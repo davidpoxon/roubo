@@ -1,5 +1,6 @@
-import { waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { RunningSession } from "@roubo/shared";
 import { refusal, server } from "../test/fake-server";
 import {
   makeQueryClient,
@@ -8,7 +9,30 @@ import {
 } from "../test/renderWithProviders";
 import { useRunningSessions } from "./useRunningSessions";
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("useRunningSessions", () => {
+  it("gives the work that starts while the dialog is open", async () => {
+    vi.useFakeTimers();
+    const session: RunningSession = {
+      projectId: "p1",
+      projectName: "Lantern",
+      benchId: 2,
+      benchName: "Bench 2",
+      sessionId: "1",
+      kind: "agent",
+      label: "fix-port-collision",
+    };
+    server.answer("GET /running-sessions", [], [session]);
+    const { result } = renderHookWithProviders(() => useRunningSessions());
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(result.current).toEqual({ status: "known", sessions: [] });
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(result.current).toEqual({ status: "known", sessions: [session] });
+  });
+
   it("does not give the old list while it reads the work again", async () => {
     const queryClient = makeQueryClient();
     server.answer("GET /running-sessions", []);

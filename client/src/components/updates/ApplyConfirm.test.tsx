@@ -107,13 +107,15 @@ describe("ApplyConfirm", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("starts with the focus on Not now, and has no axe violation", async () => {
+  it("starts with the focus on Not now, lets the keyboard reach the list, and has no axe violation", async () => {
     server.answer("GET /running-sessions", SESSIONS);
     installUpdater(READY);
     renderUpdatesPage();
     const dialog = await openConfirm();
     await dialog.findByRole("button", { name: "End them and restart" });
     expect(dialog.getByRole("button", { name: "Not now" })).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(dialog.getByRole("list", { name: "The restart ends this work:" })).toHaveFocus();
     expectNoAxeFindings(await axe(document.body));
   });
 });
