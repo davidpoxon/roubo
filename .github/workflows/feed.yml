@@ -1,0 +1,118 @@
+name: feed
+
+# Builds the update feed, https://updates.roubo.dev/v1/, from the list of releases,
+# deploys it to GitHub Pages, and reads it back as a user does. Each run builds the
+# whole site again, so a deleted release leaves the feed with the next run.
+#
+# A publish that a workflow makes with its own token starts no other workflow. Such a
+# workflow calls this one, and grants it `contents: read`, `pages: write` and
+# `id-token: write`.
+#
+# A `release` event runs on the tag of the release. So the environment `github-pages`
+# must allow the tags `v*` to deploy, beside the branch `main`.
+
+# One group for all runs, with a fixed name: in a call, `github.workflow` is the name of
+# the caller. `queue: max` keeps each run that waits. Without it a new run cancels the
+# waiting one, and the version that it had to check is then never checked.
+concurrency:
+  group: feed
+  cancel-in-progress: false
+  queue: max
+
+on:
+  release:
+    types: [published, deleted]
+  workflow_call:
+    inputs:
+      expected_version:
+        description: 'The version that the public feed must list, such as 1.2.3. Empty: only read the feed.'
+        type: string
+        required: false
+  workflow_dispatch:
+    inputs:
+      expected_version:
+        description: 'The version that the public feed must list, such as 1.2.3. Empty: only read the feed.'
+        type: string
+        required: false
+
+permissions: {}
+
+jobs:
+  feed:
+    name: feed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: https://updates.roubo.dev/v1/edge.json
+    outputs:
+      deployed_at: ${{ steps.deployed.outputs.at }}
+    steps:
+      # The scripts of the default branch, because a release event has the commit of its
+      # tag. The release can be old, and its tag can be gone.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: ./.github/actions/npm-ci
+        with:
+          scripts: 'false'
+
+      # With `contents: read`, the token does not see a release that is still a draft.
+      - name: Build the feed site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: npx tsx scripts/feed/build-feed.mjs "$RUNNER_TEMP/site"
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/site
+
+      - uses: actions/deploy-pages@v5
+
+      - name: Record the time of the deploy
+        id: deployed
+        run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+  # Reads what the public reads. Give this job no secret and no token.
+  self-check:
+    name: self-check
+    needs: [feed]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      # No `npm ci`: the script has no dependency.
+      - name: Read the public feed
+        env:
+          # A publish gives its own version, but only when the release has a build record:
+          # without one it is in no feed.
+          EXPECTED_VERSION: >-
+            ${{ inputs.expected_version
+            || (github.event_name == 'release' && github.event.action == 'published'
+            && contains(github.event.release.assets.*.name, 'roubo-build.json')
+            && github.event.release.tag_name)
+            || '' }}
+          DEPLOYED_AT: ${{ needs.feed.outputs.deployed_at }}
+        run: node scripts/feed/check-feed.mjs
