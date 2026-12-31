@@ -12,7 +12,13 @@
     },
     {
       "id": "lantern",
-      "repoPath": "/work/lantern"
+      "repoPath": "/work/lantern",
+      "settings": {
+        "worktreeSource": {
+          "branchFromDefault": true,
+          "pullLatest": true
+        }
+      }
     }
   ]
 }

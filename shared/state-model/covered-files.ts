@@ -32,9 +32,8 @@ export interface CoveredFile {
  * Each state file that the numbered steps cover, in the shape in which this build
  * writes it.
  *
- * A file that an older build wrote can fail its schema, also after step 1, which
- * changes no file. The app corrects some of the older content when it reads a file,
- * but not all of it, so do not take a file of format 1 as valid for its schema.
+ * A file can fail its schema at each format: a hand edit can break it, and the steps
+ * correct only the older content that is known. So a read must handle that failure.
  *
  * No step covers `terminal-sessions`, `marketplace`, `issue-snapshots`, `logs`,
  * `workspaces`, `plugins`, `bin` and `jigs`, so they are not here.

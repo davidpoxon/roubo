@@ -1458,6 +1458,11 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       "HEAD abc",
       "prunable gitdir file points to non-existent location",
       "",
+      // Of a bench whose record the start left out.
+      `worktree ${root}/bench-4`,
+      "HEAD abc",
+      "prunable gitdir file points to non-existent location",
+      "",
     ].join("\n");
 
     it("removes only prunable worktrees under the project root that no bench owns", async () => {
@@ -1468,6 +1473,10 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       setupExistingBench();
       const project = vi.mocked(projectRegistry.getProject)("test-project");
       vi.mocked(projectRegistry.getProjects).mockReturnValue(project ? [project] : []);
+      vi.mocked(stateService.getLeftOutBenches).mockReturnValueOnce([
+        null,
+        { workspacePath: `${root}/bench-4` },
+      ]);
       vi.mocked(fs.existsSync).mockReturnValue(false);
       vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
         if (args[0] === "worktree" && args[1] === "list") {

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from "vitest";
+import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
 vi.mock("node:os", () => ({ default: { homedir: () => "/mock-home" } }));
 vi.mock("node:url", () => ({
@@ -179,8 +180,11 @@ describe("loadSettings", () => {
   });
 
   it("returns default settings with jig defaults when file contains malformed JSON", () => {
+    // Each later read is silent.
+    expectConsole("warn", "settings.json is not valid, so it is not used: it does not parse");
     existsSync.mockReturnValue(true);
     readFileSync.mockReturnValue("not valid json{{{");
+    stateModule.loadSettings();
     expect(stateModule.loadSettings()).toEqual({
       theme: "dark",
       jigs: DEFAULT_JIG_SETTINGS,
@@ -227,7 +231,32 @@ describe("loadSettings", () => {
     },
   );
 
+  it("keeps serving the last good settings when a setting has a value that the schema refuses", () => {
+    existsSync.mockReturnValue(true);
+    readFileSync.mockReturnValue(JSON.stringify({ theme: "light" }));
+    stateModule.loadSettings();
+
+    readFileSync.mockReturnValue(JSON.stringify({ theme: "dark", benches: { maxGlobal: "4" } }));
+
+    expect(stateModule.loadSettings().theme).toBe("light");
+    expect(() => stateModule.loadSettings({ throwOnCorrupt: true })).toThrow(/maxGlobal/);
+  });
+
+  it("keeps a copy of a settings.json that is not valid when a save replaces it", () => {
+    existsSync.mockReturnValue(true);
+    const broken = JSON.stringify({ theme: "light", benches: { maxGlobal: "4" } });
+    readFileSync.mockReturnValue(broken);
+
+    stateModule.saveSettings({ theme: "dark" });
+
+    expect(writeFileSync.mock.calls.map(([file, text]) => [file, text])).toEqual([
+      [expect.stringMatching(/\/settings\.json\.broken-[\dTZ-]+$/), broken],
+      ["/mock-home/.roubo/settings.json.tmp", expect.stringContaining('"dark"')],
+    ]);
+  });
+
   it("HR-TC-034 serves the built-in defaults for an unparseable settings.json only when no read has parsed yet", () => {
+    allowConsole("warn", "settings.json is not valid, so it is not used");
     existsSync.mockReturnValue(true);
     readFileSync.mockReturnValue("{");
     expect(stateModule.loadSettings().theme).toBe("dark");
@@ -256,6 +285,7 @@ describe("loadSettings", () => {
   });
 
   it("throws on malformed JSON when throwOnCorrupt is set, but stays fail-open by default", () => {
+    allowConsole("warn", "settings.json is not valid, so it is not used");
     existsSync.mockReturnValue(true);
     readFileSync.mockReturnValue("not valid json{{{");
     // Default callers keep the fail-open contract.
@@ -314,43 +344,6 @@ describe("loadSettings", () => {
       testBench: DEFAULT_TESTBENCH_SETTINGS,
       github: DEFAULT_GITHUB_SETTINGS,
     });
-  });
-
-  it("migrates legacy `blueprints` settings object into `jigs`", () => {
-    existsSync.mockReturnValue(true);
-    readFileSync.mockReturnValue(
-      JSON.stringify({
-        theme: "dark",
-        blueprints: {
-          autoInject: false,
-          autoExecute: false,
-          defaultBlueprintId: "cleanup",
-        },
-      }),
-    );
-    expect(stateModule.loadSettings()).toEqual({
-      theme: "dark",
-      jigs: {
-        autoInject: false,
-        autoExecute: false,
-        defaultJigId: "cleanup",
-      },
-      benches: DEFAULT_BENCH_SETTINGS,
-      testBench: DEFAULT_TESTBENCH_SETTINGS,
-      github: DEFAULT_GITHUB_SETTINGS,
-    });
-  });
-
-  it("prefers new `jigs` over legacy `blueprints` when both are present", () => {
-    existsSync.mockReturnValue(true);
-    readFileSync.mockReturnValue(
-      JSON.stringify({
-        theme: "dark",
-        blueprints: { defaultBlueprintId: "old" },
-        jigs: { defaultJigId: "new" },
-      }),
-    );
-    expect(stateModule.loadSettings().jigs?.defaultJigId).toBe("new");
   });
 
   it("preserves custom bench settings from file", () => {
@@ -416,6 +409,7 @@ describe("loadSettings", () => {
   });
 
   it("defaults testBench when file contains malformed JSON", () => {
+    allowConsole("warn", "settings.json is not valid, so it is not used");
     existsSync.mockReturnValue(true);
     readFileSync.mockReturnValue("not valid json{{{");
     expect(stateModule.loadSettings().testBench).toEqual(DEFAULT_TESTBENCH_SETTINGS);
@@ -564,13 +558,25 @@ describe("loadProjects", () => {
     expect(stateModule.loadProjects()).toEqual({ projects: [] });
   });
 
-  it("returns parsed JSON when file exists", () => {
+  it("gives a record with no settings both worktree toggles on (R4 default)", () => {
     existsSync.mockReturnValue(true);
-    const data = {
-      projects: [{ id: "project1", repoPath: "/repos/project1" }],
-    };
-    readFileSync.mockReturnValue(JSON.stringify(data));
-    expect(stateModule.loadProjects()).toEqual(data);
+    const record = { id: "project1", repoPath: "/repos/project1" };
+    readFileSync.mockReturnValue(JSON.stringify({ projects: [record] }));
+    const settings = { worktreeSource: { branchFromDefault: true, pullLatest: true } };
+    expect(stateModule.loadProjects()).toEqual({ projects: [{ ...record, settings }] });
+  });
+
+  it("leaves out a record that is not valid, which stays in the file at a write", () => {
+    expectConsole("warn", "record 1 of projects.json was left out: repoPath");
+    existsSync.mockReturnValue(true);
+    const broken = { id: "broken" };
+    const project = { id: "project1", repoPath: "/repos/project1" };
+    readFileSync.mockReturnValue(JSON.stringify({ projects: [broken, project] }));
+
+    expect(stateModule.loadProjects().projects.map((entry) => entry.id)).toEqual(["project1"]);
+    stateModule.removeProject("project1");
+
+    expect(JSON.parse(writeFileSync.mock.calls[0][1] as string)).toEqual({ projects: [broken] });
   });
 });
 
@@ -597,159 +603,85 @@ describe("loadState", () => {
     existsSync.mockReturnValue(false);
     expect(stateModule.loadState()).toEqual({ benches: [] });
   });
+});
 
-  it("fills integrationId='github-com' and externalId=String(number) on a pre-plugin assignedIssue", () => {
+describe("a bench record that is not valid", () => {
+  const broken = { id: 2, projectId: "project1", branch: 7 };
+  const bench = (id: number) => ({
+    id,
+    projectId: "project1",
+    branch: "main",
+    workspacePath: "/w",
+    ports: {},
+    createdAt: "t1",
+  });
+  const written = () => JSON.parse(writeFileSync.mock.calls[0][1] as string) as unknown;
+
+  beforeEach(() => {
     existsSync.mockReturnValue(true);
-    readFileSync.mockReturnValue(
-      JSON.stringify({
-        benches: [
-          {
-            id: 1,
-            projectId: "p",
-            branch: "b",
-            workspacePath: "/w",
-            ports: {},
-            createdAt: "2026-01-01",
-            assignedIssue: { number: 42, title: "Fix it" },
-          },
-        ],
-      }),
-    );
-    const { benches } = stateModule.loadState();
-    expect(benches[0].assignedIssue).toEqual({
-      number: 42,
-      integrationId: "github-com",
-      externalId: "42",
-      title: "Fix it",
+    readFileSync.mockReturnValue(JSON.stringify({ benches: [broken, bench(1)] }));
+  });
+
+  it("is left out with one warning, and does not stop the others", () => {
+    const warning = "record 1 of state.json was left out: branch";
+    // A second warning fails the test.
+    expectConsole("warn", warning);
+    expect(stateModule.loadState().benches).toEqual([bench(1)]);
+    expect(stateModule.loadState().benches).toEqual([bench(1)]);
+  });
+
+  it.each([
+    ["an update of another bench", () => stateModule.updateBench(bench(1)), [bench(1), broken]],
+    ["the removal of another bench", () => stateModule.removeBench("project1", 1), [broken]],
+    ["an update of its bench", () => stateModule.updateBench(bench(2)), [bench(1), bench(2)]],
+    ["the removal of its bench", () => stateModule.removeBench("project1", 2), [bench(1)]],
+  ])("after %s, the file has the right records", (_, write, benches) => {
+    allowConsole("warn", "record 1 of state.json was left out");
+    write();
+    expect(written()).toEqual({ benches });
+  });
+
+  describe("at the start", () => {
+    const isLeftOut = (id: number) => stateModule.isLeftOutBench({ projectId: "project1", id });
+    const put = (...benches: unknown[]) =>
+      readFileSync.mockReturnValue(JSON.stringify({ benches }));
+
+    beforeEach(() => {
+      allowConsole("warn", "of state.json was left out");
     });
-  });
 
-  it("leaves an already-migrated assignedIssue unchanged (idempotent)", () => {
-    existsSync.mockReturnValue(true);
-    const migrated = {
-      number: 42,
-      integrationId: "jira-cloud",
-      externalId: "PROJ-7",
-      title: "Fix it",
-    };
-    readFileSync.mockReturnValue(
-      JSON.stringify({
-        benches: [
-          {
-            id: 1,
-            projectId: "p",
-            branch: "b",
-            workspacePath: "/w",
-            ports: {},
-            createdAt: "2026-01-01",
-            assignedIssue: migrated,
-          },
-        ],
-      }),
-    );
-    const { benches } = stateModule.loadState();
-    expect(benches[0].assignedIssue).toEqual(migrated);
-  });
+    it("is of a left-out bench, also after its correction, until its record is gone", () => {
+      stateModule.loadState();
+      expect([isLeftOut(1), isLeftOut(2)]).toEqual([false, true]);
 
-  it("leaves benches with no assignedIssue unchanged", () => {
-    existsSync.mockReturnValue(true);
-    readFileSync.mockReturnValue(
-      JSON.stringify({
-        benches: [
-          {
-            id: 1,
-            projectId: "p",
-            branch: "b",
-            workspacePath: "/w",
-            ports: {},
-            createdAt: "2026-01-01",
-          },
-        ],
-      }),
-    );
-    const { benches } = stateModule.loadState();
-    expect(benches[0].assignedIssue).toBeUndefined();
-  });
+      put(bench(1), bench(2));
+      expect(isLeftOut(2)).toBe(true);
 
-  it("renames legacy injectedBlueprintId/Source fields to injectedJigId/Source", () => {
-    existsSync.mockReturnValue(true);
-    readFileSync.mockReturnValue(
-      JSON.stringify({
-        benches: [
-          {
-            id: 1,
-            projectId: "p",
-            branch: "b",
-            workspacePath: "/w",
-            ports: {},
-            createdAt: "2026-01-01",
-            injectedBlueprintId: "default",
-            injectedBlueprintSource: "project",
-          },
-        ],
-      }),
-    );
-    const { benches } = stateModule.loadState();
-    expect(benches[0].injectedJigId).toBe("default");
-    expect(benches[0].injectedJigSource).toBe("project");
-    // Legacy keys should be removed so they don't get re-persisted.
-    const raw = benches[0] as unknown as Record<string, unknown>;
-    expect(raw.injectedBlueprintId).toBeUndefined();
-    expect(raw.injectedBlueprintSource).toBeUndefined();
-  });
+      put(bench(1));
+      expect(isLeftOut(2)).toBe(false);
+    });
 
-  it("does not overwrite injectedJigId when both old and new are present", () => {
-    existsSync.mockReturnValue(true);
-    readFileSync.mockReturnValue(
-      JSON.stringify({
-        benches: [
-          {
-            id: 1,
-            projectId: "p",
-            branch: "b",
-            workspacePath: "/w",
-            ports: {},
-            createdAt: "2026-01-01",
-            injectedBlueprintId: "old",
-            injectedJigId: "new",
-          },
-        ],
-      }),
-    );
-    const { benches } = stateModule.loadState();
-    expect(benches[0].injectedJigId).toBe("new");
-  });
+    it.each([
+      ["a text", "2"],
+      ["not there", undefined],
+    ])("is of a left-out bench when its number is %s", (_, id) => {
+      const record = { ...bench(2), workspacePath: "/w/bench-2-main" };
+      put({ ...record, id });
+      stateModule.loadState();
+      expect([isLeftOut(1), isLeftOut(2)]).toEqual([false, true]);
 
-  it("round-trips a migrated assignedIssue through save → load", () => {
-    existsSync.mockReturnValue(true);
-    // First load: pre-plugin bench, migration applies.
-    readFileSync.mockReturnValueOnce(
-      JSON.stringify({
-        benches: [
-          {
-            id: 1,
-            projectId: "p",
-            branch: "b",
-            workspacePath: "/w",
-            ports: {},
-            createdAt: "2026-01-01",
-            assignedIssue: { number: 42, title: "Fix it" },
-          },
-        ],
-      }),
-    );
-    const first = stateModule.loadState();
-    stateModule.saveState(first);
+      put(record);
+      expect([isLeftOut(1), isLeftOut(2)]).toEqual([false, true]);
+    });
 
-    // Capture what was written, feed it back into the next load.
-    const written = writeFileSync.mock.calls[0][1] as string;
-    readFileSync.mockReturnValueOnce(written);
-    const second = stateModule.loadState();
-    expect(second.benches[0].assignedIssue).toEqual({
-      number: 42,
-      integrationId: "github-com",
-      externalId: "42",
-      title: "Fix it",
+    it("is not of a left-out bench when only a later edit broke it", () => {
+      put(bench(1), bench(2));
+      stateModule.loadState();
+
+      put(bench(1), broken);
+      stateModule.loadState();
+
+      expect(isLeftOut(2)).toBe(false);
     });
   });
 });
@@ -1213,9 +1145,13 @@ describe("getProjectPermissions", () => {
     expect(existsSync).toHaveBeenCalledWith("/mock-home/.roubo/permissions/my-project.json");
   });
 
-  it("returns empty allow/deny when file contains malformed JSON", () => {
+  it.each([
+    ["malformed JSON", "not valid json{{{"],
+    ["a rule list that is not a list", '{ "allow": [], "deny": "Bash(rm:*)" }'],
+  ])("warns and returns no rule when the file holds %s", (_, text) => {
+    expectConsole("warn", "permissions/project1.json is not valid");
     existsSync.mockReturnValue(true);
-    readFileSync.mockReturnValue("not valid json{{{");
+    readFileSync.mockReturnValue(text);
     expect(stateModule.getProjectPermissions("project1")).toEqual({
       allow: [],
       deny: [],

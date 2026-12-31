@@ -1,11 +1,17 @@
 {
-  "head": 1,
+  "head": 2,
   "steps": [
     {
       "to": 1,
       "root": "roubo",
       "oneWay": "The builds before this format do not know that the state has a format.",
       "drops": []
+    },
+    {
+      "to": 2,
+      "root": "roubo",
+      "oneWay": null,
+      "drops": ["The data and the notices of features that a much older version of Roubo had."]
     }
   ]
 }

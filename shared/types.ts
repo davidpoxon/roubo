@@ -6,7 +6,6 @@ import type {
   ConfigFieldError,
   LoginConfig,
   ToolConfig,
-  JigSettings,
 } from "./config-schema.js";
 import type { AgentPosture } from "./agent-launch-descriptor-schema.js";
 import type {
@@ -114,7 +113,14 @@ export type {
   PersistedProjects,
   ProjectSettings,
 } from "./state-model/projects-file.js";
-export { THEME_MODES } from "./state-model/settings-file.js";
+export { DEFAULT_PROJECT_SETTINGS } from "./state-model/projects-file.js";
+export {
+  DEFAULT_BENCH_SETTINGS,
+  DEFAULT_GITHUB_SETTINGS,
+  DEFAULT_JIG_SETTINGS,
+  DEFAULT_TESTBENCH_SETTINGS,
+  THEME_MODES,
+} from "./state-model/settings-file.js";
 export type {
   AgentToolPreset,
   BenchSettings,
@@ -260,14 +266,7 @@ import type {
   SessionUnexpectedExit,
 } from "./state-model/bench-notification.js";
 import type { ProjectSettings } from "./state-model/projects-file.js";
-import type {
-  AgentToolPreset,
-  BenchSettings,
-  GitHubSettings,
-  TestBenchSettings,
-  ThemeMode,
-  UserPreferences,
-} from "./state-model/settings-file.js";
+import type { AgentToolPreset, ThemeMode, UserPreferences } from "./state-model/settings-file.js";
 import type { CapturedUserId, IntegrationConfig } from "./config-schema.js";
 import type {
   AgentCompatibility,
@@ -1241,19 +1240,6 @@ export const DONE_STATUSES = new Set(["done", "closed", "archived", "cancelled"]
 // ── Project registry types ──
 
 /**
- * Default `ProjectSettings` used when persisted state has no `settings` key.
- * NOTE: both toggles default to `true`, which is the OPPOSITE of the usual
- * "missing field = false" convention. See R4 in
- * `specs/prd-worktree-source-settings.md`.
- */
-export const DEFAULT_PROJECT_SETTINGS: ProjectSettings = {
-  worktreeSource: {
-    branchFromDefault: true,
-    pullLatest: true,
-  },
-};
-
-/**
  * GET /:projectId/settings response: persisted ProjectSettings plus the
  * server-computed default branch (or the R1 error if detection fails).
  * These two extras are read-only: never persisted, never accepted by PUT.
@@ -1847,7 +1833,7 @@ export interface Bench {
    * runs once; the flag is inert until a command exists, since both the step
    * seeding and the run block also gate on `benches.setup` being set.
    * Absent on benches created before this field existed;
-   * load-time migration coerces those to `true` (they were provisioned under
+   * the load of a bench takes those as `true` (they were provisioned under
    * the old flow, which always ran setup).
    */
   benchSetupComplete?: boolean;
@@ -2730,11 +2716,6 @@ export const COMPONENT_STEP_PREFIX = "component:";
  */
 export const AGENT_STARTUP_DELAY_MS = 1500;
 
-export const DEFAULT_JIG_SETTINGS: JigSettings = {
-  autoInject: true,
-  autoExecute: true,
-};
-
 export interface InjectJigRequest {
   jigId: string;
   sessionId?: string;
@@ -2814,19 +2795,6 @@ export interface UpdateProjectIssueTypeMappingsRequest {
 
 /** A `ThemeMode` with `system` resolved against the OS colour scheme. */
 export type ResolvedTheme = Exclude<ThemeMode, "system">;
-
-export const DEFAULT_BENCH_SETTINGS: BenchSettings = {
-  enforceIssueDependencies: false,
-  autoStartComponents: false,
-};
-
-export const DEFAULT_TESTBENCH_SETTINGS: TestBenchSettings = {
-  enabled: true,
-};
-
-export const DEFAULT_GITHUB_SETTINGS: GitHubSettings = {
-  issueTypesCacheTtlSeconds: 300,
-};
 
 export interface SettingsResponse extends UserPreferences {
   contextWindow: number;

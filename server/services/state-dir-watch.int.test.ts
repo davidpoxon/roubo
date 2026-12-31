@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { InputChangedEvent, PluginConsentState } from "@roubo/shared";
+import type { InputChangedEvent, PersistedState, PluginConsentState } from "@roubo/shared";
 
 const hoisted = vi.hoisted(() => ({
   rouboDir: "",
@@ -28,6 +28,7 @@ vi.mock("./state.js", async (importOriginal) => {
     loadSettings: vi.fn(() => ({ theme: "dark" })),
     // The real one creates the process's own state dir, never the temp one.
     ensureDirs: () => {},
+    isLeftOutBench: vi.fn(() => false),
   };
 });
 
@@ -51,6 +52,7 @@ vi.mock("./bench-manager.js", () => ({
     unmatched: [],
     removed: [],
   })),
+  getBench: vi.fn(() => undefined),
 }));
 
 vi.mock("./plugin-manager.js", () => ({
@@ -162,7 +164,16 @@ function consentFile(...ids: string[]): string {
 
 function benchFile(branch: string): string {
   return JSON.stringify({
-    benches: [{ id: 3, projectId: "lantern", branch, workspacePath: "/w", ports: {} }],
+    benches: [
+      {
+        id: 3,
+        projectId: "lantern",
+        branch,
+        workspacePath: "/w",
+        ports: {},
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+    ],
   });
 }
 
@@ -633,6 +644,72 @@ describe("state dir watch", () => {
     expect(noticeOf(hoisted.events[0])).toBe(
       "Bench state not applied. state.json: bench 3 on lantern cannot be removed by hand.",
     );
+  });
+
+  describe("with a bench whose record the start left out", () => {
+    const benchAt = (id: number, fields: object = {}) => ({
+      ...(JSON.parse(benchFile("main")) as PersistedState).benches[0],
+      id,
+      ...fields,
+    });
+    const save = (...benches: unknown[]) =>
+      fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ benches }));
+
+    beforeEach(() => {
+      vi.mocked(state.isLeftOutBench).mockImplementation(
+        (record) => (record as { id?: number } | null)?.id !== 3,
+      );
+    });
+    afterEach(() => {
+      vi.mocked(state.isLeftOutBench).mockReset().mockReturnValue(false);
+    });
+
+    it.each([
+      ["a field that is not valid", { ...benchAt(9), branch: 7 }],
+      ["no number", { ...benchAt(9), id: undefined }],
+      ["no content", null],
+    ])("applies an edit of another bench when the record has %s", async (_, record) => {
+      save(record, benchAt(3));
+
+      await waitFor(() => vi.mocked(benchManager.applyStateFileEdit).mock.calls.length === 1);
+
+      expect(benchManager.applyStateFileEdit).toHaveBeenCalledWith({ benches: [benchAt(3)] });
+    });
+
+    it("says when the bench loads after a correction of its record", async () => {
+      save(benchAt(9), benchAt(3));
+
+      await waitFor(() => hoisted.events.length === 1);
+
+      expect(hoisted.events[0]).toMatchObject({
+        outcome: "applied",
+        benchIds: [9],
+        summary: "The record of bench 9 on lantern is valid. The bench loads at the next start.",
+      });
+    });
+
+    it("also says so beside an edit of another bench", async () => {
+      vi.mocked(benchManager.applyStateFileEdit).mockReturnValueOnce({
+        ...NO_EDIT,
+        applied: [{ projectId: "lantern", benchId: 3 }],
+      });
+      save(benchAt(9), benchAt(3));
+
+      await waitFor(() => hoisted.events.length === 1);
+
+      expect(hoisted.events[0]).toMatchObject({ outcome: "applied", benchIds: [3, 9] });
+      expect(noticeOf(hoisted.events[0])).toMatch(/The bench loads at the next start\.$/);
+    });
+
+    it("does not say so again at a later save", async () => {
+      state.rememberState({ benches: [benchAt(9), benchAt(3)] });
+      save(benchAt(9), benchAt(3));
+
+      await waitFor(() => vi.mocked(benchManager.applyStateFileEdit).mock.calls.length === 1);
+      await quiet(QUIET);
+
+      expect(hoisted.events).toEqual([]);
+    });
   });
 
   it("a state.json edit that changes no bench sends no notice and logs no applied line", async () => {

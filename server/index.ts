@@ -68,6 +68,7 @@ import * as stateDirWatch from "./services/state-dir-watch.js";
 import * as catalogClient from "./services/catalog-client.js";
 import * as migrate from "./services/migrate.js";
 import { getRouboDir } from "./services/state.js";
+import { endServerStateOpen, openServerState, StateNotReadyError } from "./services/state-open.js";
 import { stateWipeContext, stateWipeRefusal } from "./lib/e2e-state-dir.js";
 import { resolveClientDist } from "./clientDist.js";
 import { DELIVERY_EVENT_HOOK_PATH } from "@roubo/shared/delivery-bench";
@@ -135,6 +136,9 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   if (isNaN(requestedPort)) {
     throw new Error(`Invalid port: ${options.port ?? initialEnvPort}`);
   }
+
+  // Before the first read of a state file, and before the watch of the state folder.
+  openServerState(__dirname);
 
   const app = express();
 
@@ -478,7 +482,12 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
 }
 
 if (process.argv[1] && process.argv[1] === fileURLToPath(import.meta.url)) {
-  const handle = await startServer();
+  const handle = await startServer().catch((err: unknown) => {
+    if (!(err instanceof StateNotReadyError)) throw err;
+    console.error(err.message);
+    process.exit(1);
+  });
+  endServerStateOpen();
   const onSignal = async () => {
     console.log("\nShutting down...");
     try {

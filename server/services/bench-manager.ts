@@ -95,15 +95,6 @@ import {
 export const RESOLVE_DEFAULT_BRANCH_PHASE = "Resolving default branch";
 const benches = new Map<string, Bench>();
 
-/** The notification types of removed features, which an earlier state.json can still hold. */
-const RETIRED_NOTIFICATION_TYPES: ReadonlySet<string> = new Set([
-  "inspection-complete",
-  "delivery-jam",
-  "delivery-decision",
-  "delivery-crosscheck",
-  "delivery-sitting",
-]);
-
 // Worktree-provisioning promise per in-flight bench, so a caller that needs the
 // workspace directory to exist (e.g. issue-assignment launching an agent, or
 // checking out a branch) can await readiness instead of racing it. Populated in
@@ -401,11 +392,7 @@ export function initialize() {
       createdAt: ps.createdAt,
       provisioningSteps: [],
       teardownSteps: [],
-      // A type of a removed feature: drop any that an earlier state.json still
-      // carries, so no orphan type is rehydrated.
-      notifications: (ps.notifications ?? []).filter(
-        (n) => !RETIRED_NOTIFICATION_TYPES.has(n.type),
-      ),
+      notifications: ps.notifications ?? [],
       assignedContainers: ps.assignedContainers,
       assignedIssue: ps.assignedIssue,
       baseBranch: ps.baseBranch,
@@ -618,9 +605,10 @@ export async function reconcile() {
  * Only worktrees Roubo provably owns are removed: prunable (the directory is
  * gone), recorded under the project's workspaces dir, and claimed by no bench.
  * A bench that still claims its path keeps it, since reconcile reports that
- * bench's missing workspace on its own. Removal goes through `git worktree
- * remove` one entry at a time, never `git worktree prune`, which would also
- * remove prunable worktrees the user made outside Roubo.
+ * bench's missing workspace on its own. A bench whose record the start left
+ * out also keeps its path. Removal goes through `git worktree remove` one entry
+ * at a time, never `git worktree prune`, which would also remove prunable
+ * worktrees the user made outside Roubo.
  */
 async function sweepLeakedWorktrees(): Promise<void> {
   for (const project of projectRegistry.getProjects()) {
@@ -633,6 +621,10 @@ async function sweepLeakedWorktrees(): Promise<void> {
       if (bench.projectId === project.id && bench.workspacePath) {
         claimed.add(canonicalPath(bench.workspacePath));
       }
+    }
+    for (const record of stateService.getLeftOutBenches()) {
+      const { workspacePath } = (record ?? {}) as { workspacePath?: unknown };
+      if (typeof workspacePath === "string") claimed.add(canonicalPath(workspacePath));
     }
     // `git worktree list` omits an admin dir whose `gitdir` file is unreadable,
     // so nothing proves who owns one. Report it rather than remove it.
@@ -671,7 +663,10 @@ function findNextBenchNumber(projectId: string, maxBenches: number): number | nu
       usedIds.add(bench.id);
     }
   }
-  const free = Array.from({ length: maxBenches }, (_, i) => i + 1).filter((n) => !usedIds.has(n));
+  const free = Array.from({ length: maxBenches }, (_, i) => i + 1).filter(
+    // state.json still has the record of a bench that the start left out.
+    (n) => !usedIds.has(n) && !stateService.isLeftOutBench({ projectId, id: n }),
+  );
   // The containers of a bench that was removed by force can wait for the startup
   // sweep. A new bench of the same number would get their data, so take another
   // number when there is one (#2065). By name: a row written before #1499 names no
@@ -4619,8 +4614,10 @@ const HAND_EDITABLE_FIELD_SET: ReadonlySet<string> = new Set(HAND_EDITABLE_BENCH
  * such as the workspace path or the setup state, is reported reverted with the
  * fields it undid. A record with no bench in memory, and a bench whose record
  * the edit removed, are reported unmatched and removed: an edit neither
- * creates nor clears a bench. A bench with no record in the known content is
- * not one the edit removed, so it is not reported and not written.
+ * creates nor clears a bench. The corrected record of a bench that the start
+ * left out has no bench in memory either, but it is not reported and stays in
+ * the file. A bench with no record in the known content is not one the edit
+ * removed, so it is not reported and not written.
  *
  * When the edit has any of these, the file is written back from memory: the
  * record of a refused or reverted bench is written from the bench, a removed
@@ -4649,6 +4646,11 @@ export function applyStateFileEdit(persisted: PersistedState): BenchStateEdit {
     const key = benchKey(record.projectId, record.id);
     recorded.add(key);
     const bench = benches.get(key);
+    if (!bench && stateService.isLeftOutBench(record)) {
+      // The user corrected the record: it stays, and the next start loads the bench.
+      restored.push(record);
+      continue;
+    }
     if (!bench) {
       result.unmatched.push({ projectId: record.projectId, benchId: record.id });
       continue;

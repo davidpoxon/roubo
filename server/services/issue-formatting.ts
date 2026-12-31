@@ -48,7 +48,7 @@ export function buildPersistedIssueContext(
 /**
  * The externalId to fetch an assigned issue by. A pre-plugin bench carries
  * `integrationId: "github-com"` and `externalId: String(number)` (see
- * `migrateAssignedIssue`), which the GitHub plugins reject because it names no
+ * `shared/state-steps/step-2.ts`), which the GitHub plugins reject because it names no
  * repo. Those benches were assigned from the project's own repo, so qualify
  * the bare number with it.
  */

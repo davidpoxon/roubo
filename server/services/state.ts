@@ -2,18 +2,17 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
-import {
-  DEFAULT_JIG_SETTINGS,
-  DEFAULT_BENCH_SETTINGS,
-  DEFAULT_TESTBENCH_SETTINGS,
-  DEFAULT_GITHUB_SETTINGS,
-} from "@roubo/shared";
+import { z } from "zod";
+import { PersistedBenchSchema } from "@roubo/shared/state-model/bench-record";
+import { ProjectPermissionsSchema } from "@roubo/shared/state-model/permissions-file";
+import { PersistedProjectEntrySchema } from "@roubo/shared/state-model/projects-file";
+import { UserPreferencesSchema } from "@roubo/shared/state-model/settings-file";
+import { StateFileSchema } from "@roubo/shared/state-model/state-file";
 import { PROJECT_ID_RE, assertSafeIdentifier, resolveWithin } from "../lib/safe-path.js";
+import { firstSchemaIssue } from "../lib/schema-issue.js";
 import { hashContent, markSelfWrite, pendingHandEdit } from "./self-write-tokens.js";
 import type {
-  AssignedIssue,
   Bench,
-  JigDefaultSource,
   PersistedProjects,
   PersistedProjectEntry,
   PersistedState,
@@ -125,12 +124,49 @@ export function getWorkspacePath(
   return resolveWithin(WORKSPACES_DIR, projectName, dirName);
 }
 
-export function loadProjects(): PersistedProjects {
-  ensureDirs();
-  if (!fs.existsSync(PROJECTS_FILE)) {
-    return { projects: [] };
+/** The records that a warning named, so that each read of the file does not repeat it. */
+const reportedRecords = new Set<string>();
+
+/**
+ * Parse each record of a list of a state file. A record that does not match its schema is
+ * left out with one warning, and does not stop the others. It is in `refused` as it is in
+ * the file, so that a write can keep it for the user to correct.
+ */
+function parseRecords<T extends z.ZodType>(
+  file: string,
+  schema: T,
+  records: readonly unknown[],
+): { valid: z.output<T>[]; refused: unknown[] } {
+  const valid: z.output<T>[] = [];
+  const refused: unknown[] = [];
+  for (const [index, record] of records.entries()) {
+    const result = schema.safeParse(record);
+    if (result.success) {
+      valid.push(result.data);
+      continue;
+    }
+    refused.push(record);
+    const line = `[state] record ${index + 1} of ${file} was left out: ${firstSchemaIssue(result.error)}`;
+    if (!reportedRecords.has(line)) console.warn(line);
+    reportedRecords.add(line);
   }
-  return JSON.parse(fs.readFileSync(PROJECTS_FILE, "utf-8"));
+  return { valid, refused };
+}
+
+/** The records of projects.json as they are in the file. */
+function readProjectEntries(): unknown[] {
+  ensureDirs();
+  if (!fs.existsSync(PROJECTS_FILE)) return [];
+  const content = JSON.parse(fs.readFileSync(PROJECTS_FILE, "utf-8")) as { projects?: unknown };
+  if (!Array.isArray(content?.projects)) {
+    throw new Error("projects.json is not valid: projects must be a list of project records");
+  }
+  return content.projects;
+}
+
+export function loadProjects(): { projects: z.output<typeof PersistedProjectEntrySchema>[] } {
+  const entries = readProjectEntries();
+  return { projects: parseRecords("projects.json", PersistedProjectEntrySchema, entries).valid };
 }
 
 export function saveProjects(data: PersistedProjects) {
@@ -138,75 +174,76 @@ export function saveProjects(data: PersistedProjects) {
   atomicWrite(PROJECTS_FILE, JSON.stringify(data, null, 2));
 }
 
-/**
- * Fills integrationId + externalId on a pre-plugin assignedIssue snapshot.
- * Pre-plugin benches only have `number` and `title`; this defaults them to
- * the github-com integration and stringifies `number` into `externalId`.
- * Idempotent: a fully-formed snapshot passes through unchanged.
- */
-export function migrateAssignedIssue(issue: AssignedIssue | undefined): AssignedIssue | undefined {
-  if (!issue) return issue;
-  if (issue.integrationId && issue.externalId) return issue;
-  return {
-    ...issue,
-    integrationId: issue.integrationId ?? "github-com",
-    externalId: issue.externalId ?? String(issue.number ?? ""),
-  };
+interface StateFile {
+  state: PersistedState;
+  /** The bench records that do not match their schema, as they are in the file. */
+  refused: unknown[];
+}
+
+/** The bench records that the first read of state.json left out, which is the one of the start. */
+let leftOutAtStart: unknown[] | null = null;
+
+/** The number of a bench record. One with no usable id has it in the name of its workspace. */
+function benchNumberOf({ id, workspacePath }: Partial<PersistedBench>): string | undefined {
+  if (/^\d+$/.test(String(id))) return String(id);
+  return /^bench-(\d+)/.exec(path.basename(String(workspacePath)))?.[1];
+}
+
+/** Whether two records of state.json, which may not match their schema, are of one bench. */
+function isSameBench(a: unknown, b: unknown): boolean {
+  if (sameJson(a, b)) return true;
+  const one = (a ?? {}) as Partial<PersistedBench>;
+  const other = (b ?? {}) as Partial<PersistedBench>;
+  if (one.workspacePath && one.workspacePath === other.workspacePath) return true;
+  if (!one.projectId || one.projectId !== other.projectId) return false;
+  const number = benchNumberOf(one);
+  return number !== undefined && number === benchNumberOf(other);
 }
 
 /**
- * One-shot rename of legacy `injectedBlueprintId` / `injectedBlueprintSource`
- * keys on a persisted bench to the new `injectedJigId` / `injectedJigSource`
- * names. Idempotent: re-running on already-migrated data is a no-op.
+ * The bench records that the start left out and that state.json still has, corrected or not.
+ * Such a bench is not in memory: it loads at the first start after a correction.
  */
-function migrateInjectedJigFields(bench: PersistedBench): void {
-  const raw = bench as unknown as Record<string, unknown>;
-  if (raw.injectedJigId === undefined && typeof raw.injectedBlueprintId === "string") {
-    bench.injectedJigId = raw.injectedBlueprintId as string;
+export function getLeftOutBenches(): unknown[] {
+  if (leftOutAtStart === null || leftOutAtStart.length === 0) return [];
+  const file = readStateFileForMerge();
+  if (file === null) return leftOutAtStart;
+  const records = [...file.state.benches, ...file.refused];
+  return leftOutAtStart.filter((each) => records.some((record) => isSameBench(each, record)));
+}
+
+/** Whether a record, or a project with a bench number, is of a bench that the start left out. */
+export function isLeftOutBench(record: unknown): boolean {
+  return getLeftOutBenches().some((each) => isSameBench(each, record));
+}
+
+/** The parsed content of state.json. Throws when more than a bench record is not valid. */
+function parseStateFile(content: unknown): StateFile {
+  const file = StateFileSchema.safeParse(content);
+  if (!file.success) {
+    throw new Error(`state.json is not valid: ${firstSchemaIssue(file.error)}`);
   }
-  if (raw.injectedJigSource === undefined && typeof raw.injectedBlueprintSource === "string") {
-    bench.injectedJigSource = raw.injectedBlueprintSource as JigDefaultSource;
-  }
-  delete raw.injectedBlueprintId;
-  delete raw.injectedBlueprintSource;
+  const { valid, refused } = parseRecords("state.json", PersistedBenchSchema, file.data.benches);
+  return { state: { ...file.data, benches: valid }, refused };
+}
+
+function readStateFile(): StateFile {
+  ensureDirs();
+  const file = fs.existsSync(STATE_FILE)
+    ? parseStateFile(JSON.parse(fs.readFileSync(STATE_FILE, "utf-8")))
+    : { state: { benches: [] }, refused: [] };
+  leftOutAtStart ??= file.refused;
+  return file;
 }
 
 export function loadState(): PersistedState {
-  ensureDirs();
-  if (!fs.existsSync(STATE_FILE)) {
-    return { benches: [] };
-  }
-  return migratePersistedState(JSON.parse(fs.readFileSync(STATE_FILE, "utf-8")));
+  return readStateFile().state;
 }
 
-/**
- * The fields of a Spec Bench that an earlier version stored for the retired
- * delivery contract. Nothing reads them, so a read of the file drops them.
- */
-const RETIRED_BENCH_FIELDS = [
-  "deliveryKernel",
-  "gatePin",
-  "deliveryControlQueue",
-  "deliveryControlSeq",
-  "deliverySitting",
-  "deliveryFirstSeenBlocking",
-  "deliveryFirstSeenBlockingClass",
-  "deliveryCrossCheckMemory",
-] as const;
-
-/**
- * Migrate the legacy fields of each bench record of a parsed state.json in
- * place, as every read of the file does, and return it.
- */
-export function migratePersistedState(data: PersistedState): PersistedState {
-  for (const bench of data.benches) {
-    bench.assignedIssue = migrateAssignedIssue(bench.assignedIssue);
-    migrateInjectedJigFields(bench);
-    for (const field of RETIRED_BENCH_FIELDS) {
-      Reflect.deleteProperty(bench, field);
-    }
-  }
-  return data;
+/** Whether a record of state.json that may not match its schema is of this bench. */
+function isOfBench(record: unknown, { projectId, id }: { projectId: string; id: number }): boolean {
+  const { projectId: project, id: number } = (record ?? {}) as Partial<PersistedBench>;
+  return project === projectId && number === id;
 }
 
 /**
@@ -220,21 +257,26 @@ export function migratePersistedState(data: PersistedState): PersistedState {
  * memory. So the edit is left in the file and kept out of the known content,
  * which gets the app's change only (see `overHandEdit`). The watch then runs
  * its handler for the edit, diffing it against the known content.
+ *
+ * A bench record of the file that does not match its schema is not in `data`. It
+ * stays in the file, unless `data` has a record of the same bench.
  */
 export function saveState(data: PersistedState) {
   ensureDirs();
+  writeState(data, readStateFileForMerge()?.refused ?? []);
+}
+
+function writeState(data: PersistedState, refused: readonly unknown[]): void {
+  const kept = refused.filter((record) => !data.benches.some((each) => isOfBench(record, each)));
+  const textOf = (content: PersistedState) =>
+    JSON.stringify({ ...content, benches: [...content.benches, ...kept] }, null, 2);
   const merged = overHandEdit(data);
   if (merged === null) {
-    atomicWrite(STATE_FILE, JSON.stringify(data, null, 2));
+    atomicWrite(STATE_FILE, textOf(data));
     rememberState(data);
     return;
   }
-  atomicWrite(
-    STATE_FILE,
-    JSON.stringify(merged.written, null, 2),
-    undefined,
-    JSON.stringify(merged.known, null, 2),
-  );
+  atomicWrite(STATE_FILE, textOf(merged.written), undefined, JSON.stringify(merged.known, null, 2));
   rememberState(merged.known);
 }
 
@@ -285,14 +327,10 @@ function keepHandEditedFields(
   return Object.fromEntries(out) as unknown as PersistedBench;
 }
 
-/** The parsed state.json on disk, or null when it is absent or does not parse. */
-function readStateFileForMerge(): PersistedState | null {
+/** The parsed state.json on disk, or null when it is absent, or is not valid. */
+function readStateFileForMerge(): StateFile | null {
   try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(STATE_FILE, "utf-8"));
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    const benches = (parsed as { benches?: unknown }).benches;
-    if (!Array.isArray(benches)) return null;
-    return migratePersistedState(parsed as PersistedState);
+    return parseStateFile(JSON.parse(fs.readFileSync(STATE_FILE, "utf-8")));
   } catch {
     return null;
   }
@@ -311,8 +349,8 @@ function overHandEdit(
   data: PersistedState,
 ): { written: PersistedState; known: PersistedState } | null {
   if (knownState === null || pendingHandEdit(STATE_FILE) === undefined) return null;
-  const disk = readStateFileForMerge();
-  if (disk === null) return null;
+  const disk = readStateFileForMerge()?.state;
+  if (disk === undefined) return null;
   const knownBase = knownState;
   const top = new Set([...Object.keys(data), ...Object.keys(disk), ...Object.keys(knownBase)]);
   top.delete("benches");
@@ -377,17 +415,23 @@ export function getKnownState(): PersistedState | null {
   return knownState === null ? null : structuredClone(knownState);
 }
 
+/**
+ * Write the records of projects.json without the one of `projectId`, with `added` at the
+ * end. Each other record stays as it is in the file, also one that is not valid.
+ */
+function replaceProject(projectId: string, ...added: PersistedProjectEntry[]): void {
+  const others = readProjectEntries().filter(
+    (entry) => (entry as Partial<PersistedProjectEntry> | null)?.id !== projectId,
+  );
+  saveProjects({ projects: [...(others as PersistedProjectEntry[]), ...added] });
+}
+
 export function addProject(entry: PersistedProjectEntry) {
-  const data = loadProjects();
-  data.projects = data.projects.filter((a) => a.id !== entry.id);
-  data.projects.push(entry);
-  saveProjects(data);
+  replaceProject(entry.id, entry);
 }
 
 export function removeProject(projectId: string) {
-  const data = loadProjects();
-  data.projects = data.projects.filter((a) => a.id !== projectId);
-  saveProjects(data);
+  replaceProject(projectId);
 }
 
 export function addBench(bench: PersistedBench) {
@@ -412,13 +456,16 @@ export function addBench(bench: PersistedBench) {
  * back into the UI. A no-op-when-absent update closes that window for every
  * writer at once, including the in-thread gap between `removeBench` and the
  * `benches.delete` that follows it.
+ *
+ * A record that does not match its schema, such as after a hand edit, is a record too.
  */
 export function updateBench(bench: PersistedBench) {
-  const data = loadState();
+  const { state: data, refused } = readStateFile();
   const index = data.benches.findIndex((b) => b.projectId === bench.projectId && b.id === bench.id);
-  if (index === -1) return;
-  data.benches[index] = bench;
-  saveState(data);
+  if (index !== -1) data.benches[index] = bench;
+  else if (refused.some((record) => isOfBench(record, bench))) data.benches.push(bench);
+  else return;
+  writeState(data, refused);
 }
 
 /**
@@ -499,20 +546,12 @@ export function toPersistedBench(bench: Bench): PersistedBench {
 }
 
 export function removeBench(projectId: string, benchId: number) {
-  const data = loadState();
-  data.benches = data.benches.filter((b) => !(b.projectId === projectId && b.id === benchId));
-  saveState(data);
+  const { state: data, refused } = readStateFile();
+  const isOther = (record: unknown) => !isOfBench(record, { projectId, id: benchId });
+  writeState({ ...data, benches: data.benches.filter(isOther) }, refused.filter(isOther));
 }
 
-function defaultSettings(): UserPreferences {
-  return {
-    theme: "dark",
-    jigs: DEFAULT_JIG_SETTINGS,
-    benches: DEFAULT_BENCH_SETTINGS,
-    testBench: DEFAULT_TESTBENCH_SETTINGS,
-    github: DEFAULT_GITHUB_SETTINGS,
-  };
-}
+const defaultSettings = (): UserPreferences => UserPreferencesSchema.parse({});
 
 /**
  * The settings of the last read of settings.json that parsed or of the app's
@@ -522,6 +561,19 @@ function defaultSettings(): UserPreferences {
  */
 let lastGoodSettings: UserPreferences | null = null;
 
+/** The last reason that settings.json was not used, so that each read does not repeat it. */
+let reportedSettings: string | null = null;
+
+function warnOfSettings(err: Error): void {
+  const reason = err instanceof z.ZodError ? firstSchemaIssue(err) : "it does not parse";
+  if (reason === reportedSettings) return;
+  reportedSettings = reason;
+  console.warn(
+    `[state] settings.json is not valid, so it is not used: ${reason}. ` +
+      "The next save of the settings keeps a copy of it in settings.json.broken-<time>.",
+  );
+}
+
 export function loadSettings(opts?: { throwOnCorrupt?: boolean }): UserPreferences {
   ensureDirs();
   if (!fs.existsSync(SETTINGS_FILE)) {
@@ -530,17 +582,17 @@ export function loadSettings(opts?: { throwOnCorrupt?: boolean }): UserPreferenc
   try {
     const raw: unknown = JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf-8"));
     // Valid JSON that is not an object ('[]', '"x"', '1', 'true', 'null') is as
-    // corrupt as JSON that does not parse: parseSettings would fill every field
-    // from the defaults and serve those as if the file had asked for them.
+    // corrupt as JSON that does not parse, and so is a setting with a value that
+    // the schema refuses.
     if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
       throw new Error("settings.json must hold a JSON object at the top level");
     }
-    const settings = parseSettings(raw);
+    const settings = UserPreferencesSchema.parse(raw);
     lastGoodSettings = structuredClone(settings);
     return settings;
   } catch (err) {
     // Fail-open by default: a corrupt settings.json (one that does not parse,
-    // or whose top level is not an object) yields the last settings that
+    // or does not match its schema) yields the last settings that
     // parsed in this process, or the built-in defaults when none has yet,
     // so the app keeps working. Callers that need to distinguish corruption
     // from a legitimately-default config (e.g. the global bench-cap check,
@@ -550,7 +602,10 @@ export function loadSettings(opts?: { throwOnCorrupt?: boolean }): UserPreferenc
     if (opts?.throwOnCorrupt) {
       throw err;
     }
-    return lastGoodSettings === null ? defaultSettings() : structuredClone(lastGoodSettings);
+    if (lastGoodSettings !== null) return structuredClone(lastGoodSettings);
+    // Only here: with good settings of this process, the state dir watch reports the edit.
+    warnOfSettings(err as Error);
+    return defaultSettings();
   }
 }
 
@@ -588,44 +643,7 @@ export function builtInSettings(): UserPreferences {
 export function resetLastGoodSettings(): void {
   lastGoodSettings = null;
   announcedSettings = null;
-}
-
-/** The settings a parsed settings.json holds, legacy keys migrated and defaults filled in. */
-function parseSettings(raw: ReturnType<typeof JSON.parse>): UserPreferences {
-  // Legacy migration: the `blueprints` object plus its `defaultBlueprintId`
-  // sub-key were renamed to `jigs` / `defaultJigId`. Honor old keys only if
-  // the new ones are absent, so a user-authored settings file keeps working.
-  const legacyJigSettings = raw.blueprints as
-    (Record<string, unknown> & { defaultBlueprintId?: string }) | undefined;
-  const mergedJigSettings = {
-    ...DEFAULT_JIG_SETTINGS,
-    ...(legacyJigSettings ?? {}),
-    ...raw.jigs,
-  } as Record<string, unknown>;
-  if (
-    mergedJigSettings.defaultJigId === undefined &&
-    typeof legacyJigSettings?.defaultBlueprintId === "string"
-  ) {
-    mergedJigSettings.defaultJigId = legacyJigSettings.defaultBlueprintId;
-  }
-  delete mergedJigSettings.defaultBlueprintId;
-  return {
-    theme: raw.theme ?? "dark",
-    jigs: mergedJigSettings as UserPreferences["jigs"],
-    // AP-FR-008 (found while writing the AP-TC-025 e2e, #1101): the app-level
-    // agent tool presets have to be read back explicitly. This object is
-    // rebuilt key by key rather than spread from `raw`, so an unlisted key is
-    // dropped on EVERY read: `listAppAgentPresets` saw no presets, the editor
-    // re-rendered an empty list, and the next settings write erased the file's
-    // copy too (PUT /api/settings falls back to `current.agentTools`). Saving
-    // an agent tool therefore never survived a reload.
-    ...(Array.isArray(raw.agentTools) && {
-      agentTools: raw.agentTools as UserPreferences["agentTools"],
-    }),
-    benches: { ...DEFAULT_BENCH_SETTINGS, ...raw.benches },
-    testBench: { ...DEFAULT_TESTBENCH_SETTINGS, ...raw.testBench },
-    github: { ...DEFAULT_GITHUB_SETTINGS, ...raw.github },
-  };
+  reportedSettings = null;
 }
 
 export function saveSettings(data: UserPreferences) {
@@ -641,6 +659,21 @@ export function saveSettings(data: UserPreferences) {
 }
 
 /**
+ * Keep a copy of a settings.json that is not valid before a write replaces it, under the
+ * name that the plugin state files use. Its settings are not in what the write holds.
+ */
+function keepBrokenSettings(): void {
+  if (!fs.existsSync(SETTINGS_FILE)) return;
+  const text = fs.readFileSync(SETTINGS_FILE, "utf-8");
+  try {
+    UserPreferencesSchema.parse(JSON.parse(text));
+  } catch {
+    const kept = `${SETTINGS_FILE}.broken-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    fs.writeFileSync(kept, text);
+  }
+}
+
+/**
  * Write settings.json and make what was written the last good settings, so a
  * later hand edit that leaves the file unparseable serves this write rather
  * than the read before it (HR-TC-034), and the settings last announced, so the
@@ -651,8 +684,11 @@ export function saveSettings(data: UserPreferences) {
  */
 function writeSettingsFile(payload: unknown): void {
   const text = JSON.stringify(payload, null, 2);
+  // Before the write, so a content that the next read would refuse is not written.
+  const settings = UserPreferencesSchema.parse(JSON.parse(text));
+  keepBrokenSettings();
   atomicWrite(SETTINGS_FILE, text);
-  lastGoodSettings = parseSettings(JSON.parse(text));
+  lastGoodSettings = settings;
   announcedSettings = structuredClone(lastGoodSettings);
 }
 
@@ -755,16 +791,9 @@ export function getProjectPermissions(projectId: string): ProjectPermissions {
     return { allow: [], deny: [], ask: [] };
   }
   try {
-    const data: Partial<ProjectPermissions> = JSON.parse(fs.readFileSync(filePath, "utf-8"));
-    return {
-      allow: data.allow ?? [],
-      deny: data.deny ?? [],
-      ask: data.ask ?? [],
-      // A file written before the posture axis existed simply carries none, and
-      // no posture means the agent keeps whatever mode its own config selected.
-      ...(data.posture !== undefined && { posture: data.posture }),
-    };
+    return ProjectPermissionsSchema.parse(JSON.parse(fs.readFileSync(filePath, "utf-8")));
   } catch {
+    console.warn(`[state] permissions/${projectId}.json is not valid, so no rule of it applies`);
     return { allow: [], deny: [], ask: [] };
   }
 }

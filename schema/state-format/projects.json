@@ -15,6 +15,7 @@
             "id": { "type": "string" },
             "repoPath": { "type": "string" },
             "settings": {
+              "default": { "worktreeSource": { "branchFromDefault": true, "pullLatest": true } },
               "type": "object",
               "properties": {
                 "worktreeSource": {

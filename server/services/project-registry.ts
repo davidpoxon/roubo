@@ -7,6 +7,8 @@ import type {
   PersistedProjects,
 } from "@roubo/shared";
 import { DEFAULT_PROJECT_SETTINGS, DEFAULT_BENCH_SETTINGS } from "@roubo/shared";
+import { PersistedProjectsSchema } from "@roubo/shared/state-model/projects-file";
+import { firstSchemaIssue } from "../lib/schema-issue.js";
 import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -248,26 +250,6 @@ export function revalidateComponentBindings(): void {
 }
 
 /**
- * Resolve `ProjectSettings` for a project loaded from `~/.roubo/projects.json`.
- *
- * NOTE: this inverts the usual "missing field = false" convention. A project
- * record written before per-project settings existed has no `settings` key,
- * and we interpret that as BOTH worktree-source toggles ON. Rationale (PRD
- * R4, `specs/prd-worktree-source-settings.md`): Roubo's single user today
- * wants the new behaviour everywhere with no migration banner. If you are
- * adding another per-project setting in the future, pick the default here
- * very deliberately: you are choosing what every pre-existing project gets.
- */
-function resolveSettings(entry: PersistedProjectEntry): ProjectSettings {
-  return (
-    entry.settings ?? {
-      ...DEFAULT_PROJECT_SETTINGS,
-      worktreeSource: { ...DEFAULT_PROJECT_SETTINGS.worktreeSource },
-    }
-  );
-}
-
-/**
  * The record of a project of projects.json, from the roubo.yaml at `repoPath`:
  * a file that is missing or invalid gives a config-invalid record. The
  * component-binding second pass is left to the caller.
@@ -396,11 +378,7 @@ export function initialize() {
       console.warn("[project-registry] an entry of projects.json was not loaded: %s", invalid);
       continue;
     }
-    const { project, loadedHash } = loadProjectRecord(
-      entry.id,
-      entry.repoPath,
-      resolveSettings(entry),
-    );
+    const { project, loadedHash } = loadProjectRecord(entry.id, entry.repoPath, entry.settings);
     const collision = projectCollision(project, getProjects());
     if (collision !== null) {
       project.config = undefined;
@@ -562,16 +540,18 @@ function configErrorOf(
 export async function applyProjectsFileEdit(
   persisted: PersistedProjects,
 ): Promise<ProjectsFileEdit> {
-  const entries = persisted.projects;
   const loaded = new Map<string, RegisteredProject>();
   const loadedHashes = new Map<string, string | null>();
-  const shapeError = projectsFileError(entries, loaded);
+  const shapeError = projectsFileError(persisted.projects, loaded);
   if (shapeError !== null) return { outcome: "rejected", first: shapeError };
+  const parsed = PersistedProjectsSchema.safeParse(persisted);
+  if (!parsed.success) return { outcome: "rejected", first: firstSchemaIssue(parsed.error) };
+  const entries = parsed.data.projects;
   for (const entry of entries) {
     const current = projects.get(entry.id);
     const repoPath = path.resolve(entry.repoPath);
     if (current && path.resolve(current.repoPath) === repoPath) continue;
-    const record = loadProjectRecord(entry.id, repoPath, resolveSettings(entry));
+    const record = loadProjectRecord(entry.id, repoPath, entry.settings);
     applyComponentBindingValidation(record.project);
     loaded.set(entry.id, record.project);
     loadedHashes.set(entry.id, record.loadedHash);
@@ -605,7 +585,7 @@ export async function applyProjectsFileEdit(
     const current = projects.get(entry.id);
     if (next === undefined) {
       if (!current) continue;
-      const settings = resolveSettings(entry);
+      const { settings } = entry;
       if (isDeepStrictEqual(settings, current.settings)) continue;
       current.settings = settings;
       settingsChanged.push(entry.id);
