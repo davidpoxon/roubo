@@ -1135,6 +1135,20 @@ describe("ghost sessions", () => {
     expect(session?.status).toBe("ended");
   });
 
+  it("names a session file that it cannot read in the log, with none of its content", async () => {
+    mockReaddirSync.mockReturnValue(["broken.json"]);
+    mockReadFileSync.mockReturnValue("token=hunter2");
+    const warnings = expectConsole("warn", /session file/);
+
+    const { loadPersistedSessions } = await loadModule();
+    loadPersistedSessions();
+
+    expect(warnings).toEqual([expect.stringContaining("broken.json")]);
+    expect(warnings[0]).not.toContain("hunter2");
+    expect(mockUnlinkSync).not.toHaveBeenCalled();
+    expect(mockAtomicWrite).not.toHaveBeenCalled();
+  });
+
   it("restores an unexpected exit and a launch failure, and replays both after a restart", async () => {
     const unexpectedExit = {
       exitCode: 137,

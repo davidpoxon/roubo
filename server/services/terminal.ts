@@ -1578,7 +1578,12 @@ export function loadPersistedSessions(): void {
       // Re-persist with corrected status
       persistSession(persisted.session.id);
     } catch {
-      // Skip corrupt files
+      // The file stays on disk as it is. The log does not take the error, because
+      // the message of JSON.parse quotes the file, which holds terminal output.
+      console.warn(
+        "[terminal] skipped a session file that cannot be read: %s",
+        path.join(SESSIONS_DIR, file),
+      );
     }
   }
 }
