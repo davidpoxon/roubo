@@ -113,12 +113,15 @@ describe("ReadyNotice", () => {
     expect(queryMark()).not.toBeInTheDocument();
   });
 
-  it("stays closed when the user comes back to its build from another one", async () => {
-    const { push } = renderApp(READY);
+  it("stays closed after a reload for a build that comes back after another one", async () => {
+    const { push, unmount } = renderApp(READY);
     await userEvent.click(await button("Close"));
     push({ ...READY, ready: NEXT });
     await userEvent.click(await button("Close"));
-    push(READY);
+    unmount();
+
+    renderApp(READY);
+    expect(await button("Updates, an update is ready")).toBeInTheDocument();
     expect(queryNotice()).not.toBeInTheDocument();
   });
 
