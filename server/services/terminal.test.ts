@@ -1135,6 +1135,41 @@ describe("ghost sessions", () => {
     expect(session?.status).toBe("ended");
   });
 
+  it("PU-TC-060 puts none of the content of an unreadable session file in the log", async () => {
+    mockReaddirSync.mockReturnValue(["broken.json"]);
+    mockReadFileSync.mockReturnValue("token=hunter2");
+    const warnings = expectConsole("warn", /session file/);
+
+    const { loadPersistedSessions } = await loadModule();
+    loadPersistedSessions();
+
+    expect(warnings).toEqual([expect.stringContaining("broken.json")]);
+    expect(warnings[0]).not.toContain("hunter2");
+    expect(mockUnlinkSync).not.toHaveBeenCalled();
+    expect(mockAtomicWrite).not.toHaveBeenCalled();
+  });
+
+  const laterId = "11111111-2222-4333-8444-555555555555";
+  it.each([
+    [
+      "a scrollback that is not a list",
+      { session: { id: laterId, benchKey: "project1:1" }, buffer: { chunks: ["data"] } },
+    ],
+    ["a session with no id", { session: { benchKey: "project1:1" }, buffer: ["data"] }],
+    ["a session with no bench key", { session: { id: laterId }, buffer: ["data"] }],
+  ])("PU-TC-060 leaves a session file with %s as it is", async (_name, content) => {
+    mockReaddirSync.mockReturnValue(["later.json"]);
+    mockReadFileSync.mockReturnValue(JSON.stringify(content));
+    const warnings = expectConsole("warn", /session file/);
+
+    const { loadPersistedSessions, getSession } = await loadModule();
+    loadPersistedSessions();
+
+    expect(warnings).toEqual([expect.stringContaining("later.json")]);
+    expect(getSession(laterId)).toBeUndefined();
+    expect(mockAtomicWrite).not.toHaveBeenCalled();
+  });
+
   it("restores an unexpected exit and a launch failure, and replays both after a restart", async () => {
     const unexpectedExit = {
       exitCode: 137,
