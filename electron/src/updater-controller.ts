@@ -138,11 +138,18 @@ export class UpdaterController {
   /** Check now, and then each hour until Roubo quits. */
   start(): void {
     if (this.#reason) return;
-    const { store, nativeUpdater } = this.#options;
+    const { store, nativeUpdater, running } = this.#options;
     nativeUpdater.on("update-downloaded", (_event, _notes, name) => this.#downloaded(name));
     nativeUpdater.on("error", () => this.#downloadFailed());
-    // The native updater forgets a build that it downloaded in the last run.
-    store.update({ wanted: undefined, ready: undefined });
+    const { runningBuild: last } = store.get();
+    const isNewVersion = isRecord(last) && isText(last.version) && last.version !== running.version;
+    store.update({
+      runningBuild: running,
+      ...(isNewVersion && { previousBuild: last }),
+      // The native updater forgets a build that it downloaded in the last run.
+      wanted: undefined,
+      ready: undefined,
+    });
     void this.check();
     setInterval(() => void this.check(), CHECK_INTERVAL_MS);
   }
@@ -252,10 +259,11 @@ export class UpdaterController {
   }
 
   #startDownload(version: string): void {
-    const { nativeUpdater } = this.#options;
+    const { nativeUpdater, log } = this.#options;
     const isPointed = this.#pointedAt === version;
     if (isPointed && !this.#hasFailed()) return;
     this.#download = "running";
+    log.write("download", { version });
     if (!isPointed) {
       this.#pointedAt = version;
       nativeUpdater.setFeedURL({
@@ -303,7 +311,11 @@ export class UpdaterController {
   }
 
   #keep(): void {
-    this.#options.store.update({ wanted: this.#wanted, ready: this.#ready() });
+    const { store, log } = this.#options;
+    const ready = this.#ready();
+    const kept = store.get().ready as RouboUpdatesFeedBuild | undefined;
+    if (ready && ready.version !== kept?.version) log.write("ready", { version: ready.version });
+    store.update({ wanted: this.#wanted, ready });
   }
 
   async #fetchFeed(channel: RouboUpdatesState["channel"]): Promise<Feed | Failure> {

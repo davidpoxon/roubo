@@ -11,7 +11,6 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { updateElectronApp } from "update-electron-app";
 import { AttentionGate, type AttentionRequest } from "./attention-gate.js";
 import { resolveBootstrap, type ServerHandleLike } from "./bootstrap.js";
 import { deepLinkWindow } from "./deep-link-routing.js";
@@ -54,15 +53,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Must be .cjs — Electron requires ESM preloads to use .mjs + sandbox:false.
 // Compiling preload.cts emits preload.cjs (CommonJS), which works with default sandbox:true.
 export const PRELOAD_FILENAME = "preload.cjs";
-
-// On macOS, a release downloads in the background, and `notifyUser` shows the stock
-// dialog of the library, with Restart and Later (HR-FR-018). Give it no `onNotifyUser`,
-// and call neither `quitAndInstall` nor `app.relaunch` here: only Restart in that dialog
-// may relaunch Roubo. After Later, the updater of macOS installs on the next quit. On
-// Linux the library does nothing.
-if (app.isPackaged) {
-  updateElectronApp({ repo: "davidpoxon/roubo", updateInterval: "1 hour", notifyUser: true });
-}
 
 const isDevelopmentRun = process.env.ROUBO_DEV === "1";
 
@@ -137,23 +127,18 @@ export function trackWindow(key: WindowKey, w: BrowserWindow): void {
   });
 }
 
-// `updateElectronApp` above still owns the updater of Electron and downloads each release.
-// A second feed address would delete the update that it has ready, so this one does nothing.
-const nativeUpdater = {
-  setFeedURL: () => undefined,
-  checkForUpdates: () => undefined,
-  on: () => undefined,
-  quitAndInstall: () => undefined,
-};
+// The state folder of the packaged app. Only that app checks, so only it writes the log.
+const updateLog = new UpdateEventLog(path.join(os.homedir(), ".roubo", "logs"));
 
+// A build downloads in the background, and no dialog asks for a restart. Only the user ends
+// Roubo, with Apply now or with a quit (HR-FR-018), and `QuitPipeline` then installs.
 const updater = new UpdaterController({
   install: { isPackaged: app.isPackaged, platform: process.platform, arch: process.arch },
   running: readRunningBuild(path.join(__dirname, "..", "resources"), app.getVersion()),
   store: new UpdateStore(() => app.getPath("userData")),
-  // The state folder of the packaged app. Only that app checks, so only it writes the log.
-  log: new UpdateEventLog(path.join(os.homedir(), ".roubo", "logs")),
+  log: updateLog,
   fetchFeed: (url, init) => fetch(url, init),
-  nativeUpdater,
+  nativeUpdater: autoUpdater,
   quit: () => app.quit(),
   onState: (state) => broadcast(UPDATES_STATE_CHANNEL, state),
 });
@@ -572,9 +557,14 @@ if (!app.requestSingleInstanceLock()) {
     getServer: () => serverHandle,
     timeoutMs: SERVER_STOP_LIMIT_MS,
     hasReadyBuild: () => updater.getState().ready !== undefined,
-    quitAndInstall: () => nativeUpdater.quitAndInstall(),
+    quitAndInstall: () => {
+      const { ready } = updater.getState();
+      if (ready) updateLog.write("apply", { version: ready.version });
+      autoUpdater.quitAndInstall();
+    },
     quit: () => app.quit(),
   });
+  autoUpdater.on("error", () => quitPipeline.onUpdaterError());
   app.on("will-quit", (event) => {
     // The server stops, so a link that comes now opens no window.
     currentUrl = null;

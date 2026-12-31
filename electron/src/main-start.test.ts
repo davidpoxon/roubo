@@ -1,6 +1,5 @@
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -93,12 +92,7 @@ function fakeElectron({ lock = true, packaged = false } = {}) {
     },
     quitAndInstall: vi.fn(),
   });
-  // Nobody answers the dialog, unless the test does.
-  const dialog = {
-    showMessageBox: vi.fn(
-      (_options: { buttons: string[] }) => new Promise<{ response: number }>(() => undefined),
-    ),
-  };
+  const dialog = { showMessageBox: vi.fn(), showMessageBoxSync: vi.fn(), showErrorBox: vi.fn() };
   const clipboard = { writeText: vi.fn() };
   const setApplicationMenu = vi.fn((_menu: MenuItem[]) => undefined);
   const module = {
@@ -146,11 +140,12 @@ function fakeElectron({ lock = true, packaged = false } = {}) {
 let electron: ReturnType<typeof fakeElectron>;
 const resolveBootstrap = vi.fn();
 const shutdown = vi.fn();
-/** The host of the update feed, whose channel has no build. */
-const fetchFeed = vi.fn(async (url: string) => {
+const emptyFeed = async (url: string) => {
   const channel = path.basename(url, ".json");
   return Response.json({ feedFormat: 1, channel, head: null, builds: [] });
-});
+};
+/** The host of the update feed, whose channel has no build unless the test gives it one. */
+const fetchFeed = vi.fn(emptyFeed);
 
 /** What the code reads from `process`, with the rest as it is. */
 function stubProcess(values: { platform?: NodeJS.Platform; arch?: string; argv?: string[] }) {
@@ -205,7 +200,6 @@ const openLink = (url: string) => electron.app.emit("open-url", { preventDefault
 
 beforeEach(() => {
   vi.resetModules();
-  vi.doMock("update-electron-app", () => ({ updateElectronApp: vi.fn() }));
   vi.doMock("./bootstrap.js", () => ({ resolveBootstrap }));
   resolveBootstrap.mockResolvedValue({ url: URL_OF_SERVER, serverHandle: { shutdown } });
   shutdown.mockResolvedValue(undefined);
@@ -300,80 +294,96 @@ describe("the start of the desktop app", () => {
 
 describe("a new release (HR-FR-018)", () => {
   const MINUTE = 60_000;
-  const nodeRequire = createRequire(import.meta.url);
-  const electronPath = nodeRequire.resolve("electron");
-  const updaterPath = nodeRequire.resolve("update-electron-app");
+  const log = path.join(os.homedir(), ".roubo", "logs", "updates.log");
+  const running = { version: "0.6.1", kind: "stable", buildDate: "2026-12-21T09:00:00Z" };
+  const offered = {
+    version: "0.6.2",
+    kind: "stable",
+    buildDate: "2026-12-29T09:00:00Z",
+    url: "https://example.com/0.6.2.zip",
+    size: 1024,
+    sha256: "a".repeat(64),
+    stateFormat: 1,
+  };
+  const refuse = () => Promise.reject(new TypeError("connect failed"));
 
-  // The real `update-electron-app` runs on the fake Electron. It is CommonJS and
-  // requires Electron itself, which `vi.doMock` does not reach, so the fake goes
-  // into the cache of `require`.
   beforeEach(() => {
-    vi.doMock("update-electron-app", () => {
-      nodeRequire.cache[electronPath] = {
-        id: electronPath,
-        loaded: true,
-        exports: electron.module,
-      } as NodeJS.Module;
-      return nodeRequire(updaterPath);
-    });
-    allowConsole("log", /^(feedURL|requestHeaders|update-downloaded)/);
+    fs.rmSync(log, { force: true });
+    // A release puts the build record into the app, so this checkout has none.
+    vi.doMock("./update-store.js", async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      readRunningBuild: () => running,
+    }));
+    fetchFeed.mockImplementation(async () =>
+      Response.json({ feedFormat: 1, channel: "stable", head: "0.6.2", builds: [offered] }),
+    );
   });
 
   afterEach(() => {
-    Reflect.deleteProperty(nodeRequire.cache, electronPath);
-    Reflect.deleteProperty(nodeRequire.cache, updaterPath);
+    vi.doUnmock("./update-store.js");
+    fetchFeed.mockImplementation(emptyFeed);
   });
 
-  /** The packaged app is open, on a clock that the test moves. */
-  async function openPackagedApp() {
+  /** The packaged app is open on a clock that the test moves, and 0.6.2 has downloaded. */
+  async function openWithReadyBuild() {
+    vi.useFakeTimers();
     stubProcess({ platform: "darwin", arch: "arm64" });
     await launch({ packaged: true });
+    electron.feed.release = "0.6.2";
     await openWindow();
-    vi.useFakeTimers();
+    const { updates } = await loadPage();
+    const phase = async () => (await updates.getState()).phase;
+    await vi.waitFor(async () => expect(await phase()).toBe("ready"));
+    return { updates, phase };
   }
 
-  function expectStillRunning() {
+  function expectNoDialog() {
+    for (const show of Object.values(electron.dialog)) expect(show).not.toHaveBeenCalled();
+  }
+
+  it("PU-TC-012 opens no dialog for a check, a download or a check that fails", async () => {
+    const { updates, phase } = await openWithReadyBuild();
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(fetchFeed).toHaveBeenCalledTimes(2);
+    expect(await phase()).toBe("ready");
+    expectNoDialog();
+    fetchFeed.mockImplementation(refuse);
+    await updates.check();
+    expect(await phase()).toBe("failed");
+    expectNoDialog();
+  });
+
+  it("HR-TC-043 does not relaunch in the hour after the download, while the user does nothing", async () => {
+    await openWithReadyBuild();
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
     const { app, autoUpdater } = electron;
     expect(autoUpdater.quitAndInstall).not.toHaveBeenCalled();
     expect(app.relaunch).not.toHaveBeenCalled();
     expect(app.quit).not.toHaveBeenCalled();
     expect(app.exit).not.toHaveBeenCalled();
     expect(shutdown).not.toHaveBeenCalled();
-  }
-
-  it("HR-TC-042 downloads within the hour, asks in the stock dialog, and keeps running after Later", async () => {
-    await openPackagedApp();
-    const { app, autoUpdater, dialog, feed } = electron;
-    dialog.showMessageBox.mockImplementation(async ({ buttons }) => ({
-      response: buttons.indexOf("Later"),
-    }));
-    app.emit("ready");
-    expect(autoUpdater.setFeedURL.mock.calls[0][0].url).toContain("/davidpoxon/roubo/darwin-");
-    feed.release = "v1.3.0";
-    await vi.advanceTimersByTimeAsync(60 * MINUTE);
-    expect(dialog.showMessageBox.mock.calls).toEqual([
-      [
-        {
-          type: "info",
-          title: "Application Update",
-          message: "v1.3.0",
-          detail:
-            "A new version has been downloaded. Restart the application to apply the updates.",
-          buttons: ["Restart", "Later"],
-        },
-      ],
-    ]);
-    await vi.advanceTimersByTimeAsync(5 * MINUTE);
-    expectStillRunning();
   });
 
-  it("HR-TC-043 does not relaunch in the hour after the download, while nobody answers", async () => {
-    await openPackagedApp();
-    electron.feed.release = "v1.3.0";
-    electron.app.emit("ready");
-    expect(electron.dialog.showMessageBox).toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(60 * MINUTE);
-    expectStillRunning();
+  it("installs at Apply now, after the server stopped, and logs each step", async () => {
+    const { updates } = await openWithReadyBuild();
+    await updates.applyNow();
+    const { app, autoUpdater } = electron;
+    await vi.waitFor(() => expect(autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1));
+    expect(shutdown).toHaveBeenCalledTimes(1);
+    const lines = fs.readFileSync(log, "utf-8").trim().split("\n");
+    const steps = lines.map((line) => JSON.parse(line) as { event: string; version?: string });
+    expect(steps.slice(2)).toMatchObject([
+      { event: "download", version: "0.6.2" },
+      { event: "ready", version: "0.6.2" },
+      { event: "apply", version: "0.6.2" },
+    ]);
+
+    // The install fails, so Roubo ends without it.
+    expectConsole("error", /the update did not install/);
+    expect(electron.ended).not.toHaveBeenCalled();
+    autoUpdater.emit("error", new Error("no space"));
+    expect(app.quit).toHaveBeenCalledTimes(2);
+    expect(electron.ended).toHaveBeenCalledTimes(1);
   });
 });
 

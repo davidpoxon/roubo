@@ -134,6 +134,8 @@ export const UpdateRecordSchema = z
     lastCheck: DateTimeSchema.nullable(),
     wanted: FeedBuildSchema.optional(),
     ready: FeedBuildSchema.optional(),
+    /** The build of the last start, so that the next start knows which one ran before it. */
+    runningBuild: KnownBuildSchema.optional(),
     /** The build that ran before the present one. */
     previousBuild: KnownBuildSchema.optional(),
     /** The build that the user left for an older one. */

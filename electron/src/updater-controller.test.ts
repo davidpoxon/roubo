@@ -382,6 +382,19 @@ describe("the download of the wanted build", () => {
     expect(readRecord()).not.toHaveProperty("ready");
   });
 
+  it("records the version that ran before at the first start on a new version", async () => {
+    serve(feedOf(SAME));
+    await start();
+    expect(readRecord()).toMatchObject({ runningBuild: RUNNING });
+    expect(readRecord()).not.toHaveProperty("previousBuild");
+    const next = { version: "0.6.2", kind: "stable", buildDate: LATER.buildDate } as const;
+    // The second start on the new version keeps the record.
+    for (let starts = 0; starts < 2; starts++) {
+      await start({ running: next });
+      expect(readRecord()).toMatchObject({ runningBuild: next, previousBuild: RUNNING });
+    }
+  });
+
   it("fails when the download fails, and starts it again at the next check", async () => {
     serve(feedOf(LATER, SAME));
     const updater = await start();
@@ -571,14 +584,19 @@ describe("the log of the updater", () => {
       .split("\n")
       .map((line) => JSON.parse(line) as unknown);
 
-  it("has one line for a check and one for its result", async () => {
+  it("has one line for a check, its result, the download and the ready build", async () => {
     serve(feedOf(LATER));
-    await start();
+    const updater = await start();
+    downloaded("0.6.2");
     const at = NOW.toISOString();
     expect(events()).toEqual([
       { at, event: "check", channel: "stable", running: "0.6.1", built: RUNNING.buildDate },
       { at, event: "check-result", channel: "stable", result: "offered", head: "0.6.2" },
+      { at, event: "download", version: "0.6.2" },
+      { at, event: "ready", version: "0.6.2" },
     ]);
+    await updater.check();
+    expect(events().slice(4)).toMatchObject([{ event: "check" }, { event: "check-result" }]);
   });
 
   it("gives the reason of a failed check, without the home folder in the error", async () => {
