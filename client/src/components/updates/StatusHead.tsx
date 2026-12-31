@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { UpdatesState } from "@roubo/shared/update-contracts";
 import { buildDay, checkTime } from "../../hooks/useUpdatesState";
 import Button from "../ui/Button";
@@ -10,7 +11,7 @@ const RELEASES_URL = "https://github.com/davidpoxon/roubo/releases";
 interface Status {
   tone: StatusTone;
   label: string;
-  text: string;
+  text: ReactNode;
 }
 
 const NO_UPDATER: Status = {
@@ -19,7 +20,10 @@ const NO_UPDATER: Status = {
   text: "This install does not update itself.",
 };
 
-function statusOf({ phase, checkedAt, wanted, ready, error }: UpdatesState): Status {
+/** A size in bytes, such as `142 MB`. */
+const megabytes = (size: number) => `${Math.max(1, Math.round(size / 1_000_000))} MB`;
+
+function statusOf({ phase, checkedAt, wanted, ready }: UpdatesState): Status {
   const checked = checkedAt ? `Checked ${checkTime(checkedAt)}.` : "Not checked yet.";
   switch (phase) {
     case "current":
@@ -36,7 +40,15 @@ function statusOf({ phase, checkedAt, wanted, ready, error }: UpdatesState): Sta
       return {
         tone: "preparing",
         label: "downloading",
-        text: `Roubo downloads ${wanted?.version ?? "a later build"}.`,
+        text: wanted ? (
+          <>
+            Roubo downloads{" "}
+            <span className="break-all font-mono text-text-primary">{wanted.version}</span> (
+            {megabytes(wanted.size)}).
+          </>
+        ) : (
+          "Roubo downloads a later build."
+        ),
       };
     case "ready":
       return {
@@ -45,8 +57,21 @@ function statusOf({ phase, checkedAt, wanted, ready, error }: UpdatesState): Sta
         text: `${ready?.version ?? "A later build"} is downloaded.`,
       };
     case "failed":
-      return { tone: "error", label: "check failed", text: `${error?.message ?? ""} ${checked}` };
+      return {
+        tone: "error",
+        label: "check failed",
+        text: checkedAt ? `Last good check: ${checkTime(checkedAt)}.` : "No good check yet.",
+      };
   }
+}
+
+/** Why the last check failed, and what Roubo does next. */
+function failureText(error: UpdatesState["error"]): string {
+  const cause =
+    error?.reason === "timeout"
+      ? "The feed host did not answer in 10 seconds."
+      : (error?.message ?? "");
+  return `${cause} Roubo tries again within the hour.`.trim();
 }
 
 export interface StatusHeadProps {
@@ -102,6 +127,11 @@ export default function StatusHead({ state, onCheck }: StatusHeadProps) {
           </Button>
         )}
       </div>
+      {hasUpdater && state.phase === "failed" && (
+        <Callout role="alert" title="Roubo could not reach the update feed">
+          <p>{failureText(state.error)}</p>
+        </Callout>
+      )}
       {!hasUpdater && (
         <Callout variant="neutral" title="Only the packaged app updates itself">
           <p>
