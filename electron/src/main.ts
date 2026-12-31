@@ -8,6 +8,7 @@ import {
   screen,
   shell,
 } from "electron";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { updateElectronApp } from "update-electron-app";
@@ -17,6 +18,10 @@ import { deepLinkWindow } from "./deep-link-routing.js";
 import { LayoutFileStore } from "./layout-file-store.js";
 import { installApplicationMenu } from "./menu.js";
 import { shutdownWithTimeout } from "./shutdown.js";
+import { UpdateEventLog } from "./update-event-log.js";
+import { UpdateStore } from "./update-store.js";
+import { UpdaterController } from "./updater-controller.js";
+import { registerUpdatesIpc, UPDATES_STATE_CHANNEL } from "./updates-ipc.js";
 import { admitWindow, countForCap, WINDOW_CAP } from "./window-cap.js";
 import {
   benchWindowKey,
@@ -131,6 +136,19 @@ export function trackWindow(key: WindowKey, w: BrowserWindow): void {
     else layoutStore.removeWindow(key);
   });
 }
+
+const updater = new UpdaterController({
+  install: { isPackaged: app.isPackaged, platform: process.platform, arch: process.arch },
+  running: { version: app.getVersion() },
+  store: new UpdateStore(() => app.getPath("userData")),
+  // The state folder of the packaged app. Only that app checks, so only it writes the log.
+  log: new UpdateEventLog(path.join(os.homedir(), ".roubo", "logs")),
+  fetchFeed: (url, init) => fetch(url, init),
+  // `updateElectronApp` above still owns the updater of Electron and downloads each release.
+  // A second feed address would delete the update that it has ready.
+  nativeUpdater: { setFeedURL: () => undefined },
+  onState: (state) => broadcast(UPDATES_STATE_CHANNEL, state),
+});
 
 const overlayTheme = {
   light: { color: "#fafaf9", symbolColor: "#44403c" },
@@ -487,6 +505,8 @@ if (!app.requestSingleInstanceLock()) {
     broadcast("layout-changed", { benchKey }, sender && registry.get(sender));
   });
 
+  registerUpdatesIpc(ipcMain, updater);
+
   ipcMain.handle("app-version", () => app.getVersion());
 
   ipcMain.on("set-title-bar-overlay-theme", (_event, theme: "light" | "dark") => {
@@ -510,6 +530,8 @@ if (!app.requestSingleInstanceLock()) {
   app
     .whenReady()
     .then(async () => {
+      updater.start();
+
       const serverEntryUrl = app.isPackaged
         ? new URL("../resources/server/dist/index.js", import.meta.url).href
         : new URL("../../server/dist/index.js", import.meta.url).href;
@@ -522,7 +544,7 @@ if (!app.requestSingleInstanceLock()) {
       // Vite listens on 127.0.0.1, and a window of a bench opens on that address only.
       currentUrl = result.url.replace("//localhost:", "//127.0.0.1:");
       console.log("[roubo] loading", currentUrl);
-      installApplicationMenu(openMenuPage);
+      installApplicationMenu(openMenuPage, () => void updater.check());
       createWindow(MAIN_WINDOW_KEY, currentUrl);
       await restoreBenchWindows({ serverUrl: currentUrl, layout: layoutStore, open: reopenWindow });
     })

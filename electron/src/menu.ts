@@ -5,10 +5,11 @@ export interface MenuOptions {
   isDev: boolean;
   isMac: boolean;
   onNavigate: (path: string) => void;
+  onCheckForUpdates: () => void;
 }
 
 export function buildMenuTemplate(opts: MenuOptions): MenuItemConstructorOptions[] {
-  const { isDev, isMac, onNavigate } = opts;
+  const { isDev, isMac, onNavigate, onCheckForUpdates } = opts;
 
   const appSubmenu: MenuItemConstructorOptions[] = [
     { role: "about" },
@@ -20,7 +21,10 @@ export function buildMenuTemplate(opts: MenuOptions): MenuItemConstructorOptions
     },
     {
       label: "Check for Updates\u2026",
-      click: () => onNavigate("/updates"),
+      click: () => {
+        onNavigate("/updates");
+        onCheckForUpdates();
+      },
     },
     { type: "separator" },
     ...(isMac
@@ -74,11 +78,15 @@ export function buildMenuTemplate(opts: MenuOptions): MenuItemConstructorOptions
 }
 
 /** One menu for all windows. `onNavigate` gets the path of the page that the user picks. */
-export function installApplicationMenu(onNavigate: (path: string) => void): void {
+export function installApplicationMenu(
+  onNavigate: (path: string) => void,
+  onCheckForUpdates: () => void,
+): void {
   const template = buildMenuTemplate({
     isDev: !app.isPackaged,
     isMac: process.platform === "darwin",
     onNavigate,
+    onCheckForUpdates,
   });
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
