@@ -34,6 +34,13 @@ test("PU-TC-118 the updates screen shows its 29 releases, and a label of 157 cha
   expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
   expect(rowBox.x + rowBox.width).toBeLessThanOrEqual(detailBox.x);
 
+  // The box of the label has the width of its row, also when its text runs out of it. A text
+  // that does so makes the list wider than what it shows.
+  const overflow = await page
+    .getByRole("list", { name: "Releases" })
+    .evaluate((element) => element.scrollWidth - element.clientWidth);
+  expect(overflow).toBe(0);
+
   // The list cuts the label short, and the details give the whole text.
   await last.getByRole("button").click();
   const title = page.getByRole("heading", { name: /^.{157}$/ });
