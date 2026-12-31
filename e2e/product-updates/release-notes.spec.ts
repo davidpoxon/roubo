@@ -122,6 +122,8 @@ test("the notes stay readable in the lowest window, below a callout that is full
   ]);
   await page.goto("/updates");
   const detail = page.getByRole("region", { name: "0.6.2" });
+  const statusHead = page.getByRole("region", { name: "Running build" });
+  const before = await boxOf(statusHead);
   const action = detail.getByText("Needs action note 8.");
   await expect(action).not.toBeInViewport();
   await action.scrollIntoViewIfNeeded();
@@ -132,8 +134,7 @@ test("the notes stay readable in the lowest window, below a callout that is full
   await expect(last).toBeInViewport({ ratio: 1 });
   // More than one note of the band shows at a time.
   await expect(detail.getByText("Fixed note 8.")).toBeInViewport({ ratio: 1 });
-  // The page itself does not scroll, so the status head keeps its place.
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect(await boxOf(statusHead)).toEqual(before);
 });
 
 test("PU-TC-121 the release-many-notes screen shows its 29 releases, and a note of 157 characters stays in its band", async ({

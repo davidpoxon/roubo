@@ -7,9 +7,9 @@ export interface NoteLink {
 }
 
 export interface Note {
-  /** The text of the note, with each link that is not at its end. */
+  /** The text of the note, with each link that is not in `pulls`. */
   content: (string | NoteLink)[];
-  /** The pull requests at the end of the note, one time each. */
+  /** The pull requests of Roubo at the end of the note, one time each. */
   pulls: NoteLink[];
 }
 
