@@ -271,6 +271,36 @@ describe("the install of a build from the recovery window", () => {
     expect(buttons()).toEqual(["Quit", "Install 0.6.2"]);
   });
 
+  it("names no build when the feed has dropped the chosen one and has no other", async () => {
+    feeds = { stable: [release("0.6.1", "2026-12-21")], edge: [] };
+    putNewerState("0.6.1");
+    const { page, press, passTime, nativeUpdater } = await startApp();
+    await press("Install 0.6.1");
+    nativeUpdater.emit("error", new Error("not found"));
+    await passTime();
+    feeds = { stable: [], edge: [] };
+    await press("Try again");
+    await passTime();
+    expect(page.getByText("No build in the update feed reads this state")).toBeTruthy();
+  });
+
+  it("drops the build of another problem when the state is of a newer build", async () => {
+    feeds = { stable: [release("0.5.1", "2026-10-01", 5)], edge: [] };
+    fs.writeFileSync(path.join(folder, "state-format.json"), "{");
+    new UpdateStore(() => folder).update({
+      runningBuild: RUNNING,
+      previousBuild: { version: "0.5.1" },
+    });
+    const { press, passTime, buttons, nativeUpdater } = await startApp();
+    await press("Return to 0.5.1");
+    nativeUpdater.emit("update-downloaded", {}, "", "0.5.1");
+    await passTime();
+    putNewerState("0.6.1");
+    await press("Try again");
+    await passTime();
+    expect(buttons()).toEqual(["Quit", "Try again"]);
+  });
+
   it("installs the chosen build when its download ends while the feed is out of reach", async () => {
     feeds = { stable: [release("0.6.1", "2026-12-21")], edge: [] };
     putNewerState("0.6.1");

@@ -71,6 +71,8 @@ export class RecoveryWindow {
 
   /** Open the window on this problem. A window that is open reads the new state itself. */
   show(problem: StartProblem): void {
+    // A build that the user chose for another problem can be one that cannot read this state.
+    if (problem.kind === "newer" && this.#problem?.kind !== "newer") this.#chosen = undefined;
     this.#problem = problem;
     void this.#look(problem);
     if (this.#window) return;
@@ -122,7 +124,7 @@ export class RecoveryWindow {
     this.#chosen = version;
     // The updater takes only a build that it knows from a feed.
     if (this.#found !== version) await this.#find(version);
-    // The updater can still know a build that the feed has dropped.
+    // After a search that failed, the updater can still know the build from an older feed.
     if (this.#found === version) this.#options.updater.chooseTarget(version);
   }
 
@@ -172,7 +174,9 @@ export class RecoveryWindow {
     const { updater, store } = this.#options;
     // An install with no updater can install no build.
     if (updater.getState().support === "none") return undefined;
-    if (problem.kind === "newer") return this.#found ?? this.#chosen;
+    if (problem.kind === "newer") {
+      return this.#update()?.phase === "ready" ? this.#chosen : this.#found;
+    }
     const { previousBuild } = store.get();
     return isRecord(previousBuild) && typeof previousBuild.version === "string"
       ? previousBuild.version
