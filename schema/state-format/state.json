@@ -1,0 +1,1530 @@
+{
+  "root": "roubo",
+  "path": "state.json",
+  "kind": "file",
+  "encoding": "json",
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "benches": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "number" },
+            "projectId": { "type": "string" },
+            "branch": { "type": "string" },
+            "workspacePath": { "type": "string" },
+            "ports": {
+              "type": "object",
+              "propertyNames": { "type": "string" },
+              "additionalProperties": { "type": "number" }
+            },
+            "createdAt": { "type": "string" },
+            "assignedContainers": {
+              "type": "object",
+              "propertyNames": { "type": "string" },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "containerId": { "type": "string" },
+                  "containerName": { "type": "string" },
+                  "port": { "type": "number" }
+                },
+                "required": ["containerId", "containerName", "port"],
+                "additionalProperties": false
+              }
+            },
+            "assignedIssue": {
+              "type": "object",
+              "properties": {
+                "number": { "type": "number" },
+                "integrationId": { "type": "string" },
+                "externalId": { "type": "string" },
+                "title": { "type": "string" },
+                "blockedBy": { "type": "array", "items": { "type": "string" } },
+                "issueType": { "type": ["string", "null"] },
+                "raw": {},
+                "externalUrl": { "type": "string" }
+              },
+              "required": ["integrationId", "externalId", "title"],
+              "additionalProperties": false
+            },
+            "notifications": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string" },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "agent-exited",
+                      "agent-waiting",
+                      "terminal-waiting",
+                      "bench-ready",
+                      "bench-error",
+                      "component-error",
+                      "agent-launch-failed",
+                      "agent-fallback",
+                      "agent-exited-unexpectedly"
+                    ]
+                  },
+                  "priority": { "type": "string", "enum": ["info", "action-needed"] },
+                  "sourceSessionId": { "type": "string" },
+                  "metadata": {
+                    "type": "object",
+                    "propertyNames": { "type": "string" },
+                    "additionalProperties": {}
+                  },
+                  "createdAt": { "type": "string" },
+                  "seenAt": { "type": "string" },
+                  "launchFailure": {
+                    "type": "object",
+                    "properties": {
+                      "class": {
+                        "type": "string",
+                        "enum": [
+                          "missing-binary",
+                          "host-install-broken",
+                          "below-floor-version",
+                          "version-probe-failed",
+                          "launch-failure",
+                          "workspace-unavailable"
+                        ]
+                      },
+                      "message": { "type": "string" },
+                      "guidance": { "type": "string" },
+                      "remedy": {
+                        "type": "object",
+                        "properties": {
+                          "command": { "type": "string", "maxLength": 500 },
+                          "url": { "type": "string" }
+                        },
+                        "additionalProperties": false
+                      },
+                      "capturedOutput": { "type": "string" },
+                      "agentPluginId": { "type": "string" },
+                      "agentName": { "type": "string" },
+                      "detectedVersion": { "type": "string" },
+                      "minVersion": { "type": "string" },
+                      "testedCeiling": { "type": "string" },
+                      "exitCode": { "type": "number" },
+                      "timeToExitMs": { "type": "number" },
+                      "actions": {
+                        "type": "array",
+                        "items": { "type": "string", "enum": ["open-plugin-settings", "retry"] }
+                      }
+                    },
+                    "required": ["class", "message", "actions"],
+                    "additionalProperties": false
+                  },
+                  "unexpectedExit": {
+                    "type": "object",
+                    "properties": {
+                      "exitCode": { "type": ["number", "null"] },
+                      "signal": { "type": ["string", "null"] },
+                      "timeToExitMs": { "type": "number" },
+                      "endedAt": { "type": "string" },
+                      "agentPluginId": { "type": "string" }
+                    },
+                    "required": ["exitCode", "signal", "timeToExitMs", "endedAt"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["id", "type", "priority", "createdAt"],
+                "additionalProperties": false
+              }
+            },
+            "baseBranch": { "type": "string" },
+            "baseCommit": { "type": "string" },
+            "injectedJigId": { "type": "string" },
+            "injectedJigSource": {
+              "type": "string",
+              "enum": ["issue-type-mapping", "project", "app", "global"]
+            },
+            "variant": { "type": "string", "enum": ["testbench", "specbench"] },
+            "focusedSpecPath": { "type": "string" },
+            "deliveryBindMode": { "type": "string", "enum": ["launch", "attach"] },
+            "deliveryDecisionMode": { "type": "string", "enum": ["attended", "auto"] },
+            "deliveryAgentPluginId": { "type": "string" },
+            "deliveryAgentParams": {
+              "type": "object",
+              "properties": { "model": { "type": "string" }, "effort": { "type": "string" } },
+              "additionalProperties": false
+            },
+            "deliveryTokenHash": { "type": "string" },
+            "deliveryV3Controls": {
+              "type": "object",
+              "properties": {
+                "seqs": {
+                  "type": "object",
+                  "propertyNames": { "type": "string" },
+                  "additionalProperties": { "type": "number" }
+                },
+                "controls": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "delivery_id": { "type": "string" },
+                      "control": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "plan.confirm" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "plan_hash": { "type": "string", "minLength": 1 },
+                                  "overrides": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "unit": { "type": "string", "minLength": 1 },
+                                        "model": { "type": "string", "minLength": 1 },
+                                        "effort": { "type": "string", "minLength": 1 }
+                                      },
+                                      "required": ["unit", "model", "effort"],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "soft_budget_usd": { "type": "number", "minimum": 0 },
+                                  "mode": { "type": "string", "enum": ["attended", "auto"] },
+                                  "permission_mode": {
+                                    "type": "string",
+                                    "enum": [
+                                      "acceptEdits",
+                                      "auto",
+                                      "bypassPermissions",
+                                      "dontAsk",
+                                      "manual"
+                                    ]
+                                  }
+                                },
+                                "required": ["plan_hash", "overrides", "soft_budget_usd", "mode"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "plan.edit" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "unit": { "type": "string", "minLength": 1 },
+                                      "model": { "type": "string", "minLength": 1 },
+                                      "effort": { "type": "string", "minLength": 1 }
+                                    },
+                                    "required": ["unit", "model", "effort"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "role": { "type": "string", "minLength": 1 },
+                                      "model": { "type": "string", "minLength": 1 },
+                                      "effort": { "type": "string", "minLength": 1 }
+                                    },
+                                    "required": ["role", "model", "effort"],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "decision.answer" },
+                              "target": { "type": "string", "minLength": 1 },
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "option": { "type": "string", "minLength": 1 },
+                                      "reason": { "type": "string", "maxLength": 4000 }
+                                    },
+                                    "required": ["option"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "text": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 4000
+                                      }
+                                    },
+                                    "required": ["text"],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "decision.overturn" },
+                              "target": { "type": "string", "minLength": 1 },
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "option": { "type": "string", "minLength": 1 },
+                                      "reason": { "type": "string", "maxLength": 4000 }
+                                    },
+                                    "required": ["option"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "text": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 4000
+                                      },
+                                      "reason": { "type": "string", "maxLength": 4000 }
+                                    },
+                                    "required": ["text"],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "review.accept" },
+                              "target": { "type": "string", "minLength": 1 },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "summary": { "type": "string", "maxLength": 4000 }
+                                },
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "thread.message" },
+                              "target": {
+                                "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+                              },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "text": { "type": "string", "minLength": 1, "maxLength": 4000 }
+                                },
+                                "required": ["text"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "steering.note" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "note": { "type": "string", "minLength": 1, "maxLength": 4000 },
+                                  "units": {
+                                    "type": "array",
+                                    "items": { "type": "string", "minLength": 1 }
+                                  }
+                                },
+                                "required": ["note", "units"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "mode.switch" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "mode": { "type": "string", "enum": ["attended", "auto"] }
+                                },
+                                "required": ["mode"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "ledger.accept" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": { "digest": { "type": "string", "minLength": 1 } },
+                                "required": ["digest"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "settings.set" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "open_cap": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "round_limit": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": {
+                                "type": "string",
+                                "enum": ["pause", "resume", "wind_down", "approval"]
+                              },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": { "reason": { "type": "string", "maxLength": 4000 } },
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "fix.add" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "gate": { "type": "string", "minLength": 1 },
+                                  "ref": { "type": "string", "minLength": 1 },
+                                  "title": { "type": "string", "minLength": 1, "maxLength": 4000 },
+                                  "text": { "type": "string", "maxLength": 4000 }
+                                },
+                                "required": ["gate", "ref", "title", "text"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "finding.promote" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "adjustment": { "type": "string", "minLength": 1 }
+                                },
+                                "required": ["adjustment"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "steering.withdraw" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": { "directive": { "type": "string", "minLength": 1 } },
+                                "required": ["directive"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ],
+                        "$id": "https://roubo.dev/schema/delivery-v3-control/v3.3.0.json",
+                        "title": "A control of the operator, contract 3.3.0"
+                      }
+                    },
+                    "required": ["delivery_id", "control"],
+                    "additionalProperties": false
+                  }
+                },
+                "handled": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "delivery_id": { "type": "string" },
+                      "control": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "plan.confirm" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "plan_hash": { "type": "string", "minLength": 1 },
+                                  "overrides": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "unit": { "type": "string", "minLength": 1 },
+                                        "model": { "type": "string", "minLength": 1 },
+                                        "effort": { "type": "string", "minLength": 1 }
+                                      },
+                                      "required": ["unit", "model", "effort"],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "soft_budget_usd": { "type": "number", "minimum": 0 },
+                                  "mode": { "type": "string", "enum": ["attended", "auto"] },
+                                  "permission_mode": {
+                                    "type": "string",
+                                    "enum": [
+                                      "acceptEdits",
+                                      "auto",
+                                      "bypassPermissions",
+                                      "dontAsk",
+                                      "manual"
+                                    ]
+                                  }
+                                },
+                                "required": ["plan_hash", "overrides", "soft_budget_usd", "mode"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "plan.edit" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "unit": { "type": "string", "minLength": 1 },
+                                      "model": { "type": "string", "minLength": 1 },
+                                      "effort": { "type": "string", "minLength": 1 }
+                                    },
+                                    "required": ["unit", "model", "effort"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "role": { "type": "string", "minLength": 1 },
+                                      "model": { "type": "string", "minLength": 1 },
+                                      "effort": { "type": "string", "minLength": 1 }
+                                    },
+                                    "required": ["role", "model", "effort"],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "decision.answer" },
+                              "target": { "type": "string", "minLength": 1 },
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "option": { "type": "string", "minLength": 1 },
+                                      "reason": { "type": "string", "maxLength": 4000 }
+                                    },
+                                    "required": ["option"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "text": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 4000
+                                      }
+                                    },
+                                    "required": ["text"],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "decision.overturn" },
+                              "target": { "type": "string", "minLength": 1 },
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "option": { "type": "string", "minLength": 1 },
+                                      "reason": { "type": "string", "maxLength": 4000 }
+                                    },
+                                    "required": ["option"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "text": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 4000
+                                      },
+                                      "reason": { "type": "string", "maxLength": 4000 }
+                                    },
+                                    "required": ["text"],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "review.accept" },
+                              "target": { "type": "string", "minLength": 1 },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "summary": { "type": "string", "maxLength": 4000 }
+                                },
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "thread.message" },
+                              "target": {
+                                "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+                              },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "text": { "type": "string", "minLength": 1, "maxLength": 4000 }
+                                },
+                                "required": ["text"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "steering.note" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "note": { "type": "string", "minLength": 1, "maxLength": 4000 },
+                                  "units": {
+                                    "type": "array",
+                                    "items": { "type": "string", "minLength": 1 }
+                                  }
+                                },
+                                "required": ["note", "units"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "mode.switch" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "mode": { "type": "string", "enum": ["attended", "auto"] }
+                                },
+                                "required": ["mode"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "ledger.accept" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": { "digest": { "type": "string", "minLength": 1 } },
+                                "required": ["digest"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "settings.set" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "open_cap": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "round_limit": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": {
+                                "type": "string",
+                                "enum": ["pause", "resume", "wind_down", "approval"]
+                              },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": { "reason": { "type": "string", "maxLength": 4000 } },
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "fix.add" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "gate": { "type": "string", "minLength": 1 },
+                                  "ref": { "type": "string", "minLength": 1 },
+                                  "title": { "type": "string", "minLength": 1, "maxLength": 4000 },
+                                  "text": { "type": "string", "maxLength": 4000 }
+                                },
+                                "required": ["gate", "ref", "title", "text"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "finding.promote" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "adjustment": { "type": "string", "minLength": 1 }
+                                },
+                                "required": ["adjustment"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "steering.withdraw" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": { "directive": { "type": "string", "minLength": 1 } },
+                                "required": ["directive"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "contract",
+                              "control_seq",
+                              "at",
+                              "author",
+                              "kind",
+                              "target",
+                              "data"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ],
+                        "$id": "https://roubo.dev/schema/delivery-v3-control/v3.3.0.json",
+                        "title": "A control of the operator, contract 3.3.0"
+                      }
+                    },
+                    "required": ["delivery_id", "control"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["seqs", "controls"],
+              "additionalProperties": false
+            },
+            "deliveryLastViewedSeq": { "type": "number" },
+            "deliveryLastViewedDeliveryId": { "type": "string" },
+            "componentSetupState": {
+              "type": "object",
+              "propertyNames": { "type": "string" },
+              "additionalProperties": { "type": "boolean" }
+            },
+            "componentUrls": {
+              "type": "object",
+              "propertyNames": { "type": "string" },
+              "additionalProperties": { "type": "string" }
+            },
+            "benchSetupComplete": { "type": "boolean" },
+            "componentSnapshot": {
+              "type": "object",
+              "properties": {
+                "components": {
+                  "type": "object",
+                  "propertyNames": { "type": "string" },
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "plugin": {
+                        "type": "object",
+                        "properties": {
+                          "id": { "type": "string", "minLength": 1 },
+                          "source": { "type": "string", "minLength": 1 }
+                        },
+                        "required": ["id"],
+                        "additionalProperties": false
+                      },
+                      "config": {
+                        "default": {},
+                        "type": "object",
+                        "propertyNames": { "type": "string" },
+                        "additionalProperties": {}
+                      },
+                      "dependsOn": { "type": "array", "items": { "type": "string" } }
+                    },
+                    "required": ["plugin", "config"],
+                    "additionalProperties": false
+                  }
+                },
+                "ports": {
+                  "type": "object",
+                  "propertyNames": { "type": "string" },
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "base": { "type": "integer", "minimum": 1, "maximum": 65535 },
+                      "https": { "type": "boolean" }
+                    },
+                    "required": ["base"],
+                    "additionalProperties": false
+                  }
+                },
+                "benches": {
+                  "type": "object",
+                  "properties": {
+                    "setup": { "type": "string" },
+                    "shell": {
+                      "anyOf": [{ "type": "boolean" }, { "type": "string", "minLength": 1 }]
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "configHash": { "type": "string" },
+                "takenAt": { "type": "string" }
+              },
+              "required": ["components", "ports", "benches", "configHash", "takenAt"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["id", "projectId", "branch", "workspacePath", "ports", "createdAt"],
+          "additionalProperties": false
+        }
+      },
+      "resourceOwnership": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "pluginId": { "type": "string" },
+            "projectId": { "type": "string" },
+            "benchId": { "type": "number" },
+            "processIds": { "type": "array", "items": { "type": "string" } },
+            "composeProjects": { "type": "array", "items": { "type": "string" } },
+            "stoppedComposeProjects": { "type": "array", "items": { "type": "string" } }
+          },
+          "required": ["pluginId", "benchId", "processIds", "composeProjects"],
+          "additionalProperties": false
+        }
+      },
+      "schemaVersion": { "type": "number" },
+      "migration": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "enum": ["success", "rolled-back"] },
+          "at": { "type": "string" },
+          "reason": { "type": "string" },
+          "migratedProjectIds": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["status", "at", "migratedProjectIds"],
+        "additionalProperties": false
+      },
+      "notices": {
+        "type": "object",
+        "propertyNames": { "type": "string" },
+        "additionalProperties": { "type": "string" }
+      }
+    },
+    "required": ["benches"],
+    "additionalProperties": false
+  }
+}

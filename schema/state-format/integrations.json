@@ -1,0 +1,79 @@
+{
+  "root": "roubo",
+  "path": "integrations",
+  "kind": "folder",
+  "encoding": "yaml",
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "schemaVersion": { "type": "number", "const": 1 },
+      "integration": {
+        "type": "object",
+        "properties": {
+          "plugin": { "type": "string" },
+          "instance": { "type": "string" },
+          "sources": {
+            "type": "object",
+            "propertyNames": { "type": "string" },
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  { "type": "string" },
+                  { "type": "number" },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "externalId": { "type": ["string", "number"] },
+                      "label": { "type": "string" },
+                      "sublabel": { "type": "string" },
+                      "project": { "type": "string" },
+                      "boardMode": { "type": "string", "enum": ["active-sprint", "whole-board"] },
+                      "mineScope": { "type": "string", "enum": ["in-project", "anywhere"] },
+                      "excludedStatuses": {
+                        "type": "array",
+                        "items": { "type": "string", "minLength": 1 }
+                      },
+                      "includeCodeQLAlerts": { "type": "boolean" },
+                      "includeSecretScanningAlerts": { "type": "boolean" },
+                      "includeDependabotAlerts": { "type": "boolean" }
+                    },
+                    "required": ["externalId"],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          },
+          "advanced": {
+            "type": "object",
+            "propertyNames": { "type": "string" },
+            "additionalProperties": {}
+          },
+          "pluginSource": { "type": "string" },
+          "pageSize": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 },
+          "capturedUserId": {
+            "type": "object",
+            "properties": {
+              "externalId": { "type": "string", "minLength": 1 },
+              "displayName": { "type": "string", "minLength": 1 }
+            },
+            "required": ["externalId", "displayName"],
+            "additionalProperties": false
+          },
+          "excludedStatuses": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "excludedStatusCategories": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "sortBy": { "type": "string", "minLength": 1 },
+          "sortDir": { "type": "string", "enum": ["asc", "desc"] }
+        },
+        "additionalProperties": false
+      }
+    },
+    "required": ["schemaVersion", "integration"],
+    "additionalProperties": false
+  }
+}

@@ -157,6 +157,9 @@ jobs:
       packages: read
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          # lint:state-format compares the state format with the one on main.
+          fetch-depth: 0
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: '24'
@@ -174,6 +177,10 @@ jobs:
       # a copied schema of the delivery contract or a committed work units
       # file does not agree with the zod schemas.
       - run: npm run lint:schema-agreement
+      # PU-FR-041, PU-FR-042: fail the build if the shape of a covered state
+      # file changed with no numbered step, if a step that is on main changed,
+      # or if a step has no fixture, or no `down` and no one-way reason.
+      - run: npm run lint:state-format
 
   # #1018: prove docs/routes.md cannot drift from the handlers it documents.
   # The generator statically parses the mount table in server/index.ts and every
