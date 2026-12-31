@@ -1,1 +1,11 @@
-{ "head": 1, "steps": [{ "to": 1, "root": "roubo" }] }
+{
+  "head": 1,
+  "steps": [
+    {
+      "to": 1,
+      "root": "roubo",
+      "oneWay": "The builds before this format do not know that the state has a format.",
+      "drops": []
+    }
+  ]
+}

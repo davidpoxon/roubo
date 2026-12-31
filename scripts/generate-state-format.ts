@@ -24,7 +24,14 @@ export const RENDER_DIR = "schema/state-format";
 
 export interface Ledger {
   head: number;
-  steps: { to: number; root: string }[];
+  steps: {
+    to: number;
+    root: string;
+    /** Why the step has no way back, or null when it has one. */
+    oneWay: string | null;
+    /** What the user loses with the way back. It is empty for a one-way step. */
+    drops: readonly string[];
+  }[];
 }
 
 export type Render = Omit<CoveredFile, "id" | "schema"> & { schema: unknown };
@@ -33,7 +40,12 @@ export type Render = Omit<CoveredFile, "id" | "schema"> & { schema: unknown };
 export function liveLedger(): Ledger {
   return {
     head: HEAD_FORMAT,
-    steps: STEPS.map(({ to, root }) => ({ to, root })),
+    steps: STEPS.map(({ to, root, oneWay, drops }) => ({
+      to,
+      root,
+      oneWay: oneWay ?? null,
+      drops: drops ?? [],
+    })),
   };
 }
 

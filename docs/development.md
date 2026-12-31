@@ -86,6 +86,9 @@ npm run lint:sdk-types
 # The hand-written JSON Schemas, the benches docs, the copied delivery schemas and the committed work units agree with zod
 npm run lint:schema-agreement
 
+# Each change to the shape of a covered state file has a numbered step
+npm run lint:state-format
+
 # The server bundle, the SDK package manifest and the static packaging settings
 npm run lint:build-config
 
@@ -312,6 +315,7 @@ npm run lint:string-keys
 npm run lint:sdk-docs
 npm run lint:sdk-types
 npm run lint:schema-agreement
+npm run lint:state-format
 npm run lint:build-config
 npm run lint:recorded-feed
 npm run lint:doc-links
