@@ -1135,7 +1135,7 @@ describe("ghost sessions", () => {
     expect(session?.status).toBe("ended");
   });
 
-  it("names a session file that it cannot read in the log, with none of its content", async () => {
+  it("PU-TC-060 puts none of the content of an unreadable session file in the log", async () => {
     mockReaddirSync.mockReturnValue(["broken.json"]);
     mockReadFileSync.mockReturnValue("token=hunter2");
     const warnings = expectConsole("warn", /session file/);
