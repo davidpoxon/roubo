@@ -1,35 +1,52 @@
-import { useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { useState } from "react";
+import { releasesOf, useUpdatesState } from "../hooks/useUpdatesState";
+import Callout from "./ui/Callout";
+import ReleaseChannelSwitch from "./updates/ReleaseChannelSwitch";
+import ReleaseDetail from "./updates/ReleaseDetail";
+import ReleaseList from "./updates/ReleaseList";
+import StatusHead from "./updates/StatusHead";
 
+/** Shows the state that the updater pushes. The page decides nothing. */
 export default function UpdatesPage() {
-  const [version, setVersion] = useState<string | null>(null);
-
-  useEffect(() => {
-    window.roubo
-      ?.getAppVersion()
-      .then(setVersion)
-      .catch(() => setVersion("unknown"));
-  }, []);
+  const read = useUpdatesState();
+  const state = read.status === "known" ? read.state : null;
+  // Null until the user selects a release, so the newest one stays selected.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const releases = state ? releasesOf(state) : [];
+  const selected = releases.find(({ version }) => version === chosen) ?? releases[0];
 
   return (
-    <div className="p-8 max-w-3xl">
-      <h2 className="text-20 font-semibold text-text-primary mb-6">Updates</h2>
-
-      <div className="flex items-start gap-4">
-        <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-bg-surface border border-border shrink-0 mt-0.5">
-          <RefreshCw size={16} className="text-text-secondary" />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 flex-col gap-4 border-b border-border px-6 pt-5 pb-4">
+        <div className="flex max-w-[66rem] items-start gap-4">
+          <h2 className="flex-1 text-20 font-semibold text-text-primary">Updates</h2>
+          {state?.support === "full" && <ReleaseChannelSwitch channel={state.channel} />}
         </div>
-
-        <div>
-          <p className="text-13 font-semibold text-text-primary">Roubo</p>
-          {version !== null && (
-            <p className="font-mono text-12 text-text-secondary mt-0.5">Version {version}</p>
+        <div className="max-w-[66rem]">
+          {(state || read.status === "absent") && (
+            <StatusHead
+              state={state}
+              // A check that fails comes back as a pushed state.
+              onCheck={() => void window.roubo?.updates.check().catch(() => undefined)}
+            />
           )}
-          <p className="text-13 text-text-secondary mt-3">
-            Roubo checks for updates automatically every hour.
-          </p>
+          {read.status === "failed" && (
+            <Callout role="alert" title="Roubo could not read the state of the updater">
+              This page shows the state after the next check for updates.
+            </Callout>
+          )}
         </div>
       </div>
+      {selected && (
+        <div className="flex min-h-0 max-w-[69rem] flex-1">
+          <ReleaseList releases={releases} selected={selected.version} onSelect={setChosen} />
+          <ReleaseDetail
+            key={selected.version}
+            release={selected}
+            isNewest={selected === releases[0]}
+          />
+        </div>
+      )}
     </div>
   );
 }
