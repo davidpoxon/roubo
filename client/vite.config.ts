@@ -1,6 +1,9 @@
-import { defineConfig } from "vite";
+import fs from "node:fs";
+import path from "node:path";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { RECOVERY_FONTS, recoveryTokens } from "../electron/src/packaging/copy-resources.js";
 
 const port = parseInt(process.env.DEV_PORT || "3334", 10);
 const apiPort = parseInt(process.env.DEV_API_PORT || "3335", 10);
@@ -10,8 +13,52 @@ const apiPort = parseInt(process.env.DEV_API_PORT || "3335", 10);
 // good connection and ::1 refuses it. One address has no such limit.
 const api = `127.0.0.1:${apiPort}`;
 
+const repoRoot = path.resolve(import.meta.dirname, "..");
+const recoverySource = path.join(repoRoot, "electron", "src", "recovery");
+
+/**
+ * With ROUBO_E2E=1, serve the page of the recovery window of the desktop app at
+ * `/recovery.html?state=<screen>`, with a screen of `recovery-fixtures.ts` in place of the app.
+ */
+const recoveryPage: Plugin = {
+  name: "roubo-recovery-page",
+  apply: "serve",
+  configureServer(server) {
+    if (process.env.ROUBO_E2E !== "1") return;
+    const answer = async (
+      pathname: string,
+    ): Promise<[type: string, body: string | Buffer] | null> => {
+      const read = (file: string) => fs.promises.readFile(path.join(recoverySource, file), "utf8");
+      if (pathname === "/recovery.html") {
+        const page = '<script type="module" src="./recovery-page.js"></script>';
+        const fixtures = page.replace("recovery-page", "recovery-fixtures");
+        return [
+          "text/html",
+          (await read("recovery.html")).replace(page, `${fixtures}\n    ${page}`),
+        ];
+      }
+      if (pathname === "/recovery.css") return ["text/css", await read("recovery.css")];
+      if (pathname === "/recovery-tokens.css") return ["text/css", await recoveryTokens(repoRoot)];
+      const font = /^\/fonts\/([a-z0-9-]+\.woff2)$/.exec(pathname)?.[1];
+      if (font === undefined) return null;
+      return ["font/woff2", await fs.promises.readFile(path.join(repoRoot, RECOVERY_FONTS, font))];
+    };
+    server.middlewares.use((req, res, next) => {
+      const { pathname } = new URL(req.url ?? "/", "http://127.0.0.1");
+      // Vite compiles the scripts of the page.
+      const script = /^\/(recovery-(?:page|fixtures))\.js$/.exec(pathname)?.[1];
+      if (script !== undefined) req.url = `/@fs${path.join(recoverySource, `${script}.ts`)}`;
+      answer(pathname).then((found) => {
+        if (!found) return next();
+        res.setHeader("Content-Type", found[0]);
+        res.end(found[1]);
+      }, next);
+    });
+  },
+};
+
 export default defineConfig({
-  plugins: [tailwindcss(), react()],
+  plugins: [tailwindcss(), react(), recoveryPage],
   server: {
     // Listen on the IPv4 loopback, as the API server does. With no host, Vite
     // binds `localhost`, which Node resolves to ::1 first on macOS, so a client

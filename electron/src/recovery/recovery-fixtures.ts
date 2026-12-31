@@ -1,0 +1,50 @@
+import type { RecoveryState } from "../recovery-window.js";
+
+// The screens of the recovery window with no desktop app behind them, for a developer and for
+// a visual check. With ROUBO_E2E=1, the dev server of the client serves the page at
+// /recovery.html?state=<screen>, and loads this file before it (client/vite.config.ts). The
+// desktop app never loads this file.
+
+const LOG_FILE = "~/.roubo/logs/updates.log";
+
+const SCREENS: Record<string, RecoveryState> = {
+  "recovery-newer": {
+    running: "0.5.2",
+    problem: { kind: "newer", writtenBy: "0.6.1" },
+    offered: "0.6.1",
+    logFile: LOG_FILE,
+  },
+  "recovery-failed-step": {
+    running: "0.6.1",
+    problem: {
+      kind: "failed-step",
+      step: 14,
+      title: "layout of the bench windows",
+      reason:
+        "The file window-layout.json has a value that the step cannot read: benches[2].panes.",
+      isPutBack: true,
+    },
+    offered: "0.6.0",
+    logFile: LOG_FILE,
+  },
+  "recovery-server": {
+    running: "0.6.1",
+    problem: {
+      kind: "server",
+      message: "Error: listen EADDRINUSE 127.0.0.1:3334",
+      isStateChanged: false,
+    },
+    offered: "0.6.0",
+    logFile: LOG_FILE,
+  },
+};
+
+const screen = new URLSearchParams(window.location.search).get("state") ?? "";
+const nothing = () => Promise.resolve();
+
+window.rouboRecovery = {
+  getState: () => Promise.resolve(SCREENS[screen] ?? null),
+  chooseTarget: nothing,
+  applyNow: nothing,
+  tryAgain: nothing,
+};

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { resolveBootstrap } from "./bootstrap.js";
+import { loadStateRunner, resolveBootstrap } from "./bootstrap.js";
 
 const makeImportServer = (port: number) =>
   vi.fn().mockResolvedValue({
@@ -8,6 +8,16 @@ const makeImportServer = (port: number) =>
       .mockResolvedValue({ port, shutdown: vi.fn().mockResolvedValue(undefined) }),
     installAppLogging: vi.fn(),
   });
+
+describe("loadStateRunner", () => {
+  it("loads the runner, but not in a development run, whose server opens its own state", async () => {
+    const runner = { openState: vi.fn(), markGoodStart: vi.fn() };
+    const importRunner = vi.fn().mockResolvedValue(runner);
+    expect(await loadStateRunner({ env: { ROUBO_DEV: "1" }, importRunner })).toBeNull();
+    expect(importRunner).not.toHaveBeenCalled();
+    expect(await loadStateRunner({ env: {}, importRunner })).toBe(runner);
+  });
+});
 
 describe("resolveBootstrap", () => {
   it("dev mode: returns Vite URL and null handle without importing server", async () => {
