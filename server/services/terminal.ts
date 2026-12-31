@@ -1544,7 +1544,11 @@ export function loadPersistedSessions(): void {
       const persisted: PersistedTerminalSession = JSON.parse(raw);
       // A file of another shape, such as one of a later build, cannot be read either:
       // the write below would put an empty scrollback over the one in the file.
-      if (typeof persisted.session.id !== "string" || !Array.isArray(persisted.buffer)) {
+      if (
+        typeof persisted.session.id !== "string" ||
+        typeof persisted.session.benchKey !== "string" ||
+        !Array.isArray(persisted.buffer)
+      ) {
         throw new Error("not a session file");
       }
 

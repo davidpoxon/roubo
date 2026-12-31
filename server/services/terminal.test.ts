@@ -1149,24 +1149,24 @@ describe("ghost sessions", () => {
     expect(mockAtomicWrite).not.toHaveBeenCalled();
   });
 
-  it.each<[string, { id?: string; buffer: unknown }]>([
+  const laterId = "11111111-2222-4333-8444-555555555555";
+  it.each([
     [
       "a scrollback that is not a list",
-      { id: "11111111-2222-4333-8444-555555555555", buffer: { chunks: ["data"] } },
+      { session: { id: laterId, benchKey: "project1:1" }, buffer: { chunks: ["data"] } },
     ],
-    ["a session with no id", { buffer: ["data"] }],
-  ])("PU-TC-060 leaves a session file with %s as it is", async (_name, { id, buffer }) => {
+    ["a session with no id", { session: { benchKey: "project1:1" }, buffer: ["data"] }],
+    ["a session with no bench key", { session: { id: laterId }, buffer: ["data"] }],
+  ])("PU-TC-060 leaves a session file with %s as it is", async (_name, content) => {
     mockReaddirSync.mockReturnValue(["later.json"]);
-    mockReadFileSync.mockReturnValue(
-      JSON.stringify({ session: { id, benchKey: "project1:1" }, buffer }),
-    );
+    mockReadFileSync.mockReturnValue(JSON.stringify(content));
     const warnings = expectConsole("warn", /session file/);
 
-    const { loadPersistedSessions, getSessions } = await loadModule();
+    const { loadPersistedSessions, getSession } = await loadModule();
     loadPersistedSessions();
 
     expect(warnings).toEqual([expect.stringContaining("later.json")]);
-    expect(getSessions("project1", 1)).toEqual([]);
+    expect(getSession(laterId)).toBeUndefined();
     expect(mockAtomicWrite).not.toHaveBeenCalled();
   });
 
