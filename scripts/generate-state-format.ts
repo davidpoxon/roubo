@@ -59,6 +59,8 @@ export function liveRenders(): Map<string, Render> {
         schema: z.toJSONSchema(schema, {
           target: "draft-2020-12",
           // What a read accepts. The output of zod does not show a strict object.
+          // It does not show the result of a transform, a codec or a pipe, so a
+          // covered schema must not use one.
           io: "input",
           // A description, and the order of these two lists, say nothing about the shape.
           override: ({ jsonSchema }) => {
