@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { deliveryV3Record } from "../../test/delivery.js";
 import { screenView, v3Decision, v3RecordOfUnits } from "../../test/delivery-v3.js";
+import { secondsAfter } from "../../test/time.js";
 import type { DeliveryV3Layer, DeliveryV3Record } from "../contract";
 import { selectAgentPlaces, showsAgentPlaces } from "./agent-places";
 
@@ -130,6 +131,22 @@ describe("what an agent does", () => {
       agent({ role: "reviewer", unit: null }),
     ]);
     expect(does(record)).toEqual(["Verifies the gate", "Answers a decision", "Works on the unit"]);
+  });
+
+  it("says that an agent works only while it does not wait and its host runs", () => {
+    const paused = { kind: "limit" as const, text: "", since: NOW, until: secondsAfter(NOW, 600) };
+    const record = withAgents([agent(), agent({ dispatch: "d-2", paused })]);
+    const worksAt = (now: string) =>
+      selectAgentPlaces(record, now).used.map(({ work }) => work.works);
+    expect(worksAt(NOW)).toEqual([true, false]);
+    expect(worksAt(secondsAfter(NOW, 600))).toEqual([false, false]);
+  });
+
+  it("says that the work is the last known once the host stopped", () => {
+    const record = withOwed({ kind: "code", by: "coder", round: 1, limit: 3 });
+    expect(selectAgentPlaces(record, secondsAfter(NOW, 600)).used[0]?.work.does).toBe(
+      "Host stopped. Last known: writes the code, round 1 of 3",
+    );
   });
 });
 

@@ -27,8 +27,8 @@
 //             selectMergeHeld in ./host).
 //   Trunk     One trunk for the board: each merged unit of the record, in
 //             record order.
-//   Live      A layer is live while an agent works on its unit, not while
-//             that agent waits (see ./unattended).
+//
+// What the agent of a layer does is in ./agent-work.
 
 import { DEFAULT_FORGE_ORIGIN } from "../../project-repo";
 import {
@@ -47,7 +47,6 @@ import {
 } from "./can-merge";
 import { judgeHasIt } from "./decisions";
 import { owedText } from "./owed";
-import { pauseOf } from "./unattended";
 
 export type V3WaitReason = (typeof V3_WAIT_REASONS)[number];
 
@@ -74,8 +73,6 @@ function isKnownReason(reason: string): reason is V3WaitReason {
 
 export interface BoardWait {
   reason: string;
-  // False for a reason of a later minor, which reads by its name.
-  known: boolean;
   text: string;
   since: string;
   age: string;
@@ -91,11 +88,10 @@ export function selectWait(
   now: string,
 ): BoardWait | null {
   if (wait === null) return null;
-  const known = isKnownReason(wait.reason);
-  const text = known ? WAIT_REASON_TEXT[wait.reason as V3WaitReason] : `waits: ${wait.reason}`;
+  // A reason of a later minor reads by its name.
+  const text = isKnownReason(wait.reason) ? WAIT_REASON_TEXT[wait.reason] : `waits: ${wait.reason}`;
   return {
     reason: wait.reason,
-    known,
     text: judgeHasIt(record, wait) ? JUDGE_WAIT_TEXT : text,
     since: wait.since,
     age: ageText(wait.since, now),
@@ -137,8 +133,6 @@ export interface BoardLayer {
   // True when the operator discharges the obligation.
   owedByOperator: boolean;
   mergeFirst: BoardMergeFirst | null;
-  // True while an agent of the host runs for the unit.
-  live: boolean;
   // The model and the effort of the unit in the plan, `opus, high`, or null
   // when the plan names neither.
   agent: string | null;
@@ -237,13 +231,6 @@ export function selectBoard(
       [unit.model, unit.effort].filter((part): part is string => part !== null).join(", "),
     ]),
   );
-  const live = new Set(
-    record.host.agents.flatMap((agent) =>
-      agent.kind === "running" && agent.unit !== null && pauseOf(agent) === null
-        ? [agent.unit]
-        : [],
-    ),
-  );
   const roundLimit = record.settings.round_limit;
 
   const stacks = record.stacks.map((stack): BoardStack => {
@@ -271,7 +258,6 @@ export function selectBoard(
         owed: owedText(layer.owed, roundLimit, judgeHasIt(record, layer.wait)),
         owedByOperator: layer.owed?.by === "operator" && !judgeHasIt(record, layer.wait),
         mergeFirst: selectMergeFirst(layer, stack.id, places, merged),
-        live: live.has(layer.unit),
         agent: agents.get(layer.unit) || null,
       });
     }

@@ -1,5 +1,6 @@
 // The line "Main session" (DCB-WU-004): the state of the host session, each
-// piece of work with its age and the last sign of life (DCB-TC-098, DCB-TC-099, DCB-TC-100, DCB-TC-021).
+// piece of work with its age and the last sign of life (DCB-TC-098, DCB-TC-099,
+// DCB-TC-100, DCB-TC-021).
 import { describe, expect, it } from "vitest";
 import { V3_PHASES, type DeliveryV3Record } from "../contract";
 import type { DeliveryV3SessionView } from "../view";

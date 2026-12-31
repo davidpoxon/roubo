@@ -1,6 +1,7 @@
 // The line "Main session" of the v3 Delivery tab (DCB-WU-004): the state of
 // the host session in one sentence, each piece of work as a chip with its
-// age, the last sign of life and the permission mode (DCB-TC-098, DCB-TC-099, DCB-TC-100), and the `session-long` screen.
+// age, the last sign of life and the permission mode (DCB-TC-098, DCB-TC-099,
+// DCB-TC-100), and the `session-long` screen.
 import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";

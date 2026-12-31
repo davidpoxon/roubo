@@ -23,9 +23,9 @@ import { MergeButton, MergeWait, NoValidPrUrl } from "./MergeOnForge";
 // While an agent runs for the unit, the layer shows what that agent does, in the
 // same lines as the card of the agent in the panel "Agents" (see
 // AgentWorkLines). They take the place of the setting of the plan, of the
-// obligation and of the wait for the agent, which say less. An obligation of the
-// operator still shows, and so does a wait with another reason, but not the one
-// for a judge that already works.
+// obligation, and of the wait for the agent or for the conflict that it resolves,
+// which say less. An obligation of the operator still shows, and so does a wait
+// with another reason.
 //
 // A layer that can merge (DCB-WU-029) shows its forge facts (the merge state,
 // the draft flag, the head and each required check by its name, DCB-FR-066),
@@ -37,7 +37,7 @@ import { MergeButton, MergeWait, NoValidPrUrl } from "./MergeOnForge";
 // `mergeHeld` adds that the operator can merge now, while no host or a
 // changed ledger holds the layers above (see selectMergeHeld).
 //
-// The frame names the layer too: the live layer carries the accent rule, a
+// The frame names the layer too: a layer whose agent works carries the accent rule, a
 // layer that can merge the border of a control, a conflict the error border,
 // and a planned layer a dashed border with no ground.
 //
@@ -76,20 +76,20 @@ export default function StackLayer({
 }) {
   const offer = layer.merge;
   const isWorked = work.length > 0;
+  const isLive = work.some((one) => one.works);
   const saysLess =
     (offer !== null && layer.wait?.reason === "operator_merge") ||
-    (isWorked && layer.wait?.reason === "agent") ||
-    (layer.wait?.reason === "operator_decision" && work.some((one) => one.role === "judge"));
+    (isWorked && (layer.wait?.reason === "agent" || layer.wait?.reason === "conflict"));
   const showWait = layer.wait !== null && !saysLess;
   return (
     <li
       data-unit={layer.unit}
       data-state={layer.state}
       data-can-merge={layer.canMerge}
-      data-live={layer.live}
+      data-live={isLive}
       data-testid="stack-layer"
       className={`flex min-w-0 flex-col gap-1 rounded-control border p-2 transition-colors hover:bg-bg-hover ${frameClass(layer)} ${
-        layer.live ? "border-l-2 border-l-accent" : ""
+        isLive ? "border-l-2 border-l-accent" : ""
       }`}
     >
       <span className="flex min-w-0 items-center justify-between gap-2">

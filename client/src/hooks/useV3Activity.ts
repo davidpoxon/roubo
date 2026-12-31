@@ -8,8 +8,8 @@ import * as api from "../lib/api";
 // delivery key: a delivery frame says that the record changed, which is not the
 // activity.
 //
-// A read that fails gives no activity, and the cards then show the facts of the
-// record alone.
+// A read that fails keeps the last activity, which tells nothing once it is old
+// (see selectAgentNow).
 
 export const ACTIVITY_REFETCH_MS = 2_000;
 

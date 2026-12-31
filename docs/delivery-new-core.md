@@ -287,15 +287,15 @@ The board shows each stack of the delivery as a column on the trunk. It scrolls 
 
 Each layer shows its unit, its state (planned, open, published, ready or conflict), the title of the unit, and then, where they apply:
 
-- the model and the effort of its agent, for a layer with no pull request yet
+- the model and the effort of the plan, for a layer with no pull request yet and no agent that runs
 - the facts of its pull request on the forge: its number, its merge state, the count of the required checks that passed and its head, then each required check by its name
 - `can merge`, for a ready layer that stands on the trunk, with the button **Merge on GitHub** and `Waits for the merge` with the age of the wait (see [Merge on the forge](#merge-on-the-forge))
 - what its agent does, while one runs for the unit: the same lines as on the card of [the agent](#what-an-agent-does)
 - its [obligation](#the-obligation-of-a-layer). While an agent runs for the unit, only what you owe shows
-- its [wait](#wait-reasons), with the age of the wait and what it waits on. A layer that can merge shows `Waits for the merge` in place of the wait `operator_merge`, and a layer with an agent shows no wait for that agent
+- its [wait](#wait-reasons), with the age of the wait and what it waits on. A layer that can merge shows `Waits for the merge` in place of the wait `operator_merge`, and a layer with an agent shows no wait for that agent or for the conflict that it resolves
 - the [layers that must merge first](#layers-that-must-merge-first)
 
-A layer whose agent works has an accent edge, and the dot of the agent pulses. An agent that [waits](#an-agent-that-waits) gives neither.
+A layer whose agent works has an accent edge, and the dot of the agent pulses. An agent that [waits](#an-agent-that-waits) or whose host stopped gives neither.
 
 ### Wait reasons
 
@@ -319,7 +319,7 @@ A reason that this list does not hold reads `waits: <reason>`.
 
 ### The obligation of a layer
 
-A layer that owes something says what it owes, who discharges it and, from round 1, the round against the round limit of the delivery, such as `owes rework · coder, round 1 of 3`. The operator reads as `you`. The name is left out when no one owes it, or when it only repeats what is owed.
+A layer that owes something says what it owes, who discharges it and, from round 1, the round against the round limit of the delivery, such as `owes rework · coder, round 1 of 3`. The operator reads as `you`. The name is left out when no one owes it, or when it only repeats what is owed. While an agent runs for the unit, the layer shows [what the agent does](#what-an-agent-does) in its place, unless you owe it.
 
 ### Layers that must merge first
 
@@ -367,7 +367,7 @@ The limit comes from the plan, or was fixed when the delivery started. It does n
 The card of an agent and the layer of its unit on the board show the same lines:
 
 - its role with the model and the effort, and how long it has run
-- what it does, such as `Fixes the findings, round 2 of 3`. The dot before it pulses while the agent works, and is still while the agent waits or once the host stopped
+- what it does, such as `Fixes the findings, round 2 of 3`. The dot before it pulses while the agent works, and is still while the agent waits or once the host stopped. With a stopped host, the line reads `Host stopped. Last known: fixes the findings, round 2 of 3`
 - what it does right now, with a time that counts up, such as `Runs the tests · 40 s`. When the agent gave the work a name, the line shows that name
 - the start of the last message of the agent, at most two lines. The full text of the start is its tooltip
 

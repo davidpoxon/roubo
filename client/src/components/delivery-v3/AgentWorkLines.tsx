@@ -7,7 +7,8 @@ import { STATUS_DOT_CLASSES } from "../ui/styles";
 // the layer of its unit on the stack board. Both cards draw these lines, so they
 // always say the same (DCB-FR-080). From the top:
 //
-//   - the role with its model and its effort, and how long the agent has run;
+//   - the role with its model and its effort, in one line with the full text in its
+//     `title`, and how long the agent has run;
 //   - what it does, `Writes the code, round 1 of 3`, with a dot that pulses
 //     while the agent works;
 //   - what it does right now, `Runs the tests`, with the time that counts up;
@@ -28,6 +29,7 @@ export default function AgentWorkLines({
   now: string;
 }) {
   const current = selectAgentNow(work, activity, now);
+  const setting = work.setting === null ? work.role : `${work.role} · ${work.setting}`;
   return (
     <span
       data-testid="agent-work"
@@ -35,8 +37,8 @@ export default function AgentWorkLines({
       className="flex min-w-0 flex-col gap-0.5 text-12"
     >
       <span className="flex min-w-0 items-baseline gap-2 text-text-secondary">
-        <span data-testid="agent-setting" className="min-w-0 break-words">
-          {work.setting === null ? work.role : `${work.role} · ${work.setting}`}
+        <span data-testid="agent-setting" title={setting} className="min-w-0 truncate">
+          {setting}
         </span>
         {work.since !== null && (
           <time dateTime={work.since} className="ml-auto shrink-0 font-mono text-11">

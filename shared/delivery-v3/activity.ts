@@ -8,7 +8,8 @@
 //
 // The file is a view only. It is not part of the observation contract: a kernel
 // before this file writes none, and the tab then shows the facts of the record
-// alone. It holds no command and no path.
+// alone. It holds no command and no path of a tool call. What an agent says is
+// its own text.
 
 import { z } from "zod";
 

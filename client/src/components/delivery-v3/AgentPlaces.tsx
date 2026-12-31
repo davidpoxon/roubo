@@ -14,9 +14,10 @@ import { RAIL_PANEL, RAIL_PANEL_HEADER } from "./panel-classes";
 // The panel "Agents" of the v3 Delivery tab (#2197): how many agents work now
 // against the most that can work at once, with one card for each place. The card
 // of a used place has the unit with its title, and the lines that say what the
-// agent does (see AgentWorkLines). Its title opens the view of the unit, as the title of a layer on the board does. A free place is a dashed card,
-// and the head says why nothing starts when no work can (see
-// selectors/agent-places.ts). The head also has the progress of the delivery.
+// agent does (see AgentWorkLines). Its title opens the view of the unit, as the
+// title of a layer on the board does. A free place is a dashed card, and the head
+// says why nothing starts when no work can (see selectors/agent-places.ts). The
+// head also has the progress of the delivery.
 //
 // The times count on from the `now` of the view (see useViewClock).
 

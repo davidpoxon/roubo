@@ -70,7 +70,6 @@ describe("selectBoard", () => {
       const wait = layerOf(selectBoard(record, NOW), "WU-002").wait;
       expect(wait, reason).not.toBeNull();
       if (wait === null) continue;
-      expect(wait.known, reason).toBe(true);
       expect(wait.text, reason).toBe(WAIT_REASON_TEXT[reason]);
       expect(wait.text, reason).not.toBe(reason);
       expect(wait.text, reason).not.toContain("_");
@@ -112,7 +111,6 @@ describe("selectBoard", () => {
     const record = read(raw);
     const board = selectBoard(record, NOW);
     const wait = layerOf(board, "WU-002").wait;
-    expect(wait?.known).toBe(false);
     expect(wait?.text).toBe("waits: reviewer_queue");
     expect(wait?.age).toBe("1 min ago");
     expect(wait?.on).toEqual(["review-bot"]);
@@ -312,24 +310,17 @@ describe("selectBoard", () => {
   });
 });
 
-describe("the live layer, the agent of a layer and the trunk of the board", () => {
-  it("marks the layer whose agent runs, and names the model and the effort of each unit of the plan", () => {
+describe("the setting of a layer and the trunk of the board", () => {
+  it("names the model and the effort of each unit of the plan", () => {
     const board = selectBoard(read(rawFixture()), NOW);
-    // The one agent of the fixture runs for WU-005.
-    expect(layerOf(board, "WU-005").live).toBe(true);
-    expect(layerOf(board, "WU-004").live).toBe(false);
     expect(layerOf(board, "WU-005").agent).toBe("model-a, medium");
   });
 
-  it("marks no layer live for an agent that was lost, and gives no agent for a unit that the plan leaves open", () => {
+  it("gives no setting for a unit that the plan leaves open", () => {
     const record = read(rawFixture());
     const board = selectBoard(
       {
         ...record,
-        host: {
-          ...record.host,
-          agents: record.host.agents.map((agent) => ({ ...agent, kind: "lost" as const })),
-        },
         plan: {
           ...record.plan,
           units: record.plan.units.map((unit) =>
@@ -339,7 +330,6 @@ describe("the live layer, the agent of a layer and the trunk of the board", () =
       },
       NOW,
     );
-    expect(layerOf(board, "WU-005").live).toBe(false);
     expect(layerOf(board, "WU-005").agent).toBeNull();
   });
 

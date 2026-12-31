@@ -8,7 +8,8 @@
 //             the delivery is paused or a layer below moves, and its agent works
 //             on. A role that owes no code has a text of its own. An agent that
 //             waits for the end of a usage limit, for a login or for the end of an
-//             outage says so (see ./unattended).
+//             outage says so (see ./unattended). With a stopped host, no one knows
+//             what the agent does, so the text says that it is the last known.
 //   Now       What the agent does right now, from the activity that the kernel
 //             writes beside the record: `Runs the tests`, since when, and the start
 //             of its last message. An activity that the kernel did not write
@@ -80,12 +81,18 @@ const KIND_TEXT: Readonly<Record<string, string>> = {
 
 function doesText(record: DeliveryV3Record, agent: Agent, now: string): string {
   const pause = pauseOf(agent);
+  const stopped = hostStopped(record, now);
   if (pause !== null) {
     // Only a host that runs tries again.
-    return hostStopped(record, now)
-      ? pauseText(pause)
-      : `${pauseText(pause)}. ${pauseUntilText(pause)}.`;
+    return stopped ? pauseText(pause) : `${pauseText(pause)}. ${pauseUntilText(pause)}.`;
   }
+  const text = workText(record, agent);
+  return stopped
+    ? `Host stopped. Last known: ${text.charAt(0).toLowerCase()}${text.slice(1)}`
+    : text;
+}
+
+function workText(record: DeliveryV3Record, agent: Agent): string {
   const role = agent.role ?? "";
   if (Object.hasOwn(ROLE_DOES, role)) return ROLE_DOES[role] ?? "";
   const layers = record.stacks.flatMap((stack) => stack.layers);

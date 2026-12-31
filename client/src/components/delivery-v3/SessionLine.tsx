@@ -11,11 +11,13 @@ import { STATUS_DOT_CLASSES } from "../ui/styles";
 // one chip for each piece of work with its unit, its role and its age, what
 // the state means, the last sign of life of the host, and the action that the
 // bench has for the host (see selectors/session-line.ts for the rules). What a
-// layer waits for shows on the layer of the stack board, and not here. Each state shows as text, so the
-// line reads the same with each color set to gray (DCB-TC-021).
+// layer waits for shows on the layer of the stack board, and not here. Each state
+// shows as text, so the line reads the same with each color set to gray
+// (DCB-TC-021).
 //
 // The note stays on one line: a long text is cut at the width of the line and
-// keeps its full text in the `title` of the line. On a narrow tab the parts wrap under each other.
+// keeps its full text in the `title` of the line. On a narrow tab the parts wrap
+// under each other.
 //
 // The line stays on the `unit` screen too, above the timeline of the unit.
 //

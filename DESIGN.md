@@ -839,6 +839,16 @@ One token layer, one platform. Roubo ships as an Electron desktop app, so `platf
           {"name": "open", "archetype": "control", "label": "Open WU-002", "bindings": {"color": "color.text-primary"}, "state_deltas": {"focus": {"ring_color": "color.focus-ring", "ring_width": "space.1"}}, "children": [
             {"name": "title", "archetype": "text", "sample": "Stack board with layers and waits", "bindings": {"color": "color.text-primary", "font_size": "type.scale.2", "font_weight": "type.weights.1"}}
           ]},
+          {"name": "setting, while an agent runs", "archetype": "container", "arrangement": {"kind": "row", "gap": "space.3", "align": "center"}, "children": [
+            {"name": "agent", "archetype": "text", "sample": "coder · opus, high", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.1", "font_weight": "type.weights.0"}},
+            {"name": "age", "archetype": "text", "sample": "12 min", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.1", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}}
+          ]},
+          {"name": "work, while an agent runs", "archetype": "container", "arrangement": {"kind": "row", "gap": "space.2", "align": "center"}, "children": [
+            {"name": "dot", "archetype": "custom", "label": "works", "bindings": {"background": "color.status-active", "radius": "radius.3"}},
+            {"name": "does", "archetype": "text", "sample": "Writes the code, round 1 of 3", "bindings": {"color": "color.text-body", "font_size": "type.scale.1", "font_weight": "type.weights.0"}}
+          ]},
+          {"name": "now, while an agent runs", "archetype": "text", "sample": "Runs the tests · 40 s", "bindings": {"color": "color.text-primary", "font_size": "type.scale.1", "font_weight": "type.weights.0"}},
+          {"name": "said, while an agent runs", "archetype": "text", "sample": "The board shows each layer. I run its tests next.", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.1", "font_weight": "type.weights.0"}},
           {"name": "checks", "archetype": "text", "sample": "#412 checks passed", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.1", "font_weight": "type.weights.0"}},
           {"name": "wait, in place of merge", "archetype": "text", "sample": "WU-001 must merge first", "bindings": {"color": "color.text-primary", "font_size": "type.scale.1", "font_weight": "type.weights.0"}},
           {"name": "merge, in place of wait", "archetype": "control", "label": "Merge", "bindings": {"background": "color.bg-surface", "color": "color.text-body", "border": "color.border-strong", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.2"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "active": {"background": "color.bg-pressed"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1", "ring_offset": "space.1"}}}
