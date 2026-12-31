@@ -2,6 +2,10 @@
 //
 //   npx tsx scripts/feed/build-feed.mjs <folder of the site>
 //
+// EXPECTED_VERSION  the version that the release list must have. The list can lag behind a
+//                   publish, so the script reads it again for one minute. Then it builds
+//                   the site without the version, and the self-check fails. Empty: one read.
+//
 // It reads GitHub through `gh`, so locally it uses the login of `gh`, and in the workflow
 // the token of the workflow. That token does not see a release that is still a draft on
 // GitHub. A "draft build" of the feed is a published pre-release.
@@ -25,6 +29,11 @@ import {
 
 /** Each running app reads a channel feed at each check, so it stays small (PU-TC-076). */
 const MAX_FEED_BYTES = 100_000;
+
+const LIST_READS = 4;
+const LIST_INTERVAL_MS = 20_000;
+
+const expected = (process.env.EXPECTED_VERSION ?? "").trim().replace(/^v/, "");
 
 function ghApi(...args) {
   return execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
@@ -54,19 +63,36 @@ function readRecord(release, asset) {
   return record;
 }
 
-/** Each published release that has a build record, with the newest build first. */
-function readBuilds() {
-  const releases = JSON.parse(
-    ghApi("--paginate", "--slurp", "repos/{owner}/{repo}/releases?per_page=100"),
-  ).flat();
-  return releases
+/** Each published release that has a build record. */
+function listReleases() {
+  return JSON.parse(ghApi("--paginate", "--slurp", "repos/{owner}/{repo}/releases?per_page=100"))
+    .flat()
     .filter((release) => !release.draft)
     .flatMap((release) => {
       const asset = release.assets.find(
         ({ name, state }) => name === BUILD_RECORD_FILENAME && state === "uploaded",
       );
-      return asset ? [{ release, record: readRecord(release, asset) }] : [];
-    })
+      return asset ? [{ release, asset }] : [];
+    });
+}
+
+/** Each build of the release list, with the newest one first. */
+async function readBuilds() {
+  let listed = listReleases();
+  const lacksExpected = () =>
+    expected && !listed.some(({ release }) => release.tag_name === `v${expected}`);
+  for (let read = 1; read < LIST_READS && lacksExpected(); read += 1) {
+    console.log(
+      `The release list lacks ${expected}. Next read in ${LIST_INTERVAL_MS / 1000} seconds.`,
+    );
+    await new Promise((resolve) => setTimeout(resolve, LIST_INTERVAL_MS));
+    listed = listReleases();
+  }
+  if (lacksExpected()) {
+    console.log(`::warning::The release list has no build ${expected}, so the feed lacks it.`);
+  }
+  return listed
+    .map(({ release, asset }) => ({ release, record: readRecord(release, asset) }))
     .sort((a, b) => Date.parse(b.record.buildDate) - Date.parse(a.record.buildDate));
 }
 
@@ -104,7 +130,7 @@ const root = path.join(site, "v1");
 // A file of an earlier run would keep a deleted release on the site.
 fs.rmSync(root, { recursive: true, force: true });
 
-const builds = readBuilds();
+const builds = await readBuilds();
 
 for (const { release, record } of builds) {
   const { version, url, name, notes, pub_date, size, sha256 } = record;

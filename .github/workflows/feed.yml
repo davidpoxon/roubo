@@ -37,6 +37,16 @@ on:
 
 permissions: {}
 
+env:
+  # A publish gives its own version, but only when the release has a build record: without
+  # one it is in no feed.
+  EXPECTED_VERSION: >-
+    ${{ inputs.expected_version
+    || (github.event_name == 'release' && github.event.action == 'published'
+    && contains(github.event.release.assets.*.name, 'roubo-build.json')
+    && github.event.release.tag_name)
+    || '' }}
+
 jobs:
   feed:
     name: feed
@@ -68,6 +78,10 @@ jobs:
         with:
           scripts: 'false'
 
+      - name: Warn about a published release with no build record
+        if: env.EXPECTED_VERSION == '' && github.event_name == 'release' && github.event.action == 'published'
+        run: echo "::warning::The published release has no roubo-build.json, so no feed lists it."
+
       # With `contents: read`, the token does not see a release that is still a draft.
       - name: Build the feed site
         env:
@@ -85,7 +99,7 @@ jobs:
         id: deployed
         run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
-  # Reads what the public reads. Give this job no secret and no token.
+  # Reads what the public reads, so give the script of this job no secret and no token.
   self-check:
     name: self-check
     needs: [feed]
@@ -106,13 +120,5 @@ jobs:
       # No `npm ci`: the script has no dependency.
       - name: Read the public feed
         env:
-          # A publish gives its own version, but only when the release has a build record:
-          # without one it is in no feed.
-          EXPECTED_VERSION: >-
-            ${{ inputs.expected_version
-            || (github.event_name == 'release' && github.event.action == 'published'
-            && contains(github.event.release.assets.*.name, 'roubo-build.json')
-            && github.event.release.tag_name)
-            || '' }}
           DEPLOYED_AT: ${{ needs.feed.outputs.deployed_at }}
         run: node scripts/feed/check-feed.mjs
