@@ -1,0 +1,32 @@
+{
+  "update": {
+    "about": "The user applies a ready build. Roubo quits, installs it and starts again.",
+    "offer": "next",
+    "end": "apply",
+    "serverStopMs": 0,
+    "installs": true
+  },
+  "held-quit": {
+    "about": "The user quits with a ready build, and the quit waits for the stop of the server.",
+    "offer": "next",
+    "end": "quit",
+    "serverStopMs": 3000,
+    "installs": true
+  },
+  "other-identity": {
+    "about": "PU-TC-022: the feed offers a build that is signed with another identity.",
+    "offer": "other-identity",
+    "end": "quit",
+    "serverStopMs": 0,
+    "installs": false,
+    "error": "code signature"
+  },
+  "changed-byte": {
+    "about": "PU-TC-023: one byte of the zip is not the byte that the feed describes.",
+    "offer": "changed-byte",
+    "end": "quit",
+    "serverStopMs": 0,
+    "installs": false,
+    "error": "digest"
+  }
+}
