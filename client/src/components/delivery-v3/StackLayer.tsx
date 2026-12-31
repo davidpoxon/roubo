@@ -1,7 +1,10 @@
+import type { DeliveryV3Activity } from "@roubo/shared/delivery-v3/activity";
+import type { AgentWork } from "@roubo/shared/delivery-v3/selectors/agent-work";
 import type { BoardLayer } from "@roubo/shared/delivery-v3/selectors/board";
 import { MERGE_NOTE, mergeNowText } from "@roubo/shared/delivery-v3/selectors/can-merge";
 import { focusRing } from "../ui/focus-ring";
 import StatusIndicator from "../ui/StatusIndicator";
+import AgentWorkLines from "./AgentWorkLines";
 import { ForgeSummary } from "./ForgeFacts";
 import { LAYER_STATE_TONE } from "./layer-state-tone";
 import { MergeButton, MergeWait, NoValidPrUrl } from "./MergeOnForge";
@@ -16,6 +19,13 @@ import { MergeButton, MergeWait, NoValidPrUrl } from "./MergeOnForge";
 //
 // A layer with no pull request shows the model and the effort of its unit in
 // the plan in place of the checks.
+//
+// While an agent runs for the unit, the layer shows what that agent does, in the
+// same lines as the card of the agent in the panel "Agents" (see
+// AgentWorkLines). They take the place of the setting of the plan, of the
+// obligation and of the wait for the agent, which say less. An obligation of the
+// operator still shows, and so does a wait with another reason, but not the one
+// for a judge that already works.
 //
 // A layer that can merge (DCB-WU-029) shows its forge facts (the merge state,
 // the draft flag, the head and each required check by its name, DCB-FR-066),
@@ -49,16 +59,28 @@ function checksText(layer: BoardLayer): string {
 export default function StackLayer({
   layer,
   mergeHeld = null,
+  work = [],
+  activity = null,
+  clock = "",
   onSelect,
 }: {
   layer: BoardLayer;
   // What holds the layers above a merge, or null (see selectMergeHeld).
   mergeHeld?: "host" | "ledger" | null;
+  // Each agent that runs for the unit.
+  work?: readonly AgentWork[];
+  activity?: DeliveryV3Activity | null;
+  // The time that counts on, for the agents.
+  clock?: string;
   onSelect: (unit: string) => void;
 }) {
   const offer = layer.merge;
-  const showWait =
-    layer.wait !== null && !(offer !== null && layer.wait.reason === "operator_merge");
+  const isWorked = work.length > 0;
+  const saysLess =
+    (offer !== null && layer.wait?.reason === "operator_merge") ||
+    (isWorked && layer.wait?.reason === "agent") ||
+    (layer.wait?.reason === "operator_decision" && work.some((one) => one.role === "judge"));
+  const showWait = layer.wait !== null && !saysLess;
   return (
     <li
       data-unit={layer.unit}
@@ -75,7 +97,7 @@ export default function StackLayer({
         <StatusIndicator
           tone={LAYER_STATE_TONE[layer.state]}
           label={layer.state}
-          pulse={layer.live}
+          pulse={false}
           data-testid="layer-state"
         />
       </span>
@@ -111,13 +133,17 @@ export default function StackLayer({
           <span>{checksText(layer)}</span>
         </span>
       ) : (
+        !isWorked &&
         layer.agent !== null && (
           <span data-testid="layer-agent" className="text-12 text-text-secondary">
             {layer.agent}
           </span>
         )
       )}
-      {layer.owed !== null && (
+      {work.map((one) => (
+        <AgentWorkLines key={one.dispatch} work={one} activity={activity} now={clock} />
+      ))}
+      {layer.owed !== null && (!isWorked || layer.owedByOperator) && (
         <span data-testid="layer-owed" className="block text-12 text-text-secondary">
           {layer.owed}
         </span>

@@ -376,11 +376,9 @@ describe("DCB-TC-131: a changed ledger with an error offers no accept", () => {
     for (const each of waits) {
       expect(each).toHaveTextContent("waits for you to accept a change of the ledger");
     }
-    // The line says what the session waits for, and names the wait of the
-    // units too.
+    // The line says what the session waits for.
     const line = screen.getByRole("region", { name: "Main session" });
     expect(line).toHaveTextContent("Waits for you to correct the ledger");
-    expect(line).toHaveTextContent("waits for you to accept a change of the ledger");
   });
 });
 

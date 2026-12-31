@@ -142,6 +142,7 @@ export default function ScreenFixtureBench({ fallback }: { fallback: ReactNode }
                 bench={bench}
                 initialView={openedViewOf(state.fixture)}
                 shownPlan={state.fixture.shown ?? undefined}
+                shownActivity={state.fixture.activity}
                 countOn={false}
                 onOpenTerminal={noop}
               />

@@ -1,5 +1,7 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { DeliveryV3Activity } from "@roubo/shared/delivery-v3/activity";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
+import { selectAgentWork, type AgentWork } from "@roubo/shared/delivery-v3/selectors/agent-work";
 import { selectBoard, type BoardStack } from "@roubo/shared/delivery-v3/selectors/board";
 import { selectMergeHeld } from "@roubo/shared/delivery-v3/selectors/host";
 import { useViewClock } from "../../hooks/useViewClock";
@@ -29,6 +31,7 @@ const MERGED_SHOWN = 8;
 export default function StackBoard({
   record,
   now,
+  activity = null,
   forgeOrigin,
   countOn = true,
   shownUnit = null,
@@ -36,6 +39,8 @@ export default function StackBoard({
 }: {
   record: DeliveryV3Record;
   now: string;
+  // What the agents do right now, or null when it is not known.
+  activity?: DeliveryV3Activity | null;
   // False keeps the time of the view (a screen fixture).
   countOn?: boolean;
   // The forge origin of the project (see DeliveryV3View.forgeOrigin).
@@ -47,8 +52,11 @@ export default function StackBoard({
   const board = useMemo(() => selectBoard(record, now, forgeOrigin), [record, now, forgeOrigin]);
   // The stop of the host counts on each second, as the line "Main session"
   // does, so the card says that the operator can merge as soon as the line
-  // names the stop. The ages of the board stay at the time of the view.
-  const mergeHeld = selectMergeHeld(record, useViewClock(now, countOn));
+  // names the stop. So does the time of each agent. The other ages of the board
+  // stay at the time of the view.
+  const clock = useViewClock(now, countOn);
+  const mergeHeld = selectMergeHeld(record, clock);
+  const work = useMemo(() => selectAgentWork(record, clock), [record, clock]);
   const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(
     () =>
       new Set(
@@ -106,6 +114,9 @@ export default function StackBoard({
                 key={stack.id}
                 stack={stack}
                 mergeHeld={mergeHeld}
+                work={work}
+                activity={activity}
+                clock={clock}
                 foldOpen={openFolds.has(stack.id)}
                 onToggleFold={() => toggleFold(stack.id)}
                 onSelect={onSelect}
@@ -122,12 +133,20 @@ export default function StackBoard({
 function StackColumn({
   stack,
   mergeHeld,
+  work,
+  activity,
+  clock,
   foldOpen,
   onToggleFold,
   onSelect,
 }: {
   stack: BoardStack;
   mergeHeld: "host" | "ledger" | null;
+  // Each agent that runs, of any unit.
+  work: readonly AgentWork[];
+  activity: DeliveryV3Activity | null;
+  // The time that counts on, for the agents.
+  clock: string;
   foldOpen: boolean;
   onToggleFold: () => void;
   onSelect: (unit: string) => void;
@@ -166,7 +185,14 @@ function StackColumn({
         <ol id={foldId} className="mt-auto flex flex-col-reverse gap-1.5 pb-3">
           {shown.map((layer) => (
             <Fragment key={layer.unit}>
-              <StackLayer layer={layer} mergeHeld={mergeHeld} onSelect={onSelect} />
+              <StackLayer
+                layer={layer}
+                mergeHeld={mergeHeld}
+                work={work.filter((one) => one.unit === layer.unit)}
+                activity={activity}
+                clock={clock}
+                onSelect={onSelect}
+              />
               {layer.unit === firstPlanned && stack.folded.length > 0 && (
                 <li>
                   <button

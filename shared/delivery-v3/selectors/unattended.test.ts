@@ -162,14 +162,16 @@ describe("an agent that waits", () => {
       autoRecord({ agents: [agent("WU-005", pause("limit"))] }),
       NOW,
     );
-    expect(places.used.map((place) => place.does)).toEqual([
+    expect(places.used.map((place) => place.work.does)).toEqual([
       "Waits for the end of a usage limit. Tries again at 10:10 UTC.",
     ]);
     const stopped = selectAgentPlaces(
       autoRecord({ agents: [agent("WU-005", pause("limit"))] }),
       "2026-12-15T12:00:00.000Z",
     );
-    expect(stopped.used.map((place) => place.does)).toEqual(["Waits for the end of a usage limit"]);
+    expect(stopped.used.map((place) => place.work.does)).toEqual([
+      "Waits for the end of a usage limit",
+    ]);
   });
 
   it("needs the operator for a login only, while the kernel runs", () => {

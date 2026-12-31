@@ -85,6 +85,7 @@ import type {
 } from "@roubo/shared/testbench-contracts";
 import type { ReconcileClassification } from "@roubo/shared/testbench-domain";
 import { type SpecBenchSpecSummary } from "@roubo/shared/delivery-bench";
+import type { DeliveryV3ActivityResponse } from "@roubo/shared/delivery-v3/activity";
 import type { DeliveryV3Event } from "@roubo/shared/delivery-v3/contract";
 import type { CaseImageSide } from "@roubo/shared/delivery-v3/selectors/decisions";
 import type { V3Digest } from "@roubo/shared/delivery-v3/digest";
@@ -612,6 +613,14 @@ export function fetchDeliveryV3Timeline(
   return request(
     `/projects/${projectId}/benches/${benchId}/delivery/v3/timeline?unit=${encodeURIComponent(unit)}`,
   );
+}
+
+// What the agents of a v3 delivery do right now (DCB-FR-085).
+export function fetchDeliveryV3Activity(
+  projectId: string,
+  benchId: number,
+): Promise<DeliveryV3ActivityResponse> {
+  return request(`/projects/${projectId}/benches/${benchId}/delivery/v3/activity`);
 }
 
 // The digest of a v3 delivery (DCB-WU-003): what changed since the operator

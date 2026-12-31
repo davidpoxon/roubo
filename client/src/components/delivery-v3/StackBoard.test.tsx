@@ -364,8 +364,15 @@ describe("StackBoard", () => {
   });
 
   it("shows the model and the effort of a layer with no pull request, and the pull request with its checks otherwise", () => {
-    board(deliveryV3Record());
-    // WU-005 has no pull request yet: the layer names its agent.
+    const { rerender } = board(deliveryV3Record());
+    // The layer whose agent runs is the live one.
+    expect(unitElement("WU-005")).toHaveAttribute("data-live", "true");
+    expect(unitElement("WU-004")).toHaveAttribute("data-live", "false");
+
+    const record = deliveryV3Record();
+    record.host.agents = [];
+    rerender(<StackBoard record={record} now={NOW} onSelect={vi.fn()} />);
+    // WU-005 has no pull request and no agent: the layer names the setting of the plan.
     expect(within(unitElement("WU-005")).getByTestId("layer-agent")).toHaveTextContent(
       "model-a, medium",
     );
@@ -373,9 +380,6 @@ describe("StackBoard", () => {
     // WU-004 is published: the layer shows its pull request and its checks.
     expect(within(unitElement("WU-004")).getByTestId("layer-checks")).toHaveTextContent(/^#\d+/);
     expect(within(unitElement("WU-004")).queryByTestId("layer-agent")).toBeNull();
-    // The layer whose agent runs is the live one.
-    expect(unitElement("WU-005")).toHaveAttribute("data-live", "true");
-    expect(unitElement("WU-004")).toHaveAttribute("data-live", "false");
   });
 
   it.each([

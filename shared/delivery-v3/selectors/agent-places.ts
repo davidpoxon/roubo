@@ -6,12 +6,10 @@
 //   Used      One place for each agent of `host.agents` that runs. The kernel
 //             frees the place of an agent in the pass that gives it as returned
 //             or lost, and the record can keep that entry for a long time.
-//   Does      What the layer of its unit owes, such as `Fixes the findings, round
-//             2 of 3`, while a coder owes it. The layer owes something else once
-//             the delivery is paused or a layer below moves, and its agent works
-//             on. A role that owes no code has a text of its own. An agent that
-//             waits for the end of a usage limit, for a login or for the end of an
-//             outage says so, and keeps its place (see ./unattended).
+//             Its card says what the agent does, as the layer of its unit on the
+//             stack board does (see ./agent-work). An agent that waits for the end
+//             of a usage limit, for a login or for the end of an outage keeps its
+//             place.
 //   Free      The places that are left. A reason shows only when no work can
 //             start: the delivery holds each start, the open cap is reached,
 //             each unit that is left waits for something else, or only gates are
@@ -21,29 +19,17 @@
 // The UI says "place" and not "slot": the brand retires that word.
 
 import type { DeliveryV3Record } from "../contract";
+import { selectAgentWork, type AgentWork } from "./agent-work";
 import { selectWait } from "./board";
 import { waitsForOperator } from "./decisions";
-import { roundText } from "./owed";
 import { gateUnitsOf, hostStopped } from "./session-line";
-import { pauseOf, pauseText, pauseUntilText } from "./unattended";
-
-type Agent = DeliveryV3Record["host"]["agents"][number];
-type OwedKind = NonNullable<DeliveryV3Record["stacks"][number]["layers"][number]["owed"]>["kind"];
 
 export interface AgentPlace {
-  dispatch: string;
-  // The unit of the agent, or null for an agent of no unit.
-  unit: string | null;
+  work: AgentWork;
   // The title of the unit in the plan, or null when the plan gives no other
   // name than its id.
   title: string | null;
   gate: boolean;
-  role: string;
-  // The model and the effort: `opus, high`, or null.
-  setting: string | null;
-  // What the agent does: `Writes the code`.
-  does: string;
-  since: string | null;
 }
 
 export interface AgentPlaces {
@@ -58,60 +44,16 @@ export interface AgentPlaces {
   progress: string;
 }
 
-const CODER_DOES: Partial<Record<OwedKind, string>> = {
-  code: "Writes the code",
-  rework: "Fixes the findings",
-  resolve: "Resolves a conflict",
-  clean_state: "Commits what it left behind",
-  publish: "Publishes the layer",
-  republish: "Publishes the layer again",
-};
-
-const ROLE_DOES: Readonly<Record<string, string>> = {
-  verifier: "Verifies the gate",
-  helper: "Helps another agent",
-  judge: "Answers a decision",
-};
-
-function doesText(record: DeliveryV3Record, agent: Agent, now: string): string {
-  const pause = pauseOf(agent);
-  if (pause !== null) {
-    // Only a host that runs tries again.
-    return hostStopped(record, now)
-      ? pauseText(pause)
-      : `${pauseText(pause)}. ${pauseUntilText(pause)}.`;
-  }
-  const role = agent.role ?? "";
-  if (Object.hasOwn(ROLE_DOES, role)) return ROLE_DOES[role] ?? "";
-  const layers = record.stacks.flatMap((stack) => stack.layers);
-  const owed = layers.find((layer) => layer.unit === agent.unit)?.owed ?? null;
-  const text = owed === null ? undefined : CODER_DOES[owed.kind];
-  if (owed === null || text === undefined) return "Works on the unit";
-  const round = owed.kind === "rework" ? roundText(owed.round, record.settings.round_limit) : null;
-  return round === null ? text : `${text}, ${round}`;
-}
-
 function placeOf(
   record: DeliveryV3Record,
-  agent: Agent,
+  work: AgentWork,
   gates: ReadonlySet<string>,
-  now: string,
 ): AgentPlace {
-  const unit = record.plan.units.find((one) => one.id === agent.unit);
-  // The plan gives the setting of the role of the unit. Another role that works
-  // on the unit, such as a helper, has the setting of its role.
-  const ofRole = agent.role === null ? undefined : record.plan.roles[agent.role];
-  const setting = unit !== undefined && unit.role === agent.role ? unit : ofRole;
-  const parts = [setting?.model, setting?.effort].filter((part) => part != null);
+  const unit = record.plan.units.find((one) => one.id === work.unit);
   return {
-    dispatch: agent.dispatch,
-    unit: agent.unit,
+    work,
     title: unit === undefined || unit.title === unit.id ? null : unit.title,
-    gate: agent.unit !== null && gates.has(agent.unit),
-    role: agent.role ?? "agent",
-    setting: parts.length === 0 ? null : parts.join(", "),
-    does: doesText(record, agent, now),
-    since: agent.since,
+    gate: work.unit !== null && gates.has(work.unit),
   };
 }
 
@@ -179,9 +121,7 @@ function progressText(record: DeliveryV3Record, gates: ReadonlySet<string>): str
 /** The agents that work now, against the most that can work at once. */
 export function selectAgentPlaces(record: DeliveryV3Record, now: string): AgentPlaces {
   const gates = gateUnitsOf(record);
-  const used = record.host.agents
-    .filter((agent) => agent.kind === "running")
-    .map((agent) => placeOf(record, agent, gates, now));
+  const used = selectAgentWork(record, now).map((work) => placeOf(record, work, gates));
   const limit = record.plan.parallel_limit;
   const free = Math.max(0, limit - used.length);
   return {

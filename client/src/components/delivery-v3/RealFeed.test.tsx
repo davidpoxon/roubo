@@ -61,13 +61,16 @@ describe("DCB-TC-002: read the feed of a real delivery of the new core", () => {
         if (shown === undefined) throw new Error(`no layer ${layer.unit}`);
         expect(shown).toHaveAttribute("data-state", layer.state);
         // A layer that can merge shows the wait for the merge in place of a
-        // wait for the operator's merge (DCB-WU-029).
+        // wait for the operator's merge (DCB-WU-029), and a layer with an agent
+        // shows what the agent does in place of a wait for it.
         const merges = layer.state === "ready" && layer.base === null;
         const mergeWait = within(shown).queryByTestId("layer-merge-wait")?.textContent ?? "";
         expect(mergeWait.includes("Waits for the merge")).toBe(merges);
         const wait = within(shown).queryByTestId("layer-wait");
         const reason =
-          layer.wait === null || (merges && layer.wait.reason === "operator_merge")
+          layer.wait === null ||
+          (merges && layer.wait.reason === "operator_merge") ||
+          (within(shown).queryByTestId("agent-work") !== null && layer.wait.reason === "agent")
             ? null
             : layer.wait.reason;
         expect(wait === null).toBe(reason === null);

@@ -450,6 +450,18 @@
     }
   },
   "controls": [],
+  "activity": {
+    "at": "2026-12-15T09:39:58Z",
+    "agents": [
+      {
+        "dispatch": "d-11",
+        "kind": "test",
+        "label": "Run the tests of the board",
+        "since": "2026-12-15T09:39:20Z",
+        "said": "The board now shows each layer with its wait. I run the tests of the board next, and then the checks of the repository."
+      }
+    ]
+  },
   "session": {
     "id": "fixture-main-session",
     "state": "live",

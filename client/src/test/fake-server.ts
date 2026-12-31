@@ -78,6 +78,7 @@ const ROUTES = {
   "POST /projects/:projectId/benches/:benchId/delivery/launch": "launchDelivery",
   "POST /projects/:projectId/benches/:benchId/delivery/resume": "resumeDelivery",
   "GET /projects/:projectId/benches/:benchId/delivery/spec-summary": "fetchDeliverySpecSummary",
+  "GET /projects/:projectId/benches/:benchId/delivery/v3/activity": "fetchDeliveryV3Activity",
   "POST /projects/:projectId/benches/:benchId/delivery/v3/controls": "sendDeliveryV3Control",
   "GET /projects/:projectId/benches/:benchId/delivery/v3/digest": "fetchDeliveryV3Digest",
   "POST /projects/:projectId/benches/:benchId/delivery/v3/digest/seen": "markDeliveryV3DigestSeen",

@@ -4,6 +4,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { ComponentProps } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
+import { beforeEach } from "vitest";
+import type { DeliveryV3Activity } from "@roubo/shared/delivery-v3/activity";
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
 import {
   screenFixtureView,
@@ -18,6 +20,14 @@ import V3DeliveryTab from "../components/delivery-v3/V3DeliveryTab";
 import { server } from "./fake-server";
 import { renderWithProviders } from "./renderWithProviders";
 import { screenFixture } from "../../../shared/test/delivery-v3";
+
+const ACTIVITY = "GET /projects/:projectId/benches/:benchId/delivery/v3/activity";
+
+// The tab reads the activity of its agents on its own while one runs. Each test of
+// a file that imports this one starts with a kernel that tells none.
+beforeEach(() => {
+  server.answer(ACTIVITY, { activity: null });
+});
 
 /**
  * The view of `record` at the time of its last write, with no session. As the
@@ -54,9 +64,13 @@ export function unitElement(unit: string, testId?: string): HTMLElement {
   return found;
 }
 
-/** Answer each read of the delivery with `view`. */
-export function serveDeliveryView(view: DeliveryView): void {
+/** Answer each read of the delivery with `view`, and of the activity of its agents with `activity`. */
+export function serveDeliveryView(
+  view: DeliveryView,
+  activity: DeliveryV3Activity | null = null,
+): void {
   server.answer("GET /projects/:projectId/benches/:benchId/delivery/view", view);
+  server.answer(ACTIVITY, { activity });
 }
 
 /** Each control that the page sent. */
@@ -82,6 +96,7 @@ export function screenTab(
     <DeliveryViewTab
       view={screenFixtureView(fixture)}
       bench={screenFixtureBench(fixture)}
+      shownActivity={fixture.activity}
       {...props}
     />
   );

@@ -6,7 +6,7 @@
 // developer opens a screen with no delivery behind it.
 //
 // A fixture file holds {record, controls, session, open}, and may hold
-// `history`, `events`, `seen`, `cases`, `shown` and `spec`:
+// `history`, `events`, `seen`, `cases`, `shown`, `spec` and `activity`:
 //
 //   record    the record file of the screen, or null for a bench with no
 //             record. A record of contract 3 passes the record type (and the
@@ -35,6 +35,9 @@
 //             its gates. The Set up Spec Bench dialog of the fixture bench
 //             lists it and opens on it. Without it, the project has no
 //             specification
+//   activity  what the agents of the record do right now, as GET
+//             .../delivery/v3/activity answers it. Without it, the agents show
+//             the facts of the record alone
 //   session   the main delivery session of the view
 //   open      the view or the dialog that the tab opens, or null. It names
 //             one of SCREEN_FIXTURE_OPENS, the ones the tab can open.
@@ -47,6 +50,7 @@ import { DEFAULT_FORGE_ORIGIN } from "../project-repo";
 import { z } from "zod";
 import { selectDeliveryReader } from "../delivery-bench";
 import { CaseStatusSchema } from "../testbench-contracts";
+import { DeliveryV3ActivitySchema, type DeliveryV3Activity } from "./activity";
 import {
   DeliveryV3ControlSchema,
   DeliveryV3EventSchema,
@@ -189,6 +193,8 @@ export interface ScreenFixture {
   shown: DeliveryV3Plan | null;
   // The one specification of the fixture project, or null.
   spec: ScreenFixtureSpec | null;
+  // What the agents do right now, or null.
+  activity: DeliveryV3Activity | null;
   session: DeliveryV3SessionView;
   open: ScreenFixtureOpen | null;
 }
@@ -203,6 +209,7 @@ const ScreenFixtureFileSchema = z
     cases: z.array(ScreenFixtureCaseSchema).optional(),
     shown: DeliveryV3PlanSchema.optional(),
     spec: ScreenFixtureSpecSchema.optional(),
+    activity: DeliveryV3ActivitySchema.optional(),
     session: SessionSchema,
     open: ScreenFixtureOpenSchema.nullable(),
   })
@@ -236,6 +243,7 @@ export function parseScreenFixture(raw: unknown): ScreenFixtureParse {
     cases: file.data.cases ?? [],
     shown: file.data.shown ?? null,
     spec: file.data.spec ?? null,
+    activity: file.data.activity ?? null,
     session,
     open,
   };

@@ -44,7 +44,8 @@ const withOwed = (owed: DeliveryV3Layer["owed"]): DeliveryV3Record => ({
   })),
 });
 
-const does = (record: DeliveryV3Record) => selectAgentPlaces(record, NOW).used.map((p) => p.does);
+const does = (record: DeliveryV3Record) =>
+  selectAgentPlaces(record, NOW).used.map((p) => p.work.does);
 
 describe("the places in use", () => {
   it("counts the agents against the limit and gives the facts of each one", () => {
@@ -53,14 +54,17 @@ describe("the places in use", () => {
     expect(places.free).toBe(2);
     expect(places.used).toEqual([
       {
-        dispatch: "d-1",
-        unit: "WU-005",
         title: base.plan.units.find((unit) => unit.id === "WU-005")?.title,
         gate: false,
-        role: "coder",
-        setting: "model-a, medium",
-        does: "Writes the code",
-        since: "2026-12-15T09:28:00Z",
+        work: {
+          dispatch: "d-1",
+          unit: "WU-005",
+          role: "coder",
+          setting: "model-a, medium",
+          does: "Writes the code, round 1 of 3",
+          since: "2026-12-15T09:28:00Z",
+          works: true,
+        },
       },
     ]);
   });
@@ -76,7 +80,7 @@ describe("the places in use", () => {
 
   it("gives an agent of another role the setting of its role", () => {
     const record = withAgents([agent({ role: "verifier" }), agent({ role: "helper" })]);
-    expect(selectAgentPlaces(record, NOW).used.map((place) => place.setting)).toEqual([
+    expect(selectAgentPlaces(record, NOW).used.map((place) => place.work.setting)).toEqual([
       "model-b, high",
       null,
     ]);
@@ -89,8 +93,8 @@ describe("the places in use", () => {
       units: record.plan.units.map((unit) => ({ ...unit, title: unit.id })),
     };
     expect(selectAgentPlaces(record, NOW).used).toMatchObject([
-      { unit: "WU-005", title: null },
-      { unit: null, title: null, role: "agent" },
+      { title: null, work: { unit: "WU-005" } },
+      { title: null, work: { unit: null, role: "agent" } },
     ]);
   });
 
@@ -103,6 +107,7 @@ describe("the places in use", () => {
 describe("what an agent does", () => {
   it.each([
     ["code", 0, "Writes the code"],
+    ["code", 1, "Writes the code, round 1 of 3"],
     ["rework", 2, "Fixes the findings, round 2 of 3"],
     ["resolve", 0, "Resolves a conflict"],
     ["rework", 4, "Fixes the findings, round 4"],

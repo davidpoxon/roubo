@@ -2,7 +2,7 @@
 
 # Route inventory
 
-Every HTTP route the Roubo server registers: 191 in total, extracted from the router mount table in [`server/index.ts`](../server/index.ts) and the handlers under [`server/routes/`](../server/routes/).
+Every HTTP route the Roubo server registers: 192 in total, extracted from the router mount table in [`server/index.ts`](../server/index.ts) and the handlers under [`server/routes/`](../server/routes/).
 
 This file is generated. Run `npm run generate:routes` after adding, removing, or renaming a route; the `route-inventory-drift` job in `pr-check` fails when the committed inventory does not match the source.
 
@@ -80,6 +80,7 @@ Request and response shapes are not derivable from the route registrations, so t
 | POST   | `/api/projects/:projectId/benches/:id/delivery/launch`                                     | `server/routes/delivery.ts`                 |
 | POST   | `/api/projects/:projectId/benches/:id/delivery/resume`                                     | `server/routes/delivery.ts`                 |
 | GET    | `/api/projects/:projectId/benches/:id/delivery/spec-summary`                               | `server/routes/delivery.ts`                 |
+| GET    | `/api/projects/:projectId/benches/:id/delivery/v3/activity`                                | `server/routes/delivery-v3.ts`              |
 | POST   | `/api/projects/:projectId/benches/:id/delivery/v3/controls`                                | `server/routes/delivery-v3-controls.ts`     |
 | GET    | `/api/projects/:projectId/benches/:id/delivery/v3/decisions/:decisionId/images/:side`      | `server/routes/delivery-images.ts`          |
 | GET    | `/api/projects/:projectId/benches/:id/delivery/v3/digest`                                  | `server/routes/delivery-v3-digest.ts`       |

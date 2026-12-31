@@ -1,10 +1,8 @@
 // The line "Main session" (DCB-WU-004): the state of the host session, each
-// piece of work with its age, what the kernel waits for and the last sign of
-// life (DCB-TC-098, DCB-TC-099, DCB-TC-100, DCB-TC-021).
+// piece of work with its age and the last sign of life (DCB-TC-098, DCB-TC-099, DCB-TC-100, DCB-TC-021).
 import { describe, expect, it } from "vitest";
-import { V3_PHASES, V3_WAIT_REASONS, type DeliveryV3Record } from "../contract";
+import { V3_PHASES, type DeliveryV3Record } from "../contract";
 import type { DeliveryV3SessionView } from "../view";
-import { WAIT_REASON_TEXT } from "./board";
 import {
   LONG_NOTE,
   STOPPED_AFTER_SECONDS,
@@ -34,7 +32,7 @@ function hostRecord(
   };
 }
 
-describe("DCB-TC-098 the line names each piece of work and what the kernel waits for", () => {
+describe("DCB-TC-098 the line names each piece of work", () => {
   it("dcb_tc_098_names_the_coder_of_wu_007_and_the_verifier_of_the_gate_wu_006_with_their_ages", () => {
     const record = deliveryV3Record();
     record.plan.units.push({
@@ -79,27 +77,10 @@ describe("DCB-TC-098 the line names each piece of work and what the kernel waits
       "coder of WU-007 · 12 min",
       "verifier of the gate WU-006 · 3 min",
     ]);
-    // What the kernel waits for: the open yield with its two items, and the
-    // wait of each layer by its reason.
-    expect(line.yield?.text).toBe("the host to report 2 items of yield y-9 · open 4 min");
-    expect(line.waits.map((wait) => [wait.reason, wait.units])).toEqual([
-      ["operator_merge", ["WU-002"]],
-      ["dependency", ["WU-003"]],
-      ["forge", ["WU-004"]],
-    ]);
-    expect(line.waitsNothing).toBe(false);
     // The age of the last sign of life.
     expect(line.seen.text).toBe("alive 20 s ago");
     expect(line.state).toBe("running");
     expect(line.stateText).toBe("Runs 2 pieces of work");
-  });
-
-  it("dcb_tc_098_reads_the_wait_of_the_layers_and_skips_a_merged_layer", () => {
-    const record = deliveryV3Record();
-    const layer = nth(nth(record.stacks, 0).layers, 0);
-    layer.state = "merged";
-    const line = selectSessionLine(record, NO_SESSION, record.updated_at);
-    expect(line.waits.flatMap((wait) => wait.units)).not.toContain("WU-002");
   });
 
   it("dcb_tc_098_names_an_agent_with_no_role_or_no_unit", () => {
@@ -113,14 +94,6 @@ describe("DCB-TC-098 the line names each piece of work and what the kernel waits
       "helper",
       "agent of WU-004 · lost · 1 min",
     ]);
-  });
-
-  it("dcb_tc_098_says_the_kernel_waits_for_nothing_with_no_yield_and_no_wait", () => {
-    const record = hostRecord(NOW);
-    record.stacks = [];
-    const line = selectSessionLine(record, NO_SESSION, NOW);
-    expect(line.waitsNothing).toBe(true);
-    expect(line.yield).toBeNull();
   });
 
   it("shows the permission mode of host.permission_mode", () => {
@@ -192,7 +165,7 @@ describe("DCB-TC-100 the bench shows a stopped host in at most 150 seconds and n
     expect(line.state).toBe("stopped");
     expect(line.stateText).toBe("Stopped");
     expect(line.note).toBe("Last known work, from the record");
-    expect(line.showsWaits).toBe(false);
+    expect(line.warnsOfYield).toBe(false);
     expect(line.seen.text).toBe("last sign of life 2 min ago");
   });
 
@@ -228,22 +201,22 @@ describe("a host that asks for a permission", () => {
     attention: { kind: "asks", since: at(-400) },
   };
 
-  it("shows no wait of the kernel once the record has no sign of life", () => {
+  it("warns of no yield once the record has no sign of life", () => {
     // A request that stays open stops the beat of the host.
     const line = selectSessionLine(hostRecord(at(-300)), asks, NOW);
     expect(line.state).toBe("asks");
     expect(line.stopped).toBe(true);
-    expect(line.showsWaits).toBe(false);
+    expect(line.warnsOfYield).toBe(false);
     expect(line.seen.text).toMatch(/^last sign of life /);
-    // A host with a sign of life still shows the waits.
-    expect(selectSessionLine(hostRecord(at(-10)), asks, NOW).showsWaits).toBe(true);
+    // A host with a sign of life still warns.
+    expect(selectSessionLine(hostRecord(at(-10)), asks, NOW).warnsOfYield).toBe(true);
   });
 
-  it("shows no wait of the kernel and the end of the run in a delivery that ended", () => {
+  it("warns of no yield and shows the end of the run in a delivery that ended", () => {
     for (const phase of ["wound_down", "complete"] as const) {
       const line = selectSessionLine(hostRecord(at(-300), phase), asks, NOW);
       expect(line.state).toBe("asks");
-      expect(line.showsWaits).toBe(false);
+      expect(line.warnsOfYield).toBe(false);
       expect(line.seen.text).toMatch(/^ended at \d\d:\d\d UTC$/);
     }
   });
@@ -271,31 +244,6 @@ describe("DCB-TC-021 each state of the line has a text that names it", () => {
       ["stopped", "Stopped"],
       ["done", "The delivery is complete"],
     ]);
-  });
-
-  it("dcb_tc_021_names_each_wait_reason_of_the_layers_in_text", () => {
-    const record = deliveryV3Record();
-    const template = nth(nth(record.stacks, 0).layers, 0);
-    record.stacks = [
-      {
-        id: "s1",
-        repo: "roubo",
-        status: "open",
-        layers: [...V3_WAIT_REASONS, "later_reason"].map((reason, index) => ({
-          ...template,
-          unit: `WU-${index}`,
-          state: "open" as const,
-          wait: { reason, since: NOW, on: [] },
-        })),
-      },
-    ];
-    const line = selectSessionLine(record, NO_SESSION, NOW);
-    for (const reason of V3_WAIT_REASONS) {
-      expect(line.waits.find((wait) => wait.reason === reason)?.text).toBe(
-        WAIT_REASON_TEXT[reason],
-      );
-    }
-    expect(line.waits.at(-1)).toMatchObject({ known: false, text: "waits: later_reason" });
   });
 });
 
@@ -380,7 +328,7 @@ describe("DCB-FR-053 the line says the state of the session in one sentence", ()
       state: "done",
       stateText: "Ended after the wind-down",
       note: "The record keeps the state of each unit",
-      showsWaits: false,
+      warnsOfYield: false,
     });
     expect(line.seen.text).toBe("ended at 09:38 UTC");
   });

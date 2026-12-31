@@ -134,6 +134,8 @@ export interface BoardLayer {
   forge: ForgeFacts;
   wait: BoardWait | null;
   owed: string | null;
+  // True when the operator discharges the obligation.
+  owedByOperator: boolean;
   mergeFirst: BoardMergeFirst | null;
   // True while an agent of the host runs for the unit.
   live: boolean;
@@ -267,6 +269,7 @@ export function selectBoard(
         forge: selectForgeFacts(layer),
         wait: selectWait(record, layer.wait, now),
         owed: owedText(layer.owed, roundLimit, judgeHasIt(record, layer.wait)),
+        owedByOperator: layer.owed?.by === "operator" && !judgeHasIt(record, layer.wait),
         mergeFirst: selectMergeFirst(layer, stack.id, places, merged),
         live: live.has(layer.unit),
         agent: agents.get(layer.unit) || null,
