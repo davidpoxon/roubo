@@ -271,6 +271,41 @@ describe("the install of a build from the recovery window", () => {
     expect(buttons()).toEqual(["Quit", "Install 0.6.2"]);
   });
 
+  it("installs the chosen build when its download ends while the feed is out of reach", async () => {
+    feeds = { stable: [release("0.6.1", "2026-12-21")], edge: [] };
+    putNewerState("0.6.1");
+    const { page, bridge, press, passTime, buttons, nativeUpdater } = await startApp();
+    await press("Install 0.6.1");
+    feeds = null;
+    await bridge.tryAgain();
+    await passTime();
+    expect(page.getByText(UNREACHABLE)).toBeTruthy();
+    nativeUpdater.emit("update-downloaded", {}, "", "0.6.1");
+    await passTime();
+    expect(page.queryByText(UNREACHABLE)).toBeNull();
+    expect(page.getByRole("status").textContent).toContain("0.6.1 is downloaded.");
+    expect(buttons()).toEqual(["Quit", "Restart to install"]);
+  });
+
+  it("starts no download at another try while the feed is out of reach", async () => {
+    feeds = { stable: [release("0.5.1", "2026-10-01")], edge: [] };
+    fs.writeFileSync(path.join(folder, "state-format.json"), "{");
+    new UpdateStore(() => folder).update({
+      runningBuild: RUNNING,
+      previousBuild: { version: "0.5.1" },
+    });
+    const { page, press, passTime, nativeUpdater } = await startApp();
+    await press("Return to 0.5.1");
+    nativeUpdater.emit("error", new Error("no space"));
+    await passTime();
+    nativeUpdater.checkForUpdates.mockClear();
+    feeds = null;
+    await press("Try again");
+    await passTime();
+    expect(page.getByText(UNREACHABLE)).toBeTruthy();
+    expect(nativeUpdater.checkForUpdates).not.toHaveBeenCalled();
+  });
+
   it("gets the chosen build at another try of a step that fails again", async () => {
     feeds = null;
     fs.writeFileSync(path.join(folder, "state-format.json"), "{");

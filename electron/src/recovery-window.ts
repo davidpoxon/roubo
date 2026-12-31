@@ -122,7 +122,8 @@ export class RecoveryWindow {
     this.#chosen = version;
     // The updater takes only a build that it knows from a feed.
     if (this.#found !== version) await this.#find(version);
-    this.#options.updater.chooseTarget(version);
+    // The updater can still know a build that the feed has dropped.
+    if (this.#found === version) this.#options.updater.chooseTarget(version);
   }
 
   /** Look for a build that reads the state, or try again to get the one that the user chose. */
@@ -156,11 +157,12 @@ export class RecoveryWindow {
   }
 
   #update(): RecoveryUpdate | undefined {
-    if (this.#search) return this.#search;
     const { wanted, ready, error } = this.#options.updater.getState();
     // The updater also downloads the head of the feed, which is not the build of this page.
-    if (this.#chosen === undefined || this.#chosen !== wanted?.version) return undefined;
-    if (ready) return { phase: "ready" };
+    const isChosen = this.#chosen !== undefined && this.#chosen === wanted?.version;
+    // The user can install a ready build also when the feed is out of reach.
+    if (isChosen && ready) return { phase: "ready" };
+    if (this.#search || !isChosen) return this.#search;
     if (error) return { phase: "failed", reason: error.reason };
     return { phase: "downloading", size: wanted.size };
   }
@@ -170,7 +172,7 @@ export class RecoveryWindow {
     const { updater, store } = this.#options;
     // An install with no updater can install no build.
     if (updater.getState().support === "none") return undefined;
-    if (problem.kind === "newer") return this.#found;
+    if (problem.kind === "newer") return this.#found ?? this.#chosen;
     const { previousBuild } = store.get();
     return isRecord(previousBuild) && typeof previousBuild.version === "string"
       ? previousBuild.version
