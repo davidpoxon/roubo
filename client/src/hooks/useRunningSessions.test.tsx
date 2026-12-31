@@ -33,6 +33,21 @@ describe("useRunningSessions", () => {
     expect(result.current).toEqual({ status: "known", sessions: [session] });
   });
 
+  it("stays failed while it reads the work again after a refusal, until an answer comes", async () => {
+    vi.useFakeTimers();
+    server.answer("GET /running-sessions", refusal(500, "Internal Server Error"));
+    const { result } = renderHookWithProviders(() => useRunningSessions());
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(result.current).toEqual({ status: "failed" });
+    const { release } = server.hold("GET /running-sessions");
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(server.requests("GET /running-sessions")).toHaveLength(2);
+    expect(result.current).toEqual({ status: "failed" });
+    release([]);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(result.current).toEqual({ status: "known", sessions: [] });
+  });
+
   it("does not give the old list while it reads the work again", async () => {
     const queryClient = makeQueryClient();
     server.answer("GET /running-sessions", []);

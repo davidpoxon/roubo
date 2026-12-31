@@ -12,7 +12,7 @@ export type RunningWork =
  * a read that failed.
  */
 export function useRunningSessions(fixture?: RunningSession[] | null): RunningWork {
-  const { data, isError } = useQuery({
+  const { data, isError, errorUpdateCount } = useQuery({
     queryKey: ["running-sessions"],
     queryFn: api.fetchRunningSessions,
     enabled: fixture === undefined,
@@ -26,7 +26,9 @@ export function useRunningSessions(fixture?: RunningSession[] | null): RunningWo
     gcTime: 0,
   });
   const sessions = fixture ?? data;
+  // A new read after a refusal clears the error, and the dialog must not go back to its wait.
+  const hasFailed = isError || (data === undefined && errorUpdateCount > 0);
   // First, because a list that was read before the failure can be out of date.
-  if (isError || fixture === null) return { status: "failed" };
+  if (hasFailed || fixture === null) return { status: "failed" };
   return sessions ? { status: "known", sessions } : { status: "pending" };
 }
