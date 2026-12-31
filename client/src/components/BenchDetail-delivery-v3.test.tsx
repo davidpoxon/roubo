@@ -4,12 +4,14 @@ import "../test/bench-page-stubs";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryV3Activity } from "@roubo/shared/delivery-v3/activity";
 import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useProjects } from "../hooks/useProjects";
+import { ACTIVITY_REFETCH_MS } from "../hooks/useV3Activity";
 import { deliveryV3Record } from "../../../shared/test/delivery";
 import { serveDeliveryView, v3View } from "../test/delivery-v3";
+import { passTime, useFakeClock } from "../test/fake-clock";
 import { refusal, server } from "../test/fake-server";
 import { makeBench } from "../test/projects";
 import { renderWithProviders } from "../test/renderWithProviders";
@@ -102,14 +104,16 @@ describe("DCB-FR-085: what an agent does right now", () => {
     ],
   });
 
+  afterEach(() => vi.useRealTimers());
+
   it("follows the activity on both cards of the unit, with no change of the record", async () => {
+    useFakeClock();
     renderBench(v3View(deliveryV3Record()), doing("Run the tests"));
     expect(await screen.findAllByText(/^Run the tests/)).toHaveLength(2);
     expect(screen.getAllByText("One to go.")).toHaveLength(2);
     server.answer(ACTIVITY, { activity: doing("Commit the change") });
-    expect(await screen.findAllByText(/^Commit the change/, {}, { timeout: 4_000 })).toHaveLength(
-      2,
-    );
+    await passTime(ACTIVITY_REFETCH_MS);
+    expect(await screen.findAllByText(/^Commit the change/)).toHaveLength(2);
     expect(screen.queryByText(/^Run the tests/)).toBeNull();
   });
 
