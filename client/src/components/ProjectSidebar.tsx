@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { useLocation, useNavigate } from "react-router";
 import {
+  ArrowDownToLine,
   Bell,
   Layers,
   FolderGit2,
@@ -129,11 +130,11 @@ export default function ProjectSidebar() {
   };
 
   if (collapsed) {
-    // Icon-only rail: All Benches, Projects, an expand control, and Settings.
+    // Icon-only rail: All Benches, Projects, an expand control, Settings, and Updates.
     // The project list is hidden to free horizontal space (#525).
     return (
       <aside
-        data-region="sidebar"
+        data-region="side-nav"
         className="w-12 h-full flex flex-col items-center border-r border-border bg-bg-base shrink-0"
       >
         <div className="flex-1 px-1.5 pt-3 flex flex-col items-center gap-1">
@@ -164,7 +165,7 @@ export default function ProjectSidebar() {
             <PanelLeftOpen size={16} />
           </IconButton>
         </div>
-        <div className="px-1.5 py-3 border-t border-border w-full flex justify-center">
+        <div className="px-1.5 py-3 border-t border-border w-full flex flex-col items-center gap-1">
           <NavItem
             onPress={() => navigate("/settings")}
             aria-label="Settings"
@@ -173,6 +174,14 @@ export default function ProjectSidebar() {
           >
             <Settings size={16} />
           </NavItem>
+          <NavItem
+            onPress={() => navigate("/updates")}
+            aria-label="Updates"
+            isSelected={isActive("/updates")}
+            className="justify-center w-9 h-9 px-0 py-0"
+          >
+            <ArrowDownToLine size={16} />
+          </NavItem>
         </div>
       </aside>
     );
@@ -180,7 +189,7 @@ export default function ProjectSidebar() {
 
   return (
     <aside
-      data-region="sidebar"
+      data-region="side-nav"
       className="w-60 h-full flex flex-col border-r border-border bg-bg-base shrink-0"
     >
       <nav className="flex-1 px-3 pt-3 overflow-auto">
@@ -238,23 +247,33 @@ export default function ProjectSidebar() {
         </div>
       </nav>
 
-      <div className="px-3 py-3 border-t border-border flex items-center gap-1">
+      <div className="px-3 py-3 border-t border-border space-y-0.5">
+        <div className="flex items-center gap-1">
+          <NavItem
+            onPress={() => navigate("/settings")}
+            isSelected={isActive("/settings")}
+            className="w-full gap-2"
+          >
+            <Settings size={14} />
+            Settings
+          </NavItem>
+          <IconButton
+            onPress={() => setCollapsed(true)}
+            label="Collapse sidebar"
+            aria-expanded={true}
+            className="shrink-0 p-2"
+          >
+            <PanelLeftClose size={14} />
+          </IconButton>
+        </div>
         <NavItem
-          onPress={() => navigate("/settings")}
-          isSelected={isActive("/settings")}
+          onPress={() => navigate("/updates")}
+          isSelected={isActive("/updates")}
           className="w-full gap-2"
         >
-          <Settings size={14} />
-          Settings
+          <ArrowDownToLine size={14} />
+          Updates
         </NavItem>
-        <IconButton
-          onPress={() => setCollapsed(true)}
-          label="Collapse sidebar"
-          aria-expanded={true}
-          className="shrink-0 p-2"
-        >
-          <PanelLeftClose size={14} />
-        </IconButton>
       </div>
     </aside>
   );

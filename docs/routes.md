@@ -178,6 +178,7 @@ Request and response shapes are not derivable from the route registrations, so t
 | POST   | `/api/projects/save-config`                                                                | `server/routes/projects.ts`                 |
 | POST   | `/api/projects/scan`                                                                       | `server/routes/projects.ts`                 |
 | POST   | `/api/projects/validate-config`                                                            | `server/routes/projects.ts`                 |
+| GET    | `/api/running-sessions`                                                                    | `server/routes/running-sessions.ts`         |
 | GET    | `/api/settings`                                                                            | `server/routes/settings.ts`                 |
 | PUT    | `/api/settings`                                                                            | `server/routes/settings.ts`                 |
 | GET    | `/api/settings/env-keys`                                                                   | `server/routes/settings.ts`                 |

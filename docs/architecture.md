@@ -32,7 +32,10 @@ Roubo keeps the state of its server under `~/.roubo/`. The desktop app keeps the
 ├── logs/
 │   ├── current.log                # Main-process console.warn/console.error, since the
 │   │                               # packaged app has no attached terminal
-│   └── previous.log               # Rotated out once current.log passes 5MB
+│   ├── previous.log               # Rotated out once current.log passes 5MB
+│   └── updates.log                # Each check for an update and its result, and each download,
+│                                   # ready build and install, one JSON object for each line
+│                                   # (packaged app on Apple Silicon only)
 └── workspaces/
     └── <projectName>/
         └── bench-<N>/             # Git worktree for bench N

@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { shutdownWithTimeout } from "./shutdown.js";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { expectConsole } from "../../shared/test/console.js";
+import { QuitPipeline, shutdownWithTimeout } from "./shutdown.js";
 
 const makeHandle = (opts?: { rejects?: boolean; hangs?: boolean }) => ({
   port: 0,
@@ -82,5 +83,53 @@ describe("shutdownWithTimeout", () => {
       "[roubo] shutdown timed out after 5000ms; force-quitting",
     );
     expect(logger.error).not.toHaveBeenCalled();
+  });
+});
+
+describe("QuitPipeline", () => {
+  const quit = vi.fn();
+  const quitAndInstall = vi.fn();
+  const event = () => ({ preventDefault: vi.fn() });
+
+  const makePipeline = (hasReadyBuild: boolean) =>
+    new QuitPipeline({
+      getServer: () => null,
+      timeoutMs: 5000,
+      hasReadyBuild: () => hasReadyBuild,
+      quitAndInstall,
+      quit,
+    });
+
+  beforeEach(() => {
+    quit.mockReset();
+    quitAndInstall.mockReset();
+  });
+
+  it("holds no quit when there is no server to stop and no build to install", () => {
+    const first = event();
+    makePipeline(false).onWillQuit(first);
+    expect(first.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("installs a ready build also before the server runs, and then lets the install end Roubo", async () => {
+    const pipeline = makePipeline(true);
+    const [first, second] = [event(), event()];
+    pipeline.onWillQuit(first);
+    await vi.waitFor(() => expect(quitAndInstall).toHaveBeenCalledTimes(1));
+    expect(first.preventDefault).toHaveBeenCalledTimes(1);
+    pipeline.onWillQuit(second);
+    expect(second.preventDefault).not.toHaveBeenCalled();
+    expect(quit).not.toHaveBeenCalled();
+  });
+
+  it("ends Roubo when the install fails, and ignores an error before the install", async () => {
+    expectConsole("error", /the update did not install/);
+    const pipeline = makePipeline(true);
+    pipeline.onUpdaterError();
+    expect(quit).not.toHaveBeenCalled();
+    pipeline.onWillQuit(event());
+    await vi.waitFor(() => expect(quitAndInstall).toHaveBeenCalled());
+    pipeline.onUpdaterError();
+    expect(quit).toHaveBeenCalledTimes(1);
   });
 });

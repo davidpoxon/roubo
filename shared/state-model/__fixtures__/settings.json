@@ -1,0 +1,35 @@
+{
+  "theme": "dark",
+  "jigs": {
+    "autoInject": true,
+    "autoExecute": false,
+    "defaultJigId": "review",
+    "issueTypeMappings": {
+      "bug": "fix"
+    },
+    "defaultAgentPluginId": "demo-agent"
+  },
+  "agentTools": [
+    {
+      "id": "tool-1",
+      "name": "Plan",
+      "icon": "bot",
+      "agent": "default",
+      "params": {
+        "mode": "plan"
+      },
+      "jig": "__inherit__"
+    }
+  ],
+  "benches": {
+    "enforceIssueDependencies": true,
+    "autoStartComponents": false,
+    "maxGlobal": 6
+  },
+  "testBench": {
+    "enabled": true
+  },
+  "github": {
+    "issueTypesCacheTtlSeconds": 300
+  }
+}

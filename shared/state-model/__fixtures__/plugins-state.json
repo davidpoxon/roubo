@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "plugins": {
+    "github-com": "enabled",
+    "ghe": "disabled",
+    "demo-process": "awaiting-consent",
+    "demo-agent": "disabled-awaiting-consent"
+  },
+  "installInitialized": true
+}

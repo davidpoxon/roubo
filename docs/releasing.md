@@ -37,7 +37,7 @@ The format is reverse-DNS: the organisation domain (`roubo.dev`) reversed to `de
 
 - macOS keys user settings (`~/Library/Preferences/dev.roubo.desktop.plist`), keychain entries, TCC permission grants (microphone, full-disk access, etc.), and Launch Services registration to it.
 - `codesign` and `notarytool` bind signatures and notarization tickets to it; the Developer ID cert (`APPLE_IDENTITY`) must cover this identifier.
-- `update-electron-app` uses it as the stable app identity when checking for updates across versions.
+- The updater of macOS installs a build only when its signature matches the one of the app that runs, and that signature names this identifier.
 
 **Do not change it on a shipped app without a migration plan.** A new bundle ID is effectively a new app to macOS and to Apple's notarization service.
 
@@ -47,7 +47,7 @@ The format is reverse-DNS: the organisation domain (`roubo.dev`) reversed to `de
 2. Confirm the Developer ID Application cert covers the new identifier. Apple certs are team-scoped (not bundle-ID-scoped), but verify with `security find-identity -v -p codesigning` and do a test sign before releasing.
 3. The first post-change release starts a fresh notarization history. Apple treats it as a new app; factor in notarization latency for the initial submission.
 4. Existing users' settings (`~/Library/Preferences/<old-id>.plist`), keychain entries, and TCC permission grants will not carry over. Either migrate them on first launch or accept the reset and communicate clearly in release notes.
-5. `update-electron-app` will not bridge installs from the old bundle ID to the new one; users on the old build must manually download the new release. Note this prominently in release notes.
+5. The updater will not bridge installs from the old bundle ID to the new one; users on the old build must manually download the new release. Note this prominently in release notes.
 6. Update any URL-scheme, UTI, Sparkle feed URL (if introduced), or analytics identifiers that reference the bundle ID.
 
 ## Prerequisites
@@ -124,7 +124,7 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
 
 3. **Review artifacts** on the draft release page. Confirm both expected macOS arm64 files are present and that the `.zip` filename still matches the pattern in [What the release workflow does](#what-the-release-workflow-does).
 
-4. **Publish the release.** Draft and pre-release releases are not served by `update.electronjs.org`; publishing is what makes the release eligible for users. Via the GitHub UI, open the draft and click **Publish release**. Or via the `gh` CLI:
+4. **Publish the release.** `update.electronjs.org` serves no draft and no pre-release, and the update feed lists no draft; publishing is what makes the release eligible for users. Via the GitHub UI, open the draft and click **Publish release**. Or via the `gh` CLI:
 
    ```bash
    gh release edit v1.2.3 --draft=false --latest
@@ -132,19 +132,22 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
 
 5. **Verify the release is publicly visible.** Run the checks in [Verifying a public release](#verifying-a-public-release). This step is mandatory and cannot be done with `gh`, because `gh` authenticates as you and will show a release the public cannot see.
 
-6. **Check the update on a Mac that has the previous release.** No automated test covers the install itself: `HR-TC-042` in [`electron/src/main-start.test.ts`](../electron/src/main-start.test.ts) runs the updater on a fake Electron, and the real one needs a signed app and a published release. Use an Apple silicon Mac with the previous public release in `/Applications`, and wait until check 2 of [Verifying a public release](#verifying-a-public-release) offers the new version. The dialog comes from the updater of the previous release, so a change to the updater itself shows only in the check of the release after it.
-   1. Open Roubo, confirm the old version in **Roubo → About Roubo**, then start a bench and open a terminal in it. Roubo checks for an update when it starts and then each hour, and downloads it with no prompt to quit.
-   2. Wait for the update dialog. It names the new release, says "A new version has been downloaded. Restart the application to apply the updates.", and has two buttons, **Restart** and **Later**. The dialog blocks the Roubo window until you answer it. If it opens before the bench and the terminal are up, click **Later**, bring them up, and then start the five minutes of the next step.
-   3. Click **Later** and keep working for five minutes. Roubo must not relaunch, and the bench and the terminal must stay up.
-   4. Quit with **Roubo → Quit Roubo**, wait a few seconds for the install, and open Roubo again. **Roubo → About Roubo** must show the new version.
+6. **Check the update on a Mac that has the previous release.** No automated test covers the install itself: `PU-TC-012` in [`electron/src/main-start.test.ts`](../electron/src/main-start.test.ts) runs the updater on a fake Electron, and the real one needs a signed app and a published release. Use an Apple silicon Mac with the previous public release in `/Applications`. The updater that runs is the one of the previous release, so a change to the updater itself shows only in the check of the release after it.
+   1. Wait until the updater of the previous release can find the new version. One that logs to `~/.roubo/logs/updates.log` reads `https://updates.roubo.dev/v1/stable.json`, which must have the new version as its `head`. An earlier one reads `update.electronjs.org`: see check 2 of [Verifying a public release](#verifying-a-public-release).
+   2. Open Roubo, confirm the old version in **Roubo → About Roubo**, then start a bench and open a terminal in it. Roubo checks for an update when it starts and then each hour, and downloads it with no prompt to quit.
+   3. Wait until `updates.log` has a `download` line and then a `ready` line, both with the new version. No dialog must open. An earlier updater has no such log and opens a dialog with **Restart** and **Later**: click **Later**.
+   4. Keep working for five minutes. Roubo must not relaunch, and the bench and the terminal must stay up.
+   5. Quit with **Roubo → Quit Roubo**. Roubo stops its server, installs the build and starts on it, and `updates.log` has an `apply` line. After an earlier updater, wait a few seconds and open Roubo again. **Roubo → About Roubo** must show the new version.
 
-   When a step differs, file an issue that names `HR-TC-042`, the step, what you expected and what you saw.
+   When a step differs, file an issue that names `PU-TC-012`, the step, what you expected and what you saw.
 
-7. **Confirm rollout expectations.** Clients poll on the interval set in [`electron/src/main.ts`](../electron/src/main.ts) (currently one hour) and only while the app is running, so uptake is gradual. Users who checked for updates before the release went live are not re-prompted until their next poll.
+7. **Confirm rollout expectations.** Clients poll on the interval set in [`electron/src/updater-controller.ts`](../electron/src/updater-controller.ts) (currently one hour) and only while the app is running, so uptake is gradual. Users who checked for updates before the release went live are not re-prompted until their next poll.
 
 ## Verifying a public release
 
-`update-electron-app` points the app at `update.electronjs.org`, which resolves the latest version from exactly one endpoint:
+Roubo reads its own update feed, `https://updates.roubo.dev/v1/`. The workflow [`feed.yml`](../.github/workflows/feed.yml) builds the feed at each publish, and it lists only a release that has the asset `roubo-build.json`. Its self-check job reads the public feed back.
+
+An install with an earlier updater, which has no `~/.roubo/logs/updates.log`, reads `update.electronjs.org`, and the checks below are for those installs. That service resolves the latest version from exactly one endpoint:
 
 ```
 GET https://api.github.com/repos/davidpoxon/roubo/releases?per_page=100

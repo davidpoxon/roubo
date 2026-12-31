@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "plugins": {
+    "demo-process": {
+      "pluginId": "demo-process",
+      "sourceId": "example-com-0a1b2c3d",
+      "sourceUrl": "https://example.com/catalog.json",
+      "unverified": true,
+      "orphaned": true,
+      "installedAt": "2026-12-15T09:40:00.000Z"
+    }
+  }
+}

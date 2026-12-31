@@ -8,15 +8,19 @@ import {
   screen,
   shell,
 } from "electron";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { updateElectronApp } from "update-electron-app";
 import { AttentionGate, type AttentionRequest } from "./attention-gate.js";
 import { resolveBootstrap, type ServerHandleLike } from "./bootstrap.js";
 import { deepLinkWindow } from "./deep-link-routing.js";
 import { LayoutFileStore } from "./layout-file-store.js";
 import { installApplicationMenu } from "./menu.js";
-import { shutdownWithTimeout } from "./shutdown.js";
+import { QuitPipeline } from "./shutdown.js";
+import { UpdateEventLog } from "./update-event-log.js";
+import { readRunningBuild, UpdateStore } from "./update-store.js";
+import { UpdaterController } from "./updater-controller.js";
+import { registerUpdatesIpc, UPDATES_STATE_CHANNEL } from "./updates-ipc.js";
 import { admitWindow, countForCap, WINDOW_CAP } from "./window-cap.js";
 import {
   benchWindowKey,
@@ -49,15 +53,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Must be .cjs — Electron requires ESM preloads to use .mjs + sandbox:false.
 // Compiling preload.cts emits preload.cjs (CommonJS), which works with default sandbox:true.
 export const PRELOAD_FILENAME = "preload.cjs";
-
-// On macOS, a release downloads in the background, and `notifyUser` shows the stock
-// dialog of the library, with Restart and Later (HR-FR-018). Give it no `onNotifyUser`,
-// and call neither `quitAndInstall` nor `app.relaunch` here: only Restart in that dialog
-// may relaunch Roubo. After Later, the updater of macOS installs on the next quit. On
-// Linux the library does nothing.
-if (app.isPackaged) {
-  updateElectronApp({ repo: "davidpoxon/roubo", updateInterval: "1 hour", notifyUser: true });
-}
 
 const isDevelopmentRun = process.env.ROUBO_DEV === "1";
 
@@ -131,6 +126,22 @@ export function trackWindow(key: WindowKey, w: BrowserWindow): void {
     else layoutStore.removeWindow(key);
   });
 }
+
+// The state folder of the packaged app. Only that app checks, so only it writes the log.
+const updateLog = new UpdateEventLog(path.join(os.homedir(), ".roubo", "logs"));
+
+// A build downloads in the background, and no dialog asks for a restart. Only the user ends
+// Roubo, with Apply now or with a quit (HR-FR-018), and `QuitPipeline` then installs.
+const updater = new UpdaterController({
+  install: { isPackaged: app.isPackaged, platform: process.platform, arch: process.arch },
+  running: readRunningBuild(path.join(__dirname, "..", "resources"), app.getVersion()),
+  store: new UpdateStore(() => app.getPath("userData")),
+  log: updateLog,
+  fetchFeed: (url, init) => fetch(url, init),
+  nativeUpdater: autoUpdater,
+  quit: () => app.quit(),
+  onState: (state) => broadcast(UPDATES_STATE_CHANNEL, state),
+});
 
 const overlayTheme = {
   light: { color: "#fafaf9", symbolColor: "#44403c" },
@@ -487,6 +498,8 @@ if (!app.requestSingleInstanceLock()) {
     broadcast("layout-changed", { benchKey }, sender && registry.get(sender));
   });
 
+  registerUpdatesIpc(ipcMain, updater);
+
   ipcMain.handle("app-version", () => app.getVersion());
 
   ipcMain.on("set-title-bar-overlay-theme", (_event, theme: "light" | "dark") => {
@@ -510,6 +523,8 @@ if (!app.requestSingleInstanceLock()) {
   app
     .whenReady()
     .then(async () => {
+      updater.start();
+
       const serverEntryUrl = app.isPackaged
         ? new URL("../resources/server/dist/index.js", import.meta.url).href
         : new URL("../../server/dist/index.js", import.meta.url).href;
@@ -522,7 +537,7 @@ if (!app.requestSingleInstanceLock()) {
       // Vite listens on 127.0.0.1, and a window of a bench opens on that address only.
       currentUrl = result.url.replace("//localhost:", "//127.0.0.1:");
       console.log("[roubo] loading", currentUrl);
-      installApplicationMenu(openMenuPage);
+      installApplicationMenu(openMenuPage, () => void updater.check());
       createWindow(MAIN_WINDOW_KEY, currentUrl);
       await restoreBenchWindows({ serverUrl: currentUrl, layout: layoutStore, open: reopenWindow });
     })
@@ -531,34 +546,28 @@ if (!app.requestSingleInstanceLock()) {
       app.quit();
     });
 
-  // Before the windows close, so that none of them leaves the layout file. For an update,
-  // `before-quit` comes after they closed, and the updater has an event of its own.
-  autoUpdater.on("before-quit-for-update", () => layoutStore.pause());
+  // Before the windows close, so that none of them leaves the layout file. An update installs
+  // at the end of a quit, so this event comes first for it too.
   app.on("before-quit", () => layoutStore.pause());
 
   app.on("window-all-closed", () => app.quit());
 
-  // The server stops the components, the sessions and the plugins, so each quit waits for
-  // it: also Quit in the menu, for which Electron does not send `window-all-closed`. This
-  // event comes after the windows closed, so no page can still stop the quit.
-  let serverStops = false;
+  const quitPipeline = new QuitPipeline({
+    getServer: () => serverHandle,
+    timeoutMs: SERVER_STOP_LIMIT_MS,
+    hasReadyBuild: () => updater.getState().ready !== undefined,
+    quitAndInstall: () => {
+      const { ready } = updater.getState();
+      if (ready) updateLog.write("apply", { version: ready.version });
+      autoUpdater.quitAndInstall();
+    },
+    quit: () => app.quit(),
+  });
+  autoUpdater.on("error", () => quitPipeline.onUpdaterError());
   app.on("will-quit", (event) => {
     // The server stops, so a link that comes now opens no window.
     currentUrl = null;
-    if (!serverHandle) return;
-    event.preventDefault();
-    if (serverStops) return;
-    serverStops = true;
-    void shutdownWithTimeout({ handle: serverHandle, timeoutMs: SERVER_STOP_LIMIT_MS })
-      .then(() => {
-        serverHandle = null;
-        // Not in this task: a server with nothing to stop answers while Electron still sends
-        // this event, and Electron ignores a quit until the event is over.
-        setImmediate(() => app.quit());
-      })
-      .catch((err: unknown) => {
-        console.error("[roubo] unexpected quit error:", err);
-        process.exit(1);
-      });
+    updater.stop();
+    quitPipeline.onWillQuit(event);
   });
 }

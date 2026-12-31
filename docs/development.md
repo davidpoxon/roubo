@@ -86,6 +86,9 @@ npm run lint:sdk-types
 # The hand-written JSON Schemas, the benches docs, the copied delivery schemas and the committed work units agree with zod
 npm run lint:schema-agreement
 
+# Each change to the shape of a covered state file has a numbered step
+npm run lint:state-format
+
 # The server bundle, the SDK package manifest and the static packaging settings
 npm run lint:build-config
 
@@ -271,7 +274,7 @@ npm run electron:make
 
 This runs `npm run build`, then `electron-forge make`, producing an unsigned local DMG and ZIP under `electron/out/`. Unsigned artifacts trigger Gatekeeper warnings on other machines. They are fine for local testing, not for distribution.
 
-Internally, `electron:make` performs a nested `npm install` inside `electron/` before invoking `electron-forge make`. This populates `electron/node_modules/` with the production dependencies (`mssql`, `node-pty`, `update-electron-app`) that npm normally hoists to the repo root. electron-forge's dependency walker (`flora-colossus`) cannot follow the hoist, so without this step packaging fails with `Failed to locate module "mssql" …`. The install uses `--no-save --package-lock=false` and does not modify any tracked files.
+Internally, `electron:make` performs a nested `npm install` inside `electron/` before invoking `electron-forge make`. This populates `electron/node_modules/` with the production dependencies (`mssql`, `node-pty`) that npm normally hoists to the repo root. electron-forge's dependency walker (`flora-colossus`) cannot follow the hoist, so without this step packaging fails with `Failed to locate module "mssql" …`. The install uses `--no-save --package-lock=false` and does not modify any tracked files.
 
 For **signed, notarized release builds** and the full release checklist (including the GitHub Actions workflow, code signing certificates, and notarization), see [releasing.md](./releasing.md).
 
@@ -312,6 +315,7 @@ npm run lint:string-keys
 npm run lint:sdk-docs
 npm run lint:sdk-types
 npm run lint:schema-agreement
+npm run lint:state-format
 npm run lint:build-config
 npm run lint:recorded-feed
 npm run lint:doc-links

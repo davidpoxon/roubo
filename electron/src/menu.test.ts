@@ -22,14 +22,18 @@ function roles(items: MenuItemConstructorOptions[]): (string | undefined)[] {
 
 describe("buildMenuTemplate", () => {
   const navigate = vi.fn();
+  const check = vi.fn();
+  const menuTemplate = (opts: { isDev: boolean; isMac: boolean }) =>
+    buildMenuTemplate({ ...opts, onNavigate: navigate, onCheckForUpdates: check });
 
   beforeEach(() => {
     navigate.mockClear();
+    check.mockClear();
   });
 
   describe("app menu (Roubo)", () => {
     it("has About, Settings, Check for Updates, and Quit", () => {
-      const template = buildMenuTemplate({ isDev: false, isMac: false, onNavigate: navigate });
+      const template = menuTemplate({ isDev: false, isMac: false });
       const items = submenu(template, "Roubo");
       const labels = items.map((i) => i.label ?? i.role);
       expect(labels).toContain("about");
@@ -39,7 +43,7 @@ describe("buildMenuTemplate", () => {
     });
 
     it("Settings click calls onNavigate with /settings", () => {
-      const template = buildMenuTemplate({ isDev: false, isMac: false, onNavigate: navigate });
+      const template = menuTemplate({ isDev: false, isMac: false });
       const items = submenu(template, "Roubo");
       const settings = items.find((i) => i.label === "Settings\u2026");
       if (!settings?.click) throw new Error("Settings item missing click handler");
@@ -47,24 +51,25 @@ describe("buildMenuTemplate", () => {
       expect(navigate).toHaveBeenCalledWith("/settings");
     });
 
-    it("Check for Updates click calls onNavigate with /updates", () => {
-      const template = buildMenuTemplate({ isDev: false, isMac: false, onNavigate: navigate });
+    it("Check for Updates opens the update page and starts one check", () => {
+      const template = menuTemplate({ isDev: false, isMac: false });
       const items = submenu(template, "Roubo");
       const updates = items.find((i) => i.label === "Check for Updates\u2026");
       if (!updates?.click) throw new Error("Check for Updates item missing click handler");
       updates.click(undefined as never, undefined as never, undefined as never);
-      expect(navigate).toHaveBeenCalledWith("/updates");
+      expect(navigate.mock.calls).toEqual([["/updates"]]);
+      expect(check).toHaveBeenCalledTimes(1);
     });
 
     it("Settings accelerator is CmdOrCtrl+,", () => {
-      const template = buildMenuTemplate({ isDev: false, isMac: false, onNavigate: navigate });
+      const template = menuTemplate({ isDev: false, isMac: false });
       const items = submenu(template, "Roubo");
       const settings = items.find((i) => i.label === "Settings\u2026");
       expect(settings?.accelerator).toBe("CmdOrCtrl+,");
     });
 
     it("includes macOS-only roles when isMac=true", () => {
-      const template = buildMenuTemplate({ isDev: false, isMac: true, onNavigate: navigate });
+      const template = menuTemplate({ isDev: false, isMac: true });
       const items = submenu(template, "Roubo");
       const allRoles = items.map((i) => i.role).filter(Boolean);
       expect(allRoles).toContain("services");
@@ -74,7 +79,7 @@ describe("buildMenuTemplate", () => {
     });
 
     it("omits macOS-only roles when isMac=false", () => {
-      const template = buildMenuTemplate({ isDev: false, isMac: false, onNavigate: navigate });
+      const template = menuTemplate({ isDev: false, isMac: false });
       const items = submenu(template, "Roubo");
       const allRoles = items.map((i) => i.role).filter(Boolean);
       expect(allRoles).not.toContain("services");
@@ -86,7 +91,7 @@ describe("buildMenuTemplate", () => {
 
   describe("Edit menu", () => {
     it("contains undo, redo, cut, copy, paste, selectAll roles in order", () => {
-      const template = buildMenuTemplate({ isDev: false, isMac: false, onNavigate: navigate });
+      const template = menuTemplate({ isDev: false, isMac: false });
       const items = submenu(template, "Edit").filter((i) => i.type !== "separator");
       expect(roles(items)).toEqual(["undo", "redo", "cut", "copy", "paste", "selectAll"]);
     });
@@ -94,19 +99,19 @@ describe("buildMenuTemplate", () => {
 
   describe("View menu", () => {
     it("contains toggleDevTools when isDev=true", () => {
-      const template = buildMenuTemplate({ isDev: true, isMac: false, onNavigate: navigate });
+      const template = menuTemplate({ isDev: true, isMac: false });
       const items = submenu(template, "View");
       expect(roles(items)).toContain("toggleDevTools");
     });
 
     it("omits toggleDevTools when isDev=false", () => {
-      const template = buildMenuTemplate({ isDev: false, isMac: false, onNavigate: navigate });
+      const template = menuTemplate({ isDev: false, isMac: false });
       const items = submenu(template, "View");
       expect(roles(items)).not.toContain("toggleDevTools");
     });
 
     it("always contains reload, resetZoom, zoomIn, zoomOut, togglefullscreen", () => {
-      const template = buildMenuTemplate({ isDev: false, isMac: false, onNavigate: navigate });
+      const template = menuTemplate({ isDev: false, isMac: false });
       const allRoles = roles(submenu(template, "View"));
       expect(allRoles).toContain("reload");
       expect(allRoles).toContain("resetZoom");
@@ -118,19 +123,19 @@ describe("buildMenuTemplate", () => {
 
   describe("Window menu", () => {
     it("contains minimize and close on non-mac", () => {
-      const template = buildMenuTemplate({ isDev: false, isMac: false, onNavigate: navigate });
+      const template = menuTemplate({ isDev: false, isMac: false });
       expect(roles(submenu(template, "Window"))).toEqual(["minimize", "close"]);
     });
 
     it("contains zoom and front on macOS", () => {
-      const template = buildMenuTemplate({ isDev: false, isMac: true, onNavigate: navigate });
+      const template = menuTemplate({ isDev: false, isMac: true });
       const allRoles = roles(submenu(template, "Window"));
       expect(allRoles).toContain("zoom");
       expect(allRoles).toContain("front");
     });
 
     it("omits zoom and front on non-mac", () => {
-      const template = buildMenuTemplate({ isDev: false, isMac: false, onNavigate: navigate });
+      const template = menuTemplate({ isDev: false, isMac: false });
       const allRoles = roles(submenu(template, "Window"));
       expect(allRoles).not.toContain("zoom");
       expect(allRoles).not.toContain("front");

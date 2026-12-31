@@ -1,0 +1,25 @@
+import { describe, expect, it, vi } from "vitest";
+import { registerUpdatesIpc } from "./updates-ipc.js";
+
+describe("registerUpdatesIpc", () => {
+  it("answers a page with the state of the updater, and does what the page asks", async () => {
+    const handlers = new Map<string, (...args: unknown[]) => unknown>();
+    const state = { support: "full", phase: "current" } as RouboUpdatesState;
+    const check = vi.fn(async () => undefined);
+    const chooseTarget = vi.fn();
+    const applyNow = vi.fn();
+    registerUpdatesIpc(
+      { handle: (channel, handler) => void handlers.set(channel, handler as () => unknown) },
+      { getState: () => state, check, chooseTarget, applyNow },
+    );
+    expect(await handlers.get("updates:getState")?.({})).toBe(state);
+    expect(check).not.toHaveBeenCalled();
+    await handlers.get("updates:check")?.({});
+    expect(check).toHaveBeenCalledTimes(1);
+    await handlers.get("updates:chooseTarget")?.({}, "0.6.2");
+    expect(chooseTarget.mock.calls).toEqual([["0.6.2"]]);
+    expect(applyNow).not.toHaveBeenCalled();
+    await handlers.get("updates:applyNow")?.({});
+    expect(applyNow).toHaveBeenCalledTimes(1);
+  });
+});

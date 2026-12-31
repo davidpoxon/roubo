@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { lastSpawn, spawnMock } from "../test/fake-pty.js";
+import { expectConsole } from "../../shared/test/console.js";
 
 // A bench session whose login-shell import failed started without Homebrew's
 // bin, so `gh` was not found. This drives the real chain end to end: the boot
@@ -74,7 +75,7 @@ describe("bench terminal PATH after a failed login-shell import", () => {
     Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
     vi.stubEnv("PATH", "/usr/bin:/bin");
     vi.stubEnv("SHELL", "/bin/zsh");
-    vi.stubEnv("ROUBO_QUIET", "1");
+    expectConsole("warn", "could not import the login-shell environment: login shell failed");
   });
 
   afterEach(() => {

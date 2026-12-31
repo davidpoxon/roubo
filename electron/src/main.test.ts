@@ -58,22 +58,12 @@ vi.mock("electron", () => ({
   clipboard: { writeText: vi.fn() },
 }));
 
-vi.mock("update-electron-app", () => ({ updateElectronApp: vi.fn() }));
 vi.mock("./bootstrap.js", () => ({ resolveBootstrap: vi.fn() }));
 vi.mock("./menu.js", () => ({ installApplicationMenu: vi.fn() }));
-vi.mock("./shutdown.js", () => ({ shutdownWithTimeout: vi.fn() }));
+vi.mock("./shutdown.js", () => ({ QuitPipeline: vi.fn() }));
 
 import * as electron from "electron";
-import {
-  app,
-  autoUpdater,
-  BrowserWindow,
-  clipboard,
-  ipcMain,
-  screen,
-  shell,
-  Notification,
-} from "electron";
+import { app, BrowserWindow, clipboard, ipcMain, screen, shell, Notification } from "electron";
 import { allowConsole } from "../../shared/test/console.js";
 import { resolveBootstrap } from "./bootstrap.js";
 import { installApplicationMenu } from "./menu.js";
@@ -881,19 +871,6 @@ describe("the windows of the app", () => {
     expect(inBench).not.toHaveBeenCalled();
     expect(await page.layout.get()).toEqual({ "shop:7": { direction: "row" } });
     await expect(page.layout.setSplit("shop", {})).rejects.toThrow("Not the key of a bench");
-  });
-
-  it("leaves the layout as it is when an update closes the windows", async () => {
-    const page = await pageOf(await startApp());
-    await page.openBenchWindow("shop", 7);
-    for (const win of windows) win.webContents.emit("did-finish-load");
-    vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
-    const saved = fs.readFileSync(path.join(folder, LAYOUT_FILENAME), "utf-8");
-    handler(autoUpdater.on, "before-quit-for-update")();
-    windows[1].close();
-    vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS);
-    expect(saved).toContain("bench:shop:7");
-    expect(fs.readFileSync(path.join(folder, LAYOUT_FILENAME), "utf-8")).toBe(saved);
   });
 
   it("saves the layout again after a page with an unsaved form stopped the quit", async () => {

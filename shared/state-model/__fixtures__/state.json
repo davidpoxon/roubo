@@ -1,0 +1,221 @@
+{
+  "benches": [
+    {
+      "id": 1,
+      "projectId": "demo",
+      "branch": "demo-42-parser",
+      "workspacePath": "/work/state/workspaces/demo/bench-1-demo-42-parser",
+      "ports": {
+        "web": 4100,
+        "db": 4101
+      },
+      "createdAt": "2026-12-15T09:40:00.000Z",
+      "assignedContainers": {
+        "db": {
+          "containerId": "0f1e2d3c4b5a",
+          "containerName": "demo-db-1",
+          "port": 4101
+        }
+      },
+      "assignedIssue": {
+        "number": 42,
+        "integrationId": "github-com",
+        "externalId": "demo/app#42",
+        "title": "Read a file line by line",
+        "blockedBy": ["demo/app#41"],
+        "issueType": null,
+        "raw": {
+          "nodeId": "I_1"
+        },
+        "externalUrl": "https://example.com/demo/app/issues/42"
+      },
+      "notifications": [
+        {
+          "id": "n-1",
+          "type": "agent-waiting",
+          "priority": "action-needed",
+          "sourceSessionId": "s-1",
+          "metadata": {
+            "origin": "hook"
+          },
+          "createdAt": "2026-12-15T09:40:00.000Z",
+          "seenAt": "2026-12-15T09:40:00.000Z"
+        },
+        {
+          "id": "n-2",
+          "type": "agent-launch-failed",
+          "priority": "action-needed",
+          "createdAt": "2026-12-15T09:40:00.000Z",
+          "launchFailure": {
+            "class": "below-floor-version",
+            "message": "The agent is too old.",
+            "guidance": "Update the agent.",
+            "remedy": {
+              "command": "demo-agent update",
+              "url": "https://example.com/update"
+            },
+            "capturedOutput": "unknown option",
+            "agentPluginId": "demo-agent",
+            "agentName": "Demo Agent",
+            "detectedVersion": "1.0.0",
+            "minVersion": "2.0.0",
+            "testedCeiling": "3.0.0",
+            "exitCode": 2,
+            "timeToExitMs": 120,
+            "actions": ["open-plugin-settings", "retry"]
+          }
+        },
+        {
+          "id": "n-3",
+          "type": "agent-exited-unexpectedly",
+          "priority": "action-needed",
+          "sourceSessionId": "s-2",
+          "createdAt": "2026-12-15T09:40:00.000Z",
+          "unexpectedExit": {
+            "exitCode": null,
+            "signal": "SIGKILL",
+            "timeToExitMs": 90000,
+            "endedAt": "2026-12-15T09:40:00.000Z",
+            "agentPluginId": "demo-agent"
+          }
+        }
+      ],
+      "baseBranch": "main",
+      "baseCommit": "a1b2c3d",
+      "injectedJigId": "review",
+      "injectedJigSource": "issue-type-mapping",
+      "componentSetupState": {
+        "web": true,
+        "db": false
+      },
+      "componentUrls": {
+        "web": "http://localhost:4100"
+      },
+      "benchSetupComplete": true,
+      "componentSnapshot": {
+        "components": {
+          "web": {
+            "plugin": {
+              "id": "demo-process",
+              "source": "first-party"
+            },
+            "config": {
+              "command": "npm run dev"
+            },
+            "dependsOn": ["db"]
+          },
+          "db": {
+            "plugin": {
+              "id": "demo-database"
+            },
+            "config": {}
+          }
+        },
+        "ports": {
+          "web": {
+            "base": 4100,
+            "https": false
+          },
+          "db": {
+            "base": 4200
+          }
+        },
+        "benches": {
+          "setup": "npm ci",
+          "shell": "bash -lc"
+        },
+        "configHash": "5d41402abc4b2a76b9719d911017c592",
+        "takenAt": "2026-12-15T09:40:00.000Z"
+      }
+    },
+    {
+      "id": 2,
+      "projectId": "demo",
+      "branch": "testbench/parser",
+      "workspacePath": "/work/state/workspaces/demo/bench-2-testbench-parser",
+      "ports": {},
+      "createdAt": "2026-12-15T09:40:00.000Z",
+      "variant": "testbench",
+      "focusedSpecPath": "/work/demo/.specifications/parser/test-cases.json",
+      "notifications": []
+    },
+    {
+      "id": 3,
+      "projectId": "demo",
+      "branch": "spec/parser",
+      "workspacePath": "/work/state/workspaces/demo/bench-3-spec-parser",
+      "ports": {},
+      "createdAt": "2026-12-15T09:40:00.000Z",
+      "variant": "specbench",
+      "focusedSpecPath": "/work/demo/.specifications/parser",
+      "notifications": [],
+      "deliveryBindMode": "launch",
+      "deliveryDecisionMode": "auto",
+      "deliveryAgentPluginId": "demo-agent",
+      "deliveryAgentParams": {
+        "model": "large",
+        "effort": "high"
+      },
+      "deliveryTokenHash": "9f86d081884c7d659a2feaa0c55ad015",
+      "deliveryV3Controls": {
+        "seqs": {
+          "20261215-ab12": 2
+        },
+        "controls": [
+          {
+            "delivery_id": "20261215-ab12",
+            "control": {
+              "contract": "3.0.0",
+              "control_seq": 2,
+              "at": "2026-12-15T09:40:00Z",
+              "kind": "settings.set",
+              "target": null,
+              "data": {
+                "open_cap": 4
+              },
+              "author": "operator@example.com"
+            }
+          }
+        ],
+        "handled": [
+          {
+            "delivery_id": "20261215-ab12",
+            "control": {
+              "contract": "3.0.0",
+              "control_seq": 1,
+              "at": "2026-12-15T09:40:00Z",
+              "kind": "decision.answer",
+              "target": "D-1",
+              "data": {
+                "option": "by line"
+              },
+              "author": "operator@example.com"
+            }
+          }
+        ]
+      },
+      "deliveryLastViewedSeq": 17,
+      "deliveryLastViewedDeliveryId": "20261215-ab12"
+    }
+  ],
+  "resourceOwnership": [
+    {
+      "pluginId": "demo-database",
+      "projectId": "demo",
+      "benchId": 1,
+      "processIds": ["demo:1:db"],
+      "composeProjects": ["roubo-demo-bench-1"],
+      "stoppedComposeProjects": ["roubo-demo-bench-1-old"]
+    }
+  ],
+  "schemaVersion": 1,
+  "migration": {
+    "status": "rolled-back",
+    "at": "2026-12-15T09:40:00.000Z",
+    "reason": "The keychain is locked.",
+    "migratedProjectIds": ["demo"]
+  },
+  "notices": {
+    "first-run": "seeded"
+  }
+}

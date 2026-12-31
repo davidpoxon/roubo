@@ -9,7 +9,6 @@ import { WebSocketServer } from "ws";
 import { installAppLogging } from "./services/app-log.js";
 import { loadEnvFile, importLoginShellEnv } from "./services/env.js";
 import { describeSpawnHelperProblem } from "./services/pty-preflight.js";
-import { checkForUpdate } from "./services/version-check.js";
 import { warmAgentVersion } from "./services/agent-version-probe.js";
 import { isAgentNotAvailable, listAgents, resolveAgent } from "./services/agent-plugin-registry.js";
 import * as projectRegistry from "./services/project-registry.js";
@@ -30,6 +29,7 @@ import benchesRouter from "./routes/benches.js";
 import containersRouter from "./routes/containers.js";
 import filesystemRouter from "./routes/filesystem.js";
 import terminalRouter from "./routes/terminal.js";
+import runningSessionsRouter from "./routes/running-sessions.js";
 import testbenchRouter from "./routes/testbench.js";
 import gatesRouter from "./routes/gates.js";
 import deliveryRouter from "./routes/delivery.js";
@@ -181,6 +181,7 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   app.use("/api/hooks", hooksRouter);
   app.use("/api/hooks", deliveryHooksRouter);
   app.use("/api/notifications", notificationsRouter);
+  app.use("/api/running-sessions", runningSessionsRouter);
   // WU-061 / FR-079: env-gated e2e reset route. The handler returns 404 when
   // ROUBO_E2E !== "1", so this mount is safe in production builds.
   app.use("/test", testRouter);
@@ -425,12 +426,6 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   const statusInterval = setInterval(() => {
     benchManager.refreshComponentStatuses().catch(console.error);
   }, 5000);
-
-  // One update check per launch. ROUBO_VERSION and ROUBO_QUIET are boot-only
-  // .env keys, so a later edit of either gets the relaunch notice.
-  if (!process.env.ROUBO_QUIET && process.env.ROUBO_VERSION) {
-    void checkForUpdate(process.env.ROUBO_VERSION);
-  }
 
   // Warm each agent plugin's declared version probe, fire-and-forget. By the
   // time the user opens the AI

@@ -1,0 +1,39 @@
+{
+  "root": "userData",
+  "path": "window-layout.json",
+  "kind": "file",
+  "encoding": "json",
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "version": { "type": "number", "const": 1 },
+      "windows": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": { "type": "string" },
+            "bounds": {
+              "type": "object",
+              "properties": {
+                "x": { "type": "number" },
+                "y": { "type": "number" },
+                "width": { "type": "number" },
+                "height": { "type": "number" }
+              },
+              "required": ["height", "width", "x", "y"]
+            }
+          },
+          "required": ["bounds", "key"]
+        }
+      },
+      "splits": {
+        "type": "object",
+        "propertyNames": { "type": "string" },
+        "additionalProperties": {}
+      }
+    },
+    "required": ["splits", "version", "windows"]
+  }
+}

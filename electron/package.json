@@ -31,8 +31,7 @@
     "esm": true
   },
   "dependencies": {
-    "node-pty": "1.1.0",
-    "update-electron-app": "3.3.0"
+    "node-pty": "1.1.0"
   },
   "devDependencies": {
     "@electron-forge/cli": "8.0.1",

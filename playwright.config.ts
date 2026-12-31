@@ -138,6 +138,9 @@ const E2E_FIXTURE_BIN_DIR = path.resolve(__dirname, "e2e", "fixtures", "bin");
 //     window, what only the desktop app saves, or its quit, starts the built desktop app
 //     itself, on a server and a home of its own (_support/desktop-app.ts). On Linux it
 //     needs a display (`xvfb-run`).
+//   - product-updates: same built-app surface, holds the update page. A screen comes
+//     from its fixture file (client/src/updates-fixtures), because a browser has no
+//     updater.
 //   - project-settings: same built-app surface, holds the IP-WU-068 specs
 //     (IP-TC-177/178/179/182). These rely on the `bundled-overlays/` stub
 //     plugins replacing the real github-com / ghe / jira-self-hosted under
@@ -190,6 +193,11 @@ export default defineConfig({
     {
       name: "project-settings",
       testMatch: ["project-settings/**/*.spec.ts"],
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "product-updates",
+      testMatch: ["product-updates/**/*.spec.ts"],
       use: { ...devices["Desktop Chrome"] },
     },
     {
