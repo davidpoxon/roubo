@@ -117,6 +117,14 @@ const NEW_FILE_MODE = 0o600;
 /** Marks an edit that a return of the safety copy replaced. No service reads such a file. */
 const EDITED_SUFFIX = ".edited";
 
+function freeEditedName(target: string): string {
+  let name = `${target}${EDITED_SUFFIX}`;
+  for (let number = 2; fs.existsSync(name); number += 1) {
+    name = `${target}${EDITED_SUFFIX}-${number}`;
+  }
+  return name;
+}
+
 const temporaryOf = (target: string): string => `${target}.tmp`;
 
 function replaceFile(target: string, data: Buffer, mode: number): void {
@@ -236,16 +244,15 @@ class StateFolder {
     for (const { path: file, mode, sha256Before, sha256After } of copy) {
       const present = this.#digest(file);
       if (sha256Before === sha256After || present === sha256Before) continue;
-      if (present !== null && present !== sha256After) {
-        fs.renameSync(this.pathOf(file), `${this.pathOf(file)}${EDITED_SUFFIX}`);
+      const data = sha256Before === null ? null : fs.readFileSync(this.copyOf(file));
+      if (data && sha256(data) !== sha256Before) {
+        throw new Error(`The safety copy of ${file} is damaged`);
       }
-      if (sha256Before === null) {
-        fs.rmSync(this.pathOf(file), { force: true });
-        continue;
-      }
-      const data = fs.readFileSync(this.copyOf(file));
-      if (sha256(data) !== sha256Before) throw new Error(`The safety copy of ${file} is damaged`);
-      replaceFile(this.pathOf(file), data, mode);
+      const target = this.pathOf(file);
+      if (present !== null && present !== sha256After)
+        fs.renameSync(target, freeEditedName(target));
+      if (data) replaceFile(target, data, mode);
+      else fs.rmSync(target, { force: true });
     }
     this.closeTransition();
   }

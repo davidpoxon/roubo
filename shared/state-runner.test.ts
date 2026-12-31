@@ -73,18 +73,11 @@ function putState(format: number): void {
   put("auth.json", `{"githubToken":"secret-token"}`, 0o600);
   put("permissions/demo.json", `{ "allow": [] }`);
   put("integrations/_global/github-com.yaml", "# a comment\nschemaVersion: 1\n");
-  if (format > 0) {
-    const text = JSON.stringify({ recordFormat: 1, format, writtenBy: OLDER_BUILD });
-    put("state-format.json", text);
-  }
+  if (format > 0) putFormat(format);
 }
 
-/** Only the files that the steps of this file change, for a test that runs them at each write. */
-function putSmallState(format: number): void {
-  put("settings.json", `{"trail": ""}`);
-  put("permissions/demo.json", `{ "allow": [] }`);
+const putFormat = (format: number) =>
   put("state-format.json", JSON.stringify({ recordFormat: 1, format, writtenBy: OLDER_BUILD }));
-}
 
 /** Adds the number of the step to `trail` of settings.json, and its down takes it away. */
 function trailStep(to: number): Step {
@@ -410,7 +403,8 @@ describe("a step that fails", () => {
       () => {
         fs.rmSync(userData, { recursive: true });
         put("window-layout.json", `{"trail":""}`, 0o644, userData);
-        putSmallState(3);
+        put("settings.json", `{"trail": ""}`);
+        putFormat(3);
         before = [digests(), digests(userData)];
       },
       () => openState({ roots: { roubo: folder, userData }, build: BUILD, log, steps }),
@@ -426,12 +420,17 @@ describe("a step that fails", () => {
 
   it("goes on at the next start when the disk also refuses the way back", () => {
     const steps = [...trailSteps().slice(0, 4), moveStep];
-    putSmallState(4);
+    const prepare = () => {
+      put("settings.json", `{"trail": ""}`);
+      put("permissions/demo.json", `{ "allow": [] }`);
+      putFormat(4);
+    };
+    prepare();
     open(steps);
     const done = digests();
 
     const writes = forEachWrite(
-      () => putSmallState(4),
+      prepare,
       () => open(steps),
       (result) => {
         expect(result.status).toBe("failed");
@@ -443,26 +442,60 @@ describe("a step that fails", () => {
     expect(writes).toBeGreaterThan(15);
   });
 
-  it("keeps each edit since an interruption when it puts the copy back", () => {
-    const steps = trailSteps();
+  /** Stops the last write of openState, so each state file is new and the number is not. */
+  const interrupt = (steps: readonly Step[]) => {
     putState(3);
-    const fault = failAtWrite(Infinity);
+    const all = failAtWrite(Infinity);
     open(steps);
-    fault.stop();
+    all.stop();
     putState(3);
-    // The last write is the rename of the record with the new number.
-    const interruption = failAtWrite(fault.count, true);
+    const interruption = failAtWrite(all.count, true);
     expect(open(steps).status).toBe("failed");
     interruption.stop();
     expect(json("settings.json")).toMatchObject({ trail: "45" });
+  };
+
+  it("keeps each edit since an interruption when it puts the copy back", () => {
+    const steps = trailSteps();
+    interrupt(steps);
+    put("settings.json.edited", "an earlier edit");
     put("settings.json", `{"theme":"light","trail":"45"}`);
     put("auth.json", `{"githubToken":"new-token"}`, 0o600);
 
     expect(open(steps)).toEqual({ status: "ready" });
 
     expect(json("settings.json")).toEqual({ theme: "dark", trail: "45" });
-    expect(json("settings.json.edited")).toEqual({ theme: "light", trail: "45" });
+    expect(json("settings.json.edited-2")).toEqual({ theme: "light", trail: "45" });
+    expect(fs.readFileSync(path.join(folder, "settings.json.edited"), "utf-8")).toBe(
+      "an earlier edit",
+    );
     expect(json("auth.json")).toEqual({ githubToken: "new-token" });
+  });
+
+  it("leaves an edited file in its place when the safety copy is damaged", () => {
+    const steps = trailSteps();
+    interrupt(steps);
+    put("settings.json", `{"theme":"light"}`);
+    put("state-copy/settings.json", "{}");
+
+    expect(open(steps)).toMatchObject({
+      status: "failed",
+      reason: "The safety copy of settings.json is damaged",
+    });
+    expect(json("settings.json")).toEqual({ theme: "light" });
+  });
+
+  it("closes the transition before it deletes the copy, so no open one is without its copy", () => {
+    putState(3);
+    open(trailSteps());
+    const remove = vi.spyOn(fs, "rmSync").mockImplementation(() => {
+      throw new Error("The disk refuses");
+    });
+
+    expect(() => markGoodStart({ roots: { roubo: folder } })).toThrow("The disk refuses");
+    remove.mockRestore();
+
+    expect(record()).toEqual({ recordFormat: 1, format: 5, writtenBy: BUILD });
   });
 });
 
