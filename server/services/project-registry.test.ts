@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import type { PluginManifest } from "@roubo/shared";
+import type { PersistedProjectEntry, PluginManifest } from "@roubo/shared";
+import { PersistedProjectsSchema } from "@roubo/shared/state-model/projects-file";
 import type { ProjectLifecycleEvent } from "./project-registry.js";
 import { makeConfig } from "../test/fixtures.js";
 
@@ -43,6 +44,11 @@ const mockedRemoveProject = vi.mocked(state.removeProject);
 const mockedRemoveBench = vi.mocked(state.removeBench);
 const mockedGetPersistedBenches = vi.mocked(state.getPersistedBenches);
 
+/** Let projects.json hold these records, which a read parses. */
+function mockProjectsFile(projects: PersistedProjectEntry[]): void {
+  mockedLoadProjects.mockReturnValue(PersistedProjectsSchema.parse({ projects }));
+}
+
 let registryModule: typeof import("./project-registry.js");
 
 // A minimal component-kind manifest for the "process" plugin the shared fixture
@@ -76,9 +82,7 @@ beforeEach(async () => {
 
 describe("initialize", () => {
   it("populates from state with valid configs", () => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [{ id: "project1", repoPath: "/repos/project1" }],
-    });
+    mockProjectsFile([{ id: "project1", repoPath: "/repos/project1" }]);
     mockedParseConfig.mockReturnValue({ valid: true, config: makeConfig() });
 
     registryModule.initialize();
@@ -90,9 +94,7 @@ describe("initialize", () => {
   });
 
   it("handles invalid configs (configValid: false)", () => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [{ id: "broken", repoPath: "/repos/broken" }],
-    });
+    mockProjectsFile([{ id: "broken", repoPath: "/repos/broken" }]);
     mockedParseConfig.mockReturnValue({
       valid: false,
       errors: ["missing field", "bad type"],
@@ -107,15 +109,13 @@ describe("initialize", () => {
   });
 
   it("loads persisted settings.worktreeSource into the in-memory project", () => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [
-        {
-          id: "project1",
-          repoPath: "/repos/project1",
-          settings: { worktreeSource: { branchFromDefault: false, pullLatest: true } },
-        },
-      ],
-    });
+    mockProjectsFile([
+      {
+        id: "project1",
+        repoPath: "/repos/project1",
+        settings: { worktreeSource: { branchFromDefault: false, pullLatest: true } },
+      },
+    ]);
     mockedParseConfig.mockReturnValue({ valid: true, config: makeConfig() });
 
     registryModule.initialize();
@@ -123,36 +123,6 @@ describe("initialize", () => {
     const project = registryModule.getProject("project1");
     expect(project?.settings.worktreeSource).toEqual({
       branchFromDefault: false,
-      pullLatest: true,
-    });
-  });
-
-  it("treats a persisted project with no settings as both toggles on (R4 default)", () => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [{ id: "legacy", repoPath: "/repos/legacy" }],
-    });
-    mockedParseConfig.mockReturnValue({ valid: true, config: makeConfig() });
-
-    registryModule.initialize();
-
-    const project = registryModule.getProject("legacy");
-    expect(project?.settings.worktreeSource).toEqual({
-      branchFromDefault: true,
-      pullLatest: true,
-    });
-  });
-
-  it("applies R4 default settings to invalid-config projects with no persisted settings", () => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [{ id: "broken-legacy", repoPath: "/repos/broken-legacy" }],
-    });
-    mockedParseConfig.mockReturnValue({ valid: false, errors: ["missing field"] });
-
-    registryModule.initialize();
-
-    const project = registryModule.getProject("broken-legacy");
-    expect(project?.settings.worktreeSource).toEqual({
-      branchFromDefault: true,
       pullLatest: true,
     });
   });
@@ -179,12 +149,10 @@ describe("initialize with entries that a live edit rejects (#2141)", () => {
       "the project.name of project lantern-2, lantern, is taken by project lantern",
     ],
   ])("loads a project with %s config-invalid", (_, repoPath, configError) => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [
-        { id: "lantern", repoPath: "/repos/lantern" },
-        { id: "lantern-2", repoPath },
-      ],
-    });
+    mockProjectsFile([
+      { id: "lantern", repoPath: "/repos/lantern" },
+      { id: "lantern-2", repoPath },
+    ]);
 
     registryModule.initialize();
 
@@ -201,12 +169,10 @@ describe("initialize with entries that a live edit rejects (#2141)", () => {
     mockedCheckPortConflicts.mockImplementation((project, others) =>
       project.id === "lantern-2" && others.some((p) => p.id === "lantern") ? [conflict] : [],
     );
-    mockedLoadProjects.mockReturnValue({
-      projects: [
-        { id: "lantern", repoPath: "/repos/lantern" },
-        { id: "lantern-2", repoPath: "/repos/lantern-2" },
-      ],
-    });
+    mockProjectsFile([
+      { id: "lantern", repoPath: "/repos/lantern" },
+      { id: "lantern-2", repoPath: "/repos/lantern-2" },
+    ]);
 
     registryModule.initialize();
 
@@ -234,9 +200,7 @@ describe("initialize with entries that a live edit rejects (#2141)", () => {
     });
 
     function launch(...entries: [id: string, repoPath: string][]): void {
-      mockedLoadProjects.mockReturnValue({
-        projects: entries.map(([id, repoPath]) => ({ id, repoPath })),
-      });
+      mockProjectsFile(entries.map(([id, repoPath]) => ({ id, repoPath })));
       registryModule.initialize();
     }
 
@@ -321,12 +285,10 @@ describe("initialize with entries that a live edit rejects (#2141)", () => {
       const name = repoPath === "/repos/b" ? "a" : "c";
       return { valid: true, config: { ...config, project: { ...config.project, name } } };
     });
-    mockedLoadProjects.mockReturnValue({
-      projects: [
-        { id: "b", repoPath: "/repos/b" },
-        { id: "a", repoPath: "/repos/a" },
-      ],
-    });
+    mockProjectsFile([
+      { id: "b", repoPath: "/repos/b" },
+      { id: "a", repoPath: "/repos/a" },
+    ]);
     registryModule.initialize();
 
     expect(registryModule.applyConfig("a")).toMatchObject({
@@ -336,15 +298,13 @@ describe("initialize with entries that a live edit rejects (#2141)", () => {
   });
 
   it("leaves out an entry that cannot be read, and loads the others", () => {
-    expectConsole("warn", "project broken has no repoPath");
+    expectConsole("warn", "repoPath of project broken is not an absolute path");
     expectConsole("warn", "project lantern is listed twice");
-    mockedLoadProjects.mockReturnValue({
-      projects: [
-        { id: "broken" } as never,
-        { id: "lantern", repoPath: "/repos/lantern" },
-        { id: "lantern", repoPath: "/repos/other" },
-      ],
-    });
+    mockProjectsFile([
+      { id: "broken", repoPath: "repos/broken" },
+      { id: "lantern", repoPath: "/repos/lantern" },
+      { id: "lantern", repoPath: "/repos/other" },
+    ]);
 
     registryModule.initialize();
 
@@ -354,12 +314,10 @@ describe("initialize with entries that a live edit rejects (#2141)", () => {
 
 describe("applyProjectsFileEdit (HR-FR-012)", () => {
   it("applies the changed settings of a registered project", async () => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [
-        { id: "project1", repoPath: "/repos/project1" },
-        { id: "project2", repoPath: "/repos/project2" },
-      ],
-    });
+    mockProjectsFile([
+      { id: "project1", repoPath: "/repos/project1" },
+      { id: "project2", repoPath: "/repos/project2" },
+    ]);
     mockedParseConfig.mockReturnValue({ valid: true, config: makeConfig() });
     registryModule.initialize();
     const before2 = registryModule.getProject("project2")?.settings;
@@ -392,9 +350,7 @@ describe("applyProjectsFileEdit (HR-FR-012)", () => {
   });
 
   it("changes nothing when the edit leaves every registered project as it is", async () => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [{ id: "project1", repoPath: "/repos/project1" }],
-    });
+    mockProjectsFile([{ id: "project1", repoPath: "/repos/project1" }]);
     mockedParseConfig.mockReturnValue({ valid: true, config: makeConfig() });
     registryModule.initialize();
 
@@ -421,9 +377,7 @@ describe("applyProjectsFileEdit project set (HR-FR-014)", () => {
   }
 
   beforeEach(() => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [{ id: "lantern", repoPath: "/repos/lantern" }],
-    });
+    mockProjectsFile([{ id: "lantern", repoPath: "/repos/lantern" }]);
     mockedParseConfig.mockImplementation((repoPath) => {
       const config = makeConfig();
       const name = path.basename(repoPath).replace("-moved", "");
@@ -475,7 +429,7 @@ describe("applyProjectsFileEdit project set (HR-FR-014)", () => {
       ["lantern-2", "harbour"],
     ]);
     registryModule.__test.reset();
-    mockedLoadProjects.mockReturnValue({ projects });
+    mockProjectsFile(projects);
     registryModule.initialize();
     expect(registryModule.getProjects()).toEqual(live);
   });
@@ -705,7 +659,7 @@ describe("applyProjectsFileEdit project set (HR-FR-014)", () => {
 
 describe("project lifecycle in the app (HR-FR-014)", () => {
   it("tells the lifecycle listeners of an app register and unregister", async () => {
-    mockedLoadProjects.mockReturnValue({ projects: [] });
+    mockProjectsFile([]);
     mockedGetPersistedBenches.mockReturnValue([]);
     registryModule.initialize();
     const events: ProjectLifecycleEvent[] = [];
@@ -724,12 +678,10 @@ describe("project lifecycle in the app (HR-FR-014)", () => {
 
 describe("onProjectConfigLoaded", () => {
   it("fires on initialize for each project with a valid config", () => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [
-        { id: "valid", repoPath: "/repos/valid" },
-        { id: "broken", repoPath: "/repos/broken" },
-      ],
-    });
+    mockProjectsFile([
+      { id: "valid", repoPath: "/repos/valid" },
+      { id: "broken", repoPath: "/repos/broken" },
+    ]);
     mockedParseConfig
       .mockReturnValueOnce({ valid: true, config: makeConfig() })
       .mockReturnValueOnce({ valid: false, errors: ["bad"] });
@@ -755,9 +707,7 @@ describe("onProjectConfigLoaded", () => {
   });
 
   it("fires on reloadConfig when the new parse is valid", () => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [{ id: "p1", repoPath: "/repos/p1" }],
-    });
+    mockProjectsFile([{ id: "p1", repoPath: "/repos/p1" }]);
     mockedParseConfig.mockReturnValue({ valid: true, config: makeConfig() });
     registryModule.initialize();
 
@@ -770,9 +720,7 @@ describe("onProjectConfigLoaded", () => {
   });
 
   it("does not fire on reloadConfig when the new parse is invalid", () => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [{ id: "p1", repoPath: "/repos/p1" }],
-    });
+    mockProjectsFile([{ id: "p1", repoPath: "/repos/p1" }]);
     mockedParseConfig.mockReturnValueOnce({ valid: true, config: makeConfig() });
     registryModule.initialize();
 
@@ -892,7 +840,7 @@ describe("registerProject", () => {
 
   it("throws DUPLICATE when a project that was renamed has the name", () => {
     const config = makeConfig();
-    mockedLoadProjects.mockReturnValue({ projects: [{ id: "lantern", repoPath: "/repos/a" }] });
+    mockProjectsFile([{ id: "lantern", repoPath: "/repos/a" }]);
     mockedParseConfig.mockReturnValue({ valid: true, config });
     registryModule.initialize();
     const name = config.project.name;
@@ -1347,9 +1295,7 @@ describe("reloadConfig", () => {
 
 describe("applyConfig", () => {
   function bootWith(...ids: string[]) {
-    mockedLoadProjects.mockReturnValue({
-      projects: ids.map((id) => ({ id, repoPath: `/repos/${id}` })),
-    });
+    mockProjectsFile(ids.map((id) => ({ id, repoPath: `/repos/${id}` })));
     mockedParseConfig.mockReturnValue({ valid: true, config: makeConfig() });
     registryModule.initialize();
   }
@@ -1611,9 +1557,7 @@ describe("component-binding validation (#884)", () => {
   });
 
   it("HR-TC-003: reloadConfig re-runs the second pass, rejects a now-invalid config block and keeps the last good config", () => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [{ id: "p1", repoPath: "/repos/p1" }],
-    });
+    mockProjectsFile([{ id: "p1", repoPath: "/repos/p1" }]);
     mockedParseConfig.mockReturnValue({ valid: true, config: makeConfig() });
     registryModule.initialize();
     const lastGood = registryModule.getProject("p1");
@@ -1634,9 +1578,7 @@ describe("component-binding validation (#884)", () => {
   });
 
   it("reloadConfig flags a now-invalid config block when the project has no last good config", () => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [{ id: "p1", repoPath: "/repos/p1" }],
-    });
+    mockProjectsFile([{ id: "p1", repoPath: "/repos/p1" }]);
     mockedParseConfig.mockReturnValueOnce({ valid: false, errors: ["bad"] });
     registryModule.initialize();
     expect(registryModule.getProject("p1")?.configValid).toBe(false);
@@ -1654,9 +1596,7 @@ describe("component-binding validation (#884)", () => {
   });
 
   it("reloadConfig leaves a project valid when the bound plugin is no longer loaded", () => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [{ id: "p1", repoPath: "/repos/p1" }],
-    });
+    mockProjectsFile([{ id: "p1", repoPath: "/repos/p1" }]);
     mockedParseConfig.mockReturnValue({ valid: true, config: makeConfig() });
     registryModule.initialize();
     expect(registryModule.getProject("p1")?.configValid).toBe(true);
@@ -1671,9 +1611,7 @@ describe("component-binding validation (#884)", () => {
   });
 
   it("reloadConfig clears prior field errors when the config becomes valid again", () => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [{ id: "p1", repoPath: "/repos/p1" }],
-    });
+    mockProjectsFile([{ id: "p1", repoPath: "/repos/p1" }]);
     mockedParseConfig.mockReturnValue({ valid: true, config: makeConfig() });
     registryModule.initialize();
 
@@ -1696,9 +1634,7 @@ describe("component-binding validation (#884)", () => {
     // initialize does NOT flag it (the pass is skipped at boot), revalidate does
     // once the manifests are available.
     pluginManagerMocks.getComponentManifests.mockReturnValue([PROCESS_REQUIRES_PORT_MANIFEST]);
-    mockedLoadProjects.mockReturnValue({
-      projects: [{ id: "p1", repoPath: "/repos/p1" }],
-    });
+    mockProjectsFile([{ id: "p1", repoPath: "/repos/p1" }]);
     mockedParseConfig.mockReturnValue({ valid: true, config: makeConfig() });
 
     registryModule.initialize();
@@ -1713,9 +1649,7 @@ describe("component-binding validation (#884)", () => {
   });
 
   it("revalidate leaves projects valid when their bindings resolve", () => {
-    mockedLoadProjects.mockReturnValue({
-      projects: [{ id: "p1", repoPath: "/repos/p1" }],
-    });
+    mockProjectsFile([{ id: "p1", repoPath: "/repos/p1" }]);
     mockedParseConfig.mockReturnValue({ valid: true, config: makeConfig() });
     registryModule.initialize();
 

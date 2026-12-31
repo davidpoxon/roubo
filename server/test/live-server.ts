@@ -46,7 +46,7 @@ export function saveJson(file: string, value: unknown): void {
 function allowRoutineLines(): void {
   allowConsole(
     "log",
-    /^(Initializing|Running migration check|Migration: bumped|Sweeping|Reconciling|Loading persisted|Starting|Roubo running on|\[plugin-manager\] held for consent at launch)/,
+    /^(Initializing|Running migration check|Migration: bumped|State format: step |Sweeping|Reconciling|Loading persisted|Starting|Roubo running on|\[plugin-manager\] held for consent at launch)/,
   );
   allowConsole("info", /^\[(input-watcher|plugin-manager|plugin-dir-watch|state-dir-watch)\] /);
   // With no network and no GitHub plugin, the start can read neither.

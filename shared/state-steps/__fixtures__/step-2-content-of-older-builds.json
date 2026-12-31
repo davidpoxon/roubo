@@ -1,0 +1,68 @@
+{
+  "files": {
+    "state.json": {
+      "benches": [
+        {
+          "id": 1,
+          "projectId": "demo",
+          "branch": "feature/one",
+          "workspacePath": "/workspaces/demo/bench-1",
+          "ports": {
+            "web": 3001
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "notifications": [
+            {
+              "id": "n1",
+              "type": "claude-waiting",
+              "priority": "action-needed",
+              "createdAt": "2026-01-01T00:00:00.000Z"
+            }
+          ],
+          "assignedIssue": {
+            "number": 7,
+            "title": "An issue of an older build"
+          },
+          "injectedBlueprintId": "default",
+          "injectedBlueprintSource": "project",
+          "deliveryKernel": "old"
+        }
+      ],
+      "schemaVersion": 1
+    },
+    "settings.json": {
+      "theme": "light",
+      "blueprints": {
+        "autoInject": false,
+        "defaultBlueprintId": "cleanup"
+      },
+      "benches": {
+        "maxGlobal": null
+      }
+    },
+    "projects.json": {
+      "projects": [
+        {
+          "id": "demo",
+          "repoPath": "/repos/demo"
+        }
+      ]
+    },
+    "permissions/demo.json": {
+      "deny": ["Bash(rm:*)"]
+    }
+  },
+  "dropped": [
+    ["state.json", "benches", "0", "injectedBlueprintId"],
+    ["state.json", "benches", "0", "injectedBlueprintSource"],
+    ["state.json", "benches", "0", "injectedJigId"],
+    ["state.json", "benches", "0", "injectedJigSource"],
+    ["state.json", "benches", "0", "deliveryKernel"],
+    ["state.json", "benches", "0", "assignedIssue", "integrationId"],
+    ["state.json", "benches", "0", "assignedIssue", "externalId"],
+    ["state.json", "benches", "0", "notifications", "0", "type"],
+    ["settings.json", "blueprints"],
+    ["settings.json", "jigs"],
+    ["settings.json", "benches", "maxGlobal"]
+  ]
+}

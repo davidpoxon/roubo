@@ -116,7 +116,7 @@ export type AssignedContainer = z.infer<typeof AssignedContainerSchema>;
 
 export const AssignedIssueSchema = z.object({
   // Legacy GitHub issue number. Present for github-com issues and security
-  // alerts (where it holds the alert number); load-time migration derives
+  // alerts (where it holds the alert number); step 2 of the state derives
   // externalId from this for pre-plugin benches. Absent for integrations whose
   // issues have no numeric form (e.g. Jira keys like PROJ-3782), which
   // identify by externalId/integrationId instead. Consumers that need a GitHub
@@ -207,8 +207,8 @@ export const PersistedBenchSchema = z.object({
    * Persisted mirror of `bench.components[name].setupComplete`, keyed by
    * component name. Components themselves are runtime-only; only this flag
    * survives reboots so a future Start can skip re-running setup.
-   * Absent on benches written before this field existed; load-time migration
-   * coerces missing entries to `true` (those benches were created under the
+   * Absent on benches written before this field existed; the load of a
+   * bench takes missing entries as `true` (those benches were created under the
    * old full-provisioning flow, so setup already ran).
    */
   componentSetupState: z.record(z.string(), z.boolean()).optional(),
@@ -225,7 +225,7 @@ export const PersistedBenchSchema = z.object({
    * Persisted mirror of `Bench.benchSetupComplete`: whether `benches.setup`
    * has already run to completion for this bench, so a later bench-level Start
    * skips it (#997). Absent on benches written before this field existed;
-   * load-time migration coerces those to `true`.
+   * the load of a bench takes those as `true`.
    */
   benchSetupComplete: z.boolean().optional(),
   /** Persisted mirror of Bench.componentSnapshot. Absent on a legacy record. */

@@ -162,7 +162,16 @@ function consentFile(...ids: string[]): string {
 
 function benchFile(branch: string): string {
   return JSON.stringify({
-    benches: [{ id: 3, projectId: "lantern", branch, workspacePath: "/w", ports: {} }],
+    benches: [
+      {
+        id: 3,
+        projectId: "lantern",
+        branch,
+        workspacePath: "/w",
+        ports: {},
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+    ],
   });
 }
 

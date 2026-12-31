@@ -20,6 +20,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { stringify } from "yaml";
 import { makeConfig, makePersistedBench } from "../../server/test/fixtures.js";
 import { quiet } from "../../server/test/waits.js";
+import { HEAD_FORMAT } from "../../shared/state-steps/registry.js";
 import { p95 } from "../../shared/test/stats.js";
 
 const RUN = process.env.RUN_PERF_HARNESS === "1";
@@ -95,6 +96,11 @@ function writeHome(): string {
     JSON.stringify({ projects: [{ id: PROJECT, repoPath }] }),
   );
   fs.writeFileSync(path.join(state, "state.json"), JSON.stringify({ benches }));
+  // A local build has no build record, so it does not update the format of this folder.
+  fs.writeFileSync(
+    path.join(state, "state-format.json"),
+    JSON.stringify({ recordFormat: 1, format: HEAD_FORMAT, writtenBy: { version: "0.0.0" } }),
+  );
   return home;
 }
 

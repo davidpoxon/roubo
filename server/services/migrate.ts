@@ -9,6 +9,7 @@ import {
   type PluginEnableState,
   type PluginEnableStateValue,
 } from "@roubo/shared";
+import { PersistedAuthSchema } from "@roubo/shared/state-model/auth-file";
 import { getRouboDir, loadProjects, loadState, saveState } from "./state.js";
 import { parseConfig } from "./config-parser.js";
 import { saveOverride } from "./integration-overrides.js";
@@ -65,19 +66,11 @@ function readAuth(): PersistedAuth | null {
   const p = authFilePath();
   if (!fs.existsSync(p)) return null;
   try {
-    const raw: unknown = JSON.parse(fs.readFileSync(p, "utf-8"));
-    if (
-      raw &&
-      typeof raw === "object" &&
-      typeof (raw as { githubToken?: unknown }).githubToken === "string" &&
-      (raw as { githubToken: string }).githubToken.length > 0
-    ) {
-      return { githubToken: (raw as { githubToken: string }).githubToken };
-    }
+    return PersistedAuthSchema.parse(JSON.parse(fs.readFileSync(p, "utf-8")));
   } catch {
-    // malformed auth.json: treat as missing
+    // An auth.json that is not valid is treated as missing.
+    return null;
   }
-  return null;
 }
 
 function overridePath(projectId: string): string {

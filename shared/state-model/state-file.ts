@@ -49,9 +49,12 @@ export const MigrationRecordSchema = z.object({
 });
 export type MigrationRecord = z.infer<typeof MigrationRecordSchema>;
 
-/** `state.json`. */
-export const PersistedStateSchema = z.object({
-  benches: z.array(PersistedBenchSchema),
+/**
+ * `state.json` before the parse of each bench record. The server parses the records one by
+ * one, so that one record that is not valid does not stop the others.
+ */
+export const StateFileSchema = z.object({
+  benches: z.array(z.unknown()),
   /**
    * ResourceOwnershipLedger (FR-015): per-plugin, per-project, per-bench record
    * of host-owned processes and compose projects. Optional and additive, so a state.json
@@ -73,5 +76,10 @@ export const PersistedStateSchema = z.object({
    * `state.json` files that still carry it are tolerated and preserved.
    */
   notices: z.record(z.string(), z.string()).optional(),
+});
+
+/** `state.json`. */
+export const PersistedStateSchema = StateFileSchema.extend({
+  benches: z.array(PersistedBenchSchema),
 });
 export type PersistedState = z.infer<typeof PersistedStateSchema>;

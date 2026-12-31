@@ -510,7 +510,8 @@ describe("the issue of a bench", () => {
 
     expect(res.status).toBe(200);
     expect(res.body).not.toHaveProperty("assignedIssue");
-    expect(live.persisted("p1", 1)).toMatchObject({ id: 1, assignedIssue: undefined });
+    expect(live.persisted("p1", 1)).toMatchObject({ id: 1 });
+    expect(live.persisted("p1", 1)).not.toHaveProperty("assignedIssue");
   });
 
   it.each([
@@ -584,7 +585,8 @@ describe("the issue of a bench", () => {
       expect(res.status).toBe(status);
       expect(res.body).toEqual(body);
       expect(branch()).toBe("main");
-      expect(live.persisted("p1", 1)).toMatchObject({ id: 1, assignedIssue: undefined });
+      expect(live.persisted("p1", 1)).toMatchObject({ id: 1 });
+      expect(live.persisted("p1", 1)).not.toHaveProperty("assignedIssue");
     });
   });
 });

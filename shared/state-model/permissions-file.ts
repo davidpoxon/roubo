@@ -15,11 +15,14 @@ import { AgentPostureSchema } from "../agent-launch-descriptor-schema.js";
  * discards a rule the previous one honoured.
  */
 export const ProjectPermissionsSchema = z.object({
-  allow: z.array(z.string()),
-  deny: z.array(z.string()),
-  // optional for legacy state files written before ask support was added
-  ask: z.array(z.string()).optional(),
+  allow: z.array(z.string()).default([]),
+  deny: z.array(z.string()).default([]),
+  // A file from before the ask rules has none.
+  ask: z.array(z.string()).default([]),
   // optional for legacy state files written before the posture axis was added
   posture: AgentPostureSchema.optional(),
 });
-export type ProjectPermissions = z.infer<typeof ProjectPermissionsSchema>;
+type StoredPermissions = z.infer<typeof ProjectPermissionsSchema>;
+/** The permissions of a request, which can leave out the ask rules. */
+export type ProjectPermissions = Omit<StoredPermissions, "ask"> &
+  Partial<Pick<StoredPermissions, "ask">>;

@@ -7,12 +7,13 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {
-      "theme": { "type": "string", "enum": ["dark", "light", "system"] },
+      "theme": { "default": "dark", "type": "string", "enum": ["dark", "light", "system"] },
       "jigs": {
+        "default": {},
         "type": "object",
         "properties": {
-          "autoInject": { "type": "boolean" },
-          "autoExecute": { "type": "boolean" },
+          "autoInject": { "default": true, "type": "boolean" },
+          "autoExecute": { "default": true, "type": "boolean" },
           "defaultJigId": { "type": "string" },
           "issueTypeMappings": {
             "type": "object",
@@ -20,8 +21,7 @@
             "additionalProperties": { "type": "string" }
           },
           "defaultAgentPluginId": { "type": "string" }
-        },
-        "required": ["autoExecute", "autoInject"]
+        }
       },
       "agentTools": {
         "type": "array",
@@ -43,25 +43,24 @@
         }
       },
       "benches": {
+        "default": {},
         "type": "object",
         "properties": {
-          "enforceIssueDependencies": { "type": "boolean" },
-          "autoStartComponents": { "type": "boolean" },
+          "enforceIssueDependencies": { "default": false, "type": "boolean" },
+          "autoStartComponents": { "default": false, "type": "boolean" },
           "maxGlobal": { "type": "number" }
-        },
-        "required": ["autoStartComponents", "enforceIssueDependencies"]
+        }
       },
       "testBench": {
+        "default": {},
         "type": "object",
-        "properties": { "enabled": { "type": "boolean" } },
-        "required": ["enabled"]
+        "properties": { "enabled": { "default": true, "type": "boolean" } }
       },
       "github": {
+        "default": {},
         "type": "object",
-        "properties": { "issueTypesCacheTtlSeconds": { "type": "number" } },
-        "required": ["issueTypesCacheTtlSeconds"]
+        "properties": { "issueTypesCacheTtlSeconds": { "default": 300, "type": "number" } }
       }
-    },
-    "required": ["theme"]
+    }
   }
 }

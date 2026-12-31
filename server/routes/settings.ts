@@ -1,10 +1,12 @@
 import { Router } from "express";
+import { firstSchemaIssue } from "../lib/schema-issue.js";
 import { loadSettings, saveSettings } from "../services/state.js";
 import { getEnvFileKeys, getContextWindow } from "../services/env.js";
 import { announceSettingsChange } from "../services/settings-changes.js";
 import { dismissOpenRejection } from "../services/state-dir-watch.js";
 import { AGENT_TOOL_DEFAULT_AGENT, THEME_MODES } from "@roubo/shared";
 import type { UserPreferences } from "@roubo/shared";
+import { UserPreferencesSchema } from "@roubo/shared/state-model/settings-file";
 import { VALID_JIG_ID } from "./helpers.js";
 
 /** Plugin-id shape, identical to the one the agent routes enforce. */
@@ -196,6 +198,12 @@ router.put("/", (req, res) => {
       testBench: body.testBench ?? current.testBench,
       github: body.github ?? current.github,
     };
+    // The checks above name the usual mistakes. The schema refuses each other one.
+    const parsed = UserPreferencesSchema.safeParse(updated);
+    if (!parsed.success) {
+      res.status(400).json({ error: `Invalid settings: ${firstSchemaIssue(parsed.error)}` });
+      return;
+    }
     saveSettings(updated);
     // Every setting is read per request, so the save applies now; the notice
     // names what it changed (HR-FR-011), except the settings whose editor

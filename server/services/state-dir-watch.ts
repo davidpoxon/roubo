@@ -67,8 +67,11 @@ import {
   PluginEnableStateSchema,
   type InputSurface,
   type PersistedProjects,
-  type PersistedState,
 } from "@roubo/shared";
+import { PersistedAuthSchema } from "@roubo/shared/state-model/auth-file";
+import { UserPreferencesSchema } from "@roubo/shared/state-model/settings-file";
+import { PersistedStateSchema } from "@roubo/shared/state-model/state-file";
+import { firstSchemaIssue } from "../lib/schema-issue.js";
 import * as benchManager from "./bench-manager.js";
 import type { BenchStateEditRef } from "./bench-manager.js";
 import * as credentialStore from "./credential-store.js";
@@ -164,14 +167,6 @@ function readStateFile(absPath: string): ReadResult {
     return { kind: "invalid", first: NOT_AN_OBJECT };
   }
   return { kind: "ok", value: value as Record<string, unknown> };
-}
-
-/** The first schema issue as a clause: its path and its message. */
-function firstIssue(issues: readonly { path: PropertyKey[]; message: string }[]): string {
-  const issue = issues[0];
-  if (!issue) return "the file does not match its schema";
-  const where = issue.path.map(String).join(".");
-  return where === "" ? issue.message : `${where}: ${issue.message}`;
 }
 
 // ── Notice copy ──
@@ -462,9 +457,11 @@ async function handleBenchState(absPath: string): Promise<HandlerResult> {
   if (!Array.isArray(benches) || !benches.every(isBenchRecord)) {
     return rejected("state.json", "Bench state", "benches must be a list of bench records");
   }
-  // A legacy record is migrated as every read of the file migrates it.
-  const persisted = state.migratePersistedState(read.value as unknown as PersistedState);
-  const edit = benchManager.applyStateFileEdit(persisted);
+  const parsed = PersistedStateSchema.safeParse(read.value);
+  if (!parsed.success) {
+    return rejected("state.json", "Bench state", firstSchemaIssue(parsed.error));
+  }
+  const edit = benchManager.applyStateFileEdit(parsed.data);
   const touched = [
     ...edit.refused,
     ...edit.reverted,
@@ -512,7 +509,11 @@ async function handleAuth(absPath: string): Promise<HandlerResult> {
   if (typeof token !== "string" || token.length === 0) {
     return rejected("auth.json", "GitHub credentials", "githubToken must be a non-empty string");
   }
-  await credentialStore.set(GITHUB_PLUGIN_ID, GITHUB_TOKEN_SLOT, token);
+  const parsed = PersistedAuthSchema.safeParse(read.value);
+  if (!parsed.success) {
+    return rejected("auth.json", "GitHub credentials", firstSchemaIssue(parsed.error));
+  }
+  await credentialStore.set(GITHUB_PLUGIN_ID, GITHUB_TOKEN_SLOT, parsed.data.githubToken);
   return applied({ summary: "GitHub credentials applied." });
 }
 
@@ -530,7 +531,7 @@ async function handleConsent(absPath: string): Promise<HandlerResult> {
   }
   const parsed = PluginConsentStateSchema.safeParse(read.value);
   if (!parsed.success) {
-    return rejected("plugins-consent.json", "Plugin consent", firstIssue(parsed.error.issues));
+    return rejected("plugins-consent.json", "Plugin consent", firstSchemaIssue(parsed.error));
   }
   // Refresh the module's last known consent from the file the edit left.
   loadConsentState();
@@ -564,7 +565,7 @@ async function handleEnableState(absPath: string): Promise<HandlerResult> {
   if (read.kind === "invalid") return rejected("plugins-state.json", "Plugin state", read.first);
   const parsed = PluginEnableStateSchema.safeParse(read.value);
   if (!parsed.success) {
-    return rejected("plugins-state.json", "Plugin state", firstIssue(parsed.error.issues));
+    return rejected("plugins-state.json", "Plugin state", firstSchemaIssue(parsed.error));
   }
   const reload = await pluginManager.reloadEnableState();
   const pluginId = only([...reload.disabled, ...reload.enabled]);
@@ -578,6 +579,13 @@ async function handleSettings(absPath: string): Promise<HandlerResult> {
   const read = readStateFile(absPath);
   if (read.kind === "invalid") {
     return rejected("settings.json", "Settings", read.first, "Last good settings still in effect.");
+  }
+  if (read.kind === "ok") {
+    const parsed = UserPreferencesSchema.safeParse(read.value);
+    if (!parsed.success) {
+      const first = firstSchemaIssue(parsed.error);
+      return rejected("settings.json", "Settings", first, "Last good settings still in effect.");
+    }
   }
   // Read again, so the last good settings are the ones the edit left. A
   // missing file reads as the built-in defaults. The notice names each setting

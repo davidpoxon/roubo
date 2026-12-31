@@ -13,6 +13,7 @@ import {
   type Page,
 } from "@playwright/test";
 import type { PersistedBench } from "@roubo/shared";
+import { HEAD_FORMAT } from "@roubo/shared/state-steps/registry";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 
@@ -64,6 +65,11 @@ function writeHome(home: string, bench: HomeBench, config: object): void {
     JSON.stringify({ projects: [{ id: projectId, repoPath }] }),
   );
   fs.writeFileSync(path.join(state, "state.json"), JSON.stringify({ benches: [saved] }));
+  // A build with no build record does not update the format of this folder.
+  fs.writeFileSync(
+    path.join(state, "state-format.json"),
+    JSON.stringify({ recordFormat: 1, format: HEAD_FORMAT, writtenBy: { version: "0.0.0" } }),
+  );
 }
 
 /** Start the built desktop app on the state in `home`. */

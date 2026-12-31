@@ -114,7 +114,14 @@ export type {
   PersistedProjects,
   ProjectSettings,
 } from "./state-model/projects-file.js";
-export { THEME_MODES } from "./state-model/settings-file.js";
+export { DEFAULT_PROJECT_SETTINGS } from "./state-model/projects-file.js";
+export {
+  DEFAULT_BENCH_SETTINGS,
+  DEFAULT_GITHUB_SETTINGS,
+  DEFAULT_JIG_SETTINGS,
+  DEFAULT_TESTBENCH_SETTINGS,
+  THEME_MODES,
+} from "./state-model/settings-file.js";
 export type {
   AgentToolPreset,
   BenchSettings,
@@ -1239,19 +1246,6 @@ export interface InstalledPluginSummary {
 export const DONE_STATUSES = new Set(["done", "closed", "archived", "cancelled"]);
 
 // ── Project registry types ──
-
-/**
- * Default `ProjectSettings` used when persisted state has no `settings` key.
- * NOTE: both toggles default to `true`, which is the OPPOSITE of the usual
- * "missing field = false" convention. See R4 in
- * `specs/prd-worktree-source-settings.md`.
- */
-export const DEFAULT_PROJECT_SETTINGS: ProjectSettings = {
-  worktreeSource: {
-    branchFromDefault: true,
-    pullLatest: true,
-  },
-};
 
 /**
  * GET /:projectId/settings response: persisted ProjectSettings plus the
@@ -2730,11 +2724,6 @@ export const COMPONENT_STEP_PREFIX = "component:";
  */
 export const AGENT_STARTUP_DELAY_MS = 1500;
 
-export const DEFAULT_JIG_SETTINGS: JigSettings = {
-  autoInject: true,
-  autoExecute: true,
-};
-
 export interface InjectJigRequest {
   jigId: string;
   sessionId?: string;
@@ -2814,19 +2803,6 @@ export interface UpdateProjectIssueTypeMappingsRequest {
 
 /** A `ThemeMode` with `system` resolved against the OS colour scheme. */
 export type ResolvedTheme = Exclude<ThemeMode, "system">;
-
-export const DEFAULT_BENCH_SETTINGS: BenchSettings = {
-  enforceIssueDependencies: false,
-  autoStartComponents: false,
-};
-
-export const DEFAULT_TESTBENCH_SETTINGS: TestBenchSettings = {
-  enabled: true,
-};
-
-export const DEFAULT_GITHUB_SETTINGS: GitHubSettings = {
-  issueTypesCacheTtlSeconds: 300,
-};
 
 export interface SettingsResponse extends UserPreferences {
   contextWindow: number;

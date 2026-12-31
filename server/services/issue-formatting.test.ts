@@ -161,7 +161,7 @@ beforeEach(() => {
 
 describe("assigned issue context (#1461)", () => {
   it("qualifies a pre-plugin bench's bare number with the project repo before fetching", async () => {
-    // migrateAssignedIssue gives a pre-plugin bench `externalId: String(number)`.
+    // Step 2 of the state gives a pre-plugin bench `externalId: String(number)`.
     // The GitHub plugins reject a bare id, as they do here.
     vi.mocked(pluginManager.invoke).mockImplementation(async (_pluginId, method, params) => {
       const { externalId } = params as { externalId: string };
