@@ -179,6 +179,11 @@ describe("a check of the feed", () => {
     serve(feedOf(SAME));
     await updater.check();
     expect(updater.getState()).not.toHaveProperty("offered");
+    // Its download goes on, and macOS then installs it.
+    expect(updater.getState()).toMatchObject({
+      phase: "downloading",
+      wanted: { version: "0.6.2" },
+    });
   });
 
   it("keeps the offer and the builds when the next check fails, and gives its time", async () => {
