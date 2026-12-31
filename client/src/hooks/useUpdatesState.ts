@@ -46,6 +46,8 @@ export interface Release extends UpdatesKnownBuild {
   isRunning: boolean;
   /** No return to this build is possible. */
   isBlocked: boolean;
+  /** Roubo downloaded this build, and a restart installs it. */
+  isReady: boolean;
   /** The size in bytes while Roubo downloads this build, and null at each other time. */
   downloadSize: number | null;
 }
@@ -55,7 +57,7 @@ export interface Release extends UpdatesKnownBuild {
  * first. The build date gives the order, because two draft builds of one version have no
  * order by version. A build with no known date comes last.
  */
-export function releasesOf({ running, targets, phase, wanted }: UpdatesState): Release[] {
+export function releasesOf({ running, targets, phase, wanted, ready }: UpdatesState): Release[] {
   const byVersion = new Map<string, Release>();
   for (const { version, kind, buildDate, blocked } of targets) {
     const isDownloading = phase === "downloading" && version === wanted?.version;
@@ -65,6 +67,7 @@ export function releasesOf({ running, targets, phase, wanted }: UpdatesState): R
       buildDate,
       isRunning: false,
       isBlocked: blocked,
+      isReady: version === ready?.version,
       downloadSize: isDownloading ? wanted.size : null,
     });
   }
@@ -72,6 +75,7 @@ export function releasesOf({ running, targets, phase, wanted }: UpdatesState): R
     ...running,
     isRunning: true,
     isBlocked: false,
+    isReady: false,
     downloadSize: null,
   });
   const time = ({ buildDate }: Release) => (buildDate ? Date.parse(buildDate) : -Infinity);

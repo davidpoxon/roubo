@@ -1,19 +1,8 @@
 import { Router } from "express";
+import type { RunningSession } from "@roubo/shared";
 import * as benchManager from "../services/bench-manager.js";
 import * as projectRegistry from "../services/project-registry.js";
 import * as terminalService from "../services/terminal.js";
-
-/** One agent session or terminal whose process runs now. */
-export interface RunningSession {
-  projectId: string;
-  projectName: string;
-  benchId: number;
-  /** The name that the app shows for the bench, such as `Bench 3`. */
-  benchName: string;
-  sessionId: string;
-  kind: "agent" | "terminal";
-  label: string;
-}
 
 const router = Router();
 

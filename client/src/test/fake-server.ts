@@ -166,6 +166,7 @@ const ROUTES = {
   "POST /projects/save-config": "saveConfig",
   "POST /projects/scan": "scanRepo",
   "POST /projects/validate-config": "validateConfig",
+  "GET /running-sessions": "fetchRunningSessions",
   "GET /settings": "fetchSettings",
   "PUT /settings": "updateSettings",
   "GET /settings/env-keys": "fetchEnvKeys",

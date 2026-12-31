@@ -1,5 +1,6 @@
 import type {
   RegisteredProject,
+  RunningSession,
   Bench,
   CreateBenchRequest,
   BrowseDirectoryResponse,
@@ -542,6 +543,13 @@ export function fetchContainers() {
       status: string;
     }>
   >("/containers");
+}
+
+// Running sessions
+
+/** Each agent session and terminal that runs now, in all benches. */
+export function fetchRunningSessions(): Promise<RunningSession[]> {
+  return request("/running-sessions");
 }
 
 // Terminals

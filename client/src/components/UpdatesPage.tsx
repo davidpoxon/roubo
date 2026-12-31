@@ -43,6 +43,8 @@ export default function UpdatesPage() {
               state={state}
               // A check that fails comes back as a pushed state.
               onCheck={() => void window.roubo?.updates.check().catch(() => undefined)}
+              onApply={() => void window.roubo?.updates.applyNow().catch(() => undefined)}
+              fixture={fixture}
             />
           )}
           {screen.status === "missing" && <p>{noFixtureText(screen.screen)}</p>}

@@ -2861,6 +2861,18 @@ export interface SystemStatusResponse {
   loginShellImport: LoginShellImportStatus;
 }
 
+/** One agent session or terminal whose process runs now (`GET /api/running-sessions`). */
+export interface RunningSession {
+  projectId: string;
+  projectName: string;
+  benchId: number;
+  /** The name that the app shows for the bench, such as `Bench 3`. */
+  benchName: string;
+  sessionId: string;
+  kind: "agent" | "terminal";
+  label: string;
+}
+
 // ── Combined create-and-assign types ──
 
 export interface BranchConflictInfo {

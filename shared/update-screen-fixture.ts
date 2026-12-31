@@ -1,3 +1,4 @@
+import type { RunningSession } from "./types";
 import type { NotesFile, UpdatesState } from "./update-contracts";
 
 // The screen fixtures of the update page. On a server with ROUBO_E2E=1, the address
@@ -15,4 +16,11 @@ export interface UpdateScreenFixture {
   notes?: Record<string, NotesFile>;
   /** The release that the page opens with. Without it, the newest one. */
   selected?: string;
+  /** The dialog that is open when the page opens. */
+  dialog?: "apply";
+  /**
+   * The work that a restart ends. Null when Roubo cannot read it. Without the field, the page
+   * asks the server.
+   */
+  sessions?: RunningSession[] | null;
 }
