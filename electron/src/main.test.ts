@@ -61,7 +61,7 @@ vi.mock("electron", () => ({
 vi.mock("update-electron-app", () => ({ updateElectronApp: vi.fn() }));
 vi.mock("./bootstrap.js", () => ({ resolveBootstrap: vi.fn() }));
 vi.mock("./menu.js", () => ({ installApplicationMenu: vi.fn() }));
-vi.mock("./shutdown.js", () => ({ shutdownWithTimeout: vi.fn() }));
+vi.mock("./shutdown.js", () => ({ QuitPipeline: vi.fn() }));
 
 import * as electron from "electron";
 import {

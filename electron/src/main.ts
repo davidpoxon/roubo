@@ -17,7 +17,7 @@ import { resolveBootstrap, type ServerHandleLike } from "./bootstrap.js";
 import { deepLinkWindow } from "./deep-link-routing.js";
 import { LayoutFileStore } from "./layout-file-store.js";
 import { installApplicationMenu } from "./menu.js";
-import { shutdownWithTimeout } from "./shutdown.js";
+import { QuitPipeline } from "./shutdown.js";
 import { UpdateEventLog } from "./update-event-log.js";
 import { readRunningBuild, UpdateStore } from "./update-store.js";
 import { UpdaterController } from "./updater-controller.js";
@@ -137,6 +137,15 @@ export function trackWindow(key: WindowKey, w: BrowserWindow): void {
   });
 }
 
+// `updateElectronApp` above still owns the updater of Electron and downloads each release.
+// A second feed address would delete the update that it has ready, so this one does nothing.
+const nativeUpdater = {
+  setFeedURL: () => undefined,
+  checkForUpdates: () => undefined,
+  on: () => undefined,
+  quitAndInstall: () => undefined,
+};
+
 const updater = new UpdaterController({
   install: { isPackaged: app.isPackaged, platform: process.platform, arch: process.arch },
   running: readRunningBuild(path.join(__dirname, "..", "resources"), app.getVersion()),
@@ -144,9 +153,8 @@ const updater = new UpdaterController({
   // The state folder of the packaged app. Only that app checks, so only it writes the log.
   log: new UpdateEventLog(path.join(os.homedir(), ".roubo", "logs")),
   fetchFeed: (url, init) => fetch(url, init),
-  // `updateElectronApp` above still owns the updater of Electron and downloads each release.
-  // A second feed address would delete the update that it has ready.
-  nativeUpdater: { setFeedURL: () => undefined },
+  nativeUpdater,
+  quit: () => app.quit(),
   onState: (state) => broadcast(UPDATES_STATE_CHANNEL, state),
 });
 
@@ -560,27 +568,16 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on("window-all-closed", () => app.quit());
 
-  // The server stops the components, the sessions and the plugins, so each quit waits for
-  // it: also Quit in the menu, for which Electron does not send `window-all-closed`. This
-  // event comes after the windows closed, so no page can still stop the quit.
-  let serverStops = false;
+  const quitPipeline = new QuitPipeline({
+    getServer: () => serverHandle,
+    timeoutMs: SERVER_STOP_LIMIT_MS,
+    hasReadyBuild: () => updater.getState().ready !== undefined,
+    quitAndInstall: () => nativeUpdater.quitAndInstall(),
+    quit: () => app.quit(),
+  });
   app.on("will-quit", (event) => {
     // The server stops, so a link that comes now opens no window.
     currentUrl = null;
-    if (!serverHandle) return;
-    event.preventDefault();
-    if (serverStops) return;
-    serverStops = true;
-    void shutdownWithTimeout({ handle: serverHandle, timeoutMs: SERVER_STOP_LIMIT_MS })
-      .then(() => {
-        serverHandle = null;
-        // Not in this task: a server with nothing to stop answers while Electron still sends
-        // this event, and Electron ignores a quit until the event is over.
-        setImmediate(() => app.quit());
-      })
-      .catch((err: unknown) => {
-        console.error("[roubo] unexpected quit error:", err);
-        process.exit(1);
-      });
+    quitPipeline.onWillQuit(event);
   });
 }

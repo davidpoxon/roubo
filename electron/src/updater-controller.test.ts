@@ -1,8 +1,11 @@
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { allowConsole } from "../../shared/test/console.js";
 import { ChannelFeedSchema } from "../../shared/update-contracts.js";
+import { QuitPipeline } from "./shutdown.js";
 import { UPDATE_LOG_FILENAME, UpdateEventLog } from "./update-event-log.js";
 import { UPDATE_RECORD_FILENAME, UpdateStore } from "./update-store.js";
 import {
@@ -45,7 +48,15 @@ let folder: string;
 /** What the feed host answers to the next request. */
 let host: (signal: AbortSignal) => Promise<Response>;
 const requests = vi.fn((_url: string, _init: RequestInit) => undefined);
-const setFeedURL = vi.fn();
+/** Stands in for `autoUpdater` of Electron. A test emits its events. */
+let nativeUpdater: ReturnType<typeof makeNativeUpdater>;
+const makeNativeUpdater = () =>
+  Object.assign(new EventEmitter(), {
+    setFeedURL: vi.fn(),
+    checkForUpdates: vi.fn(),
+    quitAndInstall: vi.fn(),
+  });
+const quit = vi.fn();
 let states: RouboUpdatesState[];
 
 const serve = (feed: unknown) => {
@@ -71,7 +82,8 @@ function makeUpdater(options: Partial<UpdaterOptions> = {}) {
       requests(String(url), init ?? {});
       return host(init?.signal as AbortSignal);
     },
-    nativeUpdater: { setFeedURL },
+    nativeUpdater,
+    quit,
     onState: (state) => states.push(state),
     ...options,
   });
@@ -86,13 +98,20 @@ async function start(options?: Partial<UpdaterOptions>) {
 }
 
 const urls = () => requests.mock.calls.map(([url]) => url);
+/** The native updater has downloaded the build with this release name. */
+const downloaded = (name: string) => nativeUpdater.emit("update-downloaded", {}, "", name);
+const pointedAt = () =>
+  nativeUpdater.setFeedURL.mock.calls.map(([{ url }]) => path.basename(url, ".json"));
+const readRecord = () =>
+  JSON.parse(readText(UPDATE_RECORD_FILENAME)) as Record<string, { version: string } | undefined>;
 const readText = (file: string) => fs.readFileSync(path.join(folder, file), "utf-8");
 
 beforeEach(() => {
   folder = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-updater-"));
   states = [];
   requests.mockClear();
-  setFeedURL.mockClear();
+  nativeUpdater = makeNativeUpdater();
+  quit.mockReset();
   vi.useFakeTimers({ now: NOW });
 });
 
@@ -130,11 +149,11 @@ describe("a check of the feed", () => {
     const updater = await start();
     expect(updater.getState().phase).toBe("current");
     expect(updater.getState()).not.toHaveProperty("offered");
-    expect(setFeedURL).not.toHaveBeenCalled();
+    expect(nativeUpdater.setFeedURL).not.toHaveBeenCalled();
     serve(feedOf(build("0.7.0", "2026-12-07")));
     await updater.check();
     expect(updater.getState().phase).toBe("current");
-    expect(setFeedURL).not.toHaveBeenCalled();
+    expect(nativeUpdater.setFeedURL).not.toHaveBeenCalled();
   });
 
   it("PU-TC-004 offers a later build with a lower version", async () => {
@@ -148,7 +167,7 @@ describe("a check of the feed", () => {
     });
     expect(urls()).toEqual(["https://updates.roubo.dev/v1/edge.json"]);
     expect(updater.getState().offered?.version).toBe("0.6.1");
-    expect(setFeedURL.mock.calls).toEqual([
+    expect(nativeUpdater.setFeedURL.mock.calls).toEqual([
       [{ url: "https://updates.roubo.dev/v1/builds/0.6.1.json", serverType: "default" }],
     ]);
   });
@@ -183,17 +202,6 @@ describe("a check of the feed", () => {
     const updater = await start({ running: { version: "0.6.1" } });
     expect(updater.getState()).toMatchObject({ phase: "current", running: { version: "0.6.1" } });
     expect(updater.getState()).not.toHaveProperty("offered");
-  });
-
-  it("points the native updater one time at a build that each check offers", async () => {
-    serve(feedOf(LATER));
-    const updater = await start();
-    await updater.check();
-    expect(setFeedURL).toHaveBeenCalledTimes(1);
-    expect(updater.getState()).toMatchObject({
-      phase: "downloading",
-      wanted: { version: "0.6.2" },
-    });
   });
 
   it("PU-TC-013 ends after 10 seconds when the feed does not answer", async () => {
@@ -249,7 +257,7 @@ describe("a check of the feed", () => {
     const updater = makeUpdater();
     await updater.check();
     expect(updater.getState()).toMatchObject({ phase: "failed", error: { reason: "bad-feed" } });
-    expect(setFeedURL).not.toHaveBeenCalled();
+    expect(nativeUpdater.setFeedURL).not.toHaveBeenCalled();
     const added = { added: "later" };
     serve({ ...feedOf({ ...LATER, ...added }, { ...SAME, ...added }), ...added });
     await updater.check();
@@ -277,6 +285,226 @@ describe("a check of the feed", () => {
       redirect: "error",
       signal: expect.any(AbortSignal) as AbortSignal,
     });
+  });
+});
+
+describe("the download of the wanted build", () => {
+  /** Start with an offer of 0.6.2, and let its download end. */
+  async function startReady() {
+    serve(feedOf(LATER, SAME));
+    const updater = await start();
+    downloaded("0.6.2");
+    return updater;
+  }
+
+  it("PU-TC-005 downloads the offered build, which is ready when the download ends", async () => {
+    serve(feedOf(LATER, SAME));
+    const updater = await start();
+    expect(nativeUpdater.setFeedURL.mock.calls).toEqual([
+      [{ url: "https://updates.roubo.dev/v1/builds/0.6.2.json", serverType: "default" }],
+    ]);
+    expect(nativeUpdater.checkForUpdates).toHaveBeenCalledTimes(1);
+    expect(nativeUpdater.checkForUpdates.mock.invocationCallOrder[0]).toBeGreaterThan(
+      nativeUpdater.setFeedURL.mock.invocationCallOrder[0],
+    );
+    expect(updater.getState()).toMatchObject({
+      phase: "downloading",
+      wanted: { version: "0.6.2" },
+    });
+    expect(updater.getState()).not.toHaveProperty("ready");
+    expect(readRecord().wanted?.version).toBe("0.6.2");
+
+    downloaded("0.6.2");
+    expect(states.at(-1)).toMatchObject({ phase: "ready", ready: { version: "0.6.2" } });
+    expect(readRecord().ready?.version).toBe("0.6.2");
+  });
+
+  it("PU-TC-006 is not ready after the download of another build", async () => {
+    serve(feedOf(LATER, SAME));
+    const updater = await start();
+    downloaded("0.6.1-old");
+    expect(updater.getState().phase).toBe("downloading");
+    expect(updater.getState()).not.toHaveProperty("ready");
+    expect(readRecord()).not.toHaveProperty("ready");
+  });
+
+  it("PU-TC-007 does not point at the same build again at a later check", async () => {
+    const updater = await startReady();
+    await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
+    expect(requests).toHaveBeenCalledTimes(2);
+    expect(pointedAt()).toEqual(["0.6.2"]);
+    expect(nativeUpdater.checkForUpdates).toHaveBeenCalledTimes(1);
+    expect(updater.getState()).toMatchObject({ phase: "ready", ready: { version: "0.6.2" } });
+  });
+
+  it("downloads one time while a download takes longer than an hour", async () => {
+    serve(feedOf(LATER));
+    const updater = await start();
+    await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
+    expect(nativeUpdater.checkForUpdates).toHaveBeenCalledTimes(1);
+    expect(updater.getState().phase).toBe("downloading");
+  });
+
+  it("replaces a ready build when the feed gets a later head", async () => {
+    const updater = await startReady();
+    serve(feedOf(build("0.6.3", "2026-12-30"), LATER, SAME));
+    await updater.check();
+    expect(pointedAt()).toEqual(["0.6.2", "0.6.3"]);
+    expect(updater.getState().phase).toBe("downloading");
+    expect(updater.getState()).not.toHaveProperty("ready");
+    expect(readRecord().wanted?.version).toBe("0.6.3");
+    expect(readRecord()).not.toHaveProperty("ready");
+  });
+
+  it("drops the ready build when the feed no longer offers it", async () => {
+    const updater = await startReady();
+    serve(feedOf(SAME));
+    await updater.check();
+    expect(updater.getState().phase).toBe("current");
+    expect(readRecord()).not.toHaveProperty("wanted");
+    expect(readRecord()).not.toHaveProperty("ready");
+  });
+
+  it("keeps the ready build when the next check fails", async () => {
+    const updater = await startReady();
+    refuse();
+    await updater.check();
+    expect(updater.getState()).toMatchObject({ phase: "failed", ready: { version: "0.6.2" } });
+  });
+
+  it("forgets at the start what the last run had ready", async () => {
+    await startReady();
+    nativeUpdater = makeNativeUpdater();
+    neverAnswer();
+    const updater = await start();
+    expect(updater.getState()).not.toHaveProperty("ready");
+    expect(readRecord()).not.toHaveProperty("wanted");
+    expect(readRecord()).not.toHaveProperty("ready");
+  });
+
+  it("fails when the download fails, and starts it again at the next check", async () => {
+    serve(feedOf(LATER, SAME));
+    const updater = await start();
+    nativeUpdater.emit("error", new Error(`no space in ${os.homedir()}`));
+    expect(states.at(-1)).toMatchObject({
+      phase: "failed",
+      error: { reason: "download-failed", message: "Roubo could not download 0.6.2." },
+    });
+    await updater.check();
+    expect(updater.getState().phase).toBe("downloading");
+    expect(pointedAt()).toEqual(["0.6.2"]);
+    expect(nativeUpdater.checkForUpdates).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives the address again after the native updater refused it", async () => {
+    nativeUpdater.setFeedURL.mockImplementationOnce(() =>
+      nativeUpdater.emit("error", new Error("no signature")),
+    );
+    serve(feedOf(LATER, SAME));
+    const updater = await start();
+    expect(updater.getState().error?.reason).toBe("download-failed");
+    expect(nativeUpdater.checkForUpdates).not.toHaveBeenCalled();
+    await updater.check();
+    expect(pointedAt()).toEqual(["0.6.2", "0.6.2"]);
+    expect(updater.getState().phase).toBe("downloading");
+  });
+
+  it("downloads the target that the user chooses, until the feed gets another head", async () => {
+    const older = build("0.6.0", "2026-12-01");
+    const updater = await startReady();
+    serve(feedOf(LATER, SAME, older));
+    await updater.check();
+    updater.chooseTarget("0.6.0");
+    expect(pointedAt()).toEqual(["0.6.2", "0.6.0"]);
+    expect(states.at(-1)).toMatchObject({ phase: "downloading", wanted: { version: "0.6.0" } });
+    expect(readRecord().wanted).toEqual({
+      version: "0.6.0",
+      kind: "stable",
+      buildDate: older.buildDate,
+      size: 1024,
+    });
+    await updater.check();
+    expect(updater.getState().wanted?.version).toBe("0.6.0");
+    serve(feedOf(build("0.6.3", "2026-12-30"), LATER, SAME, older));
+    await updater.check();
+    expect(pointedAt()).toEqual(["0.6.2", "0.6.0", "0.6.3"]);
+  });
+
+  it("does nothing for a version that is no target", async () => {
+    const updater = await startReady();
+    updater.chooseTarget("0.6.1");
+    updater.chooseTarget("9.9.9");
+    expect(pointedAt()).toEqual(["0.6.2"]);
+    expect(updater.getState().phase).toBe("ready");
+  });
+});
+
+describe("the install of the ready build", () => {
+  /** What the end of Roubo did, in its order. */
+  let steps: string[];
+
+  /** The updater and the quit pipeline, on an app whose quit sends `will-quit`. */
+  async function startApp(feed: object) {
+    steps = [];
+    const app = new EventEmitter();
+    const shutdown = async () => {
+      steps.push("stop");
+      await Promise.resolve();
+      steps.push("stopped");
+    };
+    serve(feed);
+    const updater = await start();
+    const pipeline = new QuitPipeline({
+      getServer: () => ({ port: 0, shutdown }),
+      timeoutMs: 1_000,
+      hasReadyBuild: () => updater.getState().ready !== undefined,
+      quitAndInstall: () => {
+        steps.push("install");
+        nativeUpdater.quitAndInstall();
+      },
+      quit,
+    });
+    app.on("will-quit", (event: { preventDefault: () => void }) => pipeline.onWillQuit(event));
+    const willQuit = async () => {
+      app.emit("will-quit", { preventDefault: () => undefined });
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    return { updater, willQuit };
+  }
+
+  beforeEach(() => void allowConsole("log", "[roubo] shutting down server..."));
+
+  it("PU-TC-008 stops the server and then installs on Apply now, and only a ready build", async () => {
+    const { updater, willQuit } = await startApp(feedOf(SAME));
+    updater.applyNow();
+    expect(quit).not.toHaveBeenCalled();
+    expect(steps).toEqual([]);
+    expect(updater.getState().phase).toBe("current");
+
+    serve(feedOf(LATER, SAME));
+    await updater.check();
+    updater.applyNow();
+    expect(quit).not.toHaveBeenCalled();
+    downloaded("0.6.2");
+    quit.mockImplementationOnce(() => void willQuit());
+    updater.applyNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(steps).toEqual(["stop", "stopped", "install"]);
+    expect(nativeUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+  });
+
+  it("PU-TC-009 installs a ready build at the next quit, and nothing when none is ready", async () => {
+    const first = await startApp(feedOf(SAME));
+    await first.willQuit();
+    expect(steps).toEqual(["stop", "stopped"]);
+    expect(quit).toHaveBeenCalledTimes(1);
+    expect(nativeUpdater.quitAndInstall).not.toHaveBeenCalled();
+
+    const second = await startApp(feedOf(LATER, SAME));
+    downloaded("0.6.2");
+    await second.willQuit();
+    expect(steps).toEqual(["stop", "stopped", "install"]);
+    expect(nativeUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
   });
 });
 
