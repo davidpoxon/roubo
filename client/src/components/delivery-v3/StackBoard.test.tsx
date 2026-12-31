@@ -368,6 +368,7 @@ describe("StackBoard", () => {
     const { rerender } = board(deliveryV3Record());
     // The layer whose agent runs is the live one.
     expect(unitElement("WU-005")).toHaveAttribute("data-live", "true");
+    expect(unitElement("WU-005").querySelector(".animate-status-pulse")).not.toBeNull();
     expect(unitElement("WU-004")).toHaveAttribute("data-live", "false");
 
     const record = deliveryV3Record();
@@ -421,6 +422,7 @@ describe("StackBoard", () => {
     const layer = unitElement("WU-005");
     expect(layer).toHaveAttribute("data-live", "false");
     expect(within(layer).getByText(/^Host stopped\. Last known: /)).toBeInTheDocument();
+    expect(layer.querySelector(".animate-status-pulse")).toBeNull();
   });
 
   it.each([
