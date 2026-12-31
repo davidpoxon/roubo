@@ -60,12 +60,13 @@ beforeEach(() => {
 });
 
 describe("ProjectSidebar", () => {
-  it("renders All Benches, Projects and Settings nav items", () => {
+  it("renders All Benches, Projects, Settings and Updates nav items", () => {
     stubNoData();
     renderSidebar();
     expect(screen.getByText("All Benches")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Projects" })).toBeInTheDocument();
     expect(screen.getByText("Settings")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Updates" })).toBeInTheDocument();
   });
 
   it("marks All Benches as the current page on the root path", () => {
@@ -86,6 +87,19 @@ describe("ProjectSidebar", () => {
       "aria-current",
       "page",
     );
+  });
+
+  it("opens the update page from the full sidebar and from the icon rail", async () => {
+    stubNoData();
+    const { unmount } = renderSidebar();
+    await userEvent.click(screen.getByRole("button", { name: "Updates" }));
+    expect(screen.getByRole("button", { name: "Updates", current: "page" })).toBeInTheDocument();
+    unmount();
+
+    renderSidebar();
+    await userEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Updates" }));
+    expect(screen.getByRole("button", { name: "Updates", current: "page" })).toBeInTheDocument();
   });
 
   describe("Projects header", () => {
@@ -603,8 +617,8 @@ describe("ProjectSidebar", () => {
       // Expanded: the project list and a collapse control are present.
       expect(screen.getByText("My Project")).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
-      // Collapsed: the project list is gone; icon-only All Benches, Projects and
-      // Settings remain.
+      // Collapsed: the project list is gone; icon-only All Benches, Projects,
+      // Settings and Updates remain.
       expect(screen.queryByText("My Project")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "All Benches" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Projects" })).toBeInTheDocument();

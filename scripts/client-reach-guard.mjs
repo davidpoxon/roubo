@@ -5,7 +5,8 @@
 // fails for a module of client/src that they do not reach.
 //
 // Test files, client/src/test and declaration files do not have to be reached, and
-// an import of theirs reaches nothing. An `import type` counts as an import. An
+// an import of theirs reaches nothing. An `import type` counts as an import, and
+// `import.meta.glob("<pattern>")` imports each file that the pattern matches. An
 // import with a computed path is not seen: the client has none.
 //
 // Correct a failure in one of two ways: use the module in the app, or remove it with
@@ -14,7 +15,7 @@
 // Run with: npm run lint:client-reach
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 
@@ -42,12 +43,18 @@ const cache = ts.createModuleResolutionCache(process.cwd(), (name) => name, opti
 
 /** The modules of the repository that `file` imports. */
 function importsOf(file) {
-  const { importedFiles } = ts.preProcessFile(readFileSync(file, "utf8"), true, true);
-  return importedFiles.flatMap(({ fileName }) => {
+  const text = readFileSync(file, "utf8");
+  const patterns = [...text.matchAll(/import\.meta\.glob(?:<[^(]*>)?\(\s*"([^"]+)"/g)];
+  const matched = patterns.flatMap(([, pattern]) =>
+    globSync(path.join(path.dirname(file), pattern)),
+  );
+  const { importedFiles } = ts.preProcessFile(text, true, true);
+  const imported = importedFiles.flatMap(({ fileName }) => {
     const from = path.resolve(file);
     const { resolvedModule } = ts.resolveModuleName(fileName, from, options, ts.sys, cache);
     return resolvedModule ? [path.relative(".", resolvedModule.resolvedFileName)] : [];
   });
+  return [...matched, ...imported];
 }
 
 const reached = new Set();
