@@ -78,9 +78,6 @@ vi.mock("./services/jig-manager.js", () => ({
   stopAllWatchers: vi.fn(),
   listGlobalJigs: vi.fn(() => []),
 }));
-vi.mock("./services/version-check.js", () => ({
-  checkForUpdate: vi.fn(() => Promise.resolve()),
-}));
 vi.mock("./services/plugin-manager.js", () => ({
   initialize: vi.fn(() => Promise.resolve()),
   shutdown: vi.fn(() => Promise.resolve()),
@@ -151,6 +148,26 @@ describe("startServer", { concurrent: false }, () => {
       expect(pluginManager.initialize).toHaveBeenCalledWith({ holdUnconsented: true });
       await handle.shutdown();
     } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("PU-TC-020 does not ask the npm registry for a version", async () => {
+    // The old check asked only when this key was set.
+    vi.stubEnv("ROUBO_VERSION", "0.0.1");
+    // Only the timers: the start of the server uses real sockets.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network"));
+    try {
+      const handle = await startServer({ port: 0 });
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+      await handle.shutdown();
+
+      const urls = fetchSpy.mock.calls.map(([input]) => new Request(input).url);
+      expect(urls.filter((url) => new URL(url).host === "registry.npmjs.org")).toEqual([]);
+    } finally {
+      fetchSpy.mockRestore();
+      vi.useRealTimers();
       vi.unstubAllEnvs();
     }
   });
@@ -394,9 +411,6 @@ describe("startServer", { concurrent: false }, () => {
         stopAllWatchers: vi.fn(),
         listGlobalJigs: vi.fn(() => []),
       }));
-      vi.doMock("./services/version-check.js", () => ({
-        checkForUpdate: vi.fn(() => Promise.resolve()),
-      }));
       vi.doMock("./services/plugin-manager.js", () => ({
         initialize: vi.fn(() => Promise.resolve()),
         shutdown: vi.fn(() => Promise.resolve()),
@@ -434,7 +448,6 @@ describe("startServer", { concurrent: false }, () => {
       vi.doUnmock("./services/process-manager.js");
       vi.doUnmock("./services/terminal.js");
       vi.doUnmock("./services/jig-manager.js");
-      vi.doUnmock("./services/version-check.js");
       vi.doUnmock("./services/plugin-manager.js");
       vi.doUnmock("./services/catalog-client.js");
       vi.doUnmock("./services/migrate.js");
