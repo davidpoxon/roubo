@@ -2,8 +2,8 @@
 //
 // Computes the next patch/minor/major version from the latest published
 // release, appends a "-rc.<short-sha>" pre-release identifier built from
-// origin/main HEAD (SemVer item 9), creates the draft + pre-release with
-// generated notes, then triggers the workflow release.yml. That workflow
+// origin/main HEAD (SemVer item 9), creates the tag and the draft + pre-release
+// with generated notes, then triggers the workflow release.yml. That workflow
 // builds the app, publishes the pre-release and sends it to the edge feed.
 //
 // Usage:
@@ -64,7 +64,11 @@ function main() {
   console.log("Fetching origin/main ...");
   execFileSync("git", ["fetch", "origin", "main"], { stdio: "ignore" });
   const fullSha = capture("git", ["rev-parse", "origin/main"]);
-  const shortSha = capture("git", ["rev-parse", "--short=7", "origin/main"]);
+  let shortSha = capture("git", ["rev-parse", "--short=7", "origin/main"]);
+  // SemVer refuses a number with a leading zero, so take digits up to the first letter.
+  while (/^0\d+$/.test(shortSha) && shortSha.length < fullSha.length) {
+    shortSha = fullSha.slice(0, shortSha.length + 1);
+  }
 
   // Resolve the base version from the latest published GitHub release.
   let releases;
@@ -107,12 +111,21 @@ function main() {
   console.log(`New tag:       ${tag}`);
   console.log("");
 
+  // The tag comes first, and the release names no target. Without the tag, the publish of the
+  // workflow creates it, and GitHub refuses that to the token of a workflow when the commit and
+  // `main` differ in a workflow file.
+  const tagArgs = [
+    "api",
+    "repos/{owner}/{repo}/git/refs",
+    "-f",
+    `ref=refs/tags/${tag}`,
+    "-f",
+    `sha=${fullSha}`,
+  ];
   const createArgs = [
     "release",
     "create",
     tag,
-    "--target",
-    fullSha,
     "--title",
     tag,
     "--draft",
@@ -123,11 +136,18 @@ function main() {
 
   if (dryRun) {
     console.log("Dry run. No changes made. Would run:");
+    console.log(`  gh ${tagArgs.join(" ")}`);
     console.log(`  gh ${createArgs.join(" ")}`);
     if (!noDispatch) {
       console.log(`  gh ${dispatchArgs.join(" ")}`);
     }
     process.exit(0);
+  }
+
+  // The tag can be there from a run that stopped before it created the release.
+  if (!succeeds("gh", ["api", `repos/{owner}/{repo}/git/ref/tags/${tag}`])) {
+    console.log("Creating the tag ...");
+    capture("gh", tagArgs);
   }
 
   console.log("Creating draft release ...");

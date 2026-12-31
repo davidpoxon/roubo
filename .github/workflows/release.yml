@@ -67,8 +67,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     outputs:
       kind: ${{ steps.release.outputs.kind }}
-      # `success` only for a signed app. A release with no build record is in no feed.
-      record: ${{ steps.record.outcome }}
+      # Only for a signed app. A release with no build record is in no feed. It is empty for each
+      # other row of the matrix, because an empty output does not replace the one of another row.
+      record: ${{ steps.record.outcome == 'success' && 'success' || '' }}
     steps:
       - name: Read the kind of the build from the release
         id: release
@@ -78,7 +79,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag_name }}
         run: |
           set -euo pipefail
-          release="$(gh release view "$RELEASE_TAG" --json isDraft,isPrerelease)"
+          release="$(gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,assets)"
           if [[ "$(jq -r .isDraft <<<"$release")" != "true" ]]; then
             echo "::error::The release ${RELEASE_TAG} is public already, so its files cannot change. Build a new version."
             exit 1
@@ -86,6 +87,10 @@ jobs:
           kind="$(jq -r 'if .isPrerelease then "draft" else "stable" end' <<<"$release")"
           echo "kind=${kind}" >> "$GITHUB_OUTPUT"
           echo "${RELEASE_TAG} is a ${kind} build."
+          # The record of an earlier build of this draft has the hash of another zip.
+          if jq -e 'any(.assets[]; .name == "roubo-build.json")' <<<"$release" >/dev/null; then
+            gh release delete-asset "$RELEASE_TAG" roubo-build.json --yes
+          fi
 
       - uses: actions/checkout@v7.0.1
 

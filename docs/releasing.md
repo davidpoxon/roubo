@@ -85,8 +85,8 @@ It bumps the patch version. For another level, use `npm run release:draft -- min
 What it does, in order:
 
 1. Reads the latest published release (the one GitHub marks as `Latest`) and bumps it by the level. Drafts and existing pre-releases are ignored.
-2. Fetches `origin/main` and appends a SemVer pre-release identifier (per [spec item 9](https://semver.org/#spec-item-9)) built from that commit's short sha: `-rc.<short-sha>`. For example, a `patch` bump off a `v0.1.2` base at commit `a1b2c3d` becomes `v0.1.3-rc.a1b2c3d`. The `rc.` keeps the first identifier non-numeric, which sidesteps the SemVer rule that a numeric identifier must not have a leading zero.
-3. Creates the GitHub release as `--draft --prerelease` with `--generate-notes`, targeting the `origin/main` HEAD commit. The build always uses the latest pushed code regardless of your local checkout.
+2. Fetches `origin/main` and appends a SemVer pre-release identifier (per [spec item 9](https://semver.org/#spec-item-9)) built from that commit's short sha: `-rc.<short-sha>`. For example, a `patch` bump off a `v0.1.2` base at commit `a1b2c3d` becomes `v0.1.3-rc.a1b2c3d`. SemVer refuses a number with a leading zero, so a sha that starts with `0` and has only digits gets more characters, up to its first letter.
+3. Creates the GitHub release as `--draft --prerelease` with `--generate-notes`, on a tag that it creates first at the `origin/main` HEAD commit. The tag must exist before the workflow publishes, because GitHub refuses a new tag to the token of a workflow when the commit and `main` differ in a workflow file. The build always uses the latest pushed code regardless of your local checkout.
 4. Dispatches `release.yml` with the matching `tag_name`. The workflow builds and signs the app, publishes the pre-release, and calls `feed.yml`, whose self-check fails the run when the public edge feed does not list the version.
 
 Flags:
@@ -236,17 +236,7 @@ Re-run check 1; the tag should appear immediately. Then re-run check 2, allowing
 
 Releases report `immutable: true`, which locks published assets but does not block these metadata edits. Marking the release as a pre-release briefly is safe: the updater already ignores it in that state, which is the state it was effectively stuck in anyway.
 
-**If the toggle does not take.** Delete and recreate the release as a draft against the existing tag, build it again, and publish it:
-
-```bash
-gh release delete v1.2.3 --yes            # the git tag is left in place
-gh release create v1.2.3 --draft --title "v1.2.3" --generate-notes
-gh workflow run release.yml -f tag_name=v1.2.3
-# When the run is done:
-gh release edit v1.2.3 --draft=false --latest
-```
-
-Failing that, cut the next patch version and abandon the stuck tag.
+**If the toggle does not take.** Cut the next patch version and abandon the stuck tag. Do not delete the release to create it again: GitHub permits no new release on the tag of a deleted immutable release.
 
 ## Environment Variables
 
