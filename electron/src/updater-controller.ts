@@ -100,6 +100,10 @@ function knownBuild(value: unknown): RouboUpdatesKnownBuild | undefined {
   };
 }
 
+/** False for an `other` with no build date, because no build is known to be later. */
+const isBuiltAfter = ({ buildDate }: RouboUpdatesFeedBuild, other: RouboUpdatesKnownBuild) =>
+  other.buildDate !== undefined && Date.parse(buildDate) > Date.parse(other.buildDate);
+
 /** With no steps to read, no change to another build is known to be safe. */
 const UNKNOWN_LOSSES: ReturnLosses = () => ({ blocked: true, drops: [] });
 
@@ -152,7 +156,8 @@ function missingSupport({
 /**
  * Reads the feed of the release channel at each start, each hour and on demand, and offers
  * the head of the feed when it was built after the running build. The version does not
- * decide: a stable release can be later than a draft build with a higher version.
+ * decide: a stable release can be later than a draft build with a higher version. After a
+ * return, it holds back each later build up to the one that the user left.
  *
  * It downloads the wanted build: the offered one, or the one that the user chose. That
  * build is ready when the native updater has downloaded it.
@@ -236,6 +241,7 @@ export class UpdaterController {
   getState(): RouboUpdatesState {
     const { channel, lastCheck, ...record } = this.#options.store.get();
     const failedReturn = knownBuild(record.failedReturn);
+    const returnedFrom = knownBuild(record.returnedFrom);
     const ready = this.#ready();
     // A check that fails after the download did must not hide that nothing downloads now.
     const error = this.#error && (this.#failedDownload() ?? this.#error);
@@ -250,6 +256,7 @@ export class UpdaterController {
       ...(this.#offered && { offered: withoutFormat(this.#offered) }),
       ...(this.#wanted && { wanted: withoutFormat(this.#wanted) }),
       ...(ready && { ready: withoutFormat(ready) }),
+      ...(returnedFrom && { returnedFrom }),
       ...(failedReturn && { failedReturn }),
       targets: this.#targets,
     };
@@ -502,9 +509,9 @@ export class UpdaterController {
       .map((build) => ({
         ...withoutFormat(build),
         ...(returnLosses ?? UNKNOWN_LOSSES)(build.stateFormat),
-        held: false,
+        held: this.#isHeld(build),
       }));
-    this.#offered = head && this.#isLater(head) ? head : undefined;
+    this.#offered = head && this.#isLater(head) && !this.#isHeld(head) ? head : undefined;
     this.#head = head?.version;
     log.write("check-result", {
       channel,
@@ -545,9 +552,14 @@ export class UpdaterController {
     return isStarted && this.#pointedAt === this.#wanted?.version ? this.#wanted : undefined;
   }
 
-  #isLater({ buildDate }: RouboUpdatesFeedBuild): boolean {
-    const { running } = this.#options;
-    return running.buildDate !== undefined && Date.parse(buildDate) > Date.parse(running.buildDate);
+  #isLater(build: RouboUpdatesFeedBuild): boolean {
+    return isBuiltAfter(build, this.#options.running);
+  }
+
+  /** True for a later build that is not later than the one that the user left for this one. */
+  #isHeld(build: RouboUpdatesFeedBuild): boolean {
+    const left = knownBuild(this.#options.store.get().returnedFrom);
+    return left !== undefined && this.#isLater(build) && !isBuiltAfter(build, left);
   }
 
   /** Make `build` the wanted one, and download it unless that runs or is done. */
