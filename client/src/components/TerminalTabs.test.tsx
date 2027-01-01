@@ -2679,13 +2679,17 @@ describe("TerminalTabs: split panes", () => {
       await choose(1, "Tear off");
       act(() => showWindows(FACET));
       for (let press = 0; press < 2; press++) {
-        await userEvent.click(screen.getByRole("button", { name: "Return" }));
+        const button = screen.getByRole("button", { name: "Return" });
+        await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"));
+        await userEvent.click(button);
       }
-      expect(addToast.mock.calls.flat()).toEqual([
-        "The window could not be opened",
-        "The window could not be closed",
-        "The window could not be closed",
-      ]);
+      await waitFor(() =>
+        expect(addToast.mock.calls.flat()).toEqual([
+          "The window could not be opened",
+          "The window could not be closed",
+          "The window could not be closed",
+        ]),
+      );
     });
 
     it("closes the window of a terminal that the user closes", async () => {
