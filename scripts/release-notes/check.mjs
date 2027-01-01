@@ -29,7 +29,7 @@ const HEADING = /^#{1,6}\s+(.*)$/;
 const OTHER_HEADING = /^ {1,3}#{1,6}\s|^ {0,3}(?:=+|-{2,})\s*$|<h[1-6]\b/i;
 const LIST_ITEM = /^\s*[-*+]\s+(.*)$/;
 /** GitHub shows no link in a code span. */
-const CODE = /(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g;
+const CODE = /(?<![`\\])(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g;
 /** Each Markdown link, and not an image. */
 const LINK = /(?<!!)\[([^[\]]*)\]\(([^()\s]*)[^()]*\)/g;
 /** The links that the app shows as a link. */
@@ -57,7 +57,7 @@ function readBody(body) {
     const found = HEADING.exec(line)?.[1].trim();
     const item = LIST_ITEM.exec(line)?.[1];
     const text = (item ?? line).trim();
-    if (OTHER_HEADING.test(line)) {
+    if (OTHER_HEADING.test(line.replace(CODE, "x"))) {
       unread.push(`a heading is not in the form "## New": ${shorten(text)}`);
     } else if (text && found === undefined && heading === undefined) {
       unread.push(`a text is above the first heading: ${shorten(text)}`);
@@ -103,13 +103,17 @@ function* checkHeadings({ headings, unread }) {
   }
 }
 
-function* checkLinks(body, { notes }, inRange) {
+function* checkLinks({ headings, notes }, inRange) {
   for (const note of notes) {
     if (pullsOf(note).length === 0)
       yield `a note has no link to a pull request: ${shorten(note.text)}`;
   }
 
-  const text = body.replace(COMMENT, " ").replace(CODE, " ");
+  // A code span can be on two lines of a note, so this reads each note as one line.
+  const text = [...headings, ...notes.map((note) => note.text)]
+    .map((part) => part.replace(CODE, " "))
+    .join("\n");
+  if (/<a\s/i.test(text)) yield "a link is in HTML and not in Markdown";
   const links = [...text.matchAll(LINK)];
   const bare = text.replace(LINK, " ");
   const urls = [
@@ -256,7 +260,7 @@ export function checkNotes({ from, to, body, omitted = [] }) {
   const linked = new Set(read.notes.flatMap(pullsOf));
   return [
     ...checkHeadings(read),
-    ...checkLinks(text, read, inRange),
+    ...checkLinks(read, inRange),
     ...checkWords(text),
     ...checkRange(range, linked, omitted),
     ...checkNeedsAction(from, to, range, read),
