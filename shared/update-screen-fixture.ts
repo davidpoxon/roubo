@@ -19,8 +19,8 @@ export interface UpdateScreenFixture {
   selected?: string;
   /** The version whose ready notice the user closed. Without it, the notice shows. */
   noticeClosedFor?: string;
-  /** The dialog that is open when the page opens. */
-  dialog?: "apply" | "edge";
+  /** The dialog that is open when the page opens. `return` is the one of the selected release. */
+  dialog?: "apply" | "edge" | "return";
   /**
    * The work that a restart ends. Null when Roubo cannot read it. Without the field, the page
    * asks the server.

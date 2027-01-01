@@ -1,17 +1,31 @@
+import { useState } from "react";
 import type { Release } from "../../hooks/useUpdatesState";
 import Button from "../ui/Button";
+import ReturnConfirm from "./ReturnConfirm";
 
 const LOSSES = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
 /**
- * What a return to this release loses, and the button that starts it. A release that no
- * return can reach has no button, and one that is not earlier than the running one has neither.
+ * What a return to this release loses, and the button that starts it after a confirm. A
+ * release that no return can reach has no button, and one that is not earlier than the
+ * running one has neither.
  */
 export default function ReturnAction({
-  release: { version, isEarlier, isBlocked, losses },
+  release,
+  isReturning,
+  isConfirmOpen,
+  onReturn,
 }: {
   release: Release;
+  /** A return downloads, to this release or to another one. */
+  isReturning: boolean;
+  /** Open with the confirm, for a screen fixture. */
+  isConfirmOpen: boolean;
+  /** Download this release. The user confirmed the return. */
+  onReturn: () => void;
 }) {
+  const { version, isEarlier, isBlocked, isReady, losses } = release;
+  const [isConfirming, setIsConfirming] = useState(isConfirmOpen);
   if (isBlocked) {
     return (
       <p className="text-13 text-text-body">
@@ -26,8 +40,17 @@ export default function ReturnAction({
         A return to <span className="break-all font-mono text-text-primary">{version}</span> loses{" "}
         {losses.length > 0 ? LOSSES.format(losses) : "nothing"}.
       </p>
-      {/* Held until the confirm of a return is there, because no return starts without one. */}
-      <Button isHeld>Return to {version}</Button>
+      {/* Held and not disabled: the focus comes back to it when the dialog closes. */}
+      <Button isHeld={isReturning || isReady} onPress={() => setIsConfirming(true)}>
+        Return to {version}
+      </Button>
+      {isConfirming && (
+        <ReturnConfirm
+          release={release}
+          onClose={() => setIsConfirming(false)}
+          onReturn={onReturn}
+        />
+      )}
     </div>
   );
 }

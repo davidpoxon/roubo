@@ -49,6 +49,7 @@ export function installUpdater(state: UpdatesState | Error) {
   const listeners = new Set<(state: UpdatesState) => void>();
   const check = vi.fn(() => Promise.resolve());
   const setChannel = vi.fn((_channel: UpdatesState["channel"]) => Promise.resolve());
+  const chooseTarget = vi.fn((_version: string) => Promise.resolve());
   const applyNow = vi.fn(() => Promise.resolve());
   vi.stubGlobal("roubo", {
     updates: {
@@ -60,6 +61,7 @@ export function installUpdater(state: UpdatesState | Error) {
       getNotes: () => Promise.resolve(null),
       check,
       setChannel,
+      chooseTarget,
       applyNow,
     },
   });
@@ -67,7 +69,7 @@ export function installUpdater(state: UpdatesState | Error) {
     act(() => {
       for (const listener of listeners) listener(next);
     });
-  return { push, check, setChannel, applyNow };
+  return { push, check, setChannel, chooseTarget, applyNow };
 }
 
 export const renderUpdatesPage = (address = "/updates") =>
