@@ -6,7 +6,7 @@ This guide walks maintainers through cutting a release. It is reference material
 
 The release workflow ([`.github/workflows/release.yml`](../.github/workflows/release.yml)) builds on `workflow_dispatch`, for a release that is still a draft on GitHub. It validates the tag format, stamps the version and the [build record](#the-build-record), builds via `electron-forge make`, then uploads every `.dmg`, `.zip`, `.deb`, and `.AppImage` it finds to the GitHub release, with the file `roubo-build.json`. macOS builds are signed and notarized when the Apple secrets below are configured, and the workflow then verifies the signature and the notarization of the app before it uploads anything (see [Publishing a public release](#publishing-a-public-release), step 2).
 
-What comes next depends on the pre-release flag of the release:
+After the build, three jobs put [drafted notes](#the-release-notes) in the body of the release. What comes next depends on the pre-release flag of the release:
 
 - **A draft build** is a pre-release. The workflow publishes it and calls [`feed.yml`](../.github/workflows/feed.yml), which puts it into the edge feed. No manual step is needed.
 - **A stable release** stays a draft until you publish it. That publish starts `feed.yml`, and it starts `release.yml` again with the job `verify-public-listing` only. This job asserts that the release reached the public releases listing, which the updates of an earlier install depend on and which nothing else fails on. See [Verifying a public release](#verifying-a-public-release).
@@ -36,6 +36,23 @@ The git tag is the single source of truth for the release version. `electron/pac
 - After the signature check, as a file of the release. This one also has the address, the size and the SHA-256 of the `.zip`, and the feed job reads it.
 
 An app that is not signed gets no record on its release. No feed then lists the release, and the workflow does not publish a draft build.
+
+## The release notes
+
+A release starts with the list of pull request titles that GitHub generates. After the build, the workflow replaces that list with notes under the headings `New`, `Changed`, `Fixed` and `Needs action`. Each note links its pull requests.
+
+1. **`draft notes`** takes out each pull request that changes only tests, docs or CI, and gives the others to a model. The range of a stable release starts at the last public stable release, and the range of a draft build starts at the last public build of any kind. The summary of this job lists each pull request with no note, each with its reason. The log has the count of the input tokens, and a range with more than 150,000 gets no draft.
+2. **`check notes`** fails a draft that breaks a rule, and names the rule. Each pull request of the range must be in a note or in the list of those with no note.
+3. **`write notes`** writes the body, only while the release is a draft on GitHub. The body ends with a comment that has a digest of its text. When you wrote or edited the body, the job writes nothing, and its log says that it kept an edited body.
+
+When one of these jobs fails, the release keeps its text and the workflow goes on. To get a draft again, run the workflow again for the same tag while the release is a draft. To replace a text that you edited, first put the list of GitHub back with **Generate release notes**.
+
+Nobody reviews the notes of a draft build, and its page and the app say so. [`scripts/release-notes/instructions.md`](../scripts/release-notes/instructions.md) has the instructions of the model and the version of the model. To see the request without a key and without a call, run `npm ci` and then:
+
+```bash
+node scripts/release-notes/collect.mjs --from v1.2.2 --to origin/main --out /tmp/pulls.json
+node scripts/release-notes/draft.mjs --input /tmp/pulls.json --request /tmp/request.json
+```
 
 ## Packaging dependencies
 
@@ -87,7 +104,7 @@ What it does, in order:
 1. Reads the latest published release (the one GitHub marks as `Latest`) and bumps it by the level. Drafts and existing pre-releases are ignored.
 2. Fetches `origin/main` and appends a SemVer pre-release identifier (per [spec item 9](https://semver.org/#spec-item-9)) built from that commit's short sha: `-rc.<short-sha>`. For example, a `patch` bump off a `v0.1.2` base at commit `a1b2c3d` becomes `v0.1.3-rc.a1b2c3d`. SemVer refuses a number with a leading zero, so a sha that starts with `0` and has only digits gets more characters, up to its first letter.
 3. Creates the GitHub release as `--draft --prerelease` with `--generate-notes`, on a tag that it creates first at the `origin/main` HEAD commit. The tag must exist before the workflow publishes, because GitHub refuses a new tag to the token of a workflow when the commit and `main` differ in a workflow file. The build always uses the latest pushed code regardless of your local checkout.
-4. Dispatches `release.yml` with the matching `tag_name`. The workflow builds and signs the app, publishes the pre-release, and calls `feed.yml`, whose self-check fails the run when the public edge feed does not list the version.
+4. Dispatches `release.yml` with the matching `tag_name`. The workflow builds and signs the app, drafts its notes, publishes the pre-release, and calls `feed.yml`, whose self-check fails the run when the public edge feed does not list the version.
 
 Flags:
 
@@ -111,7 +128,7 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
    2. Click **Choose a tag** and type the new tag (e.g. `v1.2.3`); select **Create new tag: v1.2.3 on publish**
    3. Leave **Target** as `main`
    4. Set the release title to match the tag (e.g. `v1.2.3`)
-   5. Click **Generate release notes** to auto-populate the description
+   5. Click **Generate release notes**. The release keeps this list when the workflow cannot draft its [notes](#the-release-notes)
    6. Leave **Set as a pre-release** off. The workflow publishes a pre-release by itself, as a draft build
    7. Click **Save draft**, not **Publish release**. A published release cannot get its files
 
@@ -141,7 +158,9 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
    gh run view <run-id>
    ```
 
-3. **Review artifacts** on the draft release page. Confirm both expected macOS arm64 files are present and that the `.zip` filename still matches the pattern in [What the release workflow does](#what-the-release-workflow-does).
+3. **Review the notes and the artifacts** on the draft release page. Correct the [notes](#the-release-notes) in the body, and read the list of the pull requests with no note in the summary of the run. When the body still has the list of titles, the log of the job that failed says why.
+
+   Confirm both expected macOS arm64 files are present and that the `.zip` filename still matches the pattern in [What the release workflow does](#what-the-release-workflow-does).
 
 4. **Publish the release.** `update.electronjs.org` serves no draft and no pre-release, and the update feed lists no draft; publishing is what makes the release eligible for users. Via the GitHub UI, open the draft and click **Publish release**. Or via the `gh` CLI:
 
@@ -253,7 +272,13 @@ These values must be set in the repo (**Settings → Secrets and variables → A
 
 Signing (`CSC_LINK` + `CSC_KEY_PASSWORD`) must be enabled for notarization to run; Apple rejects unsigned binaries. When signing secrets are absent, notarization is automatically skipped. When they are set, the three notarize values (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) must be set too: the release job fails on an app that is signed and not notarized.
 
+The workflow also reads the repository secret `ANTHROPIC_API_KEY`, for the [release notes](#the-release-notes) only. Without it, each release keeps the list of titles.
+
 ### Provisioning Each Value
+
+#### `ANTHROPIC_API_KEY`
+
+A key of the Claude API, which the job `draft notes` uses. Create one for this workflow alone in the [Claude Console](https://platform.claude.com/settings/keys), and give its workspace a spend limit. The model that the instructions name is not available to an organization with zero data retention.
 
 #### `APPLE_ID`
 
