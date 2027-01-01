@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readReleaseNotes } from "./release-notes";
+import { readParagraphs, readPullTitles, readReleaseNotes } from "./release-notes";
 
 const url = (pull: number) => `https://github.com/davidpoxon/roubo/pull/${pull}`;
 const link = (pull: number) => `[#${pull}](${url(pull)})`;
@@ -96,5 +96,56 @@ describe("readReleaseNotes", () => {
   ])("keeps %s as text", (text) => {
     const [{ notes }] = readReleaseNotes(`## New\n- ${text}`);
     expect(notes).toEqual([{ content: [text], pulls: [] }]);
+  });
+});
+
+describe("readPullTitles", () => {
+  const titles = (body: string) => readPullTitles(body).map(({ content }) => content.join(""));
+
+  it("gives each item of a list that has no heading", () => {
+    expect(titles("- feat: add the jig picker\n- fix: free the ports\n")).toEqual([
+      "feat: add the jig picker",
+      "fix: free the ports",
+    ]);
+  });
+
+  it("reads the notes that GitHub generates: each title, with its pull request as a link", () => {
+    const body = [
+      "## What's Changed",
+      `* feat: sort by @name in the list by @poxon-agent[bot] in ${url(1)}`,
+      `* deps: bump ws by @dependabot[bot] in ${url(2)}`,
+      "",
+      "## New Contributors",
+      `* @octocat made their first contribution in ${url(1)}`,
+      "",
+      "**Full Changelog**: https://github.com/davidpoxon/roubo/compare/v0.5.0...v0.6.0",
+    ].join("\r\n");
+    expect(readPullTitles(body)).toEqual([
+      { content: ["feat: sort by @name in the list"], pulls: [pull(1)] },
+      { content: ["deps: bump ws"], pulls: [pull(2)] },
+    ]);
+  });
+
+  it.each([
+    ["an empty body", ""],
+    ["a body with only a comment", "<!-- digest: abc\n- Hidden. -->\n"],
+    ["a body with one of the four headings", "- Loose.\n## fixed\n## Thanks\n- To you."],
+  ])("gives none for %s", (_name, body) => {
+    expect(readPullTitles(body)).toEqual([]);
+  });
+});
+
+describe("readParagraphs", () => {
+  it.each([
+    [
+      "each paragraph, also below another heading",
+      "One\nline.\n\n## More\nTwo.",
+      ["One line.", "Two."],
+    ],
+    ["no list item", "- feat: add the jig picker", []],
+    ["nothing of a body with one of the four headings", "Loose.\n## New\n- A note.", []],
+    ["nothing of the line that GitHub adds", "**Full Changelog**: https://github.com/a", []],
+  ])("gives %s", (_name, body, expected) => {
+    expect(readParagraphs(body).map(({ content }) => content.join(""))).toEqual(expected);
   });
 });

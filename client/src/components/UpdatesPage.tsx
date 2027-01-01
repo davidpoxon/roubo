@@ -34,7 +34,7 @@ export default function UpdatesPage() {
   const releases = state ? releasesOf(state) : [];
   const open = chosen ?? fixture?.selected;
   const selected = releases.find(({ version }) => version === open) ?? releases[0];
-  const notes = useReleaseNotes(selected?.version, fixture);
+  const notes = useReleaseNotes(selected?.version, state?.checkedAt, fixture);
   const onChoose = (version: string) =>
     void window.roubo?.updates.chooseTarget(version).catch(() => undefined);
 
@@ -88,7 +88,8 @@ export default function UpdatesPage() {
             key={selected.version}
             release={selected}
             isNewest={selected === releases[0]}
-            notes={notes}
+            // With no updater, no check gets the notes, and the status head says so.
+            notes={state.support === "none" && notes.status !== "known" ? null : notes}
             isReturning={isReturning(state)}
             isConfirmOpen={fixture?.dialog === "return" && selected.version === fixture.selected}
             onReturn={() => onChoose(selected.version)}

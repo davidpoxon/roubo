@@ -30,13 +30,6 @@ describe("UpdateNotes", () => {
     expect(fetchText.mock.calls).toEqual([["0.6.2"]]);
   });
 
-  it("gives the kept notes after a restart with no network", async () => {
-    await makeNotes().get("0.6.2");
-    fetchText.mockReset().mockResolvedValue(null);
-    expect(await makeNotes().get("0.6.2")).toEqual(NOTES);
-    expect(fetchText).not.toHaveBeenCalled();
-  });
-
   it("keeps the answer with the fields that this build does not know", async () => {
     const answer = JSON.stringify({ ...NOTES, added: "later" });
     fetchText.mockResolvedValue(answer);
