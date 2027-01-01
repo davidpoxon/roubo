@@ -7,6 +7,10 @@ name: release
 # - Each other release is a stable release: it stays a draft until the maintainer publishes it.
 #   That publish starts `feed.yml`, and here only the job `verify-public-listing`.
 #
+# The release starts with the list of titles that GitHub generates. Three jobs replace it with
+# notes: a model drafts them, a script checks them, and a script writes them. When one of these
+# jobs fails, the release keeps its text and the workflow goes on.
+#
 # A publish of this workflow starts no other workflow, because it uses the token of the
 # workflow. So the workflow calls `feed.yml` itself.
 
@@ -277,10 +281,172 @@ jobs:
         if: always() && runner.os == 'macOS'
         run: security delete-keychain "$RUNNER_TEMP/roubo-signing.keychain-db" || true
 
+  # The one job with the key of the model, so give it no write permission. `continue-on-error`
+  # makes `needs.draft-notes.result` `success` after a failure, so the next jobs read the output.
+  draft-notes:
+    needs: [build]
+    name: draft notes
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      from: ${{ steps.range.outputs.from }}
+      to: ${{ steps.range.outputs.to }}
+      drafted: ${{ steps.upload.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: ./.github/actions/npm-ci
+        with:
+          scripts: 'false'
+
+      # A stable release starts at the last public stable release, and a draft build at the last
+      # public build of any kind. A release that is still a draft is in neither list. The tag of
+      # a stable release can come with its publish only, so the range then ends at this commit.
+      - name: Find the range of the notes
+        id: range
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag_name }}
+          KIND: ${{ needs.build.outputs.kind }}
+        run: |
+          set -euo pipefail
+          to="$(git rev-parse --verify --quiet "refs/tags/${RELEASE_TAG}^{commit}" || git rev-parse HEAD)"
+          options=(--exclude-drafts)
+          [[ "$KIND" == "draft" ]] || options+=(--exclude-pre-releases)
+          tags="$(gh release list --limit 1000 "${options[@]}" --json tagName --jq '.[].tagName')"
+          from=""
+          least=""
+          while IFS= read -r tag; do
+            git merge-base --is-ancestor "refs/tags/${tag}" "$to" 2>/dev/null || continue
+            commits="$(git rev-list --count "refs/tags/${tag}..${to}")"
+            if [[ -z "$least" || "$commits" -lt "$least" ]]; then
+              from="$tag"
+              least="$commits"
+            fi
+          done <<<"$tags"
+          if [[ -z "$from" ]]; then
+            echo "::error::No public release is before ${RELEASE_TAG}, so the notes have no range."
+            exit 1
+          fi
+          echo "The notes of ${RELEASE_TAG} are for ${from} to ${to}: ${least} commits."
+          echo "from=${from}" >> "$GITHUB_OUTPUT"
+          echo "to=${to}" >> "$GITHUB_OUTPUT"
+
+      - name: Collect the pull requests
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ steps.range.outputs.from }}
+          TO: ${{ steps.range.outputs.to }}
+        run: node scripts/release-notes/collect.mjs --from "$FROM" --to "$TO" --out "$RUNNER_TEMP/pulls.json"
+
+      - name: Draft the notes
+        timeout-minutes: 30
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: node scripts/release-notes/draft.mjs --input "$RUNNER_TEMP/pulls.json" --out "$RUNNER_TEMP/release-notes"
+
+      - id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes
+          if-no-files-found: error
+          # A second attempt of the run replaces the draft of the first one.
+          overwrite: true
+
+  check-notes:
+    needs: [draft-notes]
+    if: needs.draft-notes.outputs.drafted == 'true'
+    name: check notes
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      passed: ${{ steps.check.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes
+
+      # No `npm ci`: the script has no dependency.
+      - name: Check the notes
+        id: check
+        timeout-minutes: 5
+        env:
+          FROM: ${{ needs.draft-notes.outputs.from }}
+          TO: ${{ needs.draft-notes.outputs.to }}
+        run: |
+          node scripts/release-notes/check.mjs --from "$FROM" --to "$TO" \
+            --body "$RUNNER_TEMP/release-notes/notes.md" \
+            --omitted "$RUNNER_TEMP/release-notes/omitted.json"
+
+  # This job can write to the repository, so give it no key of the model. It runs one script with
+  # no dependency, and the notes reach that script as a file.
+  write-notes:
+    needs: [check-notes]
+    if: needs.check-notes.outputs.passed == 'true'
+    name: write notes
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes
+
+      - name: Write the notes as the body of the release
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag_name }}
+        run: node scripts/release-notes/write-body.mjs --tag "$RELEASE_TAG" --body "$RUNNER_TEMP/release-notes/notes.md"
+
   # No checkout and no script of the repository: this job can write to the repository.
   publish-draft-build:
-    needs: [build]
-    if: needs.build.outputs.kind == 'draft' && needs.build.outputs.record == 'success'
+    needs: [build, write-notes]
+    # It waits for the notes, and it also runs when they failed or were skipped.
+    if: >-
+      !cancelled() && needs.build.result == 'success'
+      && needs.build.outputs.kind == 'draft' && needs.build.outputs.record == 'success'
     name: publish the draft build
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -296,6 +462,8 @@ jobs:
 
   feed:
     needs: [publish-draft-build]
+    # Without a condition, a skipped notes job would also skip this one.
+    if: ${{ !cancelled() && needs.publish-draft-build.result == 'success' }}
     uses: ./.github/workflows/feed.yml
     permissions:
       contents: read
