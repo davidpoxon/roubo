@@ -89,6 +89,7 @@ async function startApp({ platform = "darwin", serverError = "" } = {}) {
     log: new UpdateEventLog(folder),
     fetchFeed,
     nativeUpdater,
+    loadReturnLosses: async () => null,
     quit,
     onState: () => undefined,
   });

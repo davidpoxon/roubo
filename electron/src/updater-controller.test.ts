@@ -3,6 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Step } from "../../shared/state-steps/registry.js";
+import { returnStatement } from "../../shared/state-steps/return-statement.js";
 import { allowConsole } from "../../shared/test/console.js";
 import { ChannelFeedSchema } from "../../shared/update-contracts.js";
 import { QuitPipeline } from "./shutdown.js";
@@ -89,6 +91,7 @@ function makeUpdater(options: Partial<UpdaterOptions> = {}) {
       return host(init?.signal as AbortSignal);
     },
     nativeUpdater,
+    loadReturnLosses: async () => () => ({ blocked: false, drops: [] }),
     quit,
     onState: (state) => states.push(state),
     ...options,
@@ -679,6 +682,66 @@ describe("the release channel", () => {
     await updater.setChannel("../beta" as "edge");
     expect(updater.getState().channel).toBe("stable");
     expect(requests).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the targets of a return", () => {
+  const OLDER = [build("0.6.0", "2026-12-07"), build("0.5.2", "2026-09-22")];
+  const step = (to: number, way: Pick<Step, "drops"> | { oneWay: string }) =>
+    ({ to, title: "A step.", root: "roubo", touches: [], up: (files) => files, ...way }) as Step;
+  const STEPS = [
+    step(1, { oneWay: "A reason." }),
+    step(2, { oneWay: "A reason." }),
+    step(3, { drops: ["the order of the pinned projects"] }),
+  ];
+  /** The running build writes state of the format 3. */
+  const loadReturnLosses = async () => (format: number) => returnStatement(3, format, STEPS);
+
+  it("PU-TC-040 are the builds of the feed of the release channel", async () => {
+    const DRAFT = build("0.6.1-rc.4c7b8a0", "2026-12-14", { kind: "draft" });
+    serveChannels(feedOf(SAME, ...OLDER), feedOf(SAME, DRAFT, ...OLDER));
+    const updater = await start();
+    const { targets } = updater.getState();
+    expect(targets.map(({ version }) => version)).toEqual(["0.6.0", "0.5.2"]);
+    for (const [index, target] of targets.entries()) {
+      expect(target).toMatchObject({
+        kind: "stable",
+        buildDate: OLDER[index].buildDate,
+        drops: [],
+        held: false,
+        blocked: false,
+      });
+    }
+
+    await updater.setChannel("edge");
+    expect(updater.getState().targets.map(({ version, kind }) => [version, kind])).toEqual([
+      [DRAFT.version, "draft"],
+      ["0.6.0", "stable"],
+      ["0.5.2", "stable"],
+    ]);
+  });
+
+  it("PU-TC-041 are blocked behind a one-way step, and the updater then downloads none", async () => {
+    const [near, far] = OLDER;
+    serve(feedOf(SAME, { ...near, stateFormat: 2 }, { ...far, stateFormat: 1 }));
+    const updater = await start({ loadReturnLosses });
+    expect(updater.getState().targets).toMatchObject([
+      { version: "0.6.0", blocked: false, drops: ["the order of the pinned projects"] },
+      { version: "0.5.2", blocked: true },
+    ]);
+    updater.chooseTarget("0.5.2");
+    expect(nativeUpdater.setFeedURL).not.toHaveBeenCalled();
+    expect(readRecord()).not.toHaveProperty("wanted");
+  });
+
+  it("are blocked when Roubo cannot read the steps, and the check is still good", async () => {
+    serve(feedOf(LATER, SAME, ...OLDER));
+    const updater = await start({ loadReturnLosses: () => Promise.reject(new Error("no file")) });
+    expect(updater.getState()).toMatchObject({
+      phase: "downloading",
+      offered: { version: "0.6.2" },
+      targets: [{ version: "0.6.2" }, { blocked: true }, { blocked: true }],
+    });
   });
 });
 

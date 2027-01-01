@@ -6,14 +6,17 @@ export type ServerHandleLike = Pick<ServerHandle, "port" | "shutdown">;
 /** The part of `shared/state-runner.ts` that the start of the app uses, from the built server. */
 export type StateRunner = Pick<typeof runner, "openState" | "markGoodStart">;
 
+/** That file, also with what the updater uses. */
+export type StateModule = StateRunner & Pick<typeof runner, "HEAD_FORMAT" | "returnStatement">;
+
 /**
  * Load the runner of the state steps, which is a file of its own beside the server. Null in
  * a development run: its server runs alone, and opens a state folder of its own.
  */
 export async function loadStateRunner(deps: {
   env: NodeJS.ProcessEnv;
-  importRunner: () => Promise<StateRunner>;
-}): Promise<StateRunner | null> {
+  importRunner: () => Promise<StateModule>;
+}): Promise<StateModule | null> {
   return deps.env.ROUBO_DEV === "1" ? null : deps.importRunner();
 }
 

@@ -29,7 +29,8 @@ export interface TwoWayStep extends StepUp {
   down: StateChange;
   /**
    * What the user loses with the `down`, one text for each loss. The user reads
-   * these texts, so they name no file and no field.
+   * these texts, so they name no file and no field. Each one goes on after `loses`, such as
+   * `the saved layout of each bench window`, so it has no capital and no full stop.
    */
   drops: readonly string[];
   oneWay?: undefined;
