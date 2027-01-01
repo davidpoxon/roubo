@@ -201,6 +201,11 @@ function rangeOf(release) {
 
 /** A comment or a code span, in which GitHub shows no heading and no link. */
 const NOT_SHOWN = /<!--[\s\S]*?-->|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g;
+/**
+ * The body with a space for each comment and a mark for each code span. With nothing in its place,
+ * the text on its two sides could form a new comment, list mark or reference.
+ */
+const shownIn = (body) => body.replace(NOT_SHOWN, (_, code) => (code ? "\u2026" : " "));
 const HEADING = /^ {0,3}#{1,6}\s+(.*?)\s*$/;
 /** The other two forms of a heading on GitHub: HTML, and a line below the text of the heading. */
 const HTML_HEADING = /<h[1-6]\b/i;
@@ -219,12 +224,12 @@ function readNotes(body) {
   const headings = [];
   const notes = [];
   let isOpen = false;
-  for (const line of body.replace(NOT_SHOWN, "").split(/\r?\n/)) {
+  for (const line of shownIn(body).split(/\r?\n/)) {
     const isUnderline = isOpen && UNDERLINE.test(line);
     const heading = isUnderline
       ? notes.pop()
       : (HEADING.exec(line)?.[1] ?? (HTML_HEADING.test(line) ? line : undefined));
-    if (heading !== undefined) headings.push(heading);
+    if (heading !== undefined) headings.push(heading.replace(/\s+/g, " ").trimEnd());
     else if (line.trim() && isOpen && !LIST_ITEM.test(line)) notes[notes.length - 1] += ` ${line}`;
     else if (line.trim()) notes.push(line);
     isOpen = heading === undefined && line.trim() !== "";
@@ -288,7 +293,7 @@ function reviewedNotes({ runs }, folder) {
       find: async () => {
         const { numbers, text } = await range();
         const inRange = new Set(numbers);
-        const body = (await release()).body.replace(NOT_SHOWN, "");
+        const body = shownIn((await release()).body);
         const links = [...body.matchAll(ANY_PULL)].map(([, owner, number, other, reference]) => ({
           repository: owner ?? other ?? REPOSITORY,
           number: Number(number ?? reference),
