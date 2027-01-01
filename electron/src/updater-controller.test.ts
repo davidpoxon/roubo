@@ -1007,23 +1007,39 @@ describe("the builds that the updater holds back after a return", () => {
     expect(heldOf(updater)).toEqual(["0.6.2", "0.6.1", "0.6.0"]);
   });
 
-  it("stay held back after one more return when the build that the user left has no build date", async () => {
-    const updater = await startAfterReturn({ version: "0.6.1" }, ...BUILDS, EARLIER);
-    updater.chooseTarget("0.5.1");
-    downloaded("0.5.1");
-    updater.recordInstall();
-    expect(readRecord().returnedFrom).toEqual({ version: "0.6.1" });
-  });
+  it.each([
+    { left: { version: "0.6.1" }, running: OLD, kept: { version: "0.6.1" } },
+    { left: OLD, running: { version: "0.6.9" }, kept: { version: "0.6.9" } },
+  ])(
+    "stay held back after a return from $running.version when $kept.version has no build date",
+    async ({ left, running, kept }) => {
+      fs.writeFileSync(
+        path.join(folder, UPDATE_RECORD_FILENAME),
+        JSON.stringify({ returnedFrom: left }),
+      );
+      serve(feedOf(...BUILDS, EARLIER));
+      const updater = await start({ running });
+      // The recovery window takes this way, also from a build with no build date.
+      await updater.findBuild("0.5.1", 1);
+      updater.chooseTarget("0.5.1");
+      downloaded("0.5.1");
+      updater.recordInstall();
+      expect(readRecord().returnedFrom).toEqual(kept);
+    },
+  );
 
   it.each([
     { left: RUNNING, kept: RUNNING },
     // With no date, the next build would hold back each later one for good.
     { left: { version: "0.6.1" }, kept: undefined },
-  ])("keep $kept as the limit when the user installs one after $left", async ({ left, kept }) => {
-    const updater = await startAfterReturn(left, ...BUILDS);
-    updater.chooseTarget("0.6.0");
-    downloaded("0.6.0");
-    updater.recordInstall();
+  ])("keep $kept as the limit when a later build starts after $left", async ({ left, kept }) => {
+    await startAfterReturn(left, ...BUILDS);
+    // An install that stopped starts the same build again.
+    await start({ running: OLD });
+    expect(readRecord().returnedFrom).toEqual(left);
+    await start({
+      running: { version: "0.6.0", kind: "stable", buildDate: "2026-12-07T09:00:00Z" },
+    });
     expect(readRecord().returnedFrom).toEqual(kept);
   });
 });

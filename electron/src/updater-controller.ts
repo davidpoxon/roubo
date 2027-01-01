@@ -215,12 +215,18 @@ export class UpdaterController {
     nativeUpdater.on("update-downloaded", (_event, _notes, name) => this.#downloaded(name));
     nativeUpdater.on("error", () => this.#downloadFailed());
     const { runningBuild: last, returnedFrom } = store.get();
+    const left = knownBuild(returnedFrom);
+    const lastBuild = knownBuild(last);
     const isNewVersion = isRecord(last) && isText(last.version) && last.version !== running.version;
-    const isLeftBuild = knownBuild(returnedFrom)?.version === running.version;
+    // A left build with no build date would hold back each later build for good, so an update
+    // to a later build ends that.
+    const isHoldOver =
+      left?.version === running.version ||
+      (left && !left.buildDate && lastBuild && isBuiltAfter(running, lastBuild));
     store.update({
       runningBuild: running,
       ...(isNewVersion && { previousBuild: last, failedReturn: undefined }),
-      ...(isLeftBuild && { returnedFrom: undefined }),
+      ...(isHoldOver && { returnedFrom: undefined }),
       // The native updater forgets a build that it downloaded in the last run.
       wanted: undefined,
       ready: undefined,
@@ -365,16 +371,16 @@ export class UpdaterController {
     const ready = this.#ready();
     if (!ready) return;
     const { version } = ready;
-    const left = knownBuild(store.get().returnedFrom);
     if (!this.readyReturn()) {
-      // With no build date, it would hold back each later build for good.
-      if (left && !left.buildDate) store.update({ returnedFrom: undefined });
       log.write("apply", { version });
       return;
     }
     // After more than one return, the newest build that the user left decides what is held back.
+    // One with no build date holds back each later build, so it counts as the newest.
+    const left = knownBuild(store.get().returnedFrom);
+    const isLeftNewest = left && running.buildDate && !isBuiltAfter(running, left);
     store.update({
-      returnedFrom: left && !isBuiltAfter(running, left) ? left : running,
+      returnedFrom: isLeftNewest ? left : running,
       // The start of the other build removes it. When this build starts again, the install
       // stopped, and the page says so.
       failedReturn: knownBuild(ready),

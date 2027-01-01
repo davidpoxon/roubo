@@ -4,7 +4,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import type { UpdatesState } from "@roubo/shared/update-contracts";
 import { expectNoAxeFindings } from "../../test/axe";
-import { installUpdater, renderUpdatesPage, target, UP_TO_DATE } from "../../test/updates";
+import {
+  installUpdater,
+  LATER_BUILD,
+  renderUpdatesPage,
+  target,
+  UP_TO_DATE,
+} from "../../test/updates";
 
 // The update page on 0.5.2 after a return from 0.6.1, with a fake updater behind it.
 
@@ -54,26 +60,32 @@ describe("the builds that Roubo holds back after a return", () => {
   it("are not held back any more once the user chose one, and the focus is not lost", async () => {
     const { push, chooseTarget } = await openPage(STATE);
     await userEvent.click(install());
-    // A check that runs during the download changes nothing of it, also when it finds a build.
-    const targets = [target("0.6.2", "2026-12-29T09:00:00Z"), ...STATE.targets];
-    for (const next of [
-      { phase: "downloading" },
-      { phase: "checking" },
-      { phase: "downloading", targets },
-    ] as const) {
-      push({ ...STATE, ...next, wanted: LEFT });
+    // A check that runs during the download changes nothing of it.
+    for (const phase of ["downloading", "checking"] as const) {
+      push({ ...STATE, phase, wanted: LEFT });
       expect(row("0.6.1")).not.toHaveTextContent("held back");
       expect(row("0.6.0")).toHaveTextContent("held back");
       expect(details("0.6.1")).not.toHaveTextContent(REASON);
       expect(install()).toHaveFocus();
       expect(install()).toHaveAttribute("aria-disabled", "true");
     }
-    push({ ...STATE, targets, phase: "ready", wanted: LEFT, ready: LEFT });
+    push({ ...STATE, phase: "ready", wanted: LEFT, ready: LEFT });
     expect(screen.queryByRole("button", { name: "Install 0.6.1" })).not.toBeInTheDocument();
     expect(
       screen.getByText("This release is downloaded. It applies at Apply now or when you quit."),
     ).toHaveFocus();
     expect(chooseTarget).toHaveBeenCalledTimes(1);
+  });
+
+  it("stay open with their button when a check finds a newer build to download", async () => {
+    const { push } = await openPage(STATE);
+    await userEvent.click(install());
+    push({ ...STATE, phase: "downloading", wanted: LEFT });
+    const targets = [target("0.6.2", LATER_BUILD.buildDate), ...STATE.targets];
+    push({ ...STATE, phase: "downloading", targets, offered: LATER_BUILD, wanted: LATER_BUILD });
+    expect(details("0.6.1")).toHaveTextContent(REASON);
+    expect(install()).toHaveFocus();
+    expect(install()).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("can be chosen again after the download failed, and not while a return downloads", async () => {
