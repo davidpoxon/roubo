@@ -709,6 +709,31 @@ describe("the install of the ready build", () => {
     expect(readRecord()).not.toHaveProperty("returnedFrom");
   });
 
+  it.each(["starts", "aborts"])(
+    "still holds back the first build that the user left when a second return %s",
+    async (end) => {
+      await installReturn();
+      const old = { version: "0.5.2", kind: "stable", buildDate: "2026-09-22T09:00:00Z" } as const;
+      const older = {
+        version: "0.5.1",
+        kind: "stable",
+        buildDate: "2026-09-19T09:00:00Z",
+      } as const;
+      serve(feedOf(SAME, build("0.5.2", "2026-09-22"), build("0.5.1", "2026-09-19")));
+      const updater = await start({ running: old });
+      updater.chooseTarget("0.5.1");
+      downloaded("0.5.1");
+      updater.recordInstall();
+      updater.stop();
+      nativeUpdater = makeNativeUpdater();
+
+      const next = await start({ running: end === "starts" ? older : old });
+      expect(next.getState()).toMatchObject({ phase: "current", returnedFrom: RUNNING });
+      expect(nativeUpdater.setFeedURL).not.toHaveBeenCalled();
+      expect(next.getState().failedReturn?.version).toBe(end === "starts" ? undefined : "0.5.1");
+    },
+  );
+
   it("PU-TC-017 gives one log line for each event of an update and of a return, with no personal data", async () => {
     const state = path.join(folder, "state");
     fs.mkdirSync(state);

@@ -100,9 +100,11 @@ function knownBuild(value: unknown): RouboUpdatesKnownBuild | undefined {
   };
 }
 
-/** False for an `other` with no build date, because no build is known to be later. */
-const isBuiltAfter = ({ buildDate }: RouboUpdatesFeedBuild, other: RouboUpdatesKnownBuild) =>
-  other.buildDate !== undefined && Date.parse(buildDate) > Date.parse(other.buildDate);
+/** False when one of the two has no build date, because no build is known to be later. */
+const isBuiltAfter = ({ buildDate }: RouboUpdatesKnownBuild, other: RouboUpdatesKnownBuild) =>
+  buildDate !== undefined &&
+  other.buildDate !== undefined &&
+  Date.parse(buildDate) > Date.parse(other.buildDate);
 
 /** With no steps to read, no change to another build is known to be safe. */
 const UNKNOWN_LOSSES: ReturnLosses = () => ({ blocked: true, drops: [] });
@@ -212,16 +214,13 @@ export class UpdaterController {
     const { store, nativeUpdater, running } = this.#options;
     nativeUpdater.on("update-downloaded", (_event, _notes, name) => this.#downloaded(name));
     nativeUpdater.on("error", () => this.#downloadFailed());
-    const { runningBuild: last, returnedFrom, ready } = store.get();
+    const { runningBuild: last, returnedFrom } = store.get();
     const isNewVersion = isRecord(last) && isText(last.version) && last.version !== running.version;
     const isLeftBuild = knownBuild(returnedFrom)?.version === running.version;
-    // The user left this build, and no other one started since then, so the install aborted.
-    const failedReturn = isLeftBuild && !isNewVersion ? knownBuild(ready) : undefined;
     store.update({
       runningBuild: running,
       ...(isNewVersion && { previousBuild: last, failedReturn: undefined }),
       ...(isLeftBuild && { returnedFrom: undefined }),
-      ...(failedReturn && { failedReturn }),
       // The native updater forgets a build that it downloaded in the last run.
       wanted: undefined,
       ready: undefined,
@@ -370,7 +369,14 @@ export class UpdaterController {
       log.write("apply", { version });
       return;
     }
-    store.update({ returnedFrom: running, failedReturn: undefined });
+    // After more than one return, the newest build that the user left decides what is held back.
+    const left = knownBuild(store.get().returnedFrom);
+    store.update({
+      returnedFrom: left && isBuiltAfter(left, running) ? left : running,
+      // The start of the other build removes it. When this build starts again, the install
+      // stopped, and the page says so.
+      failedReturn: knownBuild(ready),
+    });
     log.write("return", { version, from: running.version, result: "install" });
   }
 
