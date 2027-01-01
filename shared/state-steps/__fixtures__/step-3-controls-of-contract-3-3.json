@@ -1,0 +1,50 @@
+{
+  "files": {
+    "state.json": {
+      "benches": [
+        {
+          "id": 1,
+          "projectId": "demo",
+          "branch": "feature/one",
+          "workspacePath": "/workspaces/demo/bench-1",
+          "ports": {},
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "variant": "specbench",
+          "deliveryV3Controls": {
+            "seqs": { "20260101-a1b2": 2 },
+            "controls": [
+              {
+                "delivery_id": "20260101-a1b2",
+                "control": {
+                  "contract": "3.3.0",
+                  "control_seq": 2,
+                  "at": "2026-01-01T00:02:00Z",
+                  "author": "operator",
+                  "kind": "pause",
+                  "target": null,
+                  "data": {}
+                }
+              }
+            ],
+            "handled": [
+              {
+                "delivery_id": "20260101-a1b2",
+                "control": {
+                  "contract": "3.1.0",
+                  "control_seq": 1,
+                  "at": "2026-01-01T00:01:00Z",
+                  "author": "operator",
+                  "kind": "finding.promote",
+                  "target": null,
+                  "data": { "adjustment": "ADJ-001" }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "schemaVersion": 1
+    },
+    "settings.json": { "theme": "light" }
+  }
+}
