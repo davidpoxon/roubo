@@ -183,7 +183,7 @@ export class UpdaterController {
   #inFlight: Promise<void> | null = null;
   /** The cancel of a ready build that runs. No download starts before its end. */
   #discarding: Promise<void> | null = null;
-  /** A build that no one wants, whose cancel failed. The next check tries it again. */
+  /** A build that no one wants, whose cancel failed. The next check or quit tries it again. */
   #leftover: string | undefined;
   /** The number of the newest check. An older one that still runs changes nothing. */
   #newest = 0;
@@ -367,9 +367,20 @@ export class UpdaterController {
     log.write("return", { version, from: running.version, result: "install" });
   }
 
-  /** Wait for the end of a cancel that runs. Until then, `ready` can be a build that goes. */
+  /**
+   * Wait at a quit for the end of a cancel that runs. Until then, `ready` can be a build that
+   * goes. With none that runs, a cancel that failed before gets one more try.
+   */
   async settleCancel(): Promise<void> {
-    await this.#discarding;
+    await (this.#discarding ?? this.#retryDiscard());
+  }
+
+  /** Try again to delete a build that no one wants, such as a draft build on stable. */
+  #retryDiscard(): Promise<void> | undefined {
+    // After a switch back to edge, the user wants the ready build again.
+    const isWanted = this.#options.store.get().channel === "edge" && this.#ready();
+    if (!this.#leftover || isWanted) return undefined;
+    return this.#discard(this.#leftover, "channel");
   }
 
   /** Delete the ready return at a quit, and keep for the next start that it did not take place. */
@@ -415,7 +426,9 @@ export class UpdaterController {
       const isReturn = this.readyReturn()?.version === version;
       const isGone = await this.#cancelInstall(isReturn ? "return" : "apply", version, reason);
       this.#discarding = null;
-      this.#leftover = isGone || this.#ready() ? undefined : version;
+      // The user can press the cancel of a return again, and nothing on the page does it for
+      // a draft build.
+      this.#leftover = !isGone && reason === "channel" ? version : undefined;
       if (isGone) {
         this.#pointedAt = undefined;
         this.#download = "none";
@@ -462,7 +475,7 @@ export class UpdaterController {
     this.#error = undefined;
     this.#checking = true;
     // The cancel needs no feed, so it also runs with the host out of reach.
-    if (this.#leftover) void this.#discard(this.#leftover, "channel");
+    void this.#retryDiscard();
     this.#push();
     const [answer, returnLosses] = await Promise.all([
       this.#fetchFeed(channel),

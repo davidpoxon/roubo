@@ -373,7 +373,10 @@ describe("a ready build that the user does not want any more", () => {
     const app = new EventEmitter();
     app.on("will-quit", (event: { preventDefault: () => void }) => pipeline.onWillQuit(event));
     app.emit("will-quit", { preventDefault: () => undefined });
-    await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => {
+      const ends = [...quit.mock.calls, ...native.quitAndInstall.mock.calls];
+      expect(ends).toHaveLength(1);
+    });
     return { runDowns };
   }
 
@@ -397,6 +400,21 @@ describe("a ready build that the user does not want any more", () => {
     await cancel;
     expect(runDowns).not.toHaveBeenCalled();
     expect(native.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it("still takes the state back for a return whose cancel the native updater refuses at a quit", async () => {
+    expectConsole("error", /the return to 0\.5\.2 is not cancelled/);
+    const { native, updater, downloaded } = await startRoubo(STABLE, "stable", {
+      stable: [STABLE, OLDER],
+    });
+    updater.chooseTarget("0.5.2");
+    downloaded("0.5.2");
+    native.checkForUpdates.mockImplementationOnce(() => void native.emit("error", new Error()));
+    const cancel = updater.cancelReady();
+    const { runDowns } = await willQuit(updater, native);
+    await cancel;
+    expect(runDowns).toHaveBeenCalledTimes(1);
+    expect(native.quitAndInstall).toHaveBeenCalledTimes(1);
   });
 
   it("downloads the offered build after the cancel of a return, and not before its end", async () => {
@@ -478,7 +496,47 @@ describe("a ready build that the user does not want any more", () => {
     expect(updater.getState()).not.toHaveProperty("ready");
   });
 
-  it("tries the cancel of such a draft build again at the next check", async () => {
+  /** Switch to stable with a ready draft build, whose first cancel the native updater refuses. */
+  async function refuseDropOfDraft() {
+    expectConsole("error", /the install of 0\.6\.2-rc\.b2c3d4e is not cancelled/);
+    const app = await startRoubo(RUNNING_DRAFT, "edge", {
+      stable: [STABLE],
+      edge: [DRAFT, RUNNING_DRAFT, STABLE],
+    });
+    app.downloaded(DRAFT.version);
+    app.native.checkForUpdates.mockImplementationOnce(
+      () => void app.native.emit("error", new Error()),
+    );
+    await app.updater.setChannel("stable");
+    expect(app.updater.getState().ready?.version).toBe(DRAFT.version);
+    return app;
+  }
+
+  it("tries the cancel of a ready draft build again at the next check", async () => {
+    const { updater } = await refuseDropOfDraft();
+    await updater.check();
+    await updater.settleCancel();
+    expect(statuses()).toEqual([204]);
+    expect(updater.getState().phase).toBe("current");
+    expect(updater.getState()).not.toHaveProperty("ready");
+  });
+
+  it("tries the cancel of a ready draft build again at a quit, which then installs nothing", async () => {
+    const { native, updater } = await refuseDropOfDraft();
+    await willQuit(updater, native);
+    expect(statuses()).toEqual([204]);
+    expect(native.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it("keeps the draft build of a refused cancel after a switch back to edge", async () => {
+    const { updater } = await refuseDropOfDraft();
+    await updater.setChannel("edge");
+    await updater.check();
+    expect(answers).toEqual([]);
+    expect(updater.getState().ready?.version).toBe(DRAFT.version);
+  });
+
+  it("tries the cancel of a draft build that no one wants again at the next check", async () => {
     expectConsole("error", /the install of 0\.6\.2-rc\.b2c3d4e is not cancelled/);
     const { native, updater, downloaded } = await startRoubo(RUNNING_DRAFT, "edge", {
       stable: [STABLE],
