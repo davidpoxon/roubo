@@ -9,7 +9,8 @@
 // It prints one line with PASS or FAIL for each observation of the case, and what it found.
 // Exit code 0: each line has PASS. 1: a line has FAIL. 2: the arguments are wrong, and no check ran.
 // A line whose read failed also has FAIL, and names the error. Run `npm ci` and `git fetch --tags`
-// before the command, in a checkout with the whole history.
+// before the command, in a checkout with the whole history. PU-TC-079 sorts the pull requests by
+// the rules of this checkout, so use one whose `rules.mjs` is the one of the run.
 //
 // It only reads: it starts no workflow, calls no model and changes no release.
 //
@@ -199,14 +200,17 @@ function rangeOf(release) {
 /* The body of a release. */
 
 /** A comment or a code span, in which GitHub shows no heading and no link. */
-const NOT_SHOWN = /<!--[\s\S]*?-->|`[^`\n]*`/g;
+const NOT_SHOWN = /<!--[\s\S]*?-->|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g;
 const HEADING = /^ {0,3}#{1,6}\s+(.*?)\s*$/;
-const LIST_ITEM = /^\s*[-*+]\s+/;
+/** The other two forms of a heading on GitHub: HTML, and a line below the text of the heading. */
+const HTML_HEADING = /<h[1-6]\b/i;
+const UNDERLINE = /^ {0,3}(?:=+|-{2,})\s*$/;
+const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
 /** The one form that GitHub and the app both show as a link. */
 const PULL_LINK = new RegExp(`\\]\\(https://github\\.com/${REPOSITORY}/pull/(\\d+)\\)`, "g");
-/** Also a bare address, and a reference such as `#12` or `owner/name#12`. */
+/** Also a bare address, and a reference such as `#12`, `GH-12` or `owner/name#12`. */
 const ANY_PULL =
-  /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)|(?<![\w&])([\w.-]+\/[\w.-]+)?#(\d+)\b/gi;
+  /github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)|(?<![\w&])(?:([\w.-]+\/[\w.-]+)?#|GH-)(\d+)\b/gi;
 const SPEC_ID = /\b(?:[A-Z][A-Z0-9]*-)*(?:FR|NFR|US|TC|WU|SPIKE)-\d{3,}\b/;
 const EM_DASH = /\u2014|&mdash;|&#8212;|&#x2014;/i;
 
@@ -216,7 +220,10 @@ function readNotes(body) {
   const notes = [];
   let isOpen = false;
   for (const line of body.replace(NOT_SHOWN, "").split(/\r?\n/)) {
-    const heading = HEADING.exec(line)?.[1];
+    const isUnderline = isOpen && UNDERLINE.test(line);
+    const heading = isUnderline
+      ? notes.pop()
+      : (HEADING.exec(line)?.[1] ?? (HTML_HEADING.test(line) ? line : undefined));
     if (heading !== undefined) headings.push(heading);
     else if (line.trim() && isOpen && !LIST_ITEM.test(line)) notes[notes.length - 1] += ` ${line}`;
     else if (line.trim()) notes.push(line);
@@ -577,7 +584,11 @@ function readTitles(numbers) {
 /** @returns {Observation[]} */
 function failedDraft({ runs }) {
   const first = once(() => readRun(runs[0]));
-  const release = once(async () => readPublicRelease(tagOf(await first())));
+  const release = once(async () => {
+    const found = await readPublicRelease(tagOf(await first()));
+    if (!found.prerelease) throw new Error(`${found.tag_name} is a stable release`);
+    return found;
+  });
   const tokens = once(async () => {
     const job = jobOf(readRun(runs[1]), "draft notes");
     if (job.conclusion !== "success") {
@@ -600,7 +611,12 @@ function failedDraft({ runs }) {
       find: async () => {
         const { numbers, text } = rangeOf(await release());
         const { body } = await release();
-        const missing = [...readTitles(numbers)].filter(([, title]) => !body.includes(title));
+        const lines = body.split(/\r?\n/).map((line) => line.trim());
+        // Two pull requests can have one title, so the line must also have the number.
+        const missing = [...readTitles(numbers)].filter(
+          ([number, title]) =>
+            !lines.some((line) => line.includes(title) && line.endsWith(`/pull/${number}`)),
+        );
         return none(
           missing.map(([number, title]) => `no title of #${number}, ${quote(title)}`),
           `${numbers.length} titles, from ${text}`,
@@ -622,7 +638,7 @@ function failedDraft({ runs }) {
       step: 3,
       expect: "builds of the edge feed has an entry with the version of the first run",
       find: async () => {
-        const version = tagOf(await first()).replace(/^v/, "");
+        const version = (await release()).tag_name.replace(/^v/, "");
         const { builds } = await get(`${FEED_URL}/edge.json`);
         const has = builds.some((build) => build.version === version);
         return [has, `${has ? "an entry" : "no entry"} for ${version}`];
