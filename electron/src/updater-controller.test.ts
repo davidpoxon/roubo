@@ -92,7 +92,7 @@ function makeUpdater(options: Partial<UpdaterOptions> = {}) {
       return host(init?.signal as AbortSignal);
     },
     nativeUpdater,
-    loadReturnLosses: async () => () => ({ blocked: false, drops: [] }),
+    loadReturnLosses: async () => () => ({ isOlder: false, blocked: false, drops: [] }),
     quit,
     onState: (state) => states.push(state),
     ...options,
@@ -106,6 +106,10 @@ async function start(options?: Partial<UpdaterOptions>) {
   await vi.advanceTimersByTimeAsync(0);
   return updater;
 }
+
+/** A step of the state that a return can run back. */
+const dropStep = (to: number, drops: string[] = []) =>
+  ({ to, title: "A step.", root: "roubo", touches: [], up: (files) => files, drops }) as Step;
 
 const urls = () => requests.mock.calls.map(([url]) => url);
 /** The native updater has downloaded the build with this release name. */
@@ -562,6 +566,7 @@ describe("the install of the ready build", () => {
   async function startApp(
     feed: object,
     runDowns: QuitPipelineDeps["runDowns"] = async () => ({ status: "ready" }),
+    options?: Partial<UpdaterOptions>,
   ) {
     steps = [];
     const app = new EventEmitter();
@@ -571,7 +576,7 @@ describe("the install of the ready build", () => {
       steps.push("stopped");
     };
     serve(feed);
-    const updater = await start();
+    const updater = await start(options);
     const pipeline = new QuitPipeline({
       getServer: () => ({ port: 0, shutdown }),
       timeoutMs: 1_000,
@@ -665,6 +670,19 @@ describe("the install of the ready build", () => {
       expect(nativeUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
     },
   );
+
+  it("runs the down steps for a later build that writes an older format of the state", async () => {
+    const older = build("0.6.1-rc.1", "2026-12-29", { stateFormat: 2 });
+    const { updater, willQuit } = await startApp(feedOf(older, SAME), undefined, {
+      loadReturnLosses: async () => (format) => returnStatement(3, format, [dropStep(3)]),
+    });
+    updater.chooseTarget(older.version);
+    downloaded(older.version);
+    await willQuit();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(steps).toEqual(["stop", "stopped", "downs to 2", "downs ended", "install"]);
+    expect(readRecord().returnedFrom).toEqual(RUNNING);
+  });
 
   /** Return from 0.6.1 to 0.5.2, up to the call of the install. */
   async function installReturn() {
@@ -942,6 +960,22 @@ describe("the targets of a return", () => {
     updater.chooseTarget("0.5.2");
     expect(nativeUpdater.setFeedURL).not.toHaveBeenCalled();
     expect(readRecord()).not.toHaveProperty("wanted");
+  });
+
+  it("have a later build that writes an older format, which the updater never takes by itself", async () => {
+    const older = { ...LATER, stateFormat: 2 };
+    serve(feedOf(older, SAME));
+    const updater = await start({ loadReturnLosses });
+    expect(updater.getState()).toMatchObject({
+      phase: "current",
+      targets: [{ version: "0.6.2", isStateOlder: true, held: false, blocked: false }],
+    });
+    expect(updater.getState()).not.toHaveProperty("offered");
+    expect(nativeUpdater.setFeedURL).not.toHaveBeenCalled();
+    updater.chooseTarget("0.6.2");
+    downloaded("0.6.2");
+    expect(updater.getState().ready).toMatchObject({ version: "0.6.2", isStateOlder: true });
+    expect(updater.readyReturn()?.version).toBe("0.6.2");
   });
 
   it("are blocked when Roubo cannot read the steps, and the check is still good", async () => {

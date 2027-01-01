@@ -1,6 +1,8 @@
 import { STEPS, type Step } from "./registry.js";
 
 export interface ReturnStatement {
+  /** True when `to` is older than `from`, so the steps of the state must run back. */
+  isOlder: boolean;
   /** True when a one-way step stands between the two formats, so no return is possible. */
   blocked: boolean;
   /** What the user loses with the return, from the newest step to the oldest, as they run. */
@@ -24,6 +26,7 @@ export function returnStatement(
   }
   const between = steps.filter((step) => step.to > to && step.to <= from).reverse();
   return {
+    isOlder: from > to,
     blocked: between.some((step) => step.oneWay !== undefined),
     drops: between.flatMap((step) => step.drops ?? []),
   };

@@ -530,6 +530,15 @@ describe("runDowns", () => {
     expect(exists("state-copy")).toBe(true);
   });
 
+  it("runs the down steps of an update whose server never started", () => {
+    putState(3);
+    open(trailSteps());
+    expect(json("settings.json")).toMatchObject({ trail: "45" });
+    expect(down(3, trailSteps())).toEqual({ status: "ready" });
+    expect(json("settings.json")).toMatchObject({ trail: "" });
+    expect(record().format).toBe(3);
+  });
+
   it("puts the copy back when a down step fails", () => {
     putState(5);
     const before = digests();

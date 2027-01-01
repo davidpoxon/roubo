@@ -14,7 +14,7 @@ import { type RecoveryBridge, RecoveryWindow, registerRecoveryIpc } from "./reco
 import { StartGate } from "./start-gate.js";
 import { UpdateEventLog } from "./update-event-log.js";
 import { UpdateStore } from "./update-store.js";
-import { UpdaterController } from "./updater-controller.js";
+import { CHECK_INTERVAL_MS, UpdaterController } from "./updater-controller.js";
 
 // The recovery window with its page, the updater and the gate behind it. The feed host, the
 // native updater of Electron and the clock are fakes. What the window shows when the whole
@@ -25,6 +25,14 @@ vi.mock("electron", () => ({
     webContents = { setWindowOpenHandler: vi.fn() };
     on = vi.fn();
     loadFile = () => Promise.resolve();
+    close = () => undefined;
+  },
+}));
+
+// The real one opens a socket, and `cancel-responder.int.test.ts` has its tests.
+vi.mock("./cancel-responder.js", () => ({
+  CancelResponder: class {
+    cancel = async () => true;
   },
 }));
 
@@ -89,7 +97,7 @@ async function startApp({ platform = "darwin", serverError = "" } = {}) {
     log: new UpdateEventLog(folder),
     fetchFeed,
     nativeUpdater,
-    loadReturnLosses: async () => null,
+    loadReturnLosses: async () => (format) => runner.returnStatement(runner.HEAD_FORMAT, format),
     quit,
     onState: () => undefined,
   });
@@ -108,7 +116,10 @@ async function startApp({ platform = "darwin", serverError = "" } = {}) {
     log: vi.fn(),
     loadRunner: async () => runner,
     startServer,
-    openApp: async () => true,
+    openApp: async () => {
+      recovery.close();
+      return true;
+    },
     showProblem: (problem) => recovery.show(problem),
     startAgain: vi.fn(),
   });
@@ -388,4 +399,52 @@ describe("the install of a build from the recovery window", () => {
     expect(page.getByText("Install 0.6.1 to continue with this state.")).toBeTruthy();
     expect(buttons()).toEqual(["Quit"]);
   });
+});
+
+describe("the build before, when the server does not start", () => {
+  const PREVIOUS = "0.5.1";
+  /** The first step of the state is one-way, so no return reaches the format 0. */
+  const blocked = release(PREVIOUS, "2026-10-01", 0);
+  const open = release(PREVIOUS, "2026-10-01", runner.HEAD_FORMAT);
+
+  async function startWithFailure() {
+    new UpdateStore(() => folder).update({
+      runningBuild: RUNNING,
+      previousBuild: { version: PREVIOUS },
+    });
+    return startApp({ serverError: "Error: no port" });
+  }
+
+  it("is not offered when a one-way step stands between", async () => {
+    feeds = { stable: [blocked], edge: [] };
+    const { page, buttons } = await startWithFailure();
+    expect(buttons()).toEqual(["Quit", "Try again"]);
+    const text = "Roubo cannot return to 0.5.1 with this state.";
+    expect(page.getByText((_text, element) => element?.textContent === text)).toBeTruthy();
+  });
+
+  it("is not downloaded when only the feed that the press reads says so", async () => {
+    feeds = { stable: [], edge: [blocked] };
+    const app = await startWithFailure();
+    await app.press(`Return to ${PREVIOUS}`);
+    expect(app.nativeUpdater.setFeedURL).not.toHaveBeenCalled();
+    expect(app.buttons()).toEqual(["Quit", "Try again"]);
+  });
+
+  it.each(["downloads", "is ready"])(
+    "is forgotten after a good try while it %s",
+    async (progress) => {
+      feeds = { stable: [open], edge: [] };
+      const app = await startWithFailure();
+      await app.press(`Return to ${PREVIOUS}`);
+      expect(app.pointedAt()).toBe(PREVIOUS);
+      if (progress === "is ready") app.nativeUpdater.emit("update-downloaded", {}, "", PREVIOUS);
+      // The feed gets another head, which ends the choice of the user in the updater.
+      feeds = { stable: [release("0.5.2-1", "2026-10-02"), open], edge: [] };
+      await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
+      await app.press("Try again");
+      expect(app.store.get().wanted).toBeUndefined();
+      expect(app.store.get().ready).toBeUndefined();
+    },
+  );
 });
