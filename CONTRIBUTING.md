@@ -51,6 +51,64 @@ npm test
 These match what CI runs. Failing any of them locally means CI will fail
 too.
 
+## Changing the shape of a state file
+
+Roubo keeps its state in files that an older build can have written, and a
+user can return to an older build. So each change to the shape of a covered
+state file ships with a numbered step that changes the files on disk. The
+covered files are in
+[shared/state-model/covered-files.ts](shared/state-model/covered-files.ts),
+each with its zod schema. An added optional field is a change too.
+`npm run lint:state-format` fails when the shape changed and no new step
+names the file.
+
+1. **Change the schema** of the file, and its fixture in
+   `shared/state-model/__fixtures__/`, which holds the file as the new build
+   writes it.
+2. **Add the step** in `shared/state-steps/step-<n>.ts`, where `<n>` is the
+   next number, and put it at the end of `STEPS` in
+   [registry.ts](shared/state-steps/registry.ts).
+   [step.ts](shared/state-steps/step.ts) describes each field:
+   - `to` is the number of the step, and `title` says what it changes. The
+     user reads the title when the step fails.
+   - `root` is `roubo` for `~/.roubo`, or `userData` for the data folder of
+     the desktop app.
+   - `touches` names each file or folder that the step reads or changes, by
+     its path below the root.
+   - `up` takes a map from the path of each file that `touches` names to its
+     parsed content, and returns the map after the change. It is a pure
+     function: it does not read or write a file, and it does not change its
+     input. Return the files that it does not change too, because a file that
+     is not in the result is removed. A user can have edited a file by hand, so
+     leave content of a form that you do not expect as it is.
+3. **Add the way back, or say why there is none.** Give the step one of these:
+   - A `down`, the pure function that gives the older shape back, with
+     `drops`: one text for each thing that the user loses in a return, or an
+     empty list. The user reads each text after "loses", so write it like
+     `the saved layout of each bench window`, with no file name and no field
+     name.
+   - A `oneWay` reason, when no `down` is possible. No user can then return to
+     a build from before the step, so prefer a `down`.
+4. **Add a fixture** `shared/state-steps/__fixtures__/step-<n>-<what it shows>.json`
+   with the state before the step: `files` is a record from the path of each
+   file to its content. The tests run the `up` and then the `down` on it and
+   expect the same content back. When a loss makes that impossible, `dropped`
+   lists the place of each lost field, and `drops` must name the loss. A
+   one-way step needs a fixture too. Test the rules of a larger `up` in
+   `step-<n>.test.ts`.
+5. **Write the ledger**: run `npm run generate:state-format`, and commit
+   `schema/state-format.json` and the files in `schema/state-format/` with the
+   step.
+6. **Check it**: run `npm run lint:state-format` and
+   `npx vitest run shared/`. The guard compares your branch with the commit
+   where it left `origin/main`, so first bring the branch up to date with the
+   `main` of this repository. In a fork, update the `main` of the fork too,
+   and then run `git fetch origin`.
+
+A step that is on `main` never changes, because users already ran it. To
+correct one, add another step. Until your step is on `main`, you can change
+it. When another pull request takes its number first, give yours the next one.
+
 ## Brand and vocabulary
 
 Roubo uses a specific vocabulary: bench, project, component, tool,

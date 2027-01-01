@@ -1,12 +1,12 @@
 # Privacy Policy
 
-**Last updated: May 21, 2026**
+**Last updated: January 1, 2027**
 
 This Privacy Policy describes how the Roubo OAuth App ("Roubo for Github") and the Roubo desktop application handle your information.
 
 ## Summary
 
-Roubo runs entirely on your computer. It has no servers, no hosted backend, no analytics, no crash reporting, and no telemetry. The Roubo project does not collect, store, transmit, or have access to any of your data. Your GitHub access token, and any GitHub data Roubo reads or writes on your behalf, stay on your machine and are exchanged only between your machine and GitHub.
+Roubo runs entirely on your computer. It has no hosted backend, no analytics, no crash reporting, and no telemetry. The Roubo project does not collect, store, transmit, or have access to any of your data. Your GitHub access token, and any GitHub data Roubo reads or writes on your behalf, stay on your machine and are exchanged only between your machine and GitHub. The desktop app also asks for updates: it reads public files that GitHub hosts, and sends no data of yours with the request (see [Updates of the desktop app](#updates-of-the-desktop-app)).
 
 ## Who this policy covers
 
@@ -20,7 +20,7 @@ Roubo is a local development environment manager. The Roubo application runs as 
 
 We do not collect any information.
 
-There is no Roubo-operated server, database, log sink, analytics provider, error tracker, or other infrastructure that receives data from your installation. The Roubo project has no way to read your token, your code, your repositories, your issues, your pull requests, or any other data on your account.
+There is no Roubo-operated server, database, log sink, analytics provider, error tracker, or other infrastructure that receives data from your installation. The Roubo project has no way to read your token, your code, your repositories, your issues, your pull requests, or any other data on your account. The update feed at `updates.roubo.dev` is a set of public files that GitHub Pages serves, and the Roubo project gets no record of who reads them.
 
 ## Information Roubo stores on your computer
 
@@ -34,6 +34,8 @@ When you authenticate, Roubo stores the following locally in `~/.roubo/`:
 The token file (`~/.roubo/auth.json`) is written with owner-only file permissions (mode `0600`), following the same pattern used by tools like git's credential helpers. Roubo never transmits this file off your machine. The token is sent only in the `Authorization` header of HTTPS requests made by your local Roubo installation to GitHub.
 
 Roubo also stores local state about your registered projects, benches, and configuration in `~/.roubo/`, and creates git worktrees under `~/.roubo/workspaces/`. None of this state is transmitted anywhere.
+
+The desktop app keeps the layout of its windows, its update settings, the result of the last update check, and the release notes that it fetched in its own data folder (`~/Library/Application Support/Roubo/` on macOS). On macOS, the files that the updater downloads are in `~/Library/Caches/dev.roubo.desktop/` and `~/Library/Caches/dev.roubo.desktop.ShipIt/`.
 
 ## GitHub permissions Roubo requests
 
@@ -57,9 +59,21 @@ The Roubo application, running on your computer, uses your token to call the Git
 
 Every API call is initiated by you, either explicitly or through a workflow you have started inside the Roubo application, and goes directly from your machine to GitHub. The Roubo project never sees these requests or their responses.
 
+## Updates of the desktop app
+
+The packaged desktop app on a Mac with Apple silicon keeps itself up to date. No other installation makes these requests. The app contacts these hosts, each over HTTPS:
+
+| Host                                   | What the app gets from it                                                                                                  | When                                                                                                                                                                                                          |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `updates.roubo.dev`                    | The lists of releases, the release notes of a version, and the address of the file of a release. GitHub Pages serves them. | At each start, each hour, and when you check for updates, switch the release channel, open the update page, choose a release or cancel a return. Also when Roubo cannot start and looks for a build that can. |
+| `github.com`                           | The download of a release file, which GitHub redirects to the next host.                                                   | When the app downloads an update, or a release that you chose                                                                                                                                                 |
+| `release-assets.githubusercontent.com` | The release file itself.                                                                                                   | Right after the redirect                                                                                                                                                                                      |
+
+The app makes the check, and the download of a later release, by itself. It sends neither your GitHub token nor any data about you, your projects or your benches. As with each web request, GitHub sees your IP address and the technical details that the request carries, such as the name of the software that makes it. GitHub [logs the IP address of each visitor of a GitHub Pages site](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection) for security purposes. The Roubo project cannot see those logs. It can see only how many times each release file was downloaded, which GitHub publishes for everyone.
+
 ## Third parties
 
-The only third party involved is GitHub itself. Your interactions with the GitHub API are governed by [GitHub's Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) and [GitHub's Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service). Roubo does not share data with any other third party, because there is no Roubo infrastructure from which it could.
+The only third party involved is GitHub itself, which also serves the [update files](#updates-of-the-desktop-app). Your interactions with the GitHub API, with GitHub Pages and with the release files are governed by [GitHub's Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) and [GitHub's Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service). Roubo does not share data with any other third party, because there is no Roubo infrastructure from which it could.
 
 ## Revoking access
 
@@ -68,7 +82,7 @@ You can revoke Roubo's access to your GitHub account at any time:
 - Inside Roubo, disconnect the GitHub connection from the application's settings. This deletes `~/.roubo/auth.json` from your computer.
 - On GitHub, visit [Settings → Applications → Authorized OAuth Apps](https://github.com/settings/applications), find "Roubo for Github", and revoke it. This invalidates the token immediately on GitHub's side, regardless of any local copy.
 
-For a complete reset, do both. You can also delete the `~/.roubo/` directory at any time to remove every piece of locally stored Roubo data, including registered projects, bench state, and your token.
+For a complete reset, do both. You can also delete the `~/.roubo/` directory at any time to remove your registered projects, bench state, and token. To remove the window layout, the update settings, the release notes and the downloaded releases too, delete the data folder of the desktop app and its two folders in `~/Library/Caches/`.
 
 ## Security
 
