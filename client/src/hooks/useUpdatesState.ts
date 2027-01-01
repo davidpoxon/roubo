@@ -62,9 +62,15 @@ export interface Release extends UpdatesKnownBuild {
 const isEarlierThan = (running: UpdatesKnownBuild, { buildDate }: { buildDate: string }) =>
   running.buildDate !== undefined && Date.parse(buildDate) < Date.parse(running.buildDate);
 
-/** True while Roubo downloads the target of a return. */
-export const isReturning = ({ phase, wanted, running }: UpdatesState) =>
-  phase === "downloading" && wanted !== undefined && isEarlierThan(running, wanted);
+/**
+ * True while Roubo downloads the target of a return. The phase does not say it alone: a check
+ * that runs or fails takes the phase `downloading` away, and the download goes on.
+ */
+export const isReturning = ({ wanted, ready, error, running }: UpdatesState) =>
+  wanted !== undefined &&
+  ready === undefined &&
+  error?.reason !== "download-failed" &&
+  isEarlierThan(running, wanted);
 
 /** A step of the state can give a loss as a sentence of its own, such as `The data of a tool.` */
 const asLoss = (drop: string) =>

@@ -80,6 +80,21 @@ describe("ReturnConfirm", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("holds the button while a check runs or fails, and frees it when the download fails", async () => {
+    const { push } = installUpdater(STATE);
+    renderUpdatesPage();
+    await userEvent.click(await row("0.6.0"));
+    const button = screen.getByRole("button", { name: "Return to 0.6.0" });
+    push({ ...STATE, phase: "checking", wanted: LOSING });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    const unreachable = { reason: "unreachable", message: "No answer." } as const;
+    push({ ...STATE, phase: "failed", wanted: LOSING, error: unreachable });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    const notDownloaded = { reason: "download-failed", message: "No download." } as const;
+    push({ ...STATE, phase: "failed", wanted: LOSING, error: notDownloaded });
+    expect(button).not.toHaveAttribute("aria-disabled", "true");
+  });
+
   it("lets the user return while an update downloads", async () => {
     const wanted = { ...target("0.6.2", "2026-12-29T09:00:00Z"), size: 142_000_000 };
     installUpdater({ ...STATE, phase: "downloading", wanted });
