@@ -106,16 +106,29 @@ export function readReleaseNotes(body: string): NoteBand[] {
 const GENERATED_END = /\sby @\S+ in (https:\/\/github\.com\/davidpoxon\/roubo\/pull\/(\d+))$/;
 /** The list of GitHub with the people who are new, which has no title of a pull request. */
 const NEW_PEOPLE = "new contributors";
+/** The line of GitHub with the address of all changes. */
+const FULL_CHANGELOG = /^\*\*Full Changelog\*\*:/;
+
+/** The texts of a body that nobody drafted, which has none of the four headings. */
+function undraftedTexts(body: string): Section["texts"] {
+  const sections = readSections(body);
+  if (sections.some(kindOf)) return [];
+  return sections.filter(({ heading }) => heading !== NEW_PEOPLE).flatMap(({ texts }) => texts);
+}
 
 /**
  * The titles of the pull requests in a release body that nobody drafted: each item of its
  * lists. A body with one of the four headings has drafted notes, and so no titles.
  */
 export function readPullTitles(body: string): Note[] {
-  const sections = readSections(body);
-  if (sections.some(kindOf)) return [];
-  return sections
-    .filter(({ heading }) => heading !== NEW_PEOPLE)
-    .flatMap(({ texts }) => texts.filter(({ isItem }) => isItem))
+  return undraftedTexts(body)
+    .filter(({ isItem }) => isItem)
     .map(({ text }) => readNote(text.replace(GENERATED_END, " [#$2]($1)")));
+}
+
+/** The paragraphs of a release body that nobody drafted, such as a text that a person wrote. */
+export function readParagraphs(body: string): Note[] {
+  return undraftedTexts(body)
+    .filter(({ text, isItem }) => !isItem && !FULL_CHANGELOG.test(text))
+    .map(({ text }) => readNote(text));
 }

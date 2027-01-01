@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readPullTitles, readReleaseNotes } from "./release-notes";
+import { readParagraphs, readPullTitles, readReleaseNotes } from "./release-notes";
 
 const url = (pull: number) => `https://github.com/davidpoxon/roubo/pull/${pull}`;
 const link = (pull: number) => `[#${pull}](${url(pull)})`;
@@ -132,5 +132,20 @@ describe("readPullTitles", () => {
     ["a body with one of the four headings", "- Loose.\n## fixed\n## Thanks\n- To you."],
   ])("gives none for %s", (_name, body) => {
     expect(readPullTitles(body)).toEqual([]);
+  });
+});
+
+describe("readParagraphs", () => {
+  it.each([
+    [
+      "each paragraph, also below another heading",
+      "One\nline.\n\n## More\nTwo.",
+      ["One line.", "Two."],
+    ],
+    ["no list item", "- feat: add the jig picker", []],
+    ["nothing of a body with one of the four headings", "Loose.\n## New\n- A note.", []],
+    ["nothing of the line that GitHub adds", "**Full Changelog**: https://github.com/a", []],
+  ])("gives %s", (_name, body, expected) => {
+    expect(readParagraphs(body).map(({ content }) => content.join(""))).toEqual(expected);
   });
 });

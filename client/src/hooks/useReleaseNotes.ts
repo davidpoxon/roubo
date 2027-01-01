@@ -27,9 +27,14 @@ export function useReleaseNotes(
 ): ReleaseNotesRead {
   const bridge = window.roubo?.updates;
   const isEnabled = bridge !== undefined && version !== undefined && !fixture;
+  /** The check before the last request, so that a check during a request still asks again. */
+  const askedAfter = useRef(checkedAt);
   const { data, isFetching, refetch } = useQuery({
     queryKey: ["release-notes", version],
-    queryFn: () => bridge?.getNotes(version ?? "") ?? null,
+    queryFn: () => {
+      askedAfter.current = checkedAt;
+      return bridge?.getNotes(version ?? "") ?? null;
+    },
     enabled: isEnabled,
     // The updater keeps the notes, so it also gives them with no network.
     networkMode: "always",
@@ -37,11 +42,8 @@ export function useReleaseNotes(
     staleTime: ({ state }) => (state.data ? Infinity : 0),
   });
   const isMissing = isEnabled && !data && !isFetching;
-  const lastCheck = useRef(checkedAt);
   useEffect(() => {
-    if (lastCheck.current === checkedAt) return;
-    lastCheck.current = checkedAt;
-    if (isMissing) void refetch();
+    if (isMissing && askedAfter.current !== checkedAt) void refetch();
   }, [checkedAt, isMissing, refetch]);
   if (fixture) return readOf(version === undefined ? null : fixture.notes?.[version]);
   return readOf(data ?? (isFetching ? "loading" : null));

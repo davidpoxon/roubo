@@ -197,6 +197,21 @@ describe("the notes of the selected release", () => {
     expect(read.mock.calls).toEqual([["0.5.2"]]);
   });
 
+  it("asks again for the notes when a check ends during a request that gives none", async () => {
+    const { push, getNotes: read } = installUpdater(UP_TO_DATE);
+    renderUpdatesPage();
+    await screen.findByRole("list", { name: "Releases" });
+    let end: (notes: null) => void = () => undefined;
+    read.mockReturnValueOnce(new Promise((resolve) => (end = resolve)));
+    read.mockResolvedValue({ version: "0.5.2", reviewed: true, body: "## New\n- At last." });
+    await select("0.5.2");
+    const detail = detailOf("0.5.2");
+    expect(detail.getByText("loading")).toBeInTheDocument();
+    push({ ...UP_TO_DATE, checkedAt: new Date(2026, 11, 31, 15, 2).toISOString() });
+    end(null);
+    expect(await detail.findByText("At last.")).toBeInTheDocument();
+  });
+
   it("PU-TC-072 says that a release has no notes, only titles, or notes that load", async () => {
     await openPage({
       "0.6.1": "",
@@ -222,6 +237,14 @@ describe("the notes of the selected release", () => {
     const loading = detailOf("0.6.0");
     expect(loading.getByText("loading")).toBeInTheDocument();
     expect(loading.getByText("Roubo gets the notes of 0.6.0.")).toBeInTheDocument();
+  });
+
+  it("shows a text that is no list as it is", async () => {
+    await openPage({ "0.6.2": `Only a new certificate. ${links(1)}` });
+    const latest = detailOf("0.6.2");
+    expect(await latest.findByText("Only a new certificate.")).toBeInTheDocument();
+    expect(latest.getByRole("link", { name: "#1" })).toHaveAttribute("href", pullUrl(1));
+    expect(latest.queryByText(/has no/)).not.toBeInTheDocument();
   });
 
   it("does not say that a release which only needs action has no notes", async () => {

@@ -51,6 +51,23 @@ function PullRequests({ pulls }: { pulls: NoteLink[] }) {
   );
 }
 
+function NoteText({ note: { content, pulls } }: { note: Note }) {
+  return (
+    <>
+      <span>
+        {content.map((part, position) =>
+          typeof part === "string" ? (
+            part
+          ) : (
+            <NoteAnchor key={position} link={part} className="underline" />
+          ),
+        )}
+      </span>
+      <PullRequests pulls={pulls} />
+    </>
+  );
+}
+
 function NoteList({
   notes,
   labelledBy,
@@ -65,18 +82,9 @@ function NoteList({
       aria-labelledby={labelledBy}
       className={`flex max-w-[75ch] flex-col gap-2 text-text-body ${className}`}
     >
-      {notes.map(({ content, pulls }, index) => (
+      {notes.map((note, index) => (
         <li key={index} className="[overflow-wrap:anywhere]">
-          <span>
-            {content.map((part, position) =>
-              typeof part === "string" ? (
-                part
-              ) : (
-                <NoteAnchor key={position} link={part} className="underline" />
-              ),
-            )}
-          </span>
-          <PullRequests pulls={pulls} />
+          <NoteText note={note} />
         </li>
       ))}
     </ul>
@@ -148,17 +156,41 @@ export function NotesMissing({ noun }: { noun: string }) {
   );
 }
 
-/** The titles of the pull requests, for a release that has no drafted notes, or that it has none. */
-export function PullTitles({ titles, noun, id }: { titles: Note[]; noun: string; id: string }) {
-  if (titles.length === 0) {
+/**
+ * What the panel shows for a text that nobody drafted: the titles of the pull requests, else
+ * its paragraphs, else that the release has no notes.
+ */
+export function UndraftedNotes({
+  titles,
+  paragraphs,
+  noun,
+  id,
+}: {
+  titles: Note[];
+  paragraphs: Note[];
+  noun: string;
+  id: string;
+}) {
+  if (titles.length > 0) {
+    return (
+      <div className="flex flex-col gap-2">
+        <p id={id} className="text-13 text-text-secondary">
+          Roubo has no drafted notes for this {noun}. These are the titles of its pull requests.
+        </p>
+        <NoteList notes={titles} labelledBy={id} className="font-mono text-12" />
+      </div>
+    );
+  }
+  if (paragraphs.length === 0) {
     return <p className="text-13 text-text-secondary">This {noun} has no notes.</p>;
   }
   return (
-    <div className="flex flex-col gap-2">
-      <p id={id} className="text-13 text-text-secondary">
-        Roubo has no drafted notes for this {noun}. These are the titles of its pull requests.
-      </p>
-      <NoteList notes={titles} labelledBy={id} className="font-mono text-12" />
+    <div className="flex max-w-[75ch] flex-col gap-2 text-14 text-text-body">
+      {paragraphs.map((note, index) => (
+        <p key={index} className="[overflow-wrap:anywhere]">
+          <NoteText note={note} />
+        </p>
+      ))}
     </div>
   );
 }

@@ -2,12 +2,17 @@ import { useId, useMemo, type ComponentProps } from "react";
 import { useFocusWhenReady } from "../../hooks/useFocusWhenReady";
 import type { ReleaseNotesRead } from "../../hooks/useReleaseNotes";
 import { buildDay, megabytes, type Release } from "../../hooks/useUpdatesState";
-import { readPullTitles, readReleaseNotes } from "../../lib/release-notes";
+import { readParagraphs, readPullTitles, readReleaseNotes } from "../../lib/release-notes";
 import { focusRing } from "../ui/focus-ring";
 import StatusIndicator from "../ui/StatusIndicator";
 import HeldBack from "./HeldBack";
 import ReleaseListBadges from "./ReleaseListBadges";
-import ReleaseNotes, { NeedsAction, NotesLoading, NotesMissing, PullTitles } from "./ReleaseNotes";
+import ReleaseNotes, {
+  NeedsAction,
+  NotesLoading,
+  NotesMissing,
+  UndraftedNotes,
+} from "./ReleaseNotes";
 import ReturnAction from "./ReturnAction";
 
 /**
@@ -37,6 +42,7 @@ export default function ReleaseDetail({
   const notes = read?.status === "known" ? read.notes : null;
   const all = useMemo(() => readReleaseNotes(notes?.body ?? ""), [notes]);
   const titles = useMemo(() => readPullTitles(notes?.body ?? ""), [notes]);
+  const paragraphs = useMemo(() => readParagraphs(notes?.body ?? ""), [notes]);
   const needsAction = all.find(({ kind }) => kind === "Needs action");
   const bands = all.filter((band) => band !== needsAction);
   let notesPart = null;
@@ -45,7 +51,14 @@ export default function ReleaseDetail({
   else if (bands.length > 0) notesPart = <ReleaseNotes bands={bands} id={notesId} />;
   // A release whose only notes are those that need action shows them above, and no text here.
   else if (notes && !needsAction) {
-    notesPart = <PullTitles titles={titles} noun={noun} id={`${notesId}-titles`} />;
+    notesPart = (
+      <UndraftedNotes
+        titles={titles}
+        paragraphs={paragraphs}
+        noun={noun}
+        id={`${notesId}-titles`}
+      />
+    );
   }
   return (
     <div
