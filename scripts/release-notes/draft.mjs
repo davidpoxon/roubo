@@ -3,12 +3,12 @@
 //   node scripts/release-notes/draft.mjs --input <file> --out <folder>
 //   node scripts/release-notes/draft.mjs --input <file> --request <file>
 //
-// The first form needs ANTHROPIC_API_KEY. The folder gets `notes.md`, the body of the release, and
-// `omitted.json`, the list of the pull requests with no note for `check.mjs --omitted`. When no
-// pull request needs a note, `notes.md` is empty. With GITHUB_STEP_SUMMARY, that file gets the
-// list too.
+// The first form signs in to the Claude API with workload identity federation, so it needs each
+// variable of SIGN_IN. The folder gets `notes.md`, the body of the release, and `omitted.json`, the
+// list of the pull requests with no note for `check.mjs --omitted`. When no pull request needs a
+// note, `notes.md` is empty. With GITHUB_STEP_SUMMARY, that file gets the list too.
 //
-// The second form writes the request and sends nothing, so it needs no key.
+// The second form writes the request and sends nothing, so it needs no sign-in.
 //
 // `instructions.md` is the system prompt, and it names the model. The text of the pull requests is
 // in the user message only, as a JSON document.
@@ -33,6 +33,15 @@ const MOST_INPUT_TOKENS = 150_000;
 const MOST_OUTPUT_TOKENS = 64_000;
 const NEEDS_ACTION = "Needs action";
 const HEADINGS = ["New", "Changed", "Fixed", NEEDS_ACTION];
+
+/** The variables that the SDK reads. It signs in with them only when no stored credential is set. */
+const SIGN_IN = [
+  "ANTHROPIC_FEDERATION_RULE_ID",
+  "ANTHROPIC_ORGANIZATION_ID",
+  "ANTHROPIC_SERVICE_ACCOUNT_ID",
+  "ANTHROPIC_WORKSPACE_ID",
+  "ANTHROPIC_IDENTITY_TOKEN_FILE",
+];
 
 /** A change that is gone to this share is probably one that a later pull request undid. */
 const LEAST_REMOVED_SHARE = 0.5;
@@ -145,7 +154,11 @@ function addHints({ from, to, pulls }) {
 /* The answer. */
 
 async function send(request) {
-  if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set.");
+  const missing = SIGN_IN.filter((name) => !process.env[name]?.trim());
+  if (missing.length > 0) {
+    throw new Error(`The sign-in to the Claude API needs ${missing.join(", ")}.`);
+  }
+  // One client, because the identity token is good for one sign-in only.
   const client = new Anthropic();
   const { model, system, output_config, messages } = request;
   const count = await client.messages.countTokens({ model, system, output_config, messages });

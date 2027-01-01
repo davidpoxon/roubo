@@ -41,13 +41,13 @@ An app that is not signed gets no record on its release. No feed then lists the 
 
 A release starts with the list of pull request titles that GitHub generates. After the build, the workflow replaces that list with notes under the headings `New`, `Changed`, `Fixed` and `Needs action`. Each note links its pull requests.
 
-1. **`draft notes`** takes out each pull request that changes only tests, docs or CI, and gives the others to a model. The range of a stable release starts at the last public stable release, and the range of a draft build starts at the last public build of any kind. The summary of this job lists each pull request with no note, each with its reason. The log has the count of the input tokens, and a range with more than 150,000 gets no draft.
+1. **`draft notes`** takes out each pull request that changes only tests, docs or CI, and gives the others to a model. The range of a stable release starts at the last public stable release, and the range of a draft build starts at the last public build of any kind. The summary of this job lists each pull request with no note, each with its reason. The log has the count of the input tokens, and a range with more than 150,000 gets no draft. This job alone [signs in to the Claude API](#the-sign-in-to-the-claude-api).
 2. **`check notes`** fails a draft that breaks a rule, and names the rule. Each pull request of the range must be in a note or in the list of those with no note.
 3. **`write notes`** writes the body, only while the release is a draft on GitHub. The body ends with a comment that has a digest of its text. When you wrote a body of your own or edited the notes, the job writes nothing, and its log says that it kept an edited body. It does replace the list of titles, also when you removed or changed a title, so edit the body of a stable release only after the run.
 
 When one of these jobs fails, the release keeps its text and the workflow goes on. To get a draft again, run the workflow again for the same tag while the release is a draft. To replace a text that you edited, first clear the body, click **Generate release notes** and save the draft. The release then has the list of titles when the run writes no notes.
 
-Nobody reviews the notes of a draft build, and its page and the app say so. [`scripts/release-notes/instructions.md`](../scripts/release-notes/instructions.md) has the instructions of the model and the version of the model. To see the request without a key and without a call, run `npm ci` and then:
+Nobody reviews the notes of a draft build, and its page and the app say so. [`scripts/release-notes/instructions.md`](../scripts/release-notes/instructions.md) has the instructions of the model and the version of the model. To see the request without a sign-in and without a call, run `npm ci` and then:
 
 ```bash
 node scripts/release-notes/collect.mjs --from v1.2.2 --to origin/main --out /tmp/pulls.json
@@ -319,13 +319,31 @@ These values must be set in the repo (**Settings → Secrets and variables → A
 
 Signing (`CSC_LINK` + `CSC_KEY_PASSWORD`) must be enabled for notarization to run; Apple rejects unsigned binaries. When signing secrets are absent, notarization is automatically skipped. When they are set, the three notarize values (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) must be set too: the release job fails on an app that is signed and not notarized.
 
-The workflow also reads the repository secret `ANTHROPIC_API_KEY`, for the [release notes](#the-release-notes) only. Without it, each release keeps the list of titles.
+The workflow also reads four repository variables for the [release notes](#the-release-notes) only. They are ids and not secrets, and no key of the Claude API is stored. Without one of them, each release keeps the list of titles, and the log of the job `draft notes` names the missing variable.
+
+| Name                           | Tab      | Purpose                                                        |
+| ------------------------------ | -------- | -------------------------------------------------------------- |
+| `ANTHROPIC_FEDERATION_RULE_ID` | Variable | The federation rule that accepts the job, `fdrl_...`           |
+| `ANTHROPIC_ORGANIZATION_ID`    | Variable | The organization in the Claude Console, a UUID                 |
+| `ANTHROPIC_SERVICE_ACCOUNT_ID` | Variable | The service account that the job acts as, `svac_...`           |
+| `ANTHROPIC_WORKSPACE_ID`       | Variable | The workspace that pays for the calls of the job, `wrkspc_...` |
 
 ### Provisioning Each Value
 
-#### `ANTHROPIC_API_KEY`
+#### The sign-in to the Claude API
 
-A key of the Claude API, which the job `draft notes` uses. Create one for this workflow alone in the [Claude Console](https://platform.claude.com/settings/keys), and give its workspace a spend limit. The model that the instructions name is not available to an organization with zero data retention.
+The job `draft notes` signs in with [workload identity federation](https://platform.claude.com/docs/en/manage-claude/wif-providers/github-actions): GitHub gives the job a short-lived identity token, and the Claude API exchanges it for an access token.
+
+1. On the [Workload identity](https://platform.claude.com/keys/workload-identity) page of the Claude Console, click **Connect workload** and select **GitHub Actions**. This makes the issuer, a service account and a federation rule. Use a service account and a workspace for this workflow alone, and give the workspace a spend limit.
+2. Limit the rule to `main` of this repository. Without this limit, a workflow on another branch can sign in too. The rule must accept only a token with:
+   - the audience `https://api.anthropic.com`
+   - the claim `repository` with the value `davidpoxon/roubo`
+   - the claim `ref` with the value `refs/heads/main`
+3. Set the four variables of the table above. The [Organization](https://platform.claude.com/settings/organization) page has the id of the organization.
+
+`npm run release:draft` starts the workflow on `main`. The Claude API refuses a run that you start on another branch. The job `draft notes` then fails, and the release keeps the list of titles. The **History** tab of the Workload identity page gives the reason of a refusal.
+
+The Claude API takes each identity token one time only, so the job gets a new one just before it calls the model. The model that the instructions name is not available to an organization with zero data retention.
 
 #### `APPLE_ID`
 
