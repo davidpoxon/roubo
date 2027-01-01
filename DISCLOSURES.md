@@ -2,12 +2,22 @@
 
 ## Architecture and security
 
-Roubo is open-source software that runs entirely on the developer's local machine. There is no Roubo-operated backend, database, log sink, telemetry pipeline, or hosted inference service. The "Roubo for Github" OAuth App exists only so the local app can call the GitHub API on the user's behalf.
+Roubo is open-source software that runs entirely on the developer's local machine. There is no Roubo-operated backend, database, log sink, telemetry pipeline, or hosted inference service. The update feed is a set of static public files that GitHub Pages serves (see [Update hosts](#update-hosts)). The "Roubo for Github" OAuth App exists only so the local app can call the GitHub API on the user's behalf.
 
 - The OAuth token is stored at `~/.roubo/auth.json` with mode `0600` (owner-only).
 - All GitHub API traffic goes directly from the user's machine to `api.github.com` over HTTPS.
-- No code, repository content, issue or PR data, or token material is transmitted to any Roubo-controlled endpoint, because none exists.
+- No code, repository content, issue or PR data, or token material is transmitted to the Roubo project, which runs no endpoint that could receive it. A request for an update carries none of these.
 - Full source is auditable at github.com/davidpoxon/roubo.
+
+## Update hosts
+
+The packaged desktop app on a Mac with Apple silicon checks for an update at each start and each hour, and downloads a later release by itself. It contacts only these hosts for that, over HTTPS and without the OAuth token:
+
+- `updates.roubo.dev`: the list of releases, the release notes, and the address of each release file. The files are on GitHub Pages.
+- `github.com`: the download address of a release file, which redirects to the next host.
+- `release-assets.githubusercontent.com`: the release file itself.
+
+GitHub sees the IP address of each request. [PRIVACY.md](PRIVACY.md#updates-of-the-desktop-app) says when the app contacts each host and what GitHub records.
 
 ## OAuth scope minimisation
 
@@ -20,11 +30,11 @@ Roubo can launch AI coding agents inside isolated git worktrees ("benches") loca
 - Per-project tool permission lists, defined by the user and injected into each bench at creation.
 - Worktree isolation: agent activity is confined to a dedicated worktree, not the main checkout.
 - Local-only execution: agent processes, file writes, and shell commands run under the user's OS account.
-- Explicit user initiation: every GitHub-affecting action is initiated by the user; Roubo never acts autonomously on a schedule.
+- Explicit user initiation: every GitHub-affecting action is initiated by the user; Roubo never acts autonomously on a schedule, apart from the hourly check for an update and its download, which read public files and change nothing on GitHub.
 
 ## Data governance
 
-Because no personal data is collected, transmitted, or stored by the Roubo project, no controller-processor relationship arises under GDPR, CCPA, or analogous regimes. The user remains the sole controller of any data on their machine and of any data exchanged with GitHub (governed by GitHub's Privacy Statement).
+Because no personal data is collected, transmitted, or stored by the Roubo project, no controller-processor relationship arises under GDPR, CCPA, or analogous regimes. The user remains the sole controller of any data on their machine and of any data exchanged with GitHub, including the requests for an update (governed by GitHub's Privacy Statement).
 
 ## EU AI Act classification
 
