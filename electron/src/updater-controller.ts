@@ -343,13 +343,15 @@ export class UpdaterController {
     const target = this.readyReturn();
     if (!target) return;
     const { version } = target;
-    log.write("return", { version, from: running.version, result: "cancelled", reason });
     this.#chosen = undefined;
     this.#wanted = undefined;
     this.#pointedAt = undefined;
     this.#download = "none";
     store.update({ failedReturn: knownBuild(target), wanted: undefined, ready: undefined });
-    if (!(await new CancelResponder(nativeUpdater).cancel())) {
+    const isGone = await new CancelResponder(nativeUpdater).cancel();
+    const result = isGone ? "cancelled" : "cancel-failed";
+    log.write("return", { version, from: running.version, result, reason });
+    if (!isGone) {
       console.error(`[roubo] the return to ${version} is not cancelled, so macOS can install it`);
     }
   }

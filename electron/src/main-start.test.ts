@@ -395,37 +395,69 @@ describe("a new release (HR-FR-018)", () => {
     expect(electron.ended).toHaveBeenCalledTimes(1);
   });
 
-  it("runs the down steps on the state before the install of an earlier release", async () => {
+  describe("with an earlier release as the target", () => {
     const state = path.join(os.homedir(), ".roubo");
     const format = path.join(state, "state-format.json");
     const readFormat = () => (JSON.parse(fs.readFileSync(format, "utf-8")) as StateFormat).format;
-    fs.mkdirSync(state, { recursive: true });
-    fs.writeFileSync(path.join(state, "settings.json"), "{}");
-    fs.writeFileSync(
-      format,
-      JSON.stringify({ recordFormat: 1, format: 2, writtenBy: { version: "0.6.1" } }),
-    );
-    const earlier = { ...offered, version: "0.6.0", buildDate: "2026-12-07T09:00:00Z" };
-    fetchFeed.mockImplementation(async () =>
-      Response.json({ feedFormat: 1, channel: "stable", head: "0.6.0", builds: [earlier] }),
-    );
-    stubProcess({ platform: "darwin", arch: "arm64" });
-    await launch({ packaged: true });
-    electron.feed.release = "0.6.0";
-    await openWindow();
-    const { updates } = await loadPage();
-    await vi.waitFor(async () => expect((await updates.getState()).targets).toHaveLength(1));
-    await updates.chooseTarget("0.6.0");
-    const { autoUpdater } = electron;
-    autoUpdater.quitAndInstall.mockImplementation(() => expect(readFormat()).toBe(1));
-    await updates.applyNow();
-    await vi.waitFor(() => expect(autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1));
-    const lines = fs.readFileSync(log, "utf-8").trim().split("\n");
-    expect(lines.slice(4).map((line) => JSON.parse(line) as object)).toMatchObject([
-      { event: "step", kind: "down", step: "2", result: "done" },
-      { event: "return", version: "0.6.0", result: "install" },
-    ]);
-    fs.rmSync(state, { recursive: true });
+    const returnLines = () =>
+      fs
+        .readFileSync(log, "utf-8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { event: string })
+        .filter(({ event }) => event === "step" || event === "return");
+
+    beforeEach(() => {
+      fs.mkdirSync(state, { recursive: true });
+      fs.writeFileSync(path.join(state, "settings.json"), "{}");
+      const writtenBy = { version: "0.6.1" };
+      const record = { recordFormat: 1, format: runner.HEAD_FORMAT, writtenBy };
+      fs.writeFileSync(format, JSON.stringify(record));
+      stubProcess({ platform: "darwin", arch: "arm64" });
+    });
+
+    afterEach(() => fs.rmSync(state, { recursive: true, force: true }));
+
+    /** 0.6.0, with this format of its state, is ready as a return. */
+    async function openWithReadyReturn(stateFormat: number) {
+      const earlier = {
+        ...offered,
+        version: "0.6.0",
+        buildDate: "2026-12-07T09:00:00Z",
+        stateFormat,
+      };
+      fetchFeed.mockImplementation(async () =>
+        Response.json({ feedFormat: 1, channel: "stable", head: "0.6.0", builds: [earlier] }),
+      );
+      await launch({ packaged: true });
+      electron.feed.release = "0.6.0";
+      await openWindow();
+      const { updates } = await loadPage();
+      await vi.waitFor(async () => expect((await updates.getState()).targets).toHaveLength(1));
+      await updates.chooseTarget("0.6.0");
+      return updates;
+    }
+
+    it("runs the down steps on the state before the install", async () => {
+      const target = runner.HEAD_FORMAT - 1;
+      const updates = await openWithReadyReturn(target);
+      const { autoUpdater } = electron;
+      autoUpdater.quitAndInstall.mockImplementation(() => expect(readFormat()).toBe(target));
+      await updates.applyNow();
+      await vi.waitFor(() => expect(autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1));
+      expect(returnLines()).toMatchObject([
+        { event: "step", kind: "down", step: String(runner.HEAD_FORMAT), result: "done" },
+        { event: "return", version: "0.6.0", result: "install" },
+      ]);
+    });
+
+    it("installs a release that knows more steps than this build, and runs none", async () => {
+      const updates = await openWithReadyReturn(runner.HEAD_FORMAT + 1);
+      await updates.applyNow();
+      await vi.waitFor(() => expect(electron.autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1));
+      expect(readFormat()).toBe(runner.HEAD_FORMAT);
+      expect(returnLines()).toMatchObject([{ event: "return", result: "install" }]);
+    });
   });
 });
 
@@ -642,6 +674,79 @@ describe("a start on state that Roubo cannot use", () => {
     await bridge.tryAgain();
     await vi.waitFor(() => expect(electron.autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1));
     expect(electron.app.relaunch).not.toHaveBeenCalled();
+  });
+
+  describe("with a return that the recovery window made ready", () => {
+    const cancel = vi.fn(async () => true);
+    const readLog = () => fs.readFileSync(path.join(STATE, "logs", "updates.log"), "utf-8");
+
+    beforeEach(() => {
+      cancel.mockClear();
+      shutdown.mockClear();
+      // The real one opens a socket, and `cancel-responder.int.test.ts` has its tests.
+      vi.doMock("./cancel-responder.js", () => ({
+        CancelResponder: class {
+          cancel = cancel;
+        },
+      }));
+    });
+
+    afterEach(() => {
+      vi.doUnmock("./cancel-responder.js");
+      fetchFeed.mockImplementation(emptyFeed);
+    });
+
+    async function openWithReadyReturn() {
+      putState(runner.HEAD_FORMAT, "0.6.1");
+      const record = { ...readJson(RECORD), startFailure: { version: "0.6.1", message: "Error" } };
+      fs.writeFileSync(RECORD, JSON.stringify(record));
+      const buildDate = "2026-12-07T09:00:00Z";
+      const stateFormat = runner.HEAD_FORMAT - 1;
+      const builds = [{ ...offered, version: "0.6.0", buildDate, stateFormat }];
+      fetchFeed.mockImplementation(async () =>
+        Response.json({ feedFormat: 1, channel: "stable", head: "0.6.0", builds }),
+      );
+      await launch({ packaged: true });
+      electron.feed.release = "0.6.0";
+      const { bridge } = await showRecovery();
+      await bridge.chooseTarget("0.6.0");
+      await vi.waitFor(() => expect(readJson(RECORD).ready).toBeDefined());
+      return bridge;
+    }
+
+    it("waits at a quit for the server that starts, and stops it before the down steps", async () => {
+      const bridge = await openWithReadyReturn();
+      let setStarted: (started: object) => void = () => undefined;
+      resolveBootstrap.mockReturnValue(new Promise((resolve) => (setStarted = resolve)));
+      shutdown.mockImplementation(async () => expect(readLog()).not.toContain('"event":"step"'));
+      const tried = bridge.tryAgain();
+      await vi.waitFor(() => expect(resolveBootstrap).toHaveBeenCalled());
+      electron.app.quit();
+      await oneTurn();
+      expect(readLog()).not.toContain('"event":"step"');
+
+      setStarted({ url: URL_OF_SERVER, serverHandle: { shutdown } });
+      await tried;
+      const { quitAndInstall } = electron.autoUpdater;
+      await vi.waitFor(() => expect(quitAndInstall).toHaveBeenCalledTimes(1));
+      expect(shutdown).toHaveBeenCalledTimes(1);
+      expect(readLog()).toContain('"event":"step"');
+      expect(electron.windows).toHaveLength(1);
+    });
+
+    it("cancels the return when the server does not start, because a part of it can still run", async () => {
+      expectConsole("error", "[roubo] the server did not start: Error: no port");
+      expectConsole("error", /^\[roubo\] shutdown failed/);
+      const bridge = await openWithReadyReturn();
+      resolveBootstrap.mockRejectedValue(new Error("no port"));
+      await bridge.tryAgain();
+      await vi.waitFor(() => expect(electron.ended).toHaveBeenCalledTimes(1));
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(electron.autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+      expect(electron.app.relaunch).toHaveBeenCalledTimes(1);
+      expect(readLog()).not.toContain('"event":"step"');
+      expect(readJson(path.join(STATE, "state-format.json")).format).toBe(runner.HEAD_FORMAT);
+    });
   });
 
   it("deletes the safety copy only after the main window loaded", async () => {

@@ -1,6 +1,7 @@
 import { hash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,7 +40,10 @@ afterEach(() => vi.useRealTimers());
 describe("CancelResponder", () => {
   it("answers one GET / on 127.0.0.1 with 204, and then no request", async () => {
     const updater = new FakeUpdater();
+    const listen = vi.spyOn(net.Server.prototype, "listen");
     expect(await new CancelResponder(updater).cancel()).toBe(true);
+    expect(listen.mock.calls).toEqual([[0, "127.0.0.1"]]);
+    listen.mockRestore();
     expect(answers).toEqual([
       { url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/$/) as string, status: 204 },
     ]);
