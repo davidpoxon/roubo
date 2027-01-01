@@ -1107,6 +1107,18 @@ describe("the version whose notes the user saw", () => {
     expect((await start()).getState().notesShownFor).toBe("0.6.1");
   });
 
+  it("is the version before an update that ends the hold of a return", async () => {
+    fs.writeFileSync(
+      path.join(folder, UPDATE_RECORD_FILENAME),
+      JSON.stringify({ returnedFrom: RUNNING, notesShownFor: "0.6.1" }),
+    );
+    serve(feedOf(LATER));
+    const updater = await start({ running: NEXT });
+    expect(updater.getState().notesShownFor).toBe("0.6.1");
+    // The page tells of no update while this build is there.
+    expect(updater.getState()).not.toHaveProperty("returnedFrom");
+  });
+
   it("stays for a version that does not run", async () => {
     serve(feedOf(SAME));
     const updater = await start();

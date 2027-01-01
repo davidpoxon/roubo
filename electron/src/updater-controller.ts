@@ -219,11 +219,14 @@ export class UpdaterController {
     const lastBuild = knownBuild(last);
     const lastVersion = isRecord(last) && isText(last.version) ? last.version : running.version;
     const isNewVersion = lastVersion !== running.version;
-    // A left build with no build date would hold back each later build for good, so an update
-    // to a later build ends that.
+    // A build that is later than the left one ends the hold, which has nothing more to hold
+    // back. A left build with no build date would hold back each later build for good, so an
+    // update to a later build ends that.
     const isHoldOver =
-      left?.version === running.version ||
-      (left && !left.buildDate && lastBuild && isBuiltAfter(running, lastBuild));
+      left &&
+      (left.version === running.version ||
+        isBuiltAfter(running, left) ||
+        (!left.buildDate && lastBuild && isBuiltAfter(running, lastBuild)));
     store.update({
       runningBuild: running,
       ...(isNewVersion && { previousBuild: last, failedReturn: undefined }),
