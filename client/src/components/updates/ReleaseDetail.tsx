@@ -4,6 +4,7 @@ import { readReleaseNotes } from "../../lib/release-notes";
 import StatusIndicator from "../ui/StatusIndicator";
 import ReleaseListBadges from "./ReleaseListBadges";
 import ReleaseNotes, { NeedsAction } from "./ReleaseNotes";
+import ReturnAction from "./ReturnAction";
 
 /**
  * The details of the release that is selected in the list. Only its notes scroll. In a low
@@ -73,6 +74,7 @@ export default function ReleaseDetail({
               Apply now or when you quit.
             </p>
           )}
+          <ReturnAction release={release} />
           {needsAction && <NeedsAction band={needsAction} id={`${notesId}-action`} />}
         </div>
         {bands.length > 0 && (
