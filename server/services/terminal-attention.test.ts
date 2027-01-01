@@ -321,3 +321,160 @@ describe("DCB-TC-102 keep the alerts of today", () => {
     );
   });
 });
+
+describe("a session that waits for its own background work", () => {
+  const MINUTE = 60_000;
+  let sessionId: string;
+
+  /** The report of the end of a turn with this work in flight, and whether it raises the alert. */
+  const endTurn = (...work: string[]) => noteWaitingNotification(bench, sessionId, undefined, work);
+  const report = (type: string) => noteWaitingNotification(bench, sessionId, type);
+
+  /** The agent draws its screen, and then nothing for this long. */
+  function drawThenQuiet(ms: number): void {
+    lastPty()._emit("data", "a repaint");
+    vi.advanceTimersByTime(ms);
+  }
+
+  const quietRaises = () => vi.mocked(notificationService.createNotification).mock.calls.length;
+
+  function type(data: string): void {
+    const ws = createMockWs();
+    handleWebSocket(sessionId, ws as never);
+    ws._trigger("message", Buffer.from(JSON.stringify({ type: "input", data })));
+  }
+
+  beforeEach(async () => {
+    sessionId = (await launch()).id;
+    vi.useFakeTimers();
+  });
+
+  it("raises no alert for the report, a later idle prompt or a quiet terminal", () => {
+    expect(endTurn("shell-1")).toBe(false);
+    drawThenQuiet(MINUTE);
+    expect(report("idle_prompt")).toBe(false);
+    vi.advanceTimersByTime(13 * MINUTE);
+    expect(quietRaises()).toBe(0);
+  });
+
+  it("raises the alert of the next turn that ends with no work", () => {
+    endTurn("shell-1");
+    drawThenQuiet(MINUTE);
+    expect(endTurn()).toBe(true);
+    // The later reports of that wait are those of today.
+    expect(report("idle_prompt")).toBe(true);
+    drawThenQuiet(8_000);
+    expect(quietRaises()).toBe(1);
+  });
+
+  it.each([
+    "permission_prompt",
+    "elicitation_dialog",
+    "elicitation_url_dialog",
+    "agent_needs_input",
+  ])("raises the alert of %s at once, and again when a repaint drops it", (asks) => {
+    endTurn("subagent-1");
+    expect(report(asks)).toBe(true);
+    drawThenQuiet(8_000);
+    expect(quietRaises()).toBe(1);
+  });
+
+  it("raises the alert of an unknown type, which can be a request", () => {
+    endTurn("shell-1");
+    expect(report("auth_success")).toBe(true);
+    drawThenQuiet(8_000);
+    expect(quietRaises()).toBe(1);
+  });
+
+  it("keeps an open request and its alert at each turn that ends beside it", () => {
+    report("permission_prompt");
+    for (const turn of [1, 2]) {
+      expect(endTurn("subagent-1")).toBe(true);
+      expect(getSessionAttention(sessionId)?.kind).toBe("asks");
+      drawThenQuiet(8_000);
+      expect(quietRaises()).toBe(turn);
+    }
+    type("y");
+    expect(endTurn("subagent-1")).toBe(false);
+  });
+
+  it("lets a click answer a request, also when a turn ends before the agent goes on", () => {
+    report("permission_prompt");
+    type("\x1b[<0;10;5M");
+    endTurn("subagent-1");
+    vi.advanceTimersByTime(1_000);
+    lastPty()._emit("data", "the next step");
+    expect(getSessionAttention(sessionId)).toBeNull();
+  });
+
+  it("ends with input of the user", () => {
+    endTurn("shell-1");
+    type("y");
+    drawThenQuiet(8_000);
+    expect(quietRaises()).toBe(1);
+  });
+
+  it("ends with a click that the agent goes on after", () => {
+    endTurn("shell-1");
+    type("\x1b[<0;10;5M");
+    vi.advanceTimersByTime(1_000);
+    drawThenQuiet(8_000);
+    expect(quietRaises()).toBe(1);
+  });
+
+  it.each([
+    ["exits", () => lastPty()._emit("exit", { exitCode: 0 })],
+    ["is closed", destroyAllSessions],
+  ])("leaves no timer when the session %s", (_name, end) => {
+    endTurn("shell-1");
+    endTurn("shell-1");
+    end();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("raises one alert for a task that outlasts 15 minutes, which then holds back none", () => {
+    endTurn("dev-server");
+    drawThenQuiet(15 * MINUTE - 1);
+    expect(quietRaises()).toBe(0);
+    vi.advanceTimersByTime(8_001);
+    expect(quietRaises()).toBe(1);
+
+    type("next");
+    expect(endTurn("dev-server")).toBe(true);
+    // Other work still does.
+    expect(endTurn("dev-server", "shell-2")).toBe(false);
+  });
+
+  it("raises the idle prompt that comes at the limit, before the terminal counts as quiet", () => {
+    endTurn("dev-server");
+    vi.advanceTimersByTime(15 * MINUTE);
+    expect(report("idle_prompt")).toBe(true);
+    expect(endTurn("dev-server")).toBe(true);
+  });
+
+  it("raises nothing at the limit for the quiet host of a live v3 delivery", () => {
+    host(sessionId, true);
+    report("idle_prompt");
+    expect(endTurn("shell-1")).toBe(false);
+    drawThenQuiet(16 * MINUTE);
+    expect(quietRaises()).toBe(0);
+    expect(endTurn()).toBe(true);
+  });
+
+  it("starts the limit again at each turn, so a loop that wakes in time raises none", () => {
+    for (let run = 0; run < 5; run += 1) {
+      expect(endTurn("loop")).toBe(false);
+      drawThenQuiet(10 * MINUTE);
+    }
+    expect(quietRaises()).toBe(0);
+  });
+
+  it("keeps a loop whose run goes past the limit", () => {
+    endTurn("loop");
+    vi.advanceTimersByTime(15 * MINUTE - 1_000);
+    // The agent draws its work until the run ends, after the limit.
+    for (let second = 0; second < 5; second += 1) drawThenQuiet(1_000);
+    expect(endTurn("loop")).toBe(false);
+    expect(quietRaises()).toBe(0);
+  });
+});

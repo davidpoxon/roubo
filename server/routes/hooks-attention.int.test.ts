@@ -166,6 +166,57 @@ describe("the origin of an alert after a report that raised none", () => {
   });
 });
 
+describe("the report of the end of a turn that lists the work of the session", () => {
+  const SHELL = {
+    id: "b9dckx8y1",
+    type: "shell",
+    status: "running",
+    description: "Watch the checks",
+    command: "gh pr checks --watch",
+  };
+  const WAKEUP = { id: "cron-001", schedule: "*/5 * * * *", recurring: true, prompt: "check" };
+
+  /** The event that the agent sends when a turn ends, with these fields. */
+  const turnEnd = (sessionId: string, fields: object) => ({
+    session_id: sessionId,
+    hook_event_name: "Stop",
+    stop_hook_active: false,
+    ...fields,
+  });
+  const endTurn = (sessionId: string, fields: object) =>
+    request(app).post("/claude-notification").send(turnEnd(sessionId, fields)).expect(200);
+
+  it.each([
+    ["a running task", { background_tasks: [SHELL], session_crons: [] }],
+    ["a scheduled wakeup", { background_tasks: [], session_crons: [WAKEUP] }],
+  ])("raises no alert with %s, until a turn ends with none", async (_name, fields) => {
+    const sessionId = await launchHost();
+    await endTurn(sessionId, fields);
+    await notify(sessionId, "idle_prompt");
+    expect(alerts()).toEqual([]);
+
+    await endTurn(sessionId, { background_tasks: [], session_crons: [] });
+    expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
+  });
+
+  it("raises no alert with a running task in a notifier payload", async () => {
+    const sessionId = await launchHost(SPAWNED_NOTIFIER);
+    const payload = JSON.stringify(turnEnd(sessionId, { background_tasks: [SHELL] }));
+    await notifyWithPayload(sessionId, payload);
+    expect(alerts()).toEqual([]);
+  });
+
+  it.each([
+    ["no such field", {}],
+    ["a field that is no list", { background_tasks: "none", session_crons: null }],
+    ["entries with no id", { background_tasks: [null, "shell", { type: "shell" }] }],
+  ])("raises the alert with %s", async (_name, fields) => {
+    const sessionId = await launchHost();
+    await endTurn(sessionId, fields);
+    expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
+  });
+});
+
 describe("a look at the terminal of an agent that asks for focus and mouse reports", () => {
   it("passes each report on, and keeps the alert, its origin and the attention", async () => {
     writeDeliveryRecord(specFolder, v3Record());

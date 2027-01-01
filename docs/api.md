@@ -601,17 +601,19 @@ Content-Type: application/json
 { "session_id": "550e8400-e29b-41d4-a716-446655440000" }
 ```
 
-The endpoint an AI coding agent calls to say it is waiting on the user, raising a waiting notification with the [origin](#waiting-notifications-and-their-origin) `hook` on the bench that owns the session. It is meant to be called by the agent process, not by an integrator: Roubo configures the agent to call it at launch, substituting the real session id and its own bound port. The body is the event of the agent. Its `notification_type` sets what the session asks of the operator, from one table in the terminal service: `permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog` and `agent_needs_input` give "asks", and `idle_prompt` and `agent_completed` give idle. Each other type, and no type, gives neither. Each call raises the waiting notification, except an idle one from the host session of a live delivery of contract 3: an idle host waits for the kernel, and the Delivery tab shows what waits for the operator. Other fields (`message`, `title`) are accepted and ignored.
+The endpoint an AI coding agent calls to say it is waiting on the user, raising a waiting notification with the [origin](#waiting-notifications-and-their-origin) `hook` on the bench that owns the session. It is meant to be called by the agent process, not by an integrator: Roubo configures the agent to call it at launch, substituting the real session id and its own bound port. The body is the event of the agent. Its `notification_type` sets what the session asks of the operator, from one table in the terminal service: `permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog` and `agent_needs_input` give "asks", and `idle_prompt` and `agent_completed` give idle. Each other type, and no type, gives neither. Each call raises the waiting notification, with two exceptions. The first is an idle one from the host session of a live delivery of contract 3: an idle host waits for the kernel, and the Delivery tab shows what waits for the operator. The second is a session that waits for its own background work, as the next paragraph says. Other fields (`message`, `title`) are accepted and ignored.
+
+An event with no `notification_type` can list the work that wakes the agent again: `background_tasks`, the tasks in flight, and `session_crons`, the scheduled wakeups. Roubo reads only the `id` of each entry, and an entry with no `id` does not count. While the session has such work, the call raises no notification, and neither does a later idle call or a quiet terminal. That ends with the next call that is not idle, with input and with the end of the session, and 15 minutes after the call that listed the work. A notification that is raised after those 15 minutes also spends the ids: a later call that lists only spent ids raises the notification as before. A call that lists work while the session has an open "asks" raises the notification, and the "asks" stays.
 
 `session_id` is the correlation key and must be the id Roubo minted for the session. It is honoured only when that session is still live and its agent declared hook wiring in its launch descriptor. Everything else is rejected and logged, raising no notification: an id for a session that never existed, one whose session has since exited or was restored after a server restart (its token is spent), and one for a session with no hook wiring. The endpoint keeps its historical path because shipped plugin manifests already point at it; nothing about the handler is agent-specific.
 
 Returns `{ "status": "ok" }`. Repeat calls for one session are safe: they collapse into a single waiting notification. A call for a wait that the user [has seen](#mark-a-wait-as-seen) alerts again.
 
-| Status | Reason                                                                      |
-| ------ | --------------------------------------------------------------------------- |
-| `200`  | Notification raised (or already present), or none for an idle v3 host       |
-| `400`  | `session_id` missing or not a string; or the session is not live hook-wired |
-| `404`  | No such session, or its bench no longer exists                              |
+| Status | Reason                                                                          |
+| ------ | ------------------------------------------------------------------------------- |
+| `200`  | Notification raised (or already present), or none for one of the two exceptions |
+| `400`  | `session_id` missing or not a string; or the session is not live hook-wired     |
+| `404`  | No such session, or its bench no longer exists                                  |
 
 Waiting notifications clear themselves when the session produces fresh output, receives input or ends, and when the server restarts, so there is no matching "no longer waiting" call. A look at the terminal is no input: a focus report, and a report that the mouse moved, scrolled or let a button go. A click is input only when the agent asks for focus reports, and then not the click that gives the terminal the focus. Without those reports the two cannot be told apart, so a click that was an answer ends the wait only when output comes one second or more after it. A reply of the terminal to a query is no input either, and neither is a jig that Roubo writes without submitting it (`jigs.autoExecute` off). The redraw that follows a resize, a look or such a jig is no fresh output, and it raises no wait again that was dismissed.
 
@@ -624,17 +626,17 @@ Content-Type: application/json
 { "token": "550e8400-e29b-41d4-a716-446655440000" }
 ```
 
-The other half of the same idea, for an agent that cannot POST anywhere itself. Such an agent spawns a configured program when its turn ends, so Roubo installs one (`~/.roubo/bin/roubo-notify`), tells the agent to spawn it with a correlation token, and this is where that program reports in. Like the endpoint above it is meant for the agent's own machinery, not for an integrator. A `payload` field carries the event JSON the agent appended. Its `notification_type`, when it has one, is read as the endpoint above reads it, and its other fields are ignored.
+The other half of the same idea, for an agent that cannot POST anywhere itself. Such an agent spawns a configured program when its turn ends, so Roubo installs one (`~/.roubo/bin/roubo-notify`), tells the agent to spawn it with a correlation token, and this is where that program reports in. Like the endpoint above it is meant for the agent's own machinery, not for an integrator. A `payload` field carries the event JSON the agent appended. Its `notification_type`, `background_tasks` and `session_crons`, when it has them, are read as the endpoint above reads them, with the same exceptions, and its other fields are ignored.
 
 `token` is the correlation key, and it is whatever the agent plugin's launch descriptor declared as its `correlation.template` resolved to at launch: usually the session id, but it need not be. Roubo registers the token against the session at launch and trades it back here, so the same rules apply as above: the token is honoured only while its session is live, and an unregistered or expired token raises nothing. A token is registered to one session at a time, so a plugin that declares a constant rather than a session-derived template gets one owner and not two: the second session to claim a token a live session already holds is refused it at launch and falls back on quiescence, and any call quoting that token, including one from the refused session's own notifier, is attributed to the session that owns it.
 
 Returns `{ "status": "ok" }`, and repeat calls collapse into one notification.
 
-| Status | Reason                                                             |
-| ------ | ------------------------------------------------------------------ |
-| `200`  | Notification raised (or already present)                           |
-| `400`  | `token` missing or not a string; or its session is no longer live  |
-| `404`  | No session registered for the token, or its bench no longer exists |
+| Status | Reason                                                                                |
+| ------ | ------------------------------------------------------------------------------------- |
+| `200`  | Notification raised (or already present), or none for one of the two exceptions above |
+| `400`  | `token` missing or not a string; or its session is no longer live                     |
+| `404`  | No session registered for the token, or its bench no longer exists                    |
 
 ---
 

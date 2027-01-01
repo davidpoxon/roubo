@@ -5,23 +5,45 @@ import * as benchManager from "../services/bench-manager.js";
 
 const router = Router();
 
+/** What a report of an agent says of its session, read from the event of the agent. */
+interface AgentReport {
+  type: string | undefined;
+  // The ids of the tasks in flight and of the scheduled wakeups of the session. Each of
+  // them wakes the agent, so a session that has one waits for it and not for the user.
+  work: string[];
+}
+
+// The fields of an event that list such work. They are data of the event, so an agent
+// that gives the same list another name adds it here.
+const WORK_FIELDS = ["background_tasks", "session_crons"];
+
+function readReport(event: unknown): AgentReport {
+  if (typeof event !== "object" || event === null) return { type: undefined, work: [] };
+  const fields = event as Record<string, unknown>;
+  const entries = WORK_FIELDS.flatMap((name): unknown[] => {
+    const list = fields[name];
+    return Array.isArray(list) ? list : [];
+  });
+  // An entry with no id cannot be told from a later one, so it holds back no alert.
+  const work = entries.flatMap((entry) => {
+    const id = (entry as { id?: unknown } | null)?.id;
+    return typeof id === "string" ? [id] : [];
+  });
+  const type = fields.notification_type;
+  return { type: typeof type === "string" ? type : undefined, work };
+}
+
 /**
- * The `notification_type` of a notifier payload: the event JSON of the agent,
- * which the notifier forwards as a string. A payload that is not a JSON object
- * with a string type has no type.
+ * The report in a notifier payload: the event JSON of the agent, which the
+ * notifier forwards as a string. A payload that is not a JSON object says nothing.
  */
-function payloadType(payload: unknown): string | undefined {
-  let event: unknown = payload;
-  if (typeof payload === "string") {
-    try {
-      event = JSON.parse(payload);
-    } catch {
-      return undefined;
-    }
+function readPayload(payload: unknown): AgentReport {
+  if (typeof payload !== "string") return readReport(payload);
+  try {
+    return readReport(JSON.parse(payload));
+  } catch {
+    return readReport(undefined);
   }
-  if (typeof event !== "object" || event === null) return undefined;
-  const type = (event as { notification_type?: unknown }).notification_type;
-  return typeof type === "string" ? type : undefined;
 }
 
 // The endpoint every `http-hook` agent descriptor POSTs its waiting events to.
@@ -31,13 +53,12 @@ function payloadType(payload: unknown): string | undefined {
 // The body is the event of the agent, unchanged. Its `notification_type` sets
 // the attention of the session: a permission request asks, an idle prompt is
 // idle (DCB-FR-054, see NOTIFICATION_TYPE_ATTENTION in the terminal service).
-// Each notification raises the alert of today, but an idle one of the host of
-// a live delivery of contract 3 (DCB-FR-055).
+// Its `background_tasks` and `session_crons`, which the report of the end of a turn
+// has, say that the session waits for its own work. Each notification raises the alert
+// of today, but an idle one of the host of a live delivery of contract 3 (DCB-FR-055),
+// and one of a session that waits for its own work (see noteWaitingNotification).
 router.post("/claude-notification", (req, res) => {
-  const { session_id, notification_type } = req.body as {
-    session_id?: unknown;
-    notification_type?: unknown;
-  };
+  const { session_id } = req.body as { session_id?: unknown };
 
   if (!session_id || typeof session_id !== "string") {
     res.status(400).json({ error: "Missing or invalid session_id" });
@@ -80,7 +101,8 @@ router.post("/claude-notification", (req, res) => {
   }
 
   try {
-    if (terminalService.noteWaitingNotification(bench, session_id, notification_type)) {
+    const { type, work } = readReport(req.body);
+    if (terminalService.noteWaitingNotification(bench, session_id, type, work)) {
       notificationService.createNotification(bench, "agent-waiting", session_id, {
         origin: "hook",
       });
@@ -102,9 +124,9 @@ router.post("/claude-notification", (req, res) => {
  * correlation token, core trades it for the session that registered it at
  * launch, and nothing here knows which agent spawned the notifier. `payload` is
  * the event JSON the agent appended to the notifier's argv, as a string. Its
- * `notification_type`, when the event has one, is read as the handler above
- * reads it (DCB-FR-054); each other field is ignored, because the signal is the
- * arrival, not the contents.
+ * `notification_type`, `background_tasks` and `session_crons`, when the event has
+ * them, are read as the handler above reads them (DCB-FR-054); each other field is
+ * ignored, because the signal is the arrival, not the contents.
  *
  * Unauthenticated for the same reason its sibling is: the live correlation token
  * is the bearer, and it is spent the moment the session's PTY exits.
@@ -151,7 +173,8 @@ router.post("/agent-notification", (req, res) => {
     // A turn-complete event is the agent handing control back, which is the same
     // user-facing state a waiting hook reports, so it reuses that notification
     // type rather than minting one the client has no rendering for.
-    if (terminalService.noteWaitingNotification(bench, session.id, payloadType(payload))) {
+    const { type, work } = readPayload(payload);
+    if (terminalService.noteWaitingNotification(bench, session.id, type, work)) {
       notificationService.createNotification(bench, "agent-waiting", session.id, {
         origin: "hook",
       });
