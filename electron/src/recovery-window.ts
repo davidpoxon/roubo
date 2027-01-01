@@ -79,7 +79,7 @@ export class RecoveryWindow {
   /** Open the window on this problem. A window that is open reads the new state itself. */
   show(problem: StartProblem): void {
     // A build that the user chose for another problem can be one that cannot read this state.
-    if (problem.kind === "newer" && this.#problem?.kind !== "newer") this.#chosen = undefined;
+    if (problem.kind === "newer" && this.#problem?.kind !== "newer") this.#forget();
     this.#problem = problem;
     void this.#look(problem);
     if (this.#window) return;
@@ -110,9 +110,14 @@ export class RecoveryWindow {
 
   /** Close the window, because Roubo started. What the user chose in it has no effect then. */
   close(): void {
+    this.#forget();
+    this.#window?.close();
+  }
+
+  /** Take back the choice of the user, also in the updater. */
+  #forget(): void {
     if (this.#chosen !== undefined) void this.#options.updater.dropChosen(this.#chosen);
     this.#chosen = undefined;
-    this.#window?.close();
   }
 
   getState(): RecoveryState | null {
@@ -137,7 +142,7 @@ export class RecoveryWindow {
     if (this.#found !== version) await this.#find(version);
     // Roubo can start during the search, and then nobody wants the build any more.
     if (this.#chosen !== version) return;
-    if (this.#problem && this.#isBlocked(this.#problem, version)) this.#chosen = undefined;
+    if (this.#problem && this.#isBlocked(this.#problem, version)) this.#forget();
     // After a search that failed, the updater can still know the build from an older feed.
     else if (this.#found === version) this.#options.updater.chooseTarget(version);
   }
@@ -170,7 +175,7 @@ export class RecoveryWindow {
     if (chosen === undefined || this.#found === undefined) return;
     // The feed can have dropped the chosen build. The page then offers the other one.
     if (this.#found === chosen) updater.chooseTarget(chosen);
-    else this.#chosen = undefined;
+    else this.#forget();
   }
 
   async #find(version: string, format?: number): Promise<void> {

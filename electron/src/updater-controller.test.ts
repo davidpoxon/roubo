@@ -978,6 +978,14 @@ describe("the targets of a return", () => {
     expect(updater.readyReturn()?.version).toBe("0.6.2");
   });
 
+  it("hide no update behind a later head that writes an older format", async () => {
+    const head = build("0.6.3", "2026-12-30", { stateFormat: 2 });
+    serve(feedOf(head, build("0.6.1-rc.2", "2026-12-28", { stateFormat: 3 }), SAME));
+    const updater = await start({ loadReturnLosses });
+    expect(updater.getState().offered?.version).toBe("0.6.1-rc.2");
+    expect(pointedAt()).toEqual(["0.6.1-rc.2"]);
+  });
+
   it("are blocked when Roubo cannot read the steps, and the check is still good", async () => {
     serve(feedOf(LATER, SAME, ...OLDER));
     const updater = await start({ loadReturnLosses: () => Promise.reject(new Error("no file")) });

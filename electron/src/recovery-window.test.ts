@@ -54,10 +54,13 @@ type Release = ReturnType<typeof release>;
 let folder: string;
 /** The builds in the feed of each release channel. Null while the host refuses the connection. */
 let feeds: { stable: Release[]; edge: Release[] } | null;
+/** The host answers after this. */
+let answerAfter: Promise<void>;
 
 beforeEach(() => {
   folder = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-recovery-"));
   feeds = { stable: [], edge: [] };
+  answerAfter = Promise.resolve();
   vi.useFakeTimers();
 });
 
@@ -67,6 +70,7 @@ afterEach(() => {
 });
 
 async function fetchFeed(url: Parameters<typeof fetch>[0]): Promise<Response> {
+  await answerAfter;
   if (!feeds) throw new TypeError("connect ECONNREFUSED");
   const channel = String(url).endsWith("/edge.json") ? "edge" : "stable";
   const builds = feeds[channel];
@@ -153,6 +157,7 @@ async function startApp({ platform = "darwin", serverError = "" } = {}) {
   const user = userEvent.setup({ document, advanceTimers: vi.advanceTimersByTimeAsync });
   return {
     store,
+    updater,
     bridge,
     nativeUpdater,
     page,
@@ -303,7 +308,7 @@ describe("the install of a build from the recovery window", () => {
       runningBuild: RUNNING,
       previousBuild: { version: "0.5.1" },
     });
-    const { press, passTime, buttons, nativeUpdater } = await startApp();
+    const { press, passTime, buttons, nativeUpdater, updater } = await startApp();
     await press("Return to 0.5.1");
     nativeUpdater.emit("update-downloaded", {}, "", "0.5.1");
     await passTime();
@@ -311,6 +316,7 @@ describe("the install of a build from the recovery window", () => {
     await press("Try again");
     await passTime();
     expect(buttons()).toEqual(["Quit", "Try again"]);
+    expect(updater.getState()).not.toHaveProperty("ready");
   });
 
   it("installs the chosen build when its download ends while the feed is out of reach", async () => {
@@ -440,11 +446,44 @@ describe("the build before, when the server does not start", () => {
       expect(app.pointedAt()).toBe(PREVIOUS);
       if (progress === "is ready") app.nativeUpdater.emit("update-downloaded", {}, "", PREVIOUS);
       // The feed gets another head, which ends the choice of the user in the updater.
-      feeds = { stable: [release("0.5.2-1", "2026-10-02"), open], edge: [] };
+      feeds = { stable: [release("0.5.3", "2026-12-01"), open], edge: [] };
       await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
       await app.press("Try again");
-      expect(app.store.get().wanted).toBeUndefined();
-      expect(app.store.get().ready).toBeUndefined();
+      expect(app.store.get()).toMatchObject({ wanted: { version: "0.5.3" }, ready: undefined });
+      expect(app.pointedAt()).toBe("0.5.3");
     },
   );
+
+  it("is forgotten after a good try with its download that failed", async () => {
+    feeds = { stable: [open], edge: [] };
+    const app = await startWithFailure();
+    await app.press(`Return to ${PREVIOUS}`);
+    app.nativeUpdater.emit("error", new Error("no space"));
+    await app.press("Try again");
+    expect(app.updater.getState()).toMatchObject({ phase: "current" });
+  });
+
+  it("is not downloaded when Roubo starts while the search for it runs", async () => {
+    feeds = { stable: [open], edge: [] };
+    const app = await startWithFailure();
+    let answer: () => void = () => undefined;
+    answerAfter = new Promise((resolve) => (answer = resolve));
+    const chosen = app.bridge.chooseTarget(PREVIOUS);
+    await app.bridge.tryAgain();
+    answer();
+    await chosen;
+    expect(app.nativeUpdater.setFeedURL).not.toHaveBeenCalled();
+  });
+
+  it("stays when the updater offers it too", async () => {
+    feeds = { stable: [release("0.6.1", "2026-12-21")], edge: [] };
+    putNewerState("0.6.1");
+    const app = await startApp();
+    await app.press("Install 0.6.1");
+    app.nativeUpdater.emit("update-downloaded", {}, "", "0.6.1");
+    fs.rmSync(path.join(folder, "state-format.json"));
+    await app.bridge.tryAgain();
+    expect(app.startServer).toHaveBeenCalledTimes(1);
+    expect(app.updater.getState().ready?.version).toBe("0.6.1");
+  });
 });

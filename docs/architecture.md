@@ -86,7 +86,7 @@ A server that runs alone, as in a development run, opens only its own state fold
 
 #### Return to an older build
 
-Each quit of the desktop app first stops the server, and then installs a build that is ready (`electron/src/shutdown.ts`). The updater takes only a later build by itself, and only one whose format of the state is not older. A later build with an older format, such as a stable release from an older commit than your draft build, counts as an older build here. Before the install of an older build, it runs the steps of the state back to the format of that build. When such a step fails, or when the server did not start or does not stop within 20 seconds, the state stays as it was, no build installs and Roubo starts again. When the install itself stops, the next start puts the files of `state-copy/` back. In each of these cases, the update page says that the return did not take place, once Roubo has started.
+Each quit of the desktop app first stops the server, and then installs a build that is ready (`electron/src/shutdown.ts`). The updater takes only a later build by itself, the newest one whose format of the state is not older. A later build with an older format, such as a stable release from an older commit than your draft build, counts as an older build here. Before the install of an older build, it runs the steps of the state back to the format of that build. When such a step fails, or when the server did not start or does not stop within 20 seconds, the state stays as it was, no build installs and Roubo starts again. When the install itself stops, the next start puts the files of `state-copy/` back. In each of these cases, the update page says that the return did not take place, once Roubo has started.
 
 ## Project registration
 
