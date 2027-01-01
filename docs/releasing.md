@@ -334,7 +334,7 @@ The workflow also reads four repository variables for the [release notes](#the-r
 
 The job `draft notes` signs in with [workload identity federation](https://platform.claude.com/docs/en/manage-claude/wif-providers/github-actions): GitHub gives the job a short-lived identity token, and the Claude API exchanges it for an access token.
 
-1. On the [Workload identity](https://platform.claude.com/keys/workload-identity) page of the Claude Console, click **Connect workload** and select **GitHub Actions**. This makes the issuer, a service account and a federation rule. Use a service account and a workspace for this workflow alone, and give the workspace a spend limit.
+1. On the [Workload identity](https://platform.claude.com/keys/workload-identity) page of the Claude Console, click **Connect workload** and select **GitHub Actions**. This makes the issuer, a service account and a federation rule. Use a service account and a workspace for this workflow alone. Make the service account a member of the workspace, and give the workspace a spend limit.
 2. Limit the rule to `main` of this repository. Without this limit, a workflow on another branch can sign in too. The rule must accept only a token with:
    - the audience `https://api.anthropic.com`
    - the claim `repository` with the value `davidpoxon/roubo`

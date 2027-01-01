@@ -50,6 +50,7 @@ const SIGN_IN_IDS = [
   "ANTHROPIC_WORKSPACE_ID",
 ];
 const IDENTITY_TOKEN = "ANTHROPIC_IDENTITY_TOKEN_FILE";
+const AUDIENCE = "audience=https://api.anthropic.com";
 const MOST_INPUT_TOKENS = 150_000;
 const NEEDS_ACTION = "Needs action";
 const HEADINGS = ["New", "Changed", "Fixed", NEEDS_ACTION];
@@ -437,11 +438,12 @@ function separateSignIn() {
     );
     if (found.length !== 1) throw new Error(`${found.length} jobs of ${WORKFLOW} run ${script}`);
     const [[id, job]] = found;
-    const step = job.steps.find(({ run }) => run?.includes(script));
+    const index = job.steps.findIndex(({ run }) => run?.includes(script));
     return {
       id,
       job,
-      env: { ...env, ...job.env, ...step.env },
+      env: { ...env, ...job.env, ...job.steps[index].env },
+      stepBefore: job.steps[index - 1],
       secrets: [...secretsIn(job), ...secretsIn(env)],
       // Also a name in a script or in another step, which can use the sign-in too.
       signIn: [...new Set(JSON.stringify([job, env ?? null]).match(/\bANTHROPIC_\w+/g))],
@@ -476,7 +478,12 @@ function separateSignIn() {
       expect:
         "The draft job signs in with an identity token and the ids of the repository variables",
       find: async () => {
-        const { env } = await draftJob();
+        const { env, stepBefore } = await draftJob();
+        // The token is good for some minutes only, so the step just before must get it.
+        const getsToken =
+          ["ACTIONS_ID_TOKEN_REQUEST_URL", AUDIENCE].every((text) =>
+            stepBefore?.run?.includes(text),
+          ) && Object.values(stepBefore.env ?? {}).includes(env[IDENTITY_TOKEN]);
         const isVariable = (name) =>
           new RegExp(`^\\$\\{\\{\\s*vars\\.${name}\\s*\\}\\}$`).test(env[name] ?? "");
         return none(
@@ -484,7 +491,7 @@ function separateSignIn() {
             ...SIGN_IN_IDS.filter((name) => !isVariable(name)).map(
               (name) => `${name} is not from the variable of this name`,
             ),
-            ...(env[IDENTITY_TOKEN] ? [] : [`${IDENTITY_TOKEN} is not set`]),
+            ...(getsToken ? [] : [`the step before gets no token for ${IDENTITY_TOKEN}`]),
           ],
           [...SIGN_IN_IDS, IDENTITY_TOKEN].join(", "),
         );
