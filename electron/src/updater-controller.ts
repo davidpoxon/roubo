@@ -90,7 +90,7 @@ const withoutFormat = ({
   size,
 }: RouboUpdatesFeedBuild): RouboUpdatesFeedBuild => ({ version, kind, buildDate, size });
 
-/** With no steps to read, no return is known to be safe. */
+/** With no steps to read, no change to another build is known to be safe. */
 const UNKNOWN_LOSSES: ReturnLosses = () => ({ blocked: true, drops: [] });
 
 /** The newest of the builds that read state of this format. A build also reads older formats. */

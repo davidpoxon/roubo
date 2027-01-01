@@ -740,7 +740,7 @@ describe("the targets of a return", () => {
     expect(updater.getState()).toMatchObject({
       phase: "downloading",
       offered: { version: "0.6.2" },
-      targets: [{ version: "0.6.2" }, { blocked: true }, { blocked: true }],
+      targets: [{ blocked: true }, { blocked: true }, { blocked: true }],
     });
   });
 });
