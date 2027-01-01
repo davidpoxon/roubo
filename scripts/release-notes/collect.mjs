@@ -40,6 +40,9 @@ const COMMENT = /<!--[\s\S]*?-->/g;
 const SECTION = /^## (?:Summary|Why)[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/gm;
 const TRAILER = /^(?:Signed-off-by|Co-authored-by):.*$|^-{3,}$/gim;
 
+/** A space takes the place of a comment, so that the text on its two sides forms no new one. */
+const dropComments = (text) => (text ?? "").replace(/\r\n/g, "\n").replace(COMMENT, " ");
+
 function cut(text) {
   const flat = dropPrivateSentences(text).replace(/\s+/g, " ").trim();
   if (flat.length <= TEXT_LIMIT) return flat;
@@ -48,7 +51,7 @@ function cut(text) {
 
 /** The Summary and the Why of a body, or the whole body when it has neither. */
 function leadOf(body) {
-  const text = (body ?? "").replace(/\r\n/g, "\n").replace(COMMENT, "");
+  const text = dropComments(body);
   const sections = [...text.matchAll(SECTION)].map(([, section]) => section);
   return cut(sections.length > 0 ? sections.join("\n\n") : text);
 }
@@ -100,7 +103,7 @@ export function collect(from, to) {
         .map((issue) => ({
           number: issue.number,
           title: titleOf(issue.title),
-          text: cut((issue.body ?? "").replace(COMMENT, "")),
+          text: cut(dropComments(issue.body)),
         })),
     };
   });
