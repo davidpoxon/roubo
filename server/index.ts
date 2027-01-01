@@ -3,7 +3,6 @@ import cors from "cors";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
-import type * as http from "node:http";
 
 import { WebSocketServer } from "ws";
 import { installAppLogging } from "./services/app-log.js";
@@ -69,6 +68,7 @@ import * as catalogClient from "./services/catalog-client.js";
 import * as migrate from "./services/migrate.js";
 import { getRouboDir } from "./services/state.js";
 import { endServerStateOpen, openServerState, StateNotReadyError } from "./services/state-open.js";
+import { listenOnLoopback, serverOrigin, type LoopbackListeners } from "./lib/loopback.js";
 import { stateWipeContext, stateWipeRefusal } from "./lib/e2e-state-dir.js";
 import { resolveClientDist } from "./clientDist.js";
 import { DELIVERY_EVENT_HOOK_PATH } from "@roubo/shared/delivery-bench";
@@ -85,7 +85,6 @@ export interface StartOptions {
 }
 
 export interface ServerHandle {
-  server: http.Server;
   port: number;
   shutdown: () => Promise<void>;
 }
@@ -312,35 +311,7 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   // calls too.
   initializeIntegrationMigrations();
 
-  let server: http.Server;
-  try {
-    server = await new Promise<http.Server>((resolve, reject) => {
-      // Express also calls this when the server cannot listen, with the error.
-      const s = app.listen(requestedPort, "127.0.0.1", (err) => (err ? reject(err) : resolve(s)));
-    });
-  } catch (err) {
-    wss.close();
-    await pluginManager.shutdown().catch(() => undefined);
-    if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") {
-      throw new Error(
-        `Port ${requestedPort} is already in use. ` +
-          "Stop the program that uses it, or set ROUBO_PORT to another port " +
-          "(and DEV_API_PORT to the same one, for the dev client).",
-        { cause: err },
-      );
-    }
-    throw err;
-  }
-
-  const boundPort = (server.address() as AddressInfo).port;
-  // Publish the actually-bound port so downstream code (e.g. the notification
-  // hook URL an agent plugin's descriptor writes into its bench workspace)
-  // resolves to a port that's actually listening, even when the server was
-  // started with port: 0 (Electron production build).
-  process.env.ROUBO_PORT = String(boundPort);
-  console.log(`Roubo running on http://127.0.0.1:${boundPort}`);
-
-  server.on("upgrade", (request, socket, head) => {
+  const onUpgrade: Parameters<typeof listenOnLoopback>[2] = (request, socket, head) => {
     const url = new URL(request.url ?? "", `http://${request.headers.host}`);
     const match = url.pathname.match(/^\/ws\/terminal\/(.+)$/);
 
@@ -358,7 +329,33 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
       socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
       socket.destroy();
     }
-  });
+  };
+
+  let listeners: LoopbackListeners;
+  try {
+    listeners = await listenOnLoopback(requestedPort, app, onUpgrade);
+  } catch (err) {
+    wss.close();
+    await pluginManager.shutdown().catch(() => undefined);
+    const { code, address, port } = err as NodeJS.ErrnoException & AddressInfo;
+    if (code === "EADDRINUSE") {
+      throw new Error(
+        `Port ${port} is already in use on ${address}. ` +
+          "Stop the program that uses it, or set ROUBO_PORT to another port " +
+          "(and DEV_API_PORT to the same one, for the dev client).",
+        { cause: err },
+      );
+    }
+    throw err;
+  }
+
+  const boundPort = listeners.port;
+  // Publish the actually-bound port so downstream code (e.g. the notification
+  // hook URL an agent plugin's descriptor writes into its bench workspace)
+  // resolves to a port that's actually listening, even when the server was
+  // started with port: 0 (Electron production build).
+  process.env.ROUBO_PORT = String(boundPort);
+  console.log(`Roubo running on ${serverOrigin()}`);
 
   // The delivery domain registers its Spec Bench host before the bench manager
   // hydrates and reconciles any Spec Bench (SB-FR-004).
@@ -472,13 +469,10 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
     await new Promise<void>((r) => wss.close(() => r()));
     await pluginManager.shutdown();
     await processManager.stopAllProcesses();
-    server.closeAllConnections();
-    await new Promise<void>((resolve, reject) => {
-      server.close((err) => (err ? reject(err) : resolve()));
-    });
+    await listeners.close();
   };
 
-  return { server, port: boundPort, shutdown };
+  return { port: boundPort, shutdown };
 }
 
 if (process.argv[1] && process.argv[1] === fileURLToPath(import.meta.url)) {

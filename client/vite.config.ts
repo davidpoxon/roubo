@@ -8,9 +8,9 @@ import { RECOVERY_FONTS, recoveryTokens } from "../electron/src/packaging/copy-r
 const port = parseInt(process.env.DEV_PORT || "3334", 10);
 const apiPort = parseInt(process.env.DEV_API_PORT || "3335", 10);
 
-// The API server listens on 127.0.0.1 only. `localhost` can also name ::1, and Node
-// then gives the first address 250 ms: when Vite is busy for longer, Node drops the
-// good connection and ::1 refuses it. One address has no such limit.
+// One address, and not `localhost`: that name can also give ::1, and Node then gives the
+// first address 250 ms. When Vite is busy for longer, Node drops a good connection. And on
+// a machine with no IPv6 loopback address, the API server listens on 127.0.0.1 alone.
 const api = `127.0.0.1:${apiPort}`;
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
@@ -60,7 +60,7 @@ const recoveryPage: Plugin = {
 export default defineConfig({
   plugins: [tailwindcss(), react(), recoveryPage],
   server: {
-    // Listen on the IPv4 loopback, as the API server does. With no host, Vite
+    // Listen on the IPv4 loopback, which each machine has. With no host, Vite
     // binds `localhost`, which Node resolves to ::1 first on macOS, so a client
     // that dials 127.0.0.1 never connects.
     // A browser that opens `localhost` still falls back to 127.0.0.1.

@@ -10,14 +10,14 @@ import { deliveryV3Record, retiredDeliveryRecord } from "./test/delivery";
 describe("buildDeliveryLaunchDescriptor", () => {
   it("carries eventUrl, controlsUrl and the token as data", () => {
     const descriptor = buildDeliveryLaunchDescriptor({
-      origin: "http://localhost:3335/",
+      origin: "http://127.0.0.1:3335/",
       projectId: "demo",
       benchId: 4,
       token: "t0ken",
     });
     expect(descriptor).toEqual({
-      eventUrl: "http://localhost:3335/api/hooks/delivery-event?projectId=demo&benchId=4",
-      controlsUrl: "http://localhost:3335/api/hooks/delivery-controls?projectId=demo&benchId=4",
+      eventUrl: "http://127.0.0.1:3335/api/hooks/delivery-event?projectId=demo&benchId=4",
+      controlsUrl: "http://127.0.0.1:3335/api/hooks/delivery-controls?projectId=demo&benchId=4",
       token: "t0ken",
     });
     expect(descriptor).not.toHaveProperty("resume");
@@ -25,7 +25,7 @@ describe("buildDeliveryLaunchDescriptor", () => {
 
   it("carries the resume argument only when one is given", () => {
     const descriptor = buildDeliveryLaunchDescriptor({
-      origin: "http://localhost:3335",
+      origin: "http://127.0.0.1:3335",
       projectId: "demo",
       benchId: 4,
       token: "t0ken",
@@ -36,7 +36,7 @@ describe("buildDeliveryLaunchDescriptor", () => {
 
   it("SB-TC-079: carries the decision mode as data only when one is given", () => {
     const input = {
-      origin: "http://localhost:3335",
+      origin: "http://127.0.0.1:3335",
       projectId: "demo",
       benchId: 4,
       token: "t0ken",

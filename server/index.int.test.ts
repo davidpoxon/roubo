@@ -1,4 +1,5 @@
 import { requests } from "./test/fake-network.js";
+import { once } from "node:events";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -109,6 +110,8 @@ vi.mock("./services/migrate.js", () => ({
 }));
 
 import * as benchManager from "./services/bench-manager.js";
+import { broadcast } from "./services/sse.js";
+import * as terminal from "./services/terminal.js";
 import { freshly } from "./test/modules.js";
 import { startServer } from "./index.js";
 import { allowConsole } from "../shared/test/console.js";
@@ -294,12 +297,53 @@ describe("startServer", { concurrent: false }, () => {
     vi.mocked(pluginManager.shutdown).mockClear();
 
     await expect(startServer({ port: handle.port })).rejects.toThrow(
-      `Port ${handle.port} is already in use`,
+      `Port ${handle.port} is already in use on 127.0.0.1`,
     );
     expect(pluginManager.shutdown).toHaveBeenCalledTimes(1);
 
     await handle.shutdown();
   });
+
+  it("port already in use on ::1 only: names the address, and frees 127.0.0.1 (#2337)", async () => {
+    const other = net.createServer();
+    await new Promise<void>((resolve) => other.listen(0, "::1", resolve));
+    const { port } = other.address() as net.AddressInfo;
+    try {
+      await expect(startServer({ port })).rejects.toThrow(`Port ${port} is already in use on ::1`);
+      await expect(fetch(`http://127.0.0.1:${port}/api/benches`)).rejects.toThrow();
+    } finally {
+      await new Promise((resolve) => other.close(resolve));
+    }
+  });
+
+  it.each(["127.0.0.1", "[::1]"])(
+    "answers a request, a terminal socket and a stream of events on %s (#2337)",
+    async (host) => {
+      vi.mocked(terminal.hasSession).mockReturnValueOnce(true);
+      vi.mocked(terminal.handleWebSocket).mockImplementationOnce((id, ws) => ws.send(id));
+      const handle = await startServer({ port: 0 });
+      try {
+        const origin = `${host}:${handle.port}`;
+        expect((await fetch(`http://${origin}/api/benches`)).status).toBe(200);
+
+        const socket = new WebSocket(`ws://${origin}/ws/terminal/session-1`);
+        const [message] = (await once(socket, "message")) as [MessageEvent];
+        expect(message.data).toBe("session-1");
+
+        const stream = await fetch(`http://${origin}/api/notifications/stream`);
+        broadcast({ type: "bench-status", projectId: "demo", benchId: 7, status: "active" });
+        let text = "";
+        for await (const chunk of stream.body ?? []) {
+          text += Buffer.from(chunk).toString();
+          if (text.includes('"benchId":7')) break;
+        }
+        expect(text).toContain('"benchId":7');
+        socket.close();
+      } finally {
+        await handle.shutdown();
+      }
+    },
+  );
 
   it("any other listen error keeps its own reason (#2082)", async () => {
     const denied = Object.assign(new Error("listen EACCES: permission denied 127.0.0.1:80"), {

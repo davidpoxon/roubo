@@ -47,8 +47,8 @@ const request: DeliveryLaunchRequest = {
   workspacePath: "/workspaces/bench-4",
   specSlug: "fixture-spec",
   descriptor: {
-    eventUrl: "http://localhost:3335/api/hooks/delivery-event?projectId=demo&benchId=4",
-    controlsUrl: "http://localhost:3335/api/hooks/delivery-controls?projectId=demo&benchId=4",
+    eventUrl: "http://127.0.0.1:3335/api/hooks/delivery-event?projectId=demo&benchId=4",
+    controlsUrl: "http://127.0.0.1:3335/api/hooks/delivery-controls?projectId=demo&benchId=4",
     token: "secret-token-value",
   },
 };

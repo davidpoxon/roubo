@@ -59,6 +59,7 @@ import {
   isAgentNotAvailable,
   resolveAgent,
 } from "./agent-plugin-registry.js";
+import { serverOrigin } from "../lib/loopback.js";
 import { toLaunchPermissions } from "./agent-permissions.js";
 import { mintDeliveryToken } from "./delivery-token-registry.js";
 import {
@@ -68,8 +69,6 @@ import {
   undeclaredAgentParamText,
   type UndeclaredAgentParam,
 } from "./delivery-agent-params.js";
-
-const DEFAULT_ROUBO_PORT = "3335";
 
 // The skill of the product-dev plugin that runs each delivery.
 const DELIVERY_SKILL = "/product-dev:deliver-spec";
@@ -215,7 +214,7 @@ export function resetDeliveryLaunchExecutor(): void {
 
 /** The origin a session on this machine reaches the server at. */
 export function deliveryOrigin(): string {
-  return `http://localhost:${process.env.ROUBO_PORT || DEFAULT_ROUBO_PORT}`;
+  return serverOrigin();
 }
 
 function specSlugOf(bench: Bench): string {

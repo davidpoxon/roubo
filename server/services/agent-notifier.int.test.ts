@@ -58,7 +58,7 @@ describe("ensureNotifierInstalled (#1113)", () => {
   it("bakes the resolved port into the endpoint, so nothing is read at runtime", () => {
     const body = fs.readFileSync(ensureNotifierInstalled("51234"), "utf-8");
 
-    expect(body).toContain("http://localhost:51234/api/hooks/agent-notification");
+    expect(body).toContain("http://127.0.0.1:51234/api/hooks/agent-notification");
     expect(body).not.toContain("ROUBO_PORT");
   });
 
@@ -66,7 +66,7 @@ describe("ensureNotifierInstalled (#1113)", () => {
     ensureNotifierInstalled("51234");
     const body = fs.readFileSync(ensureNotifierInstalled("60000"), "utf-8");
 
-    expect(body).toContain("http://localhost:60000/api/hooks/agent-notification");
+    expect(body).toContain("http://127.0.0.1:60000/api/hooks/agent-notification");
     expect(body).not.toContain("51234");
   });
 
