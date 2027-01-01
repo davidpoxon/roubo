@@ -377,10 +377,15 @@ export class UpdaterController {
 
   /** Try again to delete a build that no one wants, such as a draft build on stable. */
   #retryDiscard(): Promise<void> | undefined {
-    // After a switch back to edge, the user wants the ready build again.
-    const isWanted = this.#options.store.get().channel === "edge" && this.#ready();
-    if (!this.#leftover || isWanted) return undefined;
+    // After a switch back to edge, a ready draft build can stay.
+    if (!this.#leftover || this.#canStay()) return undefined;
     return this.#discard(this.#leftover, "channel");
+  }
+
+  /** True when a build is ready that the release channel permits. */
+  #canStay(): boolean {
+    const ready = this.#ready();
+    return !!ready && (ready.kind === "stable" || this.#options.store.get().channel === "edge");
   }
 
   /** Delete the ready return at a quit, and keep for the next start that it did not take place. */
@@ -426,9 +431,8 @@ export class UpdaterController {
       const isReturn = this.readyReturn()?.version === version;
       const isGone = await this.#cancelInstall(isReturn ? "return" : "apply", version, reason);
       this.#discarding = null;
-      // The user can press the cancel of a return again, and nothing on the page does it for
-      // a draft build.
-      this.#leftover = !isGone && reason === "channel" ? version : undefined;
+      // Not by `reason`: the user can switch to stable while the cancel of a return runs.
+      this.#leftover = isGone || this.#canStay() ? undefined : version;
       if (isGone) {
         this.#pointedAt = undefined;
         this.#download = "none";
