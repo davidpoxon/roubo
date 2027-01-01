@@ -140,6 +140,13 @@ const updateLog = new UpdateEventLog(path.join(STATE_FOLDER, "logs"));
 const updateStore = new UpdateStore(() => app.getPath("userData"));
 const runningBuild = readRunningBuild(path.join(__dirname, "..", "resources"), app.getVersion());
 
+/** The steps of the state, for the start of Roubo and for what the updater says of a return. */
+const loadRunner = () =>
+  loadStateRunner({
+    env: process.env,
+    importRunner: () => import(builtServerFile("state-runner.js")),
+  });
+
 // A build downloads in the background, and no dialog asks for a restart. Only the user ends
 // Roubo, with Apply now or with a quit (HR-FR-018), and `QuitPipeline` then installs.
 const updater = new UpdaterController({
@@ -149,6 +156,10 @@ const updater = new UpdaterController({
   log: updateLog,
   fetchFeed: (url, init) => fetch(url, init),
   nativeUpdater: autoUpdater,
+  loadReturnLosses: async () => {
+    const runner = await loadRunner();
+    return runner && ((format) => runner.returnStatement(runner.HEAD_FORMAT, format));
+  },
   quit: () => app.quit(),
   onState: (state) => broadcast(UPDATES_STATE_CHANNEL, state),
 });
@@ -284,11 +295,7 @@ const gate = new StartGate({
   running: runningBuild,
   roots: () => ({ roubo: STATE_FOLDER, userData: app.getPath("userData") }),
   log: (event, details) => updateLog.write(event, details),
-  loadRunner: () =>
-    loadStateRunner({
-      env: process.env,
-      importRunner: () => import(builtServerFile("state-runner.js")),
-    }),
+  loadRunner,
   startServer: () =>
     resolveBootstrap({
       env: process.env,

@@ -44,6 +44,10 @@ export function useUpdatesState(): UpdatesRead {
 /** One entry of the release list. */
 export interface Release extends UpdatesKnownBuild {
   isRunning: boolean;
+  /** An earlier build than the running one, so a change to it is a return. */
+  isEarlier: boolean;
+  /** What a return to this build loses, as texts that go on after `loses`. */
+  losses: string[];
   /** No return to this build is possible. */
   isBlocked: boolean;
   /** Roubo downloaded this build, and a restart installs it. */
@@ -52,6 +56,10 @@ export interface Release extends UpdatesKnownBuild {
   downloadSize: number | null;
 }
 
+/** A step of the state can give a loss as a sentence of its own, such as `The data of a tool.` */
+const asLoss = (drop: string) =>
+  drop.replace(/^(The|An?) /, (article) => article.toLowerCase()).replace(/\.$/, "");
+
 /**
  * The running build and each build that the updater knows, one time each, the newest
  * first. The build date gives the order, because two draft builds of one version have no
@@ -59,13 +67,16 @@ export interface Release extends UpdatesKnownBuild {
  */
 export function releasesOf({ running, targets, phase, wanted, ready }: UpdatesState): Release[] {
   const byVersion = new Map<string, Release>();
-  for (const { version, kind, buildDate, blocked } of targets) {
+  const runningSince = running.buildDate ? Date.parse(running.buildDate) : -Infinity;
+  for (const { version, kind, buildDate, drops, blocked } of targets) {
     const isDownloading = phase === "downloading" && version === wanted?.version;
     byVersion.set(version, {
       version,
       kind,
       buildDate,
       isRunning: false,
+      isEarlier: Date.parse(buildDate) < runningSince,
+      losses: drops.map(asLoss),
       isBlocked: blocked,
       isReady: version === ready?.version,
       downloadSize: isDownloading ? wanted.size : null,
@@ -74,6 +85,8 @@ export function releasesOf({ running, targets, phase, wanted, ready }: UpdatesSt
   byVersion.set(running.version, {
     ...running,
     isRunning: true,
+    isEarlier: false,
+    losses: [],
     isBlocked: false,
     isReady: false,
     downloadSize: null,

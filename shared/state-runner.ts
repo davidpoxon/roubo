@@ -8,6 +8,10 @@ import { z } from "zod";
 import { COVERED_FILES, type StateRoot } from "./state-model/covered-files.js";
 import { STEPS, type StateFiles, type Step } from "./state-steps/registry.js";
 
+// The updater of the desktop app says what a return loses, and it gets the steps from here.
+export { HEAD_FORMAT } from "./state-steps/registry.js";
+export { returnStatement } from "./state-steps/return-statement.js";
+
 // Runs the numbered steps on the state files on disk. Call it only while no service
 // reads the state: the server applies each write of a state file as a hand edit.
 

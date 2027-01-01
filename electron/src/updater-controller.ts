@@ -9,6 +9,14 @@ export const CHECK_LIMIT_MS = 10_000;
 
 type Failure = NonNullable<RouboUpdatesState["error"]>;
 
+/**
+ * What a return of the state to this format loses. A format that is not older loses nothing.
+ * The steps of the state are in `shared/`, which the build of the desktop app cannot import.
+ */
+export type ReturnLosses = (
+  stateFormat: number,
+) => Pick<RouboUpdatesState["targets"][number], "blocked" | "drops">;
+
 /** A build of a feed, with the format of the state that it writes. */
 interface ListedBuild extends RouboUpdatesFeedBuild {
   stateFormat: number;
@@ -44,6 +52,8 @@ export interface UpdaterOptions {
   log: UpdateEventLog;
   fetchFeed: typeof fetch;
   nativeUpdater: NativeUpdater;
+  /** Null where nothing can read the steps, as in a development run. */
+  loadReturnLosses: () => Promise<ReturnLosses | null>;
   /** Quit Roubo. The quit installs the ready build. */
   quit: () => void;
   /** Gets each new state. */
@@ -79,6 +89,9 @@ const withoutFormat = ({
   buildDate,
   size,
 }: RouboUpdatesFeedBuild): RouboUpdatesFeedBuild => ({ version, kind, buildDate, size });
+
+/** With no steps to read, no change to another build is known to be safe. */
+const UNKNOWN_LOSSES: ReturnLosses = () => ({ blocked: true, drops: [] });
 
 /** The newest of the builds that read state of this format. A build also reads older formats. */
 function newestReader(builds: ListedBuild[], format: number): ListedBuild | undefined {
@@ -264,7 +277,8 @@ export class UpdaterController {
 
   /**
    * Download the build of this version, which can be older than the running one. Nothing
-   * for a version that is no target and that `findBuild` did not give, because a page sent it.
+   * for a target that no return can reach, and for a version that is no target, because a
+   * page sent it. A build that `findBuild` gave is always possible.
    */
   chooseTarget(version: string): void {
     const target = this.#choosable(version);
@@ -304,7 +318,7 @@ export class UpdaterController {
   }
 
   async #check(): Promise<void> {
-    const { store, log, running } = this.#options;
+    const { store, log, running, loadReturnLosses } = this.#options;
     const { channel } = store.get();
     const number = ++this.#newest;
     // With no build date, a later head is no offer, and only this line says why.
@@ -316,7 +330,11 @@ export class UpdaterController {
     this.#error = undefined;
     this.#checking = true;
     this.#push();
-    const answer = await this.#fetchFeed(channel);
+    const [answer, returnLosses] = await Promise.all([
+      this.#fetchFeed(channel),
+      // The start of Roubo loads the same steps, and it reports why they do not load.
+      loadReturnLosses().catch(() => null),
+    ]);
     if (this.#hasStopped || number !== this.#newest) return;
     this.#checking = false;
     if ("reason" in answer) {
@@ -330,7 +348,11 @@ export class UpdaterController {
     this.#listed = builds;
     this.#targets = builds
       .filter(({ version }) => version !== running.version)
-      .map((build) => ({ ...withoutFormat(build), drops: [], held: false, blocked: false }));
+      .map((build) => ({
+        ...withoutFormat(build),
+        ...(returnLosses ?? UNKNOWN_LOSSES)(build.stateFormat),
+        held: false,
+      }));
     this.#offered = head && this.#isLater(head) ? withoutFormat(head) : undefined;
     this.#head = head?.version;
     log.write("check-result", {
@@ -354,8 +376,10 @@ export class UpdaterController {
   }
 
   #choosable(version: string): RouboUpdatesFeedBuild | undefined {
-    const target = this.#targets.find((build) => build.version === version);
-    return target ?? (this.#found?.version === version ? this.#found : undefined);
+    // The recovery window asks for it after a failed step, when the state is still in the
+    // older format. A one-way step is then no obstacle.
+    if (this.#found?.version === version) return this.#found;
+    return this.#targets.find((build) => build.version === version && !build.blocked);
   }
 
   /**
