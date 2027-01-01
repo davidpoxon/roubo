@@ -107,10 +107,6 @@ async function start(options?: Partial<UpdaterOptions>) {
   return updater;
 }
 
-/** A step of the state that a return can run back. */
-const dropStep = (to: number, drops: string[] = []) =>
-  ({ to, title: "A step.", root: "roubo", touches: [], up: (files) => files, drops }) as Step;
-
 const urls = () => requests.mock.calls.map(([url]) => url);
 /** The native updater has downloaded the build with this release name. */
 const downloaded = (name: string) => nativeUpdater.emit("update-downloaded", {}, "", name);
@@ -674,7 +670,11 @@ describe("the install of the ready build", () => {
   it("runs the down steps for a later build that writes an older format of the state", async () => {
     const older = build("0.6.1-rc.1", "2026-12-29", { stateFormat: 2 });
     const { updater, willQuit } = await startApp(feedOf(older, SAME), undefined, {
-      loadReturnLosses: async () => (format) => returnStatement(3, format, [dropStep(3)]),
+      loadReturnLosses: async () => (format) => ({
+        isOlder: format < 3,
+        blocked: false,
+        drops: [],
+      }),
     });
     updater.chooseTarget(older.version);
     downloaded(older.version);
