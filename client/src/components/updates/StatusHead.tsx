@@ -141,10 +141,18 @@ export interface StatusHeadProps {
   onApply: () => void;
   /** The screen that the page shows in place of an updater. */
   fixture?: UpdateScreenFixture | null;
+  /** What else the page says of the running build. */
+  children?: ReactNode;
 }
 
 /** The running build, and what its updater does now. */
-export default function StatusHead({ state, onCheck, onApply, fixture }: StatusHeadProps) {
+export default function StatusHead({
+  state,
+  onCheck,
+  onApply,
+  fixture,
+  children,
+}: StatusHeadProps) {
   const hasUpdater = state?.support === "full";
   const { tone, label, text } = hasUpdater ? statusOf(state) : NO_UPDATER;
   const isBusy = state?.phase === "checking" || state?.phase === "downloading";
@@ -201,6 +209,7 @@ export default function StatusHead({ state, onCheck, onApply, fixture }: StatusH
           <p>{failureText(state.error)}</p>
         </Callout>
       )}
+      {children}
       {!hasUpdater && (
         <Callout variant="neutral" title="Only the packaged app updates itself">
           <p>

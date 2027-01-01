@@ -1,3 +1,4 @@
+import { CancelResponder, type CancelUpdater } from "./cancel-responder.js";
 import type { UpdateEventLog } from "./update-event-log.js";
 import { UpdateNotes } from "./update-notes.js";
 import { isDateTime, isRecord, type UpdateStore } from "./update-store.js";
@@ -32,17 +33,12 @@ interface Feed {
  * The part of `autoUpdater` of Electron that the controller uses. Only `QuitPipeline` of
  * `shutdown.ts` installs a build.
  */
-export interface NativeUpdater {
-  /** Point at the file of one build. This deletes a build that is ready. */
-  setFeedURL(options: { url: string; serverType: "default" }): void;
-  /** Download the build. */
-  checkForUpdates(): void;
+export type NativeUpdater = CancelUpdater & {
   on(
     event: "update-downloaded",
     listener: (event: unknown, releaseNotes: string, releaseName: string) => void,
   ): unknown;
-  on(event: "error", listener: () => void): unknown;
-}
+};
 
 export interface UpdaterOptions {
   install: { isPackaged: boolean; platform: NodeJS.Platform; arch: string };
@@ -89,6 +85,20 @@ const withoutFormat = ({
   buildDate,
   size,
 }: RouboUpdatesFeedBuild): RouboUpdatesFeedBuild => ({ version, kind, buildDate, size });
+
+/**
+ * A build of the update record. Nothing for a value of another form, because a build before
+ * or after this one can have written it.
+ */
+function knownBuild(value: unknown): RouboUpdatesKnownBuild | undefined {
+  if (!isRecord(value) || !isText(value.version)) return undefined;
+  const { version, kind, buildDate } = value;
+  return {
+    version,
+    ...((kind === "draft" || kind === "stable") && { kind }),
+    ...(isDateTime(buildDate) && { buildDate }),
+  };
+}
 
 /** With no steps to read, no change to another build is known to be safe. */
 const UNKNOWN_LOSSES: ReturnLosses = () => ({ blocked: true, drops: [] });
@@ -154,14 +164,14 @@ export class UpdaterController {
   #checking = false;
   /** Why the last check or the last download failed. */
   #error: Failure | undefined;
-  #offered: RouboUpdatesFeedBuild | undefined;
+  #offered: ListedBuild | undefined;
   #targets: RouboUpdatesState["targets"] = [];
   /** Each build of the last good feed of the release channel. */
   #listed: ListedBuild[] = [];
   /** The build that `findBuild` gave. It can be no target, because it is of the edge feed. */
-  #found: RouboUpdatesFeedBuild | undefined;
+  #found: ListedBuild | undefined;
   /** The build of the feed that the updater downloads, or has ready. */
-  #wanted: RouboUpdatesFeedBuild | undefined;
+  #wanted: ListedBuild | undefined;
   /** The target that the user chose, and the head of the feed at that time. */
   #chosen: { version: string; head: string | undefined } | undefined;
   /** The version of the head of the feed. */
@@ -193,11 +203,16 @@ export class UpdaterController {
     const { store, nativeUpdater, running } = this.#options;
     nativeUpdater.on("update-downloaded", (_event, _notes, name) => this.#downloaded(name));
     nativeUpdater.on("error", () => this.#downloadFailed());
-    const { runningBuild: last } = store.get();
+    const { runningBuild: last, returnedFrom, ready } = store.get();
     const isNewVersion = isRecord(last) && isText(last.version) && last.version !== running.version;
+    const isLeftBuild = knownBuild(returnedFrom)?.version === running.version;
+    // The user left this build, and no other one started since then, so the install aborted.
+    const failedReturn = isLeftBuild && !isNewVersion ? knownBuild(ready) : undefined;
     store.update({
       runningBuild: running,
-      ...(isNewVersion && { previousBuild: last }),
+      ...(isNewVersion && { previousBuild: last, failedReturn: undefined }),
+      ...(isLeftBuild && { returnedFrom: undefined }),
+      ...(failedReturn && { failedReturn }),
       // The native updater forgets a build that it downloaded in the last run.
       wanted: undefined,
       ready: undefined,
@@ -215,7 +230,8 @@ export class UpdaterController {
   }
 
   getState(): RouboUpdatesState {
-    const { channel, lastCheck } = this.#options.store.get();
+    const { channel, lastCheck, ...record } = this.#options.store.get();
+    const failedReturn = knownBuild(record.failedReturn);
     const ready = this.#ready();
     // A check that fails after the download did must not hide that nothing downloads now.
     const error = this.#error && (this.#failedDownload() ?? this.#error);
@@ -227,9 +243,10 @@ export class UpdaterController {
       phase: this.#phase(),
       ...(lastCheck !== null && { checkedAt: lastCheck }),
       ...(error && { error }),
-      ...(this.#offered && { offered: this.#offered }),
-      ...(this.#wanted && { wanted: this.#wanted }),
-      ...(ready && { ready }),
+      ...(this.#offered && { offered: withoutFormat(this.#offered) }),
+      ...(this.#wanted && { wanted: withoutFormat(this.#wanted) }),
+      ...(ready && { ready: withoutFormat(ready) }),
+      ...(failedReturn && { failedReturn }),
       targets: this.#targets,
     };
   }
@@ -273,8 +290,8 @@ export class UpdaterController {
       if (format !== undefined) build ??= newestReader(own, format) ?? newestReader(others, format);
     }
     if (!build) return failure;
-    this.#found = withoutFormat(build);
-    return this.#found;
+    this.#found = build;
+    return withoutFormat(build);
   }
 
   /**
@@ -287,6 +304,7 @@ export class UpdaterController {
     if (!target) return;
     this.#chosen = { version, head: this.#head };
     this.#error = undefined;
+    this.#options.store.update({ failedReturn: undefined });
     this.#want(target);
     this.#push();
   }
@@ -294,6 +312,48 @@ export class UpdaterController {
   /** Quit, and install the ready build. Nothing when no build is ready. */
   applyNow(): void {
     if (this.#ready()) this.#options.quit();
+  }
+
+  /**
+   * The ready build with the format of its state, when it is a return. It is one for each
+   * build that is not known to be later than the running one.
+   */
+  readyReturn(): ListedBuild | undefined {
+    const ready = this.#ready();
+    return ready && !this.#isLater(ready) ? ready : undefined;
+  }
+
+  /** Keep what the install of the ready build changes. Call it right before the install. */
+  recordInstall(): void {
+    const { store, log, running } = this.#options;
+    const ready = this.#ready();
+    if (!ready) return;
+    const { version } = ready;
+    if (!this.readyReturn()) {
+      log.write("apply", { version });
+      return;
+    }
+    store.update({ returnedFrom: running, failedReturn: undefined });
+    log.write("return", { version, from: running.version, result: "install" });
+  }
+
+  /** Delete the ready return, and keep for the next start that it did not take place. */
+  async cancelReturn(reason: "server-stop" | "down-step"): Promise<void> {
+    const { store, log, running, nativeUpdater } = this.#options;
+    const target = this.readyReturn();
+    if (!target) return;
+    const { version } = target;
+    this.#chosen = undefined;
+    this.#wanted = undefined;
+    this.#pointedAt = undefined;
+    this.#download = "none";
+    store.update({ failedReturn: knownBuild(target), wanted: undefined, ready: undefined });
+    const isGone = await new CancelResponder(nativeUpdater).cancel();
+    const result = isGone ? "cancelled" : "cancel-failed";
+    log.write("return", { version, from: running.version, result, reason });
+    if (!isGone) {
+      console.error(`[roubo] the return to ${version} is not cancelled, so macOS can install it`);
+    }
   }
 
   /**
@@ -355,7 +415,7 @@ export class UpdaterController {
         ...(returnLosses ?? UNKNOWN_LOSSES)(build.stateFormat),
         held: false,
       }));
-    this.#offered = head && this.#isLater(head) ? withoutFormat(head) : undefined;
+    this.#offered = head && this.#isLater(head) ? head : undefined;
     this.#head = head?.version;
     log.write("check-result", {
       channel,
@@ -364,7 +424,8 @@ export class UpdaterController {
     });
     // A download can have failed during the check. The next line starts it again.
     this.#error = undefined;
-    this.#want(this.#chosenTarget() ?? this.#offered ?? this.#started());
+    // Only the user replaces a return that is ready, also when the feed has dropped it.
+    this.#want(this.readyReturn() ?? this.#chosenTarget() ?? this.#offered ?? this.#started());
     this.#push();
   }
 
@@ -372,16 +433,17 @@ export class UpdaterController {
    * The build that the user chose, until the feed gets another head or drops it. One that
    * `findBuild` gave stays also when the feed of the release channel does not have it.
    */
-  #chosenTarget(): RouboUpdatesFeedBuild | undefined {
+  #chosenTarget(): ListedBuild | undefined {
     if (this.#chosen?.head !== this.#head) this.#chosen = undefined;
     return this.#chosen && this.#choosable(this.#chosen.version);
   }
 
-  #choosable(version: string): RouboUpdatesFeedBuild | undefined {
+  #choosable(version: string): ListedBuild | undefined {
     // The recovery window asks for it after a failed step, when the state is still in the
     // older format. A one-way step is then no obstacle.
     if (this.#found?.version === version) return this.#found;
-    return this.#targets.find((build) => build.version === version && !build.blocked);
+    const isOpen = this.#targets.some((build) => build.version === version && !build.blocked);
+    return isOpen ? this.#listed.find((build) => build.version === version) : undefined;
   }
 
   /**
@@ -389,7 +451,7 @@ export class UpdaterController {
    * also when the feed has dropped it, and only another download replaces it. So it stays
    * the wanted one, and the user sees what the quit installs.
    */
-  #started(): RouboUpdatesFeedBuild | undefined {
+  #started(): ListedBuild | undefined {
     const isStarted = this.#download === "running" || this.#download === "done";
     return isStarted && this.#pointedAt === this.#wanted?.version ? this.#wanted : undefined;
   }
@@ -400,8 +462,8 @@ export class UpdaterController {
   }
 
   /** Make `build` the wanted one, and download it unless that runs or is done. */
-  #want(build: RouboUpdatesFeedBuild | undefined): void {
-    this.#wanted = build && withoutFormat(build);
+  #want(build: ListedBuild | undefined): void {
+    this.#wanted = build;
     if (build) this.#startDownload(build.version);
     this.#keep();
   }
@@ -460,7 +522,7 @@ export class UpdaterController {
     return { reason: "download-failed", message };
   }
 
-  #ready(): RouboUpdatesFeedBuild | undefined {
+  #ready(): ListedBuild | undefined {
     const isDone = this.#download === "done" && this.#pointedAt === this.#wanted?.version;
     return isDone ? this.#wanted : undefined;
   }
@@ -470,7 +532,10 @@ export class UpdaterController {
     const ready = this.#ready();
     const kept = store.get().ready as RouboUpdatesFeedBuild | undefined;
     if (ready && ready.version !== kept?.version) log.write("ready", { version: ready.version });
-    store.update({ wanted: this.#wanted, ready });
+    store.update({
+      wanted: this.#wanted && withoutFormat(this.#wanted),
+      ready: ready && withoutFormat(ready),
+    });
   }
 
   async #fetchFeed(channel: RouboUpdatesState["channel"]): Promise<Feed | Failure> {

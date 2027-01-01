@@ -75,6 +75,8 @@ if (isDevelopmentRun) {
 const SERVER_STOP_LIMIT_MS = 20_000;
 
 let serverHandle: ServerHandleLike | null = null;
+/** The start of a server that has given no handle yet, or that failed. */
+let serverStart: Promise<BootstrapResult> | null = null;
 // The address of the page, from the start of the server until Roubo quits.
 let currentUrl: string | null = null;
 // The page of a new window asks for the windows as it loads, so only the others are told.
@@ -138,9 +140,10 @@ export function trackWindow(key: WindowKey, w: BrowserWindow): void {
 const STATE_FOLDER = path.join(os.homedir(), ".roubo");
 const updateLog = new UpdateEventLog(path.join(STATE_FOLDER, "logs"));
 const updateStore = new UpdateStore(() => app.getPath("userData"));
+const stateRoots = () => ({ roubo: STATE_FOLDER, userData: app.getPath("userData") });
 const runningBuild = readRunningBuild(path.join(__dirname, "..", "resources"), app.getVersion());
 
-/** The steps of the state, for the start of Roubo and for what the updater says of a return. */
+/** The steps of the state, for the start of Roubo and for a return to an older build. */
 const loadRunner = () =>
   loadStateRunner({
     env: process.env,
@@ -273,6 +276,9 @@ function showMainWindow(): void {
 /** Open the app on its server. True once the page of the main window has loaded. */
 async function openApp(started: BootstrapResult): Promise<boolean> {
   serverHandle = started.serverHandle;
+  serverStart = null;
+  // The user can quit before the server has started. The quit then stops it.
+  if (layoutStore.paused) return false;
   // Vite listens on 127.0.0.1, and a window of a bench opens on that address only.
   currentUrl = started.url.replace("//localhost:", "//127.0.0.1:");
   console.log("[roubo] loading", currentUrl);
@@ -293,22 +299,34 @@ function builtServerFile(file: string): string {
 const gate = new StartGate({
   store: updateStore,
   running: runningBuild,
-  roots: () => ({ roubo: STATE_FOLDER, userData: app.getPath("userData") }),
+  roots: stateRoots,
   log: (event, details) => updateLog.write(event, details),
   loadRunner,
   startServer: () =>
-    resolveBootstrap({
+    (serverStart = resolveBootstrap({
       env: process.env,
       importServer: () => import(builtServerFile("index.js")),
-    }),
+    })),
   openApp,
   showProblem: (problem) => recovery.show(problem),
   startAgain: () => {
-    // The install of a ready build, at the end of this quit, starts Roubo itself.
+    // With a ready build, the end of this quit starts Roubo itself: by the install, or after
+    // the cancel of a return.
     if (!updater.getState().ready) app.relaunch();
     app.quit();
   },
 });
+
+/**
+ * The server that a quit stops. The steps of a return change the state, so for them a start
+ * that still runs counts too: its stop waits for the start. The stop of a start that failed
+ * fails, because such a server can leave a part of itself behind.
+ */
+function serverToStop(): ServerHandleLike | null {
+  const start = serverStart;
+  if (serverHandle || !start || !updater.readyReturn()) return serverHandle;
+  return { port: 0, shutdown: async () => (await start).serverHandle?.shutdown() };
+}
 
 /** Roubo has a server and cannot open its windows, so it ends. */
 function endWithoutWindows(err: unknown): void {
@@ -628,14 +646,22 @@ if (!app.requestSingleInstanceLock()) {
   app.on("window-all-closed", () => app.quit());
 
   const quitPipeline = new QuitPipeline({
-    getServer: () => serverHandle,
+    getServer: serverToStop,
     timeoutMs: SERVER_STOP_LIMIT_MS,
-    hasReadyBuild: () => updater.getState().ready !== undefined,
-    quitAndInstall: () => {
-      const { ready } = updater.getState();
-      if (ready) updateLog.write("apply", { version: ready.version });
-      autoUpdater.quitAndInstall();
+    updater,
+    runDowns: async (targetFormat) => {
+      const runner = await loadRunner();
+      if (!runner) throw new Error("A development run has no steps");
+      // A build that was made earlier, or at an unknown time, can still know more steps.
+      if (targetFormat >= runner.HEAD_FORMAT) return { status: "ready" };
+      return runner.runDowns({
+        roots: stateRoots(),
+        targetFormat,
+        log: (event, details) => updateLog.write(event, details),
+      });
     },
+    quitAndInstall: () => autoUpdater.quitAndInstall(),
+    relaunch: () => app.relaunch(),
     quit: () => app.quit(),
   });
   autoUpdater.on("error", () => quitPipeline.onUpdaterError());

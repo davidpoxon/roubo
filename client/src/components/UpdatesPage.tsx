@@ -12,6 +12,7 @@ import Callout from "./ui/Callout";
 import ReleaseChannelSwitch from "./updates/ReleaseChannelSwitch";
 import ReleaseDetail from "./updates/ReleaseDetail";
 import ReleaseList from "./updates/ReleaseList";
+import ReturnFailed from "./updates/ReturnFailed";
 import StatusHead from "./updates/StatusHead";
 
 /** Show the row of the release that the page opens with, which can be below the first rows. */
@@ -34,6 +35,8 @@ export default function UpdatesPage() {
   const open = chosen ?? fixture?.selected;
   const selected = releases.find(({ version }) => version === open) ?? releases[0];
   const notes = useReleaseNotes(selected?.version, fixture);
+  const onReturn = (version: string) =>
+    void window.roubo?.updates.chooseTarget(version).catch(() => undefined);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -59,7 +62,15 @@ export default function UpdatesPage() {
               onCheck={() => void window.roubo?.updates.check().catch(() => undefined)}
               onApply={() => void window.roubo?.updates.applyNow().catch(() => undefined)}
               fixture={fixture}
-            />
+            >
+              {state?.failedReturn && (
+                <ReturnFailed
+                  state={state}
+                  version={state.failedReturn.version}
+                  onReturn={onReturn}
+                />
+              )}
+            </StatusHead>
           )}
           {screen.status === "missing" && <p>{noFixtureText(screen.screen)}</p>}
           {read.status === "failed" && (
@@ -79,9 +90,7 @@ export default function UpdatesPage() {
             notes={notes}
             isReturning={isReturning(state)}
             isConfirmOpen={fixture?.dialog === "return" && selected.version === fixture.selected}
-            onReturn={() =>
-              void window.roubo?.updates.chooseTarget(selected.version).catch(() => undefined)
-            }
+            onReturn={() => onReturn(selected.version)}
           />
         </div>
       )}

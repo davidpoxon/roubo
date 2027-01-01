@@ -3,11 +3,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runDowns } from "../../shared/state-runner.js";
 import type { Step } from "../../shared/state-steps/registry.js";
 import { returnStatement } from "../../shared/state-steps/return-statement.js";
 import { allowConsole } from "../../shared/test/console.js";
 import { ChannelFeedSchema } from "../../shared/update-contracts.js";
-import { QuitPipeline } from "./shutdown.js";
+import { QuitPipeline, type QuitPipelineDeps } from "./shutdown.js";
 import { UPDATE_LOG_FILENAME, UpdateEventLog } from "./update-event-log.js";
 import { UPDATE_RECORD_FILENAME, UpdateStore } from "./update-store.js";
 import {
@@ -358,15 +359,39 @@ describe("the download of the wanted build", () => {
     expect(updater.getState().phase).toBe("downloading");
   });
 
-  it("replaces a ready build when the feed gets a later head", async () => {
+  it("PU-TC-010 replaces a ready update by a later head, and never a ready return", async () => {
+    const HEAD = build("0.6.3", "2026-12-30");
     const updater = await startReady();
-    serve(feedOf(build("0.6.3", "2026-12-30"), LATER, SAME));
+    serve(feedOf(HEAD, LATER, SAME));
     await updater.check();
-    expect(pointedAt()).toEqual(["0.6.2", "0.6.3"]);
+    expect(nativeUpdater.setFeedURL).toHaveBeenCalledTimes(2);
+    expect(nativeUpdater.setFeedURL).toHaveBeenLastCalledWith({
+      url: "https://updates.roubo.dev/v1/builds/0.6.3.json",
+      serverType: "default",
+    });
     expect(updater.getState().phase).toBe("downloading");
     expect(updater.getState()).not.toHaveProperty("ready");
     expect(readRecord().wanted?.version).toBe("0.6.3");
     expect(readRecord()).not.toHaveProperty("ready");
+
+    updater.stop();
+    nativeUpdater = makeNativeUpdater();
+    const OLDER = build("0.5.2", "2026-09-22");
+    serve(feedOf(SAME, OLDER));
+    const next = await start();
+    next.chooseTarget("0.5.2");
+    downloaded("0.5.2");
+    // Also when the feed has dropped the release.
+    for (const feed of [feedOf(HEAD, SAME, OLDER), feedOf(HEAD, SAME)]) {
+      serve(feed);
+      await next.check();
+      expect(next.getState()).toMatchObject({
+        phase: "ready",
+        offered: { version: "0.6.3" },
+        ready: { version: "0.5.2" },
+      });
+    }
+    expect(pointedAt()).toEqual(["0.5.2"]);
   });
 
   it("keeps a build that the feed drops, because macOS installs it at the next quit", async () => {
@@ -534,7 +559,10 @@ describe("the install of the ready build", () => {
   let steps: string[];
 
   /** The updater and the quit pipeline, on an app whose quit sends `will-quit`. */
-  async function startApp(feed: object) {
+  async function startApp(
+    feed: object,
+    runDowns: QuitPipelineDeps["runDowns"] = async () => ({ status: "ready" }),
+  ) {
     steps = [];
     const app = new EventEmitter();
     const shutdown = async () => {
@@ -547,11 +575,18 @@ describe("the install of the ready build", () => {
     const pipeline = new QuitPipeline({
       getServer: () => ({ port: 0, shutdown }),
       timeoutMs: 1_000,
-      hasReadyBuild: () => updater.getState().ready !== undefined,
+      updater,
+      runDowns: async (format) => {
+        steps.push(`downs to ${format}`);
+        const result = await runDowns(format);
+        steps.push("downs ended");
+        return result;
+      },
       quitAndInstall: () => {
         steps.push("install");
         nativeUpdater.quitAndInstall();
       },
+      relaunch: vi.fn(),
       quit,
     });
     app.on("will-quit", (event: { preventDefault: () => void }) => pipeline.onWillQuit(event));
@@ -596,7 +631,7 @@ describe("the install of the ready build", () => {
     quit.mockImplementationOnce(() => void willQuit());
     updater.applyNow();
     await vi.advanceTimersByTimeAsync(0);
-    expect(steps).toEqual(["stop", "stopped", "install"]);
+    expect(steps).toEqual(["stop", "stopped", "downs to 1", "downs ended", "install"]);
     expect(nativeUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
   });
 
@@ -612,6 +647,121 @@ describe("the install of the ready build", () => {
     await second.willQuit();
     expect(steps).toEqual(["stop", "stopped", "install"]);
     expect(nativeUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["applyNow()", "a plain quit"])(
+    "PU-TC-046 stops the server, runs the down steps and then installs a return, at %s",
+    async (how) => {
+      const { updater, willQuit } = await startApp(
+        feedOf(SAME, build("0.5.2", "2026-09-22", { stateFormat: 3 })),
+      );
+      updater.chooseTarget("0.5.2");
+      downloaded("0.5.2");
+      quit.mockImplementationOnce(() => void willQuit());
+      if (how === "applyNow()") updater.applyNow();
+      else await willQuit();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(steps).toEqual(["stop", "stopped", "downs to 3", "downs ended", "install"]);
+      expect(nativeUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  /** Return from 0.6.1 to 0.5.2, up to the call of the install. */
+  async function installReturn() {
+    const { updater, willQuit } = await startApp(feedOf(SAME, build("0.5.2", "2026-09-22")));
+    updater.chooseTarget("0.5.2");
+    downloaded("0.5.2");
+    await willQuit();
+    updater.stop();
+    expect(readRecord().returnedFrom).toEqual(RUNNING);
+    nativeUpdater = makeNativeUpdater();
+  }
+
+  it("says that a return did not take place at the next start of the same build, until the user chooses a build", async () => {
+    await installReturn();
+    const updater = await start();
+    const failedReturn = { version: "0.5.2", kind: "stable", buildDate: "2026-09-22T09:00:00Z" };
+    expect(updater.getState()).toMatchObject({ phase: "current", failedReturn });
+    expect(readRecord()).toMatchObject({ failedReturn });
+    expect(readRecord()).not.toHaveProperty("returnedFrom");
+    // It is no news at the start after that one, and the page still says it.
+    expect((await start()).getState()).toMatchObject({ failedReturn });
+    updater.chooseTarget("0.5.2");
+    expect(states.at(-1)).not.toHaveProperty("failedReturn");
+  });
+
+  it("keeps the build that the user left while the older one runs, and forgets it on that build", async () => {
+    await installReturn();
+    serve(feedOf(SAME, build("0.5.2", "2026-09-22")));
+    const old = { version: "0.5.2", kind: "stable", buildDate: "2026-09-22T09:00:00Z" } as const;
+    for (let starts = 0; starts < 2; starts++) {
+      const older = await start({ running: old });
+      expect(older.getState()).not.toHaveProperty("failedReturn");
+      expect(readRecord().returnedFrom).toEqual(RUNNING);
+    }
+    // The older build then updates to the one that the user left.
+    downloaded("0.6.1");
+    expect(readRecord().ready?.version).toBe("0.6.1");
+    const updater = await start();
+    expect(updater.getState()).not.toHaveProperty("failedReturn");
+    expect(readRecord()).not.toHaveProperty("returnedFrom");
+  });
+
+  it("PU-TC-017 gives one log line for each event of an update and of a return, with no personal data", async () => {
+    const state = path.join(folder, "state");
+    fs.mkdirSync(state);
+    fs.writeFileSync(path.join(state, "settings.json"), "{}");
+    fs.writeFileSync(
+      path.join(state, "state-format.json"),
+      JSON.stringify({ recordFormat: 1, format: 3, writtenBy: { version: "0.6.1" } }),
+    );
+    const same: Step["up"] = (files) => files;
+    const twoWay = { root: "roubo", touches: ["settings.json"], drops: [] } as const;
+    const downs: Step[] = [1, 2, 3].map((to) => ({
+      ...twoWay,
+      to,
+      title: "A step.",
+      up: same,
+      down: same,
+    }));
+    const events = () =>
+      readText(UPDATE_LOG_FILENAME)
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { event: string });
+    const names = () => events().map(({ event }) => event);
+
+    const first = await startApp(feedOf(LATER, SAME));
+    downloaded("0.6.2");
+    quit.mockImplementationOnce(() => void first.willQuit());
+    first.updater.applyNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(names()).toEqual(["check", "check-result", "download", "ready", "apply"]);
+    first.updater.stop();
+
+    fs.rmSync(path.join(folder, UPDATE_LOG_FILENAME));
+    nativeUpdater = makeNativeUpdater();
+    const log = new UpdateEventLog(folder);
+    const second = await startApp(feedOf(SAME, build("0.5.2", "2026-09-22")), async (format) =>
+      runDowns({
+        roots: { roubo: state },
+        targetFormat: format,
+        log: (event, details) => log.write(event, details),
+        steps: downs,
+      }),
+    );
+    second.updater.chooseTarget("0.5.2");
+    downloaded("0.5.2");
+    await second.willQuit();
+    expect(nativeUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+    expect(events().slice(4)).toMatchObject([
+      { event: "step", kind: "down", step: "3", result: "done" },
+      { event: "step", kind: "down", step: "2", result: "done" },
+      { event: "return", version: "0.5.2", from: "0.6.1", result: "install" },
+    ]);
+    expect(names().slice(0, 4)).toEqual(["check", "check-result", "download", "ready"]);
+    expect(readText(UPDATE_LOG_FILENAME)).not.toContain(os.homedir());
+    expect(readText(UPDATE_LOG_FILENAME)).not.toContain(os.userInfo().username);
   });
 });
 

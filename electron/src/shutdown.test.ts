@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { expectConsole } from "../../shared/test/console.js";
-import { QuitPipeline, shutdownWithTimeout } from "./shutdown.js";
+import { QuitPipeline, type QuitPipelineDeps, shutdownWithTimeout } from "./shutdown.js";
 
 const makeHandle = (opts?: { rejects?: boolean; hangs?: boolean }) => ({
   port: 0,
@@ -22,12 +22,14 @@ describe("shutdownWithTimeout", () => {
     vi.useRealTimers();
   });
 
-  it("null handle: resolves immediately without logging or calling timers", async () => {
+  it("null handle: resolves to true at once without logging or calling timers", async () => {
     const setTimer = vi.fn();
     const clearTimer = vi.fn();
     const logger = makeLogger();
 
-    await shutdownWithTimeout({ handle: null, timeoutMs: 5000, setTimer, clearTimer, logger });
+    await expect(
+      shutdownWithTimeout({ handle: null, timeoutMs: 5000, setTimer, clearTimer, logger }),
+    ).resolves.toBe(true);
 
     expect(setTimer).not.toHaveBeenCalled();
     expect(logger.log).not.toHaveBeenCalled();
@@ -39,7 +41,9 @@ describe("shutdownWithTimeout", () => {
     const logger = makeLogger();
     const handle = makeHandle();
 
-    await shutdownWithTimeout({ handle, timeoutMs: 5000, setTimer, clearTimer, logger });
+    await expect(
+      shutdownWithTimeout({ handle, timeoutMs: 5000, setTimer, clearTimer, logger }),
+    ).resolves.toBe(true);
 
     expect(logger.log).toHaveBeenCalledWith("[roubo] shutting down server...");
     expect(handle.shutdown).toHaveBeenCalledOnce();
@@ -48,7 +52,7 @@ describe("shutdownWithTimeout", () => {
     expect(logger.error).not.toHaveBeenCalled();
   });
 
-  it("shutdown rejects: error logged, promise still resolves, timer cleared", async () => {
+  it("shutdown rejects: error logged, promise resolves to false, timer cleared", async () => {
     const clearTimer = vi.fn();
     const setTimer = vi.fn().mockImplementation((cb: () => void, ms: number) => setTimeout(cb, ms));
     const logger = makeLogger();
@@ -56,14 +60,14 @@ describe("shutdownWithTimeout", () => {
 
     await expect(
       shutdownWithTimeout({ handle, timeoutMs: 5000, setTimer, clearTimer, logger }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(false);
 
     expect(logger.error).toHaveBeenCalledWith("[roubo] shutdown failed:", expect.any(Error));
     expect(clearTimer).toHaveBeenCalled();
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
-  it("timeout: resolves with warn log when shutdown does not complete in time", async () => {
+  it("timeout: resolves to false with warn log when shutdown does not complete in time", async () => {
     vi.useFakeTimers();
 
     const logger = makeLogger();
@@ -77,7 +81,7 @@ describe("shutdownWithTimeout", () => {
 
     vi.advanceTimersByTime(5000);
 
-    await promise;
+    await expect(promise).resolves.toBe(false);
 
     expect(logger.warn).toHaveBeenCalledWith(
       "[roubo] shutdown timed out after 5000ms; force-quitting",
@@ -87,36 +91,52 @@ describe("shutdownWithTimeout", () => {
 });
 
 describe("QuitPipeline", () => {
-  const quit = vi.fn();
-  const quitAndInstall = vi.fn();
+  const LATER = { version: "0.6.2", kind: "stable", buildDate: "2026-12-29", size: 1 } as const;
+  const EARLIER = { ...LATER, version: "0.5.2", buildDate: "2026-09-22", stateFormat: 1 };
   const event = () => ({ preventDefault: vi.fn() });
 
-  const makePipeline = (hasReadyBuild: boolean) =>
-    new QuitPipeline({
+  /** A pipeline with this build ready, and with no server to stop. */
+  function makePipeline(ready?: typeof LATER | typeof EARLIER) {
+    const calls = {
+      recordInstall: vi.fn(),
+      cancelReturn: vi.fn(async () => undefined),
+      runDowns: vi.fn<QuitPipelineDeps["runDowns"]>(async () => ({ status: "ready" })),
+      quitAndInstall: vi.fn(),
+      relaunch: vi.fn(),
+      quit: vi.fn(),
+    };
+    const pipeline = new QuitPipeline({
       getServer: () => null,
       timeoutMs: 5000,
-      hasReadyBuild: () => hasReadyBuild,
-      quitAndInstall,
-      quit,
+      updater: {
+        getState: () => ({ ready }) as RouboUpdatesState,
+        readyReturn: () => (ready && "stateFormat" in ready ? ready : undefined),
+        recordInstall: calls.recordInstall,
+        cancelReturn: calls.cancelReturn,
+      },
+      runDowns: calls.runDowns,
+      quitAndInstall: calls.quitAndInstall,
+      relaunch: calls.relaunch,
+      quit: calls.quit,
     });
-
-  beforeEach(() => {
-    quit.mockReset();
-    quitAndInstall.mockReset();
-  });
+    return { pipeline, ...calls };
+  }
 
   it("holds no quit when there is no server to stop and no build to install", () => {
     const first = event();
-    makePipeline(false).onWillQuit(first);
+    makePipeline().pipeline.onWillQuit(first);
     expect(first.preventDefault).not.toHaveBeenCalled();
   });
 
   it("installs a ready build also before the server runs, and then lets the install end Roubo", async () => {
-    const pipeline = makePipeline(true);
+    const { pipeline, quitAndInstall, recordInstall, runDowns, quit } = makePipeline(LATER);
     const [first, second] = [event(), event()];
     pipeline.onWillQuit(first);
     await vi.waitFor(() => expect(quitAndInstall).toHaveBeenCalledTimes(1));
     expect(first.preventDefault).toHaveBeenCalledTimes(1);
+    expect(recordInstall).toHaveBeenCalledBefore(quitAndInstall);
+    // An update takes the state to its format itself.
+    expect(runDowns).not.toHaveBeenCalled();
     pipeline.onWillQuit(second);
     expect(second.preventDefault).not.toHaveBeenCalled();
     expect(quit).not.toHaveBeenCalled();
@@ -124,11 +144,30 @@ describe("QuitPipeline", () => {
 
   it("ends Roubo when the install fails, and ignores an error before the install", async () => {
     expectConsole("error", /the update did not install/);
-    const pipeline = makePipeline(true);
+    const { pipeline, quitAndInstall, quit } = makePipeline(LATER);
     pipeline.onUpdaterError();
     expect(quit).not.toHaveBeenCalled();
     pipeline.onWillQuit(event());
     await vi.waitFor(() => expect(quitAndInstall).toHaveBeenCalled());
+    pipeline.onUpdaterError();
+    expect(quit).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels a return and starts Roubo again when the steps of the state do not load", async () => {
+    expectConsole("error", /the steps of the return did not run/);
+    const { pipeline, runDowns, cancelReturn, relaunch, quitAndInstall, quit } =
+      makePipeline(EARLIER);
+    runDowns.mockRejectedValue(new Error("no file"));
+    pipeline.onWillQuit(event());
+    await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1));
+    expect(cancelReturn.mock.calls).toEqual([["down-step"]]);
+    expect(relaunch).toHaveBeenCalledTimes(1);
+    expect(relaunch).toHaveBeenCalledBefore(quit);
+    expect(quitAndInstall).not.toHaveBeenCalled();
+    // The quit that follows is free, and no error of the cancel quits again.
+    const last = event();
+    pipeline.onWillQuit(last);
+    expect(last.preventDefault).not.toHaveBeenCalled();
     pipeline.onUpdaterError();
     expect(quit).toHaveBeenCalledTimes(1);
   });
