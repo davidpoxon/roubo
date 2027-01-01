@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import { useLocation } from "react-router";
 import { noFixtureText } from "@roubo/shared/delivery-v3/screen-fixture";
 import { useReleaseNotes } from "../hooks/useReleaseNotes";
 import { useUpdateScreenFixture } from "../hooks/useUpdateScreenFixture";
@@ -15,12 +16,16 @@ import ReleaseList from "./updates/ReleaseList";
 import ReturnFailed from "./updates/ReturnFailed";
 import StatusHead from "./updates/StatusHead";
 
-/** Show the row of the release that the page opens with, which can be below the first rows. */
-const showSelected = (panes: HTMLElement | null) =>
-  panes?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: "nearest" });
-
-/** Shows the state that the updater pushes. The page decides nothing. */
-export default function UpdatesPage() {
+/**
+ * Shows the state that the updater pushes. The page decides nothing. A link to the page can
+ * name the release to open, as `{ release }` in its state.
+ */
+export default function UpdatesPage({
+  newVersion,
+}: {
+  /** The running version, when an update brought it and this window told of it. */
+  newVersion?: string;
+}) {
   const updater = useUpdatesState();
   const screen = useUpdateScreenFixture();
   const fixture = screen.status === "found" ? screen.fixture : null;
@@ -31,7 +36,26 @@ export default function UpdatesPage() {
   const state = read.status === "known" ? read.state : null;
   // Null until the user selects a release, so the newest one stays selected.
   const [chosen, setChosen] = useState<string | null>(null);
-  const releases = state ? releasesOf(state) : [];
+  const { key: visit, state: link } = useLocation();
+  const asked = (link as { release?: string } | null)?.release;
+  // The last visit whose link named a release. The panes mount again for such a visit only, so
+  // that another one, such as from the menu, closes no dialog.
+  const [askedOn, setAskedOn] = useState<string | null>(null);
+  if (asked !== undefined && visit !== askedOn) {
+    setAskedOn(visit);
+    setChosen(asked);
+  }
+  // Show the row of the release that the page opens with, which can be below the first rows.
+  const showSelected = useCallback(
+    (panes: HTMLElement | null) => {
+      const row = panes?.querySelector<HTMLElement>('[aria-current="true"]');
+      row?.scrollIntoView?.({ block: "nearest" });
+      // The notice with the link leaves the page with the focus.
+      if (askedOn !== null) row?.focus({ preventScroll: true });
+    },
+    [askedOn],
+  );
+  const releases = state ? releasesOf(state, newVersion) : [];
   const open = chosen ?? fixture?.selected;
   const selected = releases.find(({ version }) => version === open) ?? releases[0];
   const notes = useReleaseNotes(selected?.version, state?.checkedAt, fixture);
@@ -82,7 +106,7 @@ export default function UpdatesPage() {
         </div>
       </div>
       {state && selected && (
-        <div ref={showSelected} className="flex min-h-0 max-w-[69rem] flex-1">
+        <div key={askedOn} ref={showSelected} className="flex min-h-0 max-w-[69rem] flex-1">
           <ReleaseList releases={releases} selected={selected.version} onSelect={setChosen} />
           <ReleaseDetail
             key={selected.version}

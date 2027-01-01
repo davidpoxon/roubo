@@ -4,7 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 import type { NotesFile, UpdatesState, UpdatesTarget } from "@roubo/shared/update-contracts";
+import App from "../App";
+import ToastProvider from "../components/ToastProvider";
 import UpdatesPage from "../components/UpdatesPage";
+import { server } from "./fake-server";
 import { renderWithProviders } from "./renderWithProviders";
 
 export const target = (version: string, buildDate: string): UpdatesTarget => ({
@@ -53,6 +56,7 @@ export function installUpdater(state: UpdatesState | Error) {
   const chooseTarget = vi.fn((_version: string) => Promise.resolve());
   const cancelReady = vi.fn(() => Promise.resolve());
   const applyNow = vi.fn(() => Promise.resolve());
+  const markNotesShown = vi.fn((_version: string) => Promise.resolve());
   vi.stubGlobal("roubo", {
     updates: {
       getState: () => (state instanceof Error ? Promise.reject(state) : Promise.resolve(state)),
@@ -66,13 +70,23 @@ export function installUpdater(state: UpdatesState | Error) {
       chooseTarget,
       cancelReady,
       applyNow,
+      markNotesShown,
     },
   });
   const push = (next: UpdatesState) =>
     act(() => {
       for (const listener of listeners) listener(next);
     });
-  return { push, getNotes, check, setChannel, chooseTarget, cancelReady, applyNow };
+  return {
+    push,
+    getNotes,
+    check,
+    setChannel,
+    chooseTarget,
+    cancelReady,
+    applyNow,
+    markNotesShown,
+  };
 }
 
 export const renderUpdatesPage = (address = "/updates") =>
@@ -81,6 +95,59 @@ export const renderUpdatesPage = (address = "/updates") =>
       <UpdatesPage />
     </MemoryRouter>,
   );
+
+/** What the app needs around it: a server with no project, and a stream with no event. */
+export function answerApp() {
+  vi.stubGlobal(
+    "EventSource",
+    class extends EventTarget {
+      close() {}
+    },
+  );
+  server.hold("GET /settings");
+  server.hold("GET /system/status");
+  server.answer("GET /projects", []);
+  server.answer("GET /benches", []);
+}
+
+/** The app at this address, beside a text field, with an updater in this state. */
+export function renderApp(state: UpdatesState, address = "/projects") {
+  const updater = installUpdater(state);
+  let navigate: (path: string) => void = () => undefined;
+  const stop = () => () => undefined;
+  vi.stubGlobal("roubo", {
+    ...window.roubo,
+    listWindows: async () => ({ keys: ["main"] }),
+    onWindowsChanged: stop,
+    onDeepLink: stop,
+    onFocusSession: stop,
+    onNavigate: (listener: typeof navigate) => {
+      navigate = listener;
+      return () => undefined;
+    },
+    setTitleBarOverlayTheme: () => undefined,
+    setBadgeCount: () => undefined,
+  });
+  const page = renderWithProviders(
+    <ToastProvider>
+      <section aria-label="A form">
+        <input aria-label="A name" />
+      </section>
+      <MemoryRouter initialEntries={[address]}>
+        <App />
+      </MemoryRouter>
+    </ToastProvider>,
+  );
+  /** Opens a page from the menu of the desktop app. */
+  const openFromMenu = (path: string) => act(() => navigate(path));
+  return { ...updater, ...page, openFromMenu };
+}
+
+/** The entry of a release in the release list. */
+export const row = (version: string) =>
+  within(screen.getByRole("list", { name: "Releases" })).getByRole("button", {
+    name: new RegExp(`^${version.replaceAll(".", "\\.")}`),
+  });
 
 /** Selects a control of the page, and gives the dialog with this title that it opens. */
 export async function openDialog(role: "button" | "radio", name: string, title: string) {

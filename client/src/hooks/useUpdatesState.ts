@@ -44,6 +44,8 @@ export function useUpdatesState(): UpdatesRead {
 /** One entry of the release list. */
 export interface Release extends UpdatesKnownBuild {
   isRunning: boolean;
+  /** The running build, which an update brought and whose notes the user had not seen. */
+  isNew: boolean;
   /** An earlier build than the running one, so a change to it is a return. */
   isEarlier: boolean;
   /** The size of its download in bytes. Null for the running build, which has none. */
@@ -118,17 +120,13 @@ const asLoss = (drop: string) =>
  *
  * On the stable release channel, a draft build that runs is not in the list, because that
  * channel has no draft build.
+ *
+ * `newVersion` is the version that an update brought (`useWhatsNew`).
  */
-export function releasesOf({
-  running,
-  channel,
-  targets,
-  phase,
-  wanted,
-  ready,
-  error,
-  returnedFrom,
-}: UpdatesState): Release[] {
+export function releasesOf(
+  { running, channel, targets, phase, wanted, ready, error, returnedFrom }: UpdatesState,
+  newVersion?: string,
+): Release[] {
   const byVersion = new Map<string, Release>();
   for (const { version, kind, buildDate, size, drops, blocked, held } of targets) {
     const isDownloading = phase === "downloading" && version === wanted?.version;
@@ -140,6 +138,7 @@ export function releasesOf({
       kind,
       buildDate,
       isRunning: false,
+      isNew: false,
       isEarlier: isEarlierThan(running, { buildDate }),
       size,
       losses: drops.map(asLoss),
@@ -154,6 +153,7 @@ export function releasesOf({
     byVersion.set(running.version, {
       ...running,
       isRunning: true,
+      isNew: running.version === newVersion,
       isEarlier: false,
       size: null,
       losses: [],

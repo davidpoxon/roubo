@@ -1,45 +1,13 @@
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-import type { UpdatesState } from "@roubo/shared/update-contracts";
-import App from "../../App";
 import { expectNoAxeFindings } from "../../test/axe";
 import { server } from "../../test/fake-server";
-import { renderWithProviders } from "../../test/renderWithProviders";
-import ToastProvider from "../ToastProvider";
-import { installUpdater, LATER_BUILD, READY, UP_TO_DATE } from "../../test/updates";
+import { answerApp, LATER_BUILD, READY, renderApp, UP_TO_DATE } from "../../test/updates";
 
 const ANNOUNCEMENT = "Roubo 0.6.2 is ready. It applies when you select Apply now or quit.";
 const NEXT = { ...LATER_BUILD, version: "0.6.3" };
-
-/** The app on the page of the projects, beside a text field, with an updater in this state. */
-function renderApp(state: UpdatesState) {
-  const updater = installUpdater(state);
-  const stop = () => () => undefined;
-  vi.stubGlobal("roubo", {
-    ...window.roubo,
-    listWindows: async () => ({ keys: ["main"] }),
-    onWindowsChanged: stop,
-    onDeepLink: stop,
-    onFocusSession: stop,
-    onNavigate: stop,
-    setTitleBarOverlayTheme: () => undefined,
-    setBadgeCount: () => undefined,
-  });
-  const page = renderWithProviders(
-    <ToastProvider>
-      <section aria-label="A form">
-        <input aria-label="A name" />
-      </section>
-      <MemoryRouter initialEntries={["/projects"]}>
-        <App />
-      </MemoryRouter>
-    </ToastProvider>,
-  );
-  return { ...updater, ...page };
-}
 
 const button = (name: string) => screen.findByRole("button", { name });
 const queryNotice = () => screen.queryByText("It applies when you select Apply now or quit.");
@@ -48,16 +16,7 @@ const queryMark = () => screen.queryByRole("button", { name: "Updates, an update
 describe("ReadyNotice", () => {
   beforeEach(() => {
     localStorage.clear();
-    vi.stubGlobal(
-      "EventSource",
-      class extends EventTarget {
-        close() {}
-      },
-    );
-    server.hold("GET /settings");
-    server.hold("GET /system/status");
-    server.answer("GET /projects", []);
-    server.answer("GET /benches", []);
+    answerApp();
   });
   afterEach(() => void vi.unstubAllGlobals());
 

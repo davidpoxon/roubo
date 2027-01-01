@@ -1,11 +1,9 @@
-import { useRef, useState } from "react";
-import { X } from "lucide-react";
+import { useState } from "react";
 import { useMatch, useNavigate } from "react-router";
 import type { ReadyBuildNotice } from "../../hooks/useReadyNotice";
 import Button from "../ui/Button";
-import Callout from "../ui/Callout";
-import IconButton from "../ui/IconButton";
 import ApplyConfirm from "./ApplyConfirm";
+import FloatingNotice from "./FloatingNotice";
 
 const WHEN_IT_APPLIES = "It applies when you select Apply now or quit.";
 
@@ -13,53 +11,29 @@ function Notice({ notice }: { notice: ReadyBuildNotice }) {
   const { version, readyReturn, close, sessions } = notice;
   const navigate = useNavigate();
   const [isConfirming, setIsConfirming] = useState(false);
-  // What had the focus before the user came to the notice.
-  const cameFrom = useRef<HTMLElement>(null);
   return (
     <>
-      <section
-        aria-label="Update notice"
-        data-region="ready-notice"
-        className="animate-rise-in rounded-control shadow-elevation-0"
-        onFocus={({ currentTarget, relatedTarget }) => {
-          if (relatedTarget instanceof HTMLElement && !currentTarget.contains(relatedTarget)) {
-            cameFrom.current = relatedTarget;
-          }
-        }}
+      <FloatingNotice
+        label="Update notice"
+        region="ready-notice"
+        title={
+          <>
+            {readyReturn ? "The return to" : "Roubo"} <span className="font-mono">{version}</span>{" "}
+            is ready
+          </>
+        }
+        onClose={close}
       >
-        <Callout
-          variant="neutral"
-          title={
-            <span className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                {readyReturn ? "The return to" : "Roubo"}{" "}
-                <span className="font-mono">{version}</span> is ready
-              </span>
-              <IconButton
-                label="Close"
-                className="shrink-0"
-                onPress={() => {
-                  close();
-                  // The close button leaves the page with the focus.
-                  cameFrom.current?.focus({ preventScroll: true });
-                }}
-              >
-                <X size={14} />
-              </IconButton>
-            </span>
-          }
-        >
-          <p>{WHEN_IT_APPLIES}</p>
-          <div className="mt-2.5 flex flex-wrap gap-2">
-            <Button variant="primary" size="sm" onPress={() => setIsConfirming(true)}>
-              Apply now
-            </Button>
-            <Button size="sm" onPress={() => void navigate("/updates")}>
-              See what changes
-            </Button>
-          </div>
-        </Callout>
-      </section>
+        <p>{WHEN_IT_APPLIES}</p>
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          <Button variant="primary" size="sm" onPress={() => setIsConfirming(true)}>
+            Apply now
+          </Button>
+          <Button size="sm" onPress={() => void navigate("/updates")}>
+            See what changes
+          </Button>
+        </div>
+      </FloatingNotice>
       {isConfirming && (
         <ApplyConfirm
           version={version}
@@ -99,12 +73,7 @@ export default function ReadyNotice({ notice }: { notice: ReadyBuildNotice | nul
         {announcing !== null &&
           `${notice?.readyReturn ? "The return to" : "Roubo"} ${announcing} is ready. ${WHEN_IT_APPLIES}`}
       </div>
-      {shown && (
-        // Above the save bar of a settings page and above a toast of one line.
-        <div className="fixed right-6 bottom-16 z-40 w-[340px] max-w-[calc(100%-3rem)]">
-          <Notice key={shown.version} notice={shown} />
-        </div>
-      )}
+      {shown && <Notice key={shown.version} notice={shown} />}
     </>
   );
 }
