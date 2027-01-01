@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import type { UpdatesState } from "@roubo/shared/update-contracts";
 import { expectNoAxeFindings } from "../../test/axe";
+import { server } from "../../test/fake-server";
 import {
   answerApp,
   LATER_BUILD,
+  openDialog,
   READY,
   renderApp,
   row,
@@ -76,6 +78,29 @@ describe("WhatsNewNotice", () => {
     push({ ...LATER_START, targets: [target("0.6.3", NEXT.buildDate)] });
     expect(within(await details("0.6.2")).getByText("new")).toBeInTheDocument();
     expect(row("0.6.2")).toHaveFocus();
+  });
+
+  it("leaves a dialog of the update page open when the menu opens that page again", async () => {
+    const { openFromMenu } = renderApp(UPDATED);
+    await userEvent.click(await button("See what is new"));
+    await details("0.6.2");
+    await userEvent.click(row("0.6.1"));
+    await openDialog("button", "Return to 0.6.1", "Return to 0.6.1?");
+    openFromMenu("/updates");
+    expect(screen.getByRole("dialog", { name: "Return to 0.6.1?" })).toBeInTheDocument();
+  });
+
+  it("shows on its screen of the update page, and tells the updater nothing there", async () => {
+    server.answer("GET /projects/demo/benches/fixture/delivery/screens/:screen", {
+      screen: "whats-new",
+      found: false,
+    });
+    const { markNotesShown } = renderApp(UP_TO_DATE, "/updates?update-state=whats-new");
+    const notice = within(await findNotice());
+    expect(within(await details("0.6.2")).getByText("new")).toBeInTheDocument();
+    await userEvent.click(notice.getByRole("button", { name: "Close" }));
+    expect(queryNotice()).not.toBeInTheDocument();
+    expect(markNotesShown).not.toHaveBeenCalled();
   });
 
   it("goes for good when the user closes it, here or in another window", async () => {

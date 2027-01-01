@@ -38,10 +38,12 @@ export default function UpdatesPage({
   const [chosen, setChosen] = useState<string | null>(null);
   const { key: visit, state: link } = useLocation();
   const asked = (link as { release?: string } | null)?.release;
-  const [lastVisit, setLastVisit] = useState<string | null>(null);
-  if (visit !== lastVisit) {
-    setLastVisit(visit);
-    if (asked !== undefined) setChosen(asked);
+  // The last visit whose link named a release. The panes mount again for such a visit only, so
+  // that another one, such as from the menu, closes no dialog.
+  const [askedOn, setAskedOn] = useState<string | null>(null);
+  if (asked !== undefined && visit !== askedOn) {
+    setAskedOn(visit);
+    setChosen(asked);
   }
   // Show the row of the release that the page opens with, which can be below the first rows.
   const showSelected = useCallback(
@@ -49,9 +51,9 @@ export default function UpdatesPage({
       const row = panes?.querySelector<HTMLElement>('[aria-current="true"]');
       row?.scrollIntoView?.({ block: "nearest" });
       // The notice with the link leaves the page with the focus.
-      if (asked !== undefined) row?.focus({ preventScroll: true });
+      if (askedOn !== null) row?.focus({ preventScroll: true });
     },
-    [asked],
+    [askedOn],
   );
   const releases = state ? releasesOf(state, newVersion) : [];
   const open = chosen ?? fixture?.selected;
@@ -104,7 +106,7 @@ export default function UpdatesPage({
         </div>
       </div>
       {state && selected && (
-        <div key={visit} ref={showSelected} className="flex min-h-0 max-w-[69rem] flex-1">
+        <div key={askedOn} ref={showSelected} className="flex min-h-0 max-w-[69rem] flex-1">
           <ReleaseList releases={releases} selected={selected.version} onSelect={setChosen} />
           <ReleaseDetail
             key={selected.version}

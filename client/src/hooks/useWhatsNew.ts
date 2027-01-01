@@ -23,7 +23,8 @@ export function useWhatsNew(): WhatsNew | null {
 
   const version = state?.running.version;
   const shownFor = state?.notesShownFor;
-  // A return is no update. Roubo keeps `returnedFrom` while the older build runs.
+  // A return is no update. The updater keeps `returnedFrom` until the build that the user left,
+  // or a later one, runs.
   const isNew = shownFor !== undefined && shownFor !== version && !state?.returnedFrom;
   if (version !== undefined && isNew && told !== version) setTold(version);
 

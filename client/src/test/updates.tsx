@@ -110,9 +110,10 @@ export function answerApp() {
   server.answer("GET /benches", []);
 }
 
-/** The app on the page of the projects, beside a text field, with an updater in this state. */
-export function renderApp(state: UpdatesState) {
+/** The app at this address, beside a text field, with an updater in this state. */
+export function renderApp(state: UpdatesState, address = "/projects") {
   const updater = installUpdater(state);
+  let navigate: (path: string) => void = () => undefined;
   const stop = () => () => undefined;
   vi.stubGlobal("roubo", {
     ...window.roubo,
@@ -120,7 +121,10 @@ export function renderApp(state: UpdatesState) {
     onWindowsChanged: stop,
     onDeepLink: stop,
     onFocusSession: stop,
-    onNavigate: stop,
+    onNavigate: (listener: typeof navigate) => {
+      navigate = listener;
+      return () => undefined;
+    },
     setTitleBarOverlayTheme: () => undefined,
     setBadgeCount: () => undefined,
   });
@@ -129,12 +133,14 @@ export function renderApp(state: UpdatesState) {
       <section aria-label="A form">
         <input aria-label="A name" />
       </section>
-      <MemoryRouter initialEntries={["/projects"]}>
+      <MemoryRouter initialEntries={[address]}>
         <App />
       </MemoryRouter>
     </ToastProvider>,
   );
-  return { ...updater, ...page };
+  /** Opens a page from the menu of the desktop app. */
+  const openFromMenu = (path: string) => act(() => navigate(path));
+  return { ...updater, ...page, openFromMenu };
 }
 
 /** The entry of a release in the release list. */
