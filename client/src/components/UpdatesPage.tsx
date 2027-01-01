@@ -92,7 +92,11 @@ export default function UpdatesPage() {
             isReturning={isReturning(state)}
             isConfirmOpen={fixture?.dialog === "return" && selected.version === fixture.selected}
             onReturn={() => onChoose(selected.version)}
-            onInstall={() => onChoose(selected.version)}
+            onInstall={() => {
+              // A newer release that a check finds must not take the place of this one.
+              setChosen(selected.version);
+              onChoose(selected.version);
+            }}
           />
         </div>
       )}

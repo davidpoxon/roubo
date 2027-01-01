@@ -54,16 +54,21 @@ describe("the builds that Roubo holds back after a return", () => {
   it("are not held back any more once the user chose one, and the focus is not lost", async () => {
     const { push, chooseTarget } = await openPage(STATE);
     await userEvent.click(install());
-    // A check that runs during the download changes nothing of it.
-    for (const phase of ["downloading", "checking"] as const) {
-      push({ ...STATE, phase, wanted: LEFT });
+    // A check that runs during the download changes nothing of it, also when it finds a build.
+    const targets = [target("0.6.2", "2026-12-29T09:00:00Z"), ...STATE.targets];
+    for (const next of [
+      { phase: "downloading" },
+      { phase: "checking" },
+      { phase: "downloading", targets },
+    ] as const) {
+      push({ ...STATE, ...next, wanted: LEFT });
       expect(row("0.6.1")).not.toHaveTextContent("held back");
       expect(row("0.6.0")).toHaveTextContent("held back");
       expect(details("0.6.1")).not.toHaveTextContent(REASON);
       expect(install()).toHaveFocus();
       expect(install()).toHaveAttribute("aria-disabled", "true");
     }
-    push({ ...STATE, phase: "ready", wanted: LEFT, ready: LEFT });
+    push({ ...STATE, targets, phase: "ready", wanted: LEFT, ready: LEFT });
     expect(screen.queryByRole("button", { name: "Install 0.6.1" })).not.toBeInTheDocument();
     expect(
       screen.getByText("This release is downloaded. It applies at Apply now or when you quit."),

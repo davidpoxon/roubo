@@ -1006,6 +1006,26 @@ describe("the builds that the updater holds back after a return", () => {
     expect(updater.getState()).not.toHaveProperty("offered");
     expect(heldOf(updater)).toEqual(["0.6.2", "0.6.1", "0.6.0"]);
   });
+
+  it("stay held back after one more return when the build that the user left has no build date", async () => {
+    const updater = await startAfterReturn({ version: "0.6.1" }, ...BUILDS, EARLIER);
+    updater.chooseTarget("0.5.1");
+    downloaded("0.5.1");
+    updater.recordInstall();
+    expect(readRecord().returnedFrom).toEqual({ version: "0.6.1" });
+  });
+
+  it.each([
+    { left: RUNNING, kept: RUNNING },
+    // With no date, the next build would hold back each later one for good.
+    { left: { version: "0.6.1" }, kept: undefined },
+  ])("keep $kept as the limit when the user installs one after $left", async ({ left, kept }) => {
+    const updater = await startAfterReturn(left, ...BUILDS);
+    updater.chooseTarget("0.6.0");
+    downloaded("0.6.0");
+    updater.recordInstall();
+    expect(readRecord().returnedFrom).toEqual(kept);
+  });
 });
 
 describe("the notes of a version", () => {

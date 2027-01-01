@@ -365,14 +365,16 @@ export class UpdaterController {
     const ready = this.#ready();
     if (!ready) return;
     const { version } = ready;
+    const left = knownBuild(store.get().returnedFrom);
     if (!this.readyReturn()) {
+      // With no build date, it would hold back each later build for good.
+      if (left && !left.buildDate) store.update({ returnedFrom: undefined });
       log.write("apply", { version });
       return;
     }
     // After more than one return, the newest build that the user left decides what is held back.
-    const left = knownBuild(store.get().returnedFrom);
     store.update({
-      returnedFrom: left && isBuiltAfter(left, running) ? left : running,
+      returnedFrom: left && !isBuiltAfter(running, left) ? left : running,
       // The start of the other build removes it. When this build starts again, the install
       // stopped, and the page says so.
       failedReturn: knownBuild(ready),
