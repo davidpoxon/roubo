@@ -24,6 +24,11 @@ import { COUNT, EYEBROW, RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "
 // How many lines the list shows before "Show all".
 const SHORT_LIST = 3;
 
+type Control = ReturnType<typeof useV3Control>;
+// The last send of a control of one finding.
+type Send = Pick<Control, "sending" | "error">;
+const NOT_SENT: Send = { sending: false, error: null };
+
 export default function FindingsToReview({
   view,
   projectId,
@@ -35,9 +40,27 @@ export default function FindingsToReview({
 }) {
   const titleId = useId();
   const { record } = view;
-  const { sent } = useV3Control(projectId, benchId);
+  const { send, sent } = useV3Control(projectId, benchId);
   const controls = useV3ControlEntries(view, sent);
   const [allShown, setAllShown] = useState(false);
+  // The panel holds the send of each finding by its id, because a newer finding or
+  // "Show fewer" can take a line out of the short list. The line then comes back with
+  // its failure, and with its buttons off while the send runs.
+  const [sends, setSends] = useState<Readonly<Record<string, Send>>>({});
+  const note = (finding: string, state: Send) =>
+    setSends((current) => ({ ...current, [finding]: state }));
+  const controlOf = (finding: string): Pick<Control, "send" | keyof Send> => ({
+    ...(sends[finding] ?? NOT_SENT),
+    send: async (request) => {
+      let error: string | null = null;
+      note(finding, { sending: true, error });
+      const seq = await send(request, (_code, message) => {
+        error = message;
+      });
+      note(finding, { sending: false, error });
+      return seq;
+    },
+  });
   const findings = findingsToReview(record);
   if (findings.length === 0) return null;
   const listed = allShown ? findings : findings.slice(0, SHORT_LIST);
@@ -58,8 +81,7 @@ export default function FindingsToReview({
               key={finding.id}
               finding={finding}
               record={record}
-              projectId={projectId}
-              benchId={benchId}
+              control={controlOf(finding.id)}
               controls={controls}
             />
           ))}
@@ -83,22 +105,18 @@ export default function FindingsToReview({
 function Finding({
   finding,
   record,
-  projectId,
-  benchId,
+  control,
   controls,
 }: {
   finding: FindingToReview;
   record: DeliveryV3View["record"];
-  projectId: string;
-  benchId: number;
+  control: Pick<Control, "send" | keyof Send>;
   controls: readonly V3ControlEntry[];
 }) {
   const textId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [isOpen, setOpen] = useState(false);
   const { needsPerson } = finding;
-  // The line stays while its text closes and opens, so a failure of a send stays.
-  const control = useV3Control(projectId, benchId);
   return (
     <li
       data-testid="v3-rail-finding"

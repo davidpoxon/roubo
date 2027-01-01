@@ -107,6 +107,21 @@ describe("the panel Findings to review", () => {
     expect(await lines().findByRole("alert")).toHaveTextContent("Not now");
   });
 
+  it("keeps why a send failed while a newer finding takes the line out of the short list", async () => {
+    server.answer(CONTROLS, refusal(409, { error: "Not now", code: "PHASE_REFUSES" }));
+    const at = "2026-12-15T09:50:00Z";
+    const newer = ["ADJ-003", "ADJ-004"].map((id) => ({ ...NAME, id, at, title: `Note ${id}` }));
+    const { rerender } = renderWithProviders(tabOf([NAME, ...newer]));
+    await userEvent.click(button("Leave it: A stale name") as HTMLElement);
+    expect(await lines().findByRole("alert")).toHaveTextContent("Not now");
+
+    rerender(tabOf([NAME, ...newer, STATE]));
+    expect(screen.queryByText("A stale name")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Show all 4" }));
+    expect(lines().getByRole("alert")).toHaveTextContent("Not now");
+    expect(lines().getByText("A stale name")).toBeInTheDocument();
+  });
+
   it("has no button in a wound-down delivery", () => {
     renderWithProviders(tabOf([NAME], { phase: "wound_down" }));
     expect(lines().getAllByRole("listitem")).toHaveLength(1);

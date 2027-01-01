@@ -1,10 +1,10 @@
 # The Delivery tab of the new delivery core
 
-A Spec Bench shows one delivery in its **Delivery** tab. The new delivery core writes observation contract 3, which Roubo reads in the versions 3.0.0, 3.1.0, 3.2.0 and 3.3.0, and a delivery of that contract has its own tab: a header, the line **Main session**, a strip of what needs you, a stack board and a rail.
+A Spec Bench shows one delivery in its **Delivery** tab. The new delivery core writes observation contract 3, which Roubo reads in the versions 3.0.0, 3.1.0, 3.2.0, 3.3.0 and 3.4.0, and a delivery of that contract has its own tab: a header, the line **Main session**, a strip of what needs you, a stack board and a rail.
 
 The tab reads one file, the record of the delivery, at `.specifications/<slug>/delivery-observation.json` in the bench workspace. The facts of the delivery come from that file. The card of a visual case also shows two images, which the kernel keeps in the folder of the delivery (see [The decision card](#the-decision-card)). Events fill only the timeline of a unit and the digest, so a delivery whose events never reached the bench shows the same header, board and rail.
 
-The tab sends controls to the kernel too. It confirms the plan and a plan that a change of the spec proposes later, answers the decisions, steers the delivery, adds a bug, promotes a finding, withdraws a directive, changes its open cap and its round limit, switches its mode, pauses, resumes and winds it down, accepts a changed ledger, and gives the final approval. See [Confirm the plan](#confirm-the-plan), [Decisions](#decisions), [Control the delivery](#control-the-delivery) and [Accept a changed ledger](#accept-a-changed-ledger).
+The tab sends controls to the kernel too. It confirms the plan and a plan that a change of the spec proposes later, answers the decisions, steers the delivery, adds a bug, promotes or leaves a finding, withdraws a directive, changes its open cap and its round limit, switches its mode, pauses, resumes and winds it down, accepts a changed ledger, and gives the final approval. See [Confirm the plan](#confirm-the-plan), [Decisions](#decisions), [Control the delivery](#control-the-delivery) and [Accept a changed ledger](#accept-a-changed-ledger).
 
 The page follows a delivery in order: [set up the delivery](#set-up-a-delivery), [confirm the plan](#confirm-the-plan), watch and [answer](#decisions) while it runs, [merge each layer on the forge](#merge-on-the-forge), [steer and control](#control-the-delivery) it, and [give the final approval](#the-final-approval). [A first delivery, step by step](#a-first-delivery-step-by-step) puts the same steps in one list.
 
@@ -404,7 +404,7 @@ A finding that needs a person stands first, with the action that the agent recom
 - **Promote** asks the kernel for a decision about the finding (see [After a bug or a promoted finding](#after-a-bug-or-a-promoted-finding)).
 - **Leave it** says that you read the finding and that it needs no action. It shows from contract 3.4.0.
 
-Each line shows the state of its last control. The finding goes out of the list once the kernel applies the control. Until then, both of its buttons are off.
+Each line shows the state of its last control. The finding goes out of the list once the kernel applies the control. Until then, both of its buttons are off. A wound-down delivery shows the findings with no buttons.
 
 ### Cost
 
@@ -455,7 +455,7 @@ Each control goes to the kernel, which reads it at its next read of the controls
 
 A complete delivery takes no more controls, and its header has no link **Steer and control**.
 
-A delivery of contract 3.4.0 also has **Leave it**, on a [finding to review](#findings-to-review). A delivery of contract 3.1.0 has three more controls, each open in each phase but wound down and complete: **Add a bug** and **Promote** on the screen [Adjustments](#adjustments), and **Withdraw** on the [steer screen](#steer-the-delivery).
+A delivery of contract 3.4.0 also has **Leave it**, on a [finding to review](#findings-to-review), in each phase but wound down and complete. A delivery of contract 3.1.0 has three more controls, each open in each phase but wound down and complete: **Add a bug** and **Promote** on the screen [Adjustments](#adjustments), and **Withdraw** on the [steer screen](#steer-the-delivery).
 
 ### The state of a control
 
