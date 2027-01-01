@@ -245,7 +245,7 @@ When the size limit stopped the feed of a new version, delete releases first. Th
 
 ## Verifying a public release
 
-No check by hand follows a publish. Two jobs read what a user reads, with no credential, and a job that fails is the signal:
+No check of the public listing or of the feed by hand follows a publish. Two jobs read what a user reads, with no credential, and a job that fails is the signal. The jobs do not install the release, so step 6 of [Publishing a public release](#publishing-a-public-release) stays.
 
 | Job                     | Workflow                                          | What must be true                                                         | Who depends on it                                                            |
 | ----------------------- | ------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
