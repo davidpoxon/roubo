@@ -18,7 +18,8 @@
       "root": "roubo",
       "oneWay": null,
       "drops": [
-        "each choice to leave a finding of a delivery, also one that the delivery did not take yet"
+        "each choice to leave a finding that a delivery did not take yet",
+        "the entry of each finding that you left, in the list of the controls that you sent"
       ]
     }
   ]

@@ -52,6 +52,7 @@ export const step3: TwoWayStep = {
       [...files].map(([file, content]) => [file, file === "state.json" ? state(content) : content]),
     ),
   drops: [
-    "each choice to leave a finding of a delivery, also one that the delivery did not take yet",
+    "each choice to leave a finding that a delivery did not take yet",
+    "the entry of each finding that you left, in the list of the controls that you sent",
   ],
 };
