@@ -91,6 +91,19 @@ describe("the panel Findings to review", () => {
     expect(document.body).not.toHaveFocus();
   });
 
+  it("holds both buttons while a send runs, also after the line left the short list", async () => {
+    server.hold(CONTROLS);
+    const many = ["a", "b", "c", "d"].map((id) => ({ ...NAME, id, title: `Note ${id}` }));
+    renderWithProviders(tabOf(many));
+    await userEvent.click(screen.getByRole("button", { name: "Show all 4" }));
+    await userEvent.click(button("Leave it: Note d") as HTMLElement);
+    await userEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+    expect(button("Promote: Note d")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Show all 4" }));
+    await userEvent.click(button("Promote: Note d") as HTMLElement);
+    expect(sentV3Controls()).toHaveLength(1);
+  });
+
   it("promotes a finding of a record of contract 3.1.0, which has no Leave it", async () => {
     renderWithProviders(tabOf([NAME], { contract: "3.1.0" }));
     expect(button("Leave it: A stale name")).toBeNull();

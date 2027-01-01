@@ -404,7 +404,7 @@ A finding that needs a person stands first, with the action that the agent recom
 - **Promote** asks the kernel for a decision about the finding (see [After a bug or a promoted finding](#after-a-bug-or-a-promoted-finding)).
 - **Leave it** says that you read the finding and that it needs no action. It shows from contract 3.4.0.
 
-Each line shows the state of its last control. The finding goes out of the list once the kernel applies the control. Until then, both of its buttons are off. A wound-down delivery shows the findings with no buttons.
+Each line shows the state of its last control. Both of its buttons are off until the kernel applies or refuses the control, and an applied control takes the finding out of the list. A wound-down delivery shows the findings with no buttons.
 
 ### Cost
 
