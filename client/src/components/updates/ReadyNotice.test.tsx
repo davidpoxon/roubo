@@ -100,6 +100,32 @@ describe("ReadyNotice", () => {
     expect(applyNow).toHaveBeenCalledTimes(1);
   });
 
+  it("names a return in the notice, in its confirm and in the mark", async () => {
+    server.answer("GET /running-sessions", []);
+    const ready = {
+      version: "0.5.2",
+      kind: "stable",
+      buildDate: "2026-09-22T09:00:00Z",
+      size: 142_000_000,
+    } as const;
+    renderApp({ ...READY, ready });
+    const notice = await screen.findByRole("region", { name: "Update notice" });
+    expect(notice).toHaveTextContent("The return to 0.5.2 is ready");
+    expect(
+      screen.getByText(
+        "The return to 0.5.2 is ready. It applies when you select Apply now or quit.",
+      ),
+    ).toHaveAttribute("aria-live", "polite");
+    await userEvent.click(await button("Apply now"));
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Restart Roubo to return to 0.5.2?" }),
+    );
+    expect(dialog.getByText("This return loses nothing.")).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole("button", { name: "Not now" }));
+    await userEvent.click(await button("Close"));
+    expect(await button("Updates, a return is ready")).toBeInTheDocument();
+  });
+
   it("stays closed for its build after a reload, and rises for the next build", async () => {
     const { unmount } = renderApp(READY);
     await userEvent.click(await button("Close"));

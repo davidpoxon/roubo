@@ -6,13 +6,16 @@ import {
   checkTime,
   isReturning,
   megabytes,
+  readyReturnOf,
   releasesOf,
+  type ReadyReturn,
 } from "../../hooks/useUpdatesState";
 import Button from "../ui/Button";
 import Callout from "../ui/Callout";
 import StatusIndicator from "../ui/StatusIndicator";
 import type { StatusTone } from "../ui/styles";
 import ApplyConfirm from "./ApplyConfirm";
+import DraftOnStable from "./DraftOnStable";
 import ReleaseListBadges from "./ReleaseListBadges";
 
 const RELEASES_URL = "https://github.com/davidpoxon/roubo/releases";
@@ -71,8 +74,12 @@ function statusOf(state: UpdatesState): Status {
         label: "ready",
         text: (
           <>
-            {ready ? mono(ready.version) : "A later build"} is downloaded. It applies at Apply now
-            or when you quit.
+            {ready && readyReturnOf(state) ? (
+              <>The return to {mono(ready.version)} is ready.</>
+            ) : (
+              <>{ready ? mono(ready.version) : "A later build"} is downloaded.</>
+            )}{" "}
+            It applies at Apply now or when you quit.
           </>
         ),
       };
@@ -108,10 +115,12 @@ function failureText(error: UpdatesState["error"]): string {
  */
 function ApplyNow({
   version,
+  readyReturn,
   onApply,
   fixture,
 }: {
   version: string;
+  readyReturn: ReadyReturn | null;
   onApply: () => void;
   fixture?: UpdateScreenFixture | null | undefined;
 }) {
@@ -124,6 +133,7 @@ function ApplyNow({
       {isOpen && (
         <ApplyConfirm
           version={version}
+          readyReturn={readyReturn}
           fixture={fixture?.sessions}
           onClose={() => setIsOpen(false)}
           onApply={onApply}
@@ -137,6 +147,8 @@ export interface StatusHeadProps {
   /** Null when the page has no updater to ask, as in a plain browser. */
   state: UpdatesState | null;
   onCheck: () => void;
+  /** Delete the ready return. */
+  onCancelReturn: () => void;
   /** Quit, and install the ready build. The user confirmed it. */
   onApply: () => void;
   /** The screen that the page shows in place of an updater. */
@@ -149,12 +161,14 @@ export interface StatusHeadProps {
 export default function StatusHead({
   state,
   onCheck,
+  onCancelReturn,
   onApply,
   fixture,
   children,
 }: StatusHeadProps) {
   const hasUpdater = state?.support === "full";
   const { tone, label, text } = hasUpdater ? statusOf(state) : NO_UPDATER;
+  const readyReturn = state && readyReturnOf(state);
   const isBusy = state?.phase === "checking" || state?.phase === "downloading";
   return (
     <section
@@ -193,14 +207,20 @@ export default function StatusHead({
           <StatusIndicator tone={tone} label={label} /> <span>{text}</span>
         </div>
         {hasUpdater && (
-          // Held and not disabled: a disabled button loses the focus.
-          <Button isHeld={isBusy} onPress={onCheck}>
-            Check now
+          // Held and not disabled: a disabled button loses the focus. One button for both, so
+          // the focus also stays when the cancel of a return ends.
+          <Button isHeld={isBusy && !readyReturn} onPress={readyReturn ? onCancelReturn : onCheck}>
+            {readyReturn ? "Cancel return" : "Check now"}
           </Button>
         )}
         {hasUpdater && state.ready && (
           // Also while a check runs or after it failed, because the build stays ready.
-          <ApplyNow version={state.ready.version} onApply={onApply} fixture={fixture} />
+          <ApplyNow
+            version={state.ready.version}
+            readyReturn={readyReturn}
+            onApply={onApply}
+            fixture={fixture}
+          />
         )}
       </div>
       {hasUpdater && state.phase === "failed" && (
@@ -209,6 +229,7 @@ export default function StatusHead({
           <p>{failureText(state.error)}</p>
         </Callout>
       )}
+      {hasUpdater && <DraftOnStable state={state} />}
       {children}
       {!hasUpdater && (
         <Callout variant="neutral" title="Only the packaged app updates itself">

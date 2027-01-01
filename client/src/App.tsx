@@ -108,7 +108,9 @@ export default function App() {
             <ProjectDeclaredSourceOffer projectId={projectId} project={currentProject} />
           )}
           <div className="flex flex-1 min-h-0">
-            {!isBenchWindow && <ProjectSidebar hasClosedUpdate={readyNotice?.isClosed} />}
+            {!isBenchWindow && (
+              <ProjectSidebar closedNotice={readyNotice?.isClosed ? readyNotice : null} />
+            )}
             <main className="flex-1 overflow-auto flex flex-col">
               {/* A render error in any route shows a recoverable panel instead of
                   blanking the whole window. Keyed on pathname so navigating away

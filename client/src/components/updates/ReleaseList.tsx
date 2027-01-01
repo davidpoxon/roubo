@@ -27,7 +27,7 @@ export default function ReleaseList({ releases, selected, onSelect }: ReleaseLis
       </h3>
       <ul aria-labelledby={titleId} className="flex flex-col border-b border-border">
         {releases.map((release) => {
-          const { version, buildDate, isBlocked, isReady, downloadSize } = release;
+          const { version, buildDate, isBlocked, isEarlier, isReady, downloadSize } = release;
           const isSelected = version === selected;
           return (
             <li key={version}>
@@ -50,7 +50,9 @@ export default function ReleaseList({ releases, selected, onSelect }: ReleaseLis
                   {downloadSize !== null && (
                     <StatusIndicator tone="preparing" label="downloading" />
                   )}
-                  {isReady && <StatusIndicator tone="active" label="ready" />}
+                  {isReady && (
+                    <StatusIndicator tone="active" label={isEarlier ? "return ready" : "ready"} />
+                  )}
                 </span>
                 <span
                   className={`flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-11 ${

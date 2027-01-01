@@ -8,12 +8,13 @@ describe("registerUpdatesIpc", () => {
     const check = vi.fn(async () => undefined);
     const setChannel = vi.fn(async () => undefined);
     const chooseTarget = vi.fn();
+    const cancelReady = vi.fn(async () => undefined);
     const applyNow = vi.fn();
     const notes = { version: "0.6.2", reviewed: true, body: "" };
     const getNotes = vi.fn(async () => notes);
     registerUpdatesIpc(
       { handle: (channel, handler) => void handlers.set(channel, handler as () => unknown) },
-      { getState: () => state, check, setChannel, chooseTarget, applyNow, getNotes },
+      { getState: () => state, check, setChannel, chooseTarget, cancelReady, applyNow, getNotes },
     );
     expect(await handlers.get("updates:getState")?.({})).toBe(state);
     expect(check).not.toHaveBeenCalled();
@@ -23,6 +24,8 @@ describe("registerUpdatesIpc", () => {
     expect(setChannel.mock.calls).toEqual([["edge"]]);
     await handlers.get("updates:chooseTarget")?.({}, "0.6.2");
     expect(chooseTarget.mock.calls).toEqual([["0.6.2"]]);
+    await handlers.get("updates:cancelReady")?.({});
+    expect(cancelReady).toHaveBeenCalledTimes(1);
     expect(applyNow).not.toHaveBeenCalled();
     await handlers.get("updates:applyNow")?.({});
     expect(applyNow).toHaveBeenCalledTimes(1);

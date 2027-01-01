@@ -48,7 +48,10 @@ export interface QuitPipelineDeps {
   getServer: () => ServerHandleLike | null;
   /** How long a quit waits for the server. */
   timeoutMs: number;
-  updater: Pick<UpdaterController, "getState" | "readyReturn" | "recordInstall" | "cancelReturn">;
+  updater: Pick<
+    UpdaterController,
+    "getState" | "readyReturn" | "recordInstall" | "settleCancel" | "cancelReturn"
+  >;
   /** Take the state back to the format of an older build, or leave it as it was. */
   runDowns: (targetFormat: number) => Promise<ReturnType<StateModule["runDowns"]>>;
   /** Install the ready build and start it. It ends Roubo with a quit of its own. */
@@ -104,6 +107,10 @@ export class QuitPipeline {
     // Not in this task: a server with nothing to stop answers while Electron still sends
     // `will-quit`, and Electron ignores a quit until the event is over.
     await new Promise((resolve) => setImmediate(resolve));
+    // The user can quit right after the cancel of a return. When that cancel fails, the return
+    // stays ready and goes on below: macOS can install it at this quit in any case, and the
+    // state must then have its format.
+    await updater.settleCancel();
     if (!this.#hasReadyBuild()) {
       this.#quit();
       return;

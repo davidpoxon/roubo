@@ -16,7 +16,14 @@ describe("StatusHead", () => {
   it("says why a check failed, and lets the user check again", async () => {
     const onCheck = vi.fn();
     const error = { reason: "timeout", message: "No answer." } as const;
-    render(<StatusHead state={{ ...STATE, error }} onCheck={onCheck} onApply={vi.fn()} />);
+    render(
+      <StatusHead
+        state={{ ...STATE, error }}
+        onCheck={onCheck}
+        onCancelReturn={vi.fn()}
+        onApply={vi.fn()}
+      />,
+    );
     expect(screen.getByRole("status")).toHaveTextContent("check failed No good check yet.");
     expect(
       screen.getByText(
@@ -33,7 +40,14 @@ describe("StatusHead", () => {
     ["download-failed", "download failed", "Roubo could not download the update"],
   ] as const)("names the cause of the failure %s", (reason, label, title) => {
     const error = { reason, message: "The words of the updater." };
-    render(<StatusHead state={{ ...STATE, error }} onCheck={vi.fn()} onApply={vi.fn()} />);
+    render(
+      <StatusHead
+        state={{ ...STATE, error }}
+        onCheck={vi.fn()}
+        onCancelReturn={vi.fn()}
+        onApply={vi.fn()}
+      />,
+    );
     expect(screen.getByRole("status")).toHaveTextContent(label);
     expect(screen.getByText(title)).toBeInTheDocument();
     expect(
@@ -49,7 +63,12 @@ describe("StatusHead", () => {
       size: 142_000_000,
     } as const;
     const headIn = (phase: UpdatesState["phase"]) => (
-      <StatusHead state={{ ...STATE, phase, ready }} onCheck={vi.fn()} onApply={vi.fn()} />
+      <StatusHead
+        state={{ ...STATE, phase, ready }}
+        onCheck={vi.fn()}
+        onCancelReturn={vi.fn()}
+        onApply={vi.fn()}
+      />
     );
     const { rerender } = render(headIn("ready"));
     const button = screen.getByRole("button", { name: "Apply now" });
@@ -68,7 +87,12 @@ describe("StatusHead", () => {
     } as const;
     const state = { ...STATE, running, phase: "current", checkedAt: running.buildDate } as const;
     const { rerender } = render(
-      <StatusHead state={{ ...state, channel: "edge" }} onCheck={vi.fn()} onApply={vi.fn()} />,
+      <StatusHead
+        state={{ ...state, channel: "edge" }}
+        onCheck={vi.fn()}
+        onCancelReturn={vi.fn()}
+        onApply={vi.fn()}
+      />,
     );
     expect(screen.getByText("draft build")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(/ You run the newest draft build\.$/);
@@ -80,14 +104,21 @@ describe("StatusHead", () => {
       { ...state, channel: "edge", targets: [target] },
     ];
     for (const other of others) {
-      rerender(<StatusHead state={other} onCheck={vi.fn()} onApply={vi.fn()} />);
+      rerender(
+        <StatusHead state={other} onCheck={vi.fn()} onCancelReturn={vi.fn()} onApply={vi.fn()} />,
+      );
       expect(screen.getByRole("status")).not.toHaveTextContent("newest draft build");
     }
   });
 
   it("gives no time of a check that never succeeded while the next one runs", () => {
     render(
-      <StatusHead state={{ ...STATE, phase: "checking" }} onCheck={vi.fn()} onApply={vi.fn()} />,
+      <StatusHead
+        state={{ ...STATE, phase: "checking" }}
+        onCheck={vi.fn()}
+        onCancelReturn={vi.fn()}
+        onApply={vi.fn()}
+      />,
     );
     expect(screen.getByRole("status")).toHaveTextContent(
       /^checking Roubo reads the update feed\.$/,
