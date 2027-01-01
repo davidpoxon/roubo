@@ -112,6 +112,7 @@ describe("QuitPipeline", () => {
         getState: () => ({ ready }) as RouboUpdatesState,
         readyReturn: () => (ready && "stateFormat" in ready ? ready : undefined),
         recordInstall: calls.recordInstall,
+        settleCancel: async () => undefined,
         cancelReturn: calls.cancelReturn,
       },
       runDowns: calls.runDowns,

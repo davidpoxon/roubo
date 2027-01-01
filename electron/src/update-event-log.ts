@@ -5,9 +5,9 @@ export const UPDATE_LOG_FILENAME = "updates.log";
 
 /**
  * An event of the updater. A later part of the updater adds its own. `download`: Roubo asked
- * for the download of a build. `ready`: that download ended. `apply`: its install starts.
- * `return`: the same for an older build, or Roubo cancelled that install. `step`: a step of
- * the state ran. `start-failed`: the server did not start.
+ * for the download of a build. `ready`: that download ended. `apply`: its install starts, or
+ * Roubo cancelled that install. `return`: the same for an older build. `step`: a step of the
+ * state ran. `start-failed`: the server did not start.
  */
 export type UpdateEvent =
   "check" | "check-result" | "download" | "ready" | "apply" | "return" | "step" | "start-failed";

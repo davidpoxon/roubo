@@ -14,8 +14,9 @@ import { UPDATE_LOG_FILENAME, UpdateEventLog } from "./update-event-log.js";
 import { UpdateStore } from "./update-store.js";
 import { UpdaterController } from "./updater-controller.js";
 
-// The cancel of a build that is ready, and the returns that end with one. The sockets are
-// real. The native updater is a fake that sends the request of a check as the real one does.
+// The cancel of a build that is ready, by the user, by a switch to the stable release channel
+// and by a return that does not take place. The sockets are real. The native updater is a fake
+// that sends the request of a check as the real one does.
 
 /** What the native updater asked of this machine, with the status of each answer. */
 let answers: { url: string; status: number }[];
@@ -246,5 +247,251 @@ describe("a return that does not take place", () => {
     expect(formatNumber()).toBe(3);
     expect(returnResults()).toEqual(['"result":"cancelled","reason":"server-stop"']);
     await expectNoReturn(app);
+  });
+});
+
+describe("a ready build that the user does not want any more", () => {
+  const STABLE = { version: "0.6.1", kind: "stable", buildDate: "2026-12-21T09:00:00Z" } as const;
+  const OLDER = { version: "0.5.2", kind: "stable", buildDate: "2026-09-22T09:00:00Z" } as const;
+  const LATER = { version: "0.6.2", kind: "stable", buildDate: "2026-12-29T09:00:00Z" } as const;
+  const RUNNING_DRAFT = {
+    version: "0.6.2-rc.a1b2c3d",
+    kind: "draft",
+    buildDate: "2026-12-27T09:00:00Z",
+  } as const;
+  const DRAFT = {
+    ...RUNNING_DRAFT,
+    version: "0.6.2-rc.b2c3d4e",
+    buildDate: "2026-12-28T09:00:00Z",
+  };
+  interface Build {
+    version: string;
+    kind: "stable" | "draft";
+    buildDate: string;
+  }
+  let folder: string;
+
+  const feedOf = (channel: string, builds: Build[]) => ({
+    feedFormat: 1,
+    channel,
+    head: builds[0].version,
+    builds: builds.map((each) => ({
+      ...each,
+      url: "https://example.com/roubo.zip",
+      size: 1,
+      sha256: "a".repeat(64),
+      stateFormat: 1,
+    })),
+  });
+
+  /** Roubo runs on `channel` with these feeds, and its first check has ended. */
+  async function startRoubo(
+    running: Build,
+    channel: "stable" | "edge",
+    feeds: { stable: Build[]; edge?: Build[] },
+  ) {
+    const native = new FakeUpdater();
+    const store = new UpdateStore(() => folder);
+    store.update({ channel });
+    const updater = new UpdaterController({
+      install: { isPackaged: true, platform: "darwin", arch: "arm64" },
+      running,
+      store,
+      log: new UpdateEventLog(folder),
+      fetchFeed: async (url) => {
+        const name = path.basename(String(url), ".json") as "stable" | "edge";
+        return Response.json(feedOf(name, feeds[name] ?? []));
+      },
+      nativeUpdater: native,
+      loadReturnLosses: async () => () => ({ blocked: false, drops: [] }),
+      quit: vi.fn(),
+      onState: () => undefined,
+    });
+    updater.start();
+    await vi.waitFor(() => expect(updater.getState().phase).not.toBe("checking"));
+    const downloaded = (version: string) => native.emit("update-downloaded", {}, "", version);
+    return { native, updater, downloaded };
+  }
+
+  const readRecord = () =>
+    JSON.parse(fs.readFileSync(path.join(folder, "updates.json"), "utf-8")) as object;
+  const cancels = () =>
+    fs
+      .readFileSync(path.join(folder, UPDATE_LOG_FILENAME), "utf-8")
+      .match(/"event":"(apply|return)".*$/gm)
+      ?.map((line) => line.replaceAll('"', ""));
+  const pointedAt = ({ setFeedURL }: FakeUpdater) =>
+    setFeedURL.mock.calls.map(([{ url }]) => path.basename(url, ".json"));
+  const statuses = () => answers.map(({ status }) => status);
+
+  beforeEach(() => {
+    folder = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-cancel-"));
+    // The checks of each hour.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval"] });
+  });
+
+  afterEach(() => fs.rmSync(folder, { recursive: true, force: true }));
+
+  it("PU-TC-045 deletes the return that the user cancels, and a quit then installs nothing", async () => {
+    const { native, updater, downloaded } = await startRoubo(STABLE, "stable", {
+      stable: [STABLE, OLDER],
+    });
+    updater.chooseTarget("0.5.2");
+    downloaded("0.5.2");
+    expect(updater.getState().phase).toBe("ready");
+    // The second press comes while the first one runs.
+    await Promise.all([updater.cancelReady(), updater.cancelReady()]);
+    expect(statuses()).toEqual([204]);
+    expect(updater.getState().phase).toBe("current");
+    expect(updater.getState()).not.toHaveProperty("ready");
+    expect(updater.getState()).not.toHaveProperty("failedReturn");
+    expect(readRecord()).not.toHaveProperty("wanted");
+    expect(readRecord()).not.toHaveProperty("ready");
+    expect(cancels()).toEqual([
+      "event:return,version:0.5.2,from:0.6.1,result:cancelled,reason:user}",
+    ]);
+
+    const { runDowns } = await willQuit(updater, native);
+    expect(runDowns).not.toHaveBeenCalled();
+    expect(native.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  /** Quit Roubo, and wait for the end of its quit. */
+  async function willQuit(updater: UpdaterController, native: FakeUpdater) {
+    const runDowns = vi.fn(async () => ({ status: "ready" }) as const);
+    const quit = vi.fn();
+    const pipeline = new QuitPipeline({
+      getServer: () => ({ port: 0, shutdown: async () => undefined }),
+      timeoutMs: 1_000,
+      updater,
+      runDowns,
+      quitAndInstall: native.quitAndInstall,
+      relaunch: vi.fn(),
+      quit,
+    });
+    allowConsole("log", "[roubo] shutting down server...");
+    const app = new EventEmitter();
+    app.on("will-quit", (event: { preventDefault: () => void }) => pipeline.onWillQuit(event));
+    app.emit("will-quit", { preventDefault: () => undefined });
+    await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1));
+    return { runDowns };
+  }
+
+  it("installs nothing when the user quits while the cancel runs", async () => {
+    const { native, updater, downloaded } = await startRoubo(STABLE, "stable", {
+      stable: [STABLE, OLDER],
+    });
+    updater.chooseTarget("0.5.2");
+    downloaded("0.5.2");
+    const check = native.checkForUpdates.getMockImplementation();
+    let goOn: () => void = () => undefined;
+    native.checkForUpdates.mockImplementationOnce(() => void (goOn = () => check?.()));
+    const cancel = updater.cancelReady();
+    await vi.waitFor(() => expect(native.setFeedURL).toHaveBeenCalledTimes(2));
+    const settle = vi.spyOn(updater, "settleCancel");
+    const end = willQuit(updater, native);
+    // The server has stopped, and only the cancel holds the quit.
+    await vi.waitFor(() => expect(settle).toHaveBeenCalled());
+    goOn();
+    const { runDowns } = await end;
+    await cancel;
+    expect(runDowns).not.toHaveBeenCalled();
+    expect(native.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it("downloads the offered build after the cancel of a return, and not before its end", async () => {
+    const { native, updater, downloaded } = await startRoubo(STABLE, "stable", {
+      stable: [LATER, STABLE, OLDER],
+    });
+    updater.chooseTarget("0.5.2");
+    downloaded("0.5.2");
+    const cancel = updater.cancelReady();
+    await updater.check();
+    expect(pointedAt(native)).toEqual(["0.6.2", "0.5.2"]);
+    await cancel;
+    expect(pointedAt(native)).toEqual(["0.6.2", "0.5.2", expect.any(String), "0.6.2"]);
+    expect(updater.getState()).toMatchObject({
+      phase: "downloading",
+      wanted: { version: "0.6.2" },
+    });
+  });
+
+  it("keeps the return ready when the native updater does not confirm the cancel", async () => {
+    expectConsole("error", /the return to 0\.5\.2 is not cancelled/);
+    const { native, updater, downloaded } = await startRoubo(STABLE, "stable", {
+      stable: [STABLE, OLDER],
+    });
+    updater.chooseTarget("0.5.2");
+    downloaded("0.5.2");
+    native.checkForUpdates.mockImplementationOnce(() => void native.emit("error", new Error()));
+    await updater.cancelReady();
+    expect(updater.getState()).toMatchObject({ phase: "ready", ready: { version: "0.5.2" } });
+    await updater.cancelReady();
+    expect(updater.getState().phase).toBe("current");
+  });
+
+  it("does not cancel a ready update", async () => {
+    const { updater, downloaded } = await startRoubo(STABLE, "stable", {
+      stable: [LATER, STABLE],
+    });
+    downloaded("0.6.2");
+    await updater.cancelReady();
+    expect(updater.getState().ready?.version).toBe("0.6.2");
+    expect(answers).toEqual([]);
+  });
+
+  it("PU-TC-039 installs nothing by itself after a switch to stable on a draft build", async () => {
+    const { native, updater, downloaded } = await startRoubo(RUNNING_DRAFT, "edge", {
+      stable: [STABLE, OLDER],
+      edge: [DRAFT, RUNNING_DRAFT, STABLE, OLDER],
+    });
+    downloaded(DRAFT.version);
+    expect(updater.getState().ready?.version).toBe(DRAFT.version);
+
+    await updater.setChannel("stable");
+    expect(statuses()).toEqual([204]);
+    expect(updater.getState()).not.toHaveProperty("ready");
+    expect(updater.getState()).not.toHaveProperty("offered");
+    expect(readRecord()).toMatchObject({ channel: "stable" });
+    expect(updater.getState()).toMatchObject({
+      phase: "current",
+      targets: [{ version: "0.6.1", blocked: false }, { version: "0.5.2" }],
+    });
+    expect(native.quitAndInstall).not.toHaveBeenCalled();
+    expect(cancels()).toEqual([
+      `event:apply,version:${DRAFT.version},from:${RUNNING_DRAFT.version},result:cancelled,reason:channel}`,
+    ]);
+  });
+
+  it("deletes a draft build whose download ends after the switch to stable", async () => {
+    const { updater, downloaded } = await startRoubo(RUNNING_DRAFT, "edge", {
+      stable: [STABLE],
+      edge: [DRAFT, RUNNING_DRAFT, STABLE],
+    });
+    expect(updater.getState().phase).toBe("downloading");
+    await updater.setChannel("stable");
+    expect(updater.getState().phase).toBe("current");
+    expect(answers).toEqual([]);
+    downloaded(DRAFT.version);
+    await vi.waitFor(() => expect(cancels()).toHaveLength(1));
+    expect(statuses()).toEqual([204]);
+    expect(updater.getState()).not.toHaveProperty("ready");
+  });
+
+  it("tries the cancel of such a draft build again at the next check", async () => {
+    expectConsole("error", /the install of 0\.6\.2-rc\.b2c3d4e is not cancelled/);
+    const { native, updater, downloaded } = await startRoubo(RUNNING_DRAFT, "edge", {
+      stable: [STABLE],
+      edge: [DRAFT, RUNNING_DRAFT, STABLE],
+    });
+    await updater.setChannel("stable");
+    native.checkForUpdates.mockImplementationOnce(() => void native.emit("error", new Error()));
+    downloaded(DRAFT.version);
+    await vi.waitFor(() => expect(cancels()).toHaveLength(1));
+    expect(answers).toEqual([]);
+    const check = updater.check();
+    await vi.waitFor(() => expect(cancels()).toHaveLength(2));
+    await check;
+    expect(statuses()).toEqual([204]);
   });
 });
