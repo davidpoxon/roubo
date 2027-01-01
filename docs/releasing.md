@@ -8,7 +8,7 @@ The release workflow ([`.github/workflows/release.yml`](../.github/workflows/rel
 
 After the build, three jobs put [drafted notes](#the-release-notes) in the body of the release. What comes next depends on the pre-release flag of the release:
 
-- **A draft build** is a pre-release. The workflow publishes it and calls [`feed.yml`](../.github/workflows/feed.yml), which puts it into the edge feed. No manual step is needed.
+- **A draft build** is a pre-release. The workflow publishes it and calls [`feed.yml`](../.github/workflows/feed.yml), which puts it into the edge feed of [the update feed](#the-update-feed). No manual step is needed.
 - **A stable release** stays a draft until you publish it. That publish starts `feed.yml`, and it starts `release.yml` again with the job `verify-public-listing` only. This job asserts that the release reached the public releases listing, which the updates of an earlier install depend on and which nothing else fails on. See [Verifying a public release](#verifying-a-public-release).
 
 A published release cannot get new files, so the workflow refuses to build one. Always save a release as a draft first.
@@ -53,6 +53,36 @@ Nobody reviews the notes of a draft build, and its page and the app say so. [`sc
 node scripts/release-notes/collect.mjs --from v1.2.2 --to origin/main --out /tmp/pulls.json
 node scripts/release-notes/draft.mjs --input /tmp/pulls.json --request /tmp/request.json
 ```
+
+## The update feed
+
+Each current install reads `https://updates.roubo.dev/v1/`, a static site on GitHub Pages. [`feed.yml`](../.github/workflows/feed.yml) builds it from the list of releases. Each run builds the whole site again, so a deleted release leaves the feed with the next run. Nobody edits a file of the feed by hand.
+
+These start a run:
+
+- `release.yml` calls it after it publishes a draft build, with that version as the expected one.
+- You publish a release.
+- You delete a release.
+- You start it by hand, with or without an expected version: `gh workflow run feed.yml -f expected_version=v1.2.3`.
+
+An edit of a release, such as of its text or of its pre-release flag, starts no run. One run goes at a time, and each run that waits is kept.
+
+The workflow has two jobs:
+
+1. **`feed`** runs [`scripts/feed/build-feed.mjs`](../scripts/feed/build-feed.mjs) and deploys the site. It lists each published release that has a `roubo-build.json`:
+
+   | File                       | What it holds                                             |
+   | -------------------------- | --------------------------------------------------------- |
+   | `v1/stable.json`           | The stable releases                                       |
+   | `v1/edge.json`             | Each build, so also the draft builds                      |
+   | `v1/builds/<version>.json` | What the updater of macOS reads to download one build     |
+   | `v1/notes/<version>.json`  | The text of the release, and whether a person reviewed it |
+
+   A build record that is not valid, or a channel feed of more than 100,000 bytes, fails the job before the deploy, so the public feed stays as it is (see [Old releases](#old-releases)).
+
+2. **`self-check`** runs [`scripts/feed/check-feed.mjs`](../scripts/feed/check-feed.mjs), which reads `stable.json` and `edge.json` with no credential. With an expected version, it fails when `edge.json` does not list it, or when `stable.json` does not list a stable one. It reads again until 8 minutes after the deploy. With no expected version, it fails only when a feed does not load. A publish gives the tag as the expected version only when the release has a build record.
+
+The workflow needs three settings of the repository: GitHub Actions as the source of Pages, the custom domain `updates.roubo.dev`, and an environment `github-pages` that permits the branch `main` and the tags `v*` to deploy. A run that a release event starts has the tag as its ref.
 
 ## Packaging dependencies
 
@@ -115,13 +145,15 @@ Requirements:
 
 - An authenticated GitHub CLI. Check with `gh auth status`; run `gh auth login` if needed.
 
+The workflow replaces the list that `--generate-notes` makes with [drafted notes](#the-release-notes). Nobody reviews the notes of a draft build, and the update page marks them `notes not reviewed`.
+
 A draft build is public as soon as its workflow is done. Only an install on the edge release channel gets it: the stable feed does not list it, and `update.electronjs.org` serves no pre-release. Do not turn a draft build into a stable release, because its build record says `draft`. Make a stable release as [Publishing a public release](#publishing-a-public-release) says.
 
 ## Publishing a public release
 
 This is the full path for a stable release, which reaches each user.
 
-Do not stop at step 4. A release can be published, correctly signed, and still invisible to the updater; step 5 is what catches that, and it has caught it in production before (see [Troubleshooting](#troubleshooting-a-published-release-is-not-offered-to-users)).
+Do not stop at step 4. A release can be published, correctly signed, and still invisible to an updater; the jobs of step 5 catch that, and it has happened in production (see [Troubleshooting](#troubleshooting-a-published-release-is-not-offered-to-users)).
 
 1. **Create a draft release** with a `v`-prefixed tag. Either via the GitHub web UI:
    1. Go to the repo on GitHub → **Releases** → **Draft a new release**
@@ -158,9 +190,7 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
    gh run view <run-id>
    ```
 
-3. **Review the notes and the artifacts** on the draft release page. Correct the [notes](#the-release-notes) in the body, and read the list of the pull requests with no note in the summary of the run. When the body still has the list of titles, the log of the job that failed says why. When no job failed, the log of `write notes` says why.
-
-   Confirm both expected macOS arm64 files are present and that the `.zip` filename still matches the pattern in [What the release workflow does](#what-the-release-workflow-does).
+3. **Review the draft release.** Confirm that it has both expected macOS arm64 files and `roubo-build.json`, and that the `.zip` filename still matches the pattern in [What the release workflow does](#what-the-release-workflow-does). A release with no `roubo-build.json` is in no feed. Then review its notes, as [Notes of a stable release](#notes-of-a-stable-release) says.
 
 4. **Publish the release.** `update.electronjs.org` serves no draft and no pre-release, and the update feed lists no draft; publishing is what makes the release eligible for users. Via the GitHub UI, open the draft and click **Publish release**. Or via the `gh` CLI:
 
@@ -168,10 +198,10 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
    gh release edit v1.2.3 --draft=false --latest
    ```
 
-5. **Verify the release is publicly visible.** Run the checks in [Verifying a public release](#verifying-a-public-release). This step is mandatory. Do not check the listing with `gh`, because `gh` authenticates as you and will show a release the public cannot see.
+5. **Read the result of the two jobs.** The publish starts `feed.yml` and the job `verify-public-listing`, which read what a user reads. See [Verifying a public release](#verifying-a-public-release).
 
 6. **Check the update on a Mac that has the previous release.** No automated test covers the install itself: `PU-TC-012` in [`electron/src/main-start.test.ts`](../electron/src/main-start.test.ts) runs the updater on a fake Electron, and the real one needs a signed app and a published release. Use an Apple silicon Mac with the previous public release in `/Applications`. The updater that runs is the one of the previous release, so a change to the updater itself shows only in the check of the release after it.
-   1. Wait until the updater of the previous release can find the new version. One that logs to `~/.roubo/logs/updates.log` reads `https://updates.roubo.dev/v1/stable.json`, which must have the new version as its `head`. An earlier one reads `update.electronjs.org`: see check 2 of [Verifying a public release](#verifying-a-public-release).
+   1. Wait until the updater of the previous release can find the new version. One that logs to `~/.roubo/logs/updates.log` reads the update feed, which has the version when the job `self-check` passed. An earlier one reads `update.electronjs.org`, which can take about 15 minutes more: see [Verifying a public release](#verifying-a-public-release).
    2. Open Roubo, confirm the old version in **Roubo → About Roubo**, then start a bench and open a terminal in it. Roubo checks for an update when it starts and then each hour, and downloads it with no prompt to quit.
    3. Wait until `updates.log` has a `download` line and then a `ready` line, both with the new version. No dialog must open. An earlier updater has no such log and opens a dialog with **Restart** and **Later**: click **Later**.
    4. Keep working for five minutes. Roubo must not relaunch, and the bench and the terminal must stay up.
@@ -181,57 +211,74 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
 
 7. **Confirm rollout expectations.** Clients poll on the interval set in [`electron/src/updater-controller.ts`](../electron/src/updater-controller.ts) (currently one hour) and only while the app is running, so uptake is gradual. Users who checked for updates before the release went live are not re-prompted until their next poll.
 
+## Notes of a stable release
+
+The text of a release is its notes. The feed copies it into `v1/notes/<version>.json`, and the update page shows it. For a stable release the copy says that a person reviewed it. So review the [drafted notes](#the-release-notes) while the release is still a draft, because your publish is what marks them.
+
+Wait for `write notes` to end. Then read the list of the pull requests with no note in the summary of the run, and correct the notes in the body. Edit the body on GitHub and save the draft, or use the `gh` CLI:
+
+```bash
+gh release view v1.2.3 --json body --jq .body > notes.md
+# edit notes.md
+gh release edit v1.2.3 --notes-file notes.md
+```
+
+When the body still has the list of titles, the log of the job that failed says why. When no job failed, the log of `write notes` says why. Then write the notes yourself:
+
+- Put each note in a list under a heading `New`, `Changed`, `Fixed` or `Needs action`, because the app shows only what is below one of these headings.
+- Say what changes for the user, and leave out what changes no behaviour of the app.
+- Say under `Needs action` when the user cannot return to an earlier release. That is so when [`schema/state-format.json`](../schema/state-format.json) has a new step with a `oneWay` reason: `git diff v1.2.2 origin/main -- schema/state-format.json`, with the tag of the previous release.
+
+Roubo gets the notes of a version one time and keeps them. So a change after the publish does not reach an install that already has them. To correct the notes for each other install, edit the release and start the feed again: `gh workflow run feed.yml`.
+
+## Old releases
+
+Each check for an update downloads a channel feed, so the feed job fails when one is more than 100,000 bytes. That is room for about 300 builds, and each draft build adds one to the edge feed. Delete old releases by hand. No tool does it.
+
+```bash
+gh release delete v1.2.3-rc.a1b2c3d
+```
+
+The deletion starts `feed.yml`, which builds the feed without that build and its notes. No install can then download it, and no user can return to it. When an install has state that the deleted build wrote, its recovery window offers the newest build that reads that state, if there is one. So delete old draft builds before stable releases.
+
+When the size limit stopped the feed of a new version, delete releases first. Then run `gh workflow run feed.yml -f expected_version=v1.2.3` with that version, so that `self-check` confirms it.
+
 ## Verifying a public release
 
-Roubo reads its own update feed, `https://updates.roubo.dev/v1/`. The workflow [`feed.yml`](../.github/workflows/feed.yml) builds the feed at each publish, and it lists only a release that has the asset `roubo-build.json`. Its self-check job reads the public feed back.
+No check of the public listing or of the feed by hand follows a publish. Two jobs read what a user reads, with no credential, and a job that fails is the signal. The jobs do not install the release, so step 6 of [Publishing a public release](#publishing-a-public-release) stays.
 
-An install with an earlier updater, which has no `~/.roubo/logs/updates.log`, reads `update.electronjs.org`, and the checks below are for those installs. That service resolves the latest version from exactly one endpoint:
+| Job                     | Workflow                                          | What must be true                                                         | Who depends on it                                                            |
+| ----------------------- | ------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `self-check`            | [`feed.yml`](../.github/workflows/feed.yml)       | The public update feed lists the new version                              | Each current install                                                         |
+| `verify-public-listing` | [`release.yml`](../.github/workflows/release.yml) | The public list of releases has the new tag, first of the stable releases | An install with an earlier updater, which has no `~/.roubo/logs/updates.log` |
+
+A stable release runs both. A draft build runs `self-check` only, inside the run of `release.yml` that published it.
+
+The second job exists because an earlier updater reads `update.electronjs.org`, and that service resolves the latest version from exactly one endpoint:
 
 ```
 GET https://api.github.com/repos/davidpoxon/roubo/releases?per_page=100
 ```
 
-It walks that list in order, skips drafts and pre-releases, and takes the **first** release carrying an asset that matches the platform. It never calls `releases/latest`. A release that is missing from this one listing is invisible to every user, even when the release page, the tag, `releases/latest`, and the asset downloads all work perfectly.
+It walks that list in order, skips drafts and pre-releases, and takes the **first** release carrying an asset that matches the platform. It never calls `releases/latest`. A release that is missing from this one listing is invisible to each of those installs, even when the release page, the tag, `releases/latest`, and the asset downloads all work. Because the service takes the first match rather than the highest version, a new release that is listed below an older one leaves them on the older build.
 
-Run all three checks unauthenticated. Do not substitute `gh`, which would mask the exact failure this catches.
+The job makes two checks:
 
-Check 1 runs automatically when you publish a stable release. The `verify-public-listing` job in [`.github/workflows/release.yml`](../.github/workflows/release.yml) runs it unauthenticated, polls for two minutes to absorb ordinary propagation lag, and fails when the tag is missing or not first. It warns (never fails) when the update feed in check 2 has not flipped yet. Confirm that the job passed:
+1. **The listing.** It polls for two minutes, to absorb ordinary propagation lag, and fails when the tag is missing or not first.
+2. **The update service.** It asks whether the service offers an update to the release before. It only warns when the service does not yet, because the service caches its answer for about 15 minutes. To make both checks again, run the job again.
+
+Neither job reads with a token, and do not check the listing with `gh`: an authenticated read can see a release that the public cannot.
 
 ```bash
 gh run list --workflow release.yml --event release --limit 1
+gh run list --workflow feed.yml --event release --limit 1
 ```
 
-Checks 2 and 3 are always manual.
-
-1. **The new tag appears in the public listing**, and appears first. The command leaves out the draft builds, as the service does:
-
-   ```bash
-   curl -s "https://api.github.com/repos/davidpoxon/roubo/releases?per_page=100" | jq -r '.[] | select(.prerelease | not) | .tag_name'
-   ```
-
-   The new tag must be in the output, and it must be the first entry. Because the service takes the first matching release rather than the highest version, a new release listed below an older one would leave users on the older build. If the tag is absent or not first, stop and go to [Troubleshooting](#troubleshooting-a-published-release-is-not-offered-to-users); the release is not reaching users.
-
-2. **The update feed offers the new version** to someone on the previous release. Substitute the version users are upgrading _from_:
-
-   ```bash
-   curl -s "https://update.electronjs.org/davidpoxon/roubo/darwin-arm64/1.2.2" | jq -r '.name, .url'
-   ```
-
-   This must print the new tag and the `.zip` download URL. An empty response means HTTP 204, which is the server saying "already up to date".
-
-   The service caches its per-repo result for roughly 15 minutes, so allow for that lag before treating a 204 as a failure. Re-run until it flips rather than assuming the first answer is final.
-
-3. **The new version reports itself as current:**
-
-   ```bash
-   curl -s -o /dev/null -w '%{http_code}\n' "https://update.electronjs.org/davidpoxon/roubo/darwin-arm64/1.2.3"
-   ```
-
-   Expect `204`.
+When `verify-public-listing` fails, go to [Troubleshooting](#troubleshooting-a-published-release-is-not-offered-to-users), which has the command that reads the listing as the public does. When `self-check` fails, its log says what the feed lacks. Read the log of the `feed` job of the same run, correct the cause, and run `gh workflow run feed.yml -f expected_version=v1.2.3`.
 
 ## Troubleshooting: a published release is not offered to users
 
-**Symptom.** The release page looks correct and the artifacts download, but users are never prompted to update. Check 1 above shows the tag missing from the public listing while `gh release list` shows it normally.
+**Symptom.** The release page looks correct and the artifacts download, but installs with an earlier updater are never prompted to update. The job `verify-public-listing` fails because the tag is missing from the public listing, while `gh release list` shows it normally.
 
 This has happened in production. Release `v0.2.1` was published, signed, notarized, and reachable via `releases/latest`, its tag, and its asset URLs, yet it was absent from the public `releases` listing for over a day. Users on `v0.2.0` were told they were up to date, and users on older builds were offered `v0.2.0`. Nothing distinguished it from the release before it: same workflow, same draft-then-publish sequence, identical `draft`, `prerelease`, and `target_commitish` fields. It was a GitHub-side indexing inconsistency, where the release record read as published but the public list index behaved as though it were still a draft.
 
@@ -251,7 +298,7 @@ gh release edit v1.2.3 --prerelease
 gh release edit v1.2.3 --prerelease=false --latest
 ```
 
-Re-run check 1; the tag should appear immediately. Then re-run check 2, allowing the usual cache lag before the feed flips from 204 to 200.
+Then run the failed job again, with `gh run rerun <run-id> --failed`. The tag should appear immediately. The job can still warn about the update service until its cache has the new answer.
 
 Releases report `immutable: true`, which locks published assets but does not block these metadata edits. Marking the release as a pre-release briefly is safe: the updater already ignores it in that state, which is the state it was effectively stuck in anyway.
 
