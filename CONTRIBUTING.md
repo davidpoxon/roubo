@@ -102,7 +102,8 @@ names the file.
 6. **Check it**: run `npm run lint:state-format` and
    `npx vitest run shared/`. The guard compares your branch with the commit
    where it left `origin/main`, so first bring the branch up to date with the
-   `main` of this repository. In a fork, update the `main` of the fork too.
+   `main` of this repository. In a fork, update the `main` of the fork too,
+   and then run `git fetch origin`.
 
 A step that is on `main` never changes, because users already ran it. To
 correct one, add another step. Until your step is on `main`, you can change
