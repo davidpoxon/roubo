@@ -3,8 +3,9 @@
 //   node scripts/release-notes/write-body.mjs --tag <tag> --body <file>
 //
 // The body ends with a comment that has the digest of its text. The script replaces a body only
-// when the text still has that digest, or when the body is the list of titles that GitHub
-// generates. Each other body is one that the maintainer wrote or edited, so it stays.
+// when the text still has that digest, when the body is empty, or when each line has the form of
+// the list of titles that GitHub generates. Each other body is one that the maintainer wrote or
+// edited, so it stays. It cannot see that somebody removed or changed a title of that list.
 //
 // It reads and writes the release through `gh`, in the repository of GH_REPO or of the checkout.
 // Exit code 0: the release has the notes, or a line says why it keeps its body. 1: a call failed.

@@ -43,9 +43,9 @@ A release starts with the list of pull request titles that GitHub generates. Aft
 
 1. **`draft notes`** takes out each pull request that changes only tests, docs or CI, and gives the others to a model. The range of a stable release starts at the last public stable release, and the range of a draft build starts at the last public build of any kind. The summary of this job lists each pull request with no note, each with its reason. The log has the count of the input tokens, and a range with more than 150,000 gets no draft.
 2. **`check notes`** fails a draft that breaks a rule, and names the rule. Each pull request of the range must be in a note or in the list of those with no note.
-3. **`write notes`** writes the body, only while the release is a draft on GitHub. The body ends with a comment that has a digest of its text. When you wrote or edited the body, the job writes nothing, and its log says that it kept an edited body.
+3. **`write notes`** writes the body, only while the release is a draft on GitHub. The body ends with a comment that has a digest of its text. When you wrote a body of your own or edited the notes, the job writes nothing, and its log says that it kept an edited body. It does replace the list of titles, also when you removed or changed a title, so edit the body of a stable release only after the run.
 
-When one of these jobs fails, the release keeps its text and the workflow goes on. To get a draft again, run the workflow again for the same tag while the release is a draft. To replace a text that you edited, first put the list of GitHub back with **Generate release notes**.
+When one of these jobs fails, the release keeps its text and the workflow goes on. To get a draft again, run the workflow again for the same tag while the release is a draft. To replace a text that you edited, first clear the body, click **Generate release notes** and save the draft. The release then has the list of titles when the run writes no notes.
 
 Nobody reviews the notes of a draft build, and its page and the app say so. [`scripts/release-notes/instructions.md`](../scripts/release-notes/instructions.md) has the instructions of the model and the version of the model. To see the request without a key and without a call, run `npm ci` and then:
 
@@ -144,7 +144,7 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
    gh workflow run release.yml -f tag_name=v1.2.3
    ```
 
-   The workflow validates the tag format, stamps `electron/package.json` at build time, then runs the build matrix (one macOS arm64 job today). macOS artifacts are signed and notarized when the Apple secrets are configured. Allow 8–15 minutes; macOS notarization is the slowest step.
+   The workflow validates the tag format, stamps `electron/package.json` at build time, then runs the build matrix (one macOS arm64 job today). macOS artifacts are signed and notarized when the Apple secrets are configured. Allow 8–15 minutes for the build; macOS notarization is its slowest step. The three notes jobs follow. Wait for `write notes` to end before you publish, because it writes to a draft only.
 
    The job checks the app that it built, before the upload. With the signing secrets set, the step `Verify the signature and the notarization of the app` fails the job when a notarize value is not set, when `Roubo.app` is not signed with a Developer ID Application certificate, or when the app has no notarization ticket. The packager turns a failed code signature into a warning, and the build skips the notarization with no message when a notarize value is empty. So the package step can pass with an app that Gatekeeper refuses, and this step stops it before the upload. The check is [`scripts/verify-macos-signature.sh`](../scripts/verify-macos-signature.sh), and you can run it on a downloaded app:
 
@@ -158,7 +158,7 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
    gh run view <run-id>
    ```
 
-3. **Review the notes and the artifacts** on the draft release page. Correct the [notes](#the-release-notes) in the body, and read the list of the pull requests with no note in the summary of the run. When the body still has the list of titles, the log of the job that failed says why.
+3. **Review the notes and the artifacts** on the draft release page. Correct the [notes](#the-release-notes) in the body, and read the list of the pull requests with no note in the summary of the run. When the body still has the list of titles, the log of the job that failed says why. When no job failed, the log of `write notes` says why.
 
    Confirm both expected macOS arm64 files are present and that the `.zip` filename still matches the pattern in [What the release workflow does](#what-the-release-workflow-does).
 
