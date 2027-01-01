@@ -138,9 +138,10 @@ export function trackWindow(key: WindowKey, w: BrowserWindow): void {
 const STATE_FOLDER = path.join(os.homedir(), ".roubo");
 const updateLog = new UpdateEventLog(path.join(STATE_FOLDER, "logs"));
 const updateStore = new UpdateStore(() => app.getPath("userData"));
+const stateRoots = () => ({ roubo: STATE_FOLDER, userData: app.getPath("userData") });
 const runningBuild = readRunningBuild(path.join(__dirname, "..", "resources"), app.getVersion());
 
-/** The steps of the state, for the start of Roubo and for what the updater says of a return. */
+/** The steps of the state, for the start of Roubo and for a return to an older build. */
 const loadRunner = () =>
   loadStateRunner({
     env: process.env,
@@ -293,7 +294,7 @@ function builtServerFile(file: string): string {
 const gate = new StartGate({
   store: updateStore,
   running: runningBuild,
-  roots: () => ({ roubo: STATE_FOLDER, userData: app.getPath("userData") }),
+  roots: stateRoots,
   log: (event, details) => updateLog.write(event, details),
   loadRunner,
   startServer: () =>
@@ -630,12 +631,18 @@ if (!app.requestSingleInstanceLock()) {
   const quitPipeline = new QuitPipeline({
     getServer: () => serverHandle,
     timeoutMs: SERVER_STOP_LIMIT_MS,
-    hasReadyBuild: () => updater.getState().ready !== undefined,
-    quitAndInstall: () => {
-      const { ready } = updater.getState();
-      if (ready) updateLog.write("apply", { version: ready.version });
-      autoUpdater.quitAndInstall();
+    updater,
+    runDowns: async (targetFormat) => {
+      const runner = await loadRunner();
+      if (!runner) throw new Error("A development run has no steps");
+      return runner.runDowns({
+        roots: stateRoots(),
+        targetFormat,
+        log: (event, details) => updateLog.write(event, details),
+      });
     },
+    quitAndInstall: () => autoUpdater.quitAndInstall(),
+    relaunch: () => app.relaunch(),
     quit: () => app.quit(),
   });
   autoUpdater.on("error", () => quitPipeline.onUpdaterError());

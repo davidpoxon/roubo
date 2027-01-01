@@ -6,8 +6,9 @@ export type ServerHandleLike = Pick<ServerHandle, "port" | "shutdown">;
 /** The part of `shared/state-runner.ts` that the start of the app uses, from the built server. */
 export type StateRunner = Pick<typeof runner, "openState" | "markGoodStart">;
 
-/** That file, also with what the updater uses. */
-export type StateModule = StateRunner & Pick<typeof runner, "HEAD_FORMAT" | "returnStatement">;
+/** That file, also with what the updater and the quit use. */
+export type StateModule = StateRunner &
+  Pick<typeof runner, "HEAD_FORMAT" | "returnStatement" | "runDowns">;
 
 /**
  * Load the runner of the state steps, which is a file of its own beside the server. Null in

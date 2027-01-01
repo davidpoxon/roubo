@@ -25,6 +25,7 @@ const LINK = "roubo://project/shop/bench/7";
 type FakeWindow = ReturnType<typeof fakeElectron>["windows"][number];
 type PageApi = NonNullable<Window["roubo"]>;
 type Handler = (event: unknown, ...args: unknown[]) => unknown;
+type StateFormat = { format: number };
 type MenuItem = { label?: string; submenu?: MenuItem[]; click?: () => void };
 
 function fakeElectron({ lock = true, packaged = false } = {}) {
@@ -392,6 +393,39 @@ describe("a new release (HR-FR-018)", () => {
     autoUpdater.emit("error", new Error("no space"));
     expect(app.quit).toHaveBeenCalledTimes(2);
     expect(electron.ended).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs the down steps on the state before the install of an earlier release", async () => {
+    const state = path.join(os.homedir(), ".roubo");
+    const format = path.join(state, "state-format.json");
+    const readFormat = () => (JSON.parse(fs.readFileSync(format, "utf-8")) as StateFormat).format;
+    fs.mkdirSync(state, { recursive: true });
+    fs.writeFileSync(path.join(state, "settings.json"), "{}");
+    fs.writeFileSync(
+      format,
+      JSON.stringify({ recordFormat: 1, format: 2, writtenBy: { version: "0.6.1" } }),
+    );
+    const earlier = { ...offered, version: "0.6.0", buildDate: "2026-12-07T09:00:00Z" };
+    fetchFeed.mockImplementation(async () =>
+      Response.json({ feedFormat: 1, channel: "stable", head: "0.6.0", builds: [earlier] }),
+    );
+    stubProcess({ platform: "darwin", arch: "arm64" });
+    await launch({ packaged: true });
+    electron.feed.release = "0.6.0";
+    await openWindow();
+    const { updates } = await loadPage();
+    await vi.waitFor(async () => expect((await updates.getState()).targets).toHaveLength(1));
+    await updates.chooseTarget("0.6.0");
+    const { autoUpdater } = electron;
+    autoUpdater.quitAndInstall.mockImplementation(() => expect(readFormat()).toBe(1));
+    await updates.applyNow();
+    await vi.waitFor(() => expect(autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1));
+    const lines = fs.readFileSync(log, "utf-8").trim().split("\n");
+    expect(lines.slice(4).map((line) => JSON.parse(line) as object)).toMatchObject([
+      { event: "step", kind: "down", step: "2", result: "done" },
+      { event: "return", version: "0.6.0", result: "install" },
+    ]);
+    fs.rmSync(state, { recursive: true });
   });
 });
 

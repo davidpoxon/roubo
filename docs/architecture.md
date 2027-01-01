@@ -37,10 +37,10 @@ Roubo keeps the state of its server under `~/.roubo/`. The desktop app keeps the
 │   │                               # packaged app has no attached terminal
 │   ├── previous.log               # Rotated out once current.log passes 5MB
 │   └── updates.log                # Each check for an update and its result, each download,
-│                                   # ready build and install (packaged app on Apple Silicon
-│                                   # only), each step of the state that the desktop app ran,
-│                                   # and each failed start of its server, one JSON object
-│                                   # for each line
+│                                   # ready build and install, and each return to an older
+│                                   # build (packaged app on Apple Silicon only), each step
+│                                   # of the state that the desktop app ran, and each failed
+│                                   # start of its server, one JSON object for each line
 └── workspaces/
     └── <projectName>/
         └── bench-<N>/             # Git worktree for bench N
@@ -51,6 +51,8 @@ Roubo keeps the state of its server under `~/.roubo/`. The desktop app keeps the
 The server opens the state before any of its services reads it. When the state has an older format, it first runs each numbered step (`shared/state-steps/`) from that format to the one of the build. When a newer build wrote the state, a server that runs alone prints which build and which folder, changes no file and stops with a non-zero exit code. A bench or project record that does not match its schema is left out with a warning in the log, and stays in the file so that you can correct it.
 
 The desktop app opens the state itself before it loads the server (`electron/src/start-gate.ts`), with the format of its `userData` folder too. When a newer build wrote the state, when a step fails, or when the server does not start, it opens a recovery window in place of the app. That window says what happened and offers another try, or a build that can use the state, which it downloads and installs. For the state of a newer build, it offers the build that wrote the state. When no feed has that one, it offers the newest build that reads the format, from the release channel or else from the edge feed. Its page is a file of the app (`electron/src/recovery/`) and needs no server. When the server does not start, Roubo keeps the reason in `updates.json` of the `userData` folder and starts again in a new process, which shows the window. In a development run, the server runs alone and opens its own state folder.
+
+Each quit of the desktop app first stops the server, and then installs a build that is ready (`electron/src/shutdown.ts`). Before the install of an older build, it runs the steps of the state back to the format of that build. When such a step fails, or when the server does not stop within 20 seconds, the state stays as it was, no build installs and Roubo starts again. When the install itself stops, the next start puts the files of `state-copy/` back. In each of these cases, the update page says that the return did not take place.
 
 A project added to, moved in or removed from `projects.json` by hand while Roubo runs takes effect with no relaunch: the project is registered, re-pathed or unregistered, and its `roubo.yaml` and jig watches follow it. A re-path marks the project's benches stale, since each was set up from the old path, and a project with active benches is not removed. An edit with an entry that is not valid, or with two projects that have the same path, the same name or ports that overlap, changes nothing. When Roubo starts with such a file, it loads the other entries: it leaves out an entry that it cannot read, and the later one of two projects that collide has an invalid config, with the reason.
 
