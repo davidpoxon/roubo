@@ -168,7 +168,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -230,7 +233,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -283,7 +289,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -337,7 +346,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -392,7 +404,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -428,7 +443,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -467,7 +485,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -508,7 +529,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -545,7 +569,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -580,7 +607,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -625,7 +655,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -662,7 +695,7 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0"] },
+                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0", "3.4.0"] },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -702,7 +735,7 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0"] },
+                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0", "3.4.0"] },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -739,7 +772,7 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0"] },
+                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0", "3.4.0"] },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -770,10 +803,48 @@
                               "target"
                             ],
                             "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.4.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "finding.leave" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "adjustment": { "type": "string", "minLength": 1 },
+                                  "reason": { "type": "string", "maxLength": 4000 }
+                                },
+                                "required": ["adjustment"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "at",
+                              "author",
+                              "contract",
+                              "control_seq",
+                              "data",
+                              "kind",
+                              "target"
+                            ],
+                            "additionalProperties": false
                           }
                         ],
-                        "$id": "https://roubo.dev/schema/delivery-v3-control/v3.3.0.json",
-                        "title": "A control of the operator, contract 3.3.0"
+                        "$id": "https://roubo.dev/schema/delivery-v3-control/v3.4.0.json",
+                        "title": "A control of the operator, contract 3.4.0"
                       }
                     },
                     "required": ["control", "delivery_id"]
@@ -790,7 +861,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -852,7 +926,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -905,7 +982,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -959,7 +1039,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -1014,7 +1097,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -1050,7 +1136,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -1089,7 +1178,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -1130,7 +1222,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -1167,7 +1262,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -1202,7 +1300,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -1247,7 +1348,10 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.0.0", "3.1.0", "3.3.0"] },
+                              "contract": {
+                                "type": "string",
+                                "enum": ["3.0.0", "3.1.0", "3.3.0", "3.4.0"]
+                              },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -1284,7 +1388,7 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0"] },
+                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0", "3.4.0"] },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -1324,7 +1428,7 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0"] },
+                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0", "3.4.0"] },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -1361,7 +1465,7 @@
                           {
                             "type": "object",
                             "properties": {
-                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0"] },
+                              "contract": { "type": "string", "enum": ["3.1.0", "3.3.0", "3.4.0"] },
                               "control_seq": {
                                 "type": "integer",
                                 "minimum": 1,
@@ -1392,10 +1496,48 @@
                               "target"
                             ],
                             "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "contract": { "type": "string", "enum": ["3.4.0"] },
+                              "control_seq": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "author": { "type": "string" },
+                              "kind": { "type": "string", "const": "finding.leave" },
+                              "target": { "type": "null" },
+                              "data": {
+                                "type": "object",
+                                "properties": {
+                                  "adjustment": { "type": "string", "minLength": 1 },
+                                  "reason": { "type": "string", "maxLength": 4000 }
+                                },
+                                "required": ["adjustment"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "at",
+                              "author",
+                              "contract",
+                              "control_seq",
+                              "data",
+                              "kind",
+                              "target"
+                            ],
+                            "additionalProperties": false
                           }
                         ],
-                        "$id": "https://roubo.dev/schema/delivery-v3-control/v3.3.0.json",
-                        "title": "A control of the operator, contract 3.3.0"
+                        "$id": "https://roubo.dev/schema/delivery-v3-control/v3.4.0.json",
+                        "title": "A control of the operator, contract 3.4.0"
                       }
                     },
                     "required": ["control", "delivery_id"]

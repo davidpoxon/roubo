@@ -1,10 +1,10 @@
 # The Delivery tab of the new delivery core
 
-A Spec Bench shows one delivery in its **Delivery** tab. The new delivery core writes observation contract 3, which Roubo reads in the versions 3.0.0, 3.1.0, 3.2.0 and 3.3.0, and a delivery of that contract has its own tab: a header, the line **Main session**, a strip of what needs you, a stack board and a rail.
+A Spec Bench shows one delivery in its **Delivery** tab. The new delivery core writes observation contract 3, which Roubo reads in the versions 3.0.0, 3.1.0, 3.2.0, 3.3.0 and 3.4.0, and a delivery of that contract has its own tab: a header, the line **Main session**, a strip of what needs you, a stack board and a rail.
 
 The tab reads one file, the record of the delivery, at `.specifications/<slug>/delivery-observation.json` in the bench workspace. The facts of the delivery come from that file. The card of a visual case also shows two images, which the kernel keeps in the folder of the delivery (see [The decision card](#the-decision-card)). Events fill only the timeline of a unit and the digest, so a delivery whose events never reached the bench shows the same header, board and rail.
 
-The tab sends controls to the kernel too. It confirms the plan and a plan that a change of the spec proposes later, answers the decisions, steers the delivery, adds a bug, promotes a finding, withdraws a directive, changes its open cap and its round limit, switches its mode, pauses, resumes and winds it down, accepts a changed ledger, and gives the final approval. See [Confirm the plan](#confirm-the-plan), [Decisions](#decisions), [Control the delivery](#control-the-delivery) and [Accept a changed ledger](#accept-a-changed-ledger).
+The tab sends controls to the kernel too. It confirms the plan and a plan that a change of the spec proposes later, answers the decisions, steers the delivery, adds a bug, promotes or leaves a finding, withdraws a directive, changes its open cap and its round limit, switches its mode, pauses, resumes and winds it down, accepts a changed ledger, and gives the final approval. See [Confirm the plan](#confirm-the-plan), [Decisions](#decisions), [Control the delivery](#control-the-delivery) and [Accept a changed ledger](#accept-a-changed-ledger).
 
 The page follows a delivery in order: [set up the delivery](#set-up-a-delivery), [confirm the plan](#confirm-the-plan), watch and [answer](#decisions) while it runs, [merge each layer on the forge](#merge-on-the-forge), [steer and control](#control-the-delivery) it, and [give the final approval](#the-final-approval). [A first delivery, step by step](#a-first-delivery-step-by-step) puts the same steps in one list.
 
@@ -32,6 +32,8 @@ Roubo reads one major version of the record.
 | No readable version, or a file that is not JSON | [The read error](#a-record-with-an-error)  |
 
 Contract 3.1.0 adds the [adjustments](#adjustments) to the record, and three controls: `fix.add` (**Add a bug**), `finding.promote` (**Promote**) and `steering.withdraw` (**Withdraw**). A delivery whose record has contract 3.0.0 shows no adjustments and takes none of these three controls. Its header has no link **Adjustments**, its steer screen has no button **Withdraw**, and its strip has no item **A new plan waits for you**.
+
+Contract 3.4.0 adds the mark of a finding that needs a person, and the control `finding.leave` (**Leave it**). A record of an older contract has neither one.
 
 A version selector reads the major version that the record names. Roubo takes only events of major 3.
 
@@ -70,7 +72,7 @@ From the top, the tab holds the header, the line **Main session**, the strip of 
 
 The title of a layer of the board opens the [unit view](#the-unit-view). The header has these links: **Dependencies** opens [the dependency map](#the-dependency-map), **Cases, time and digest** opens [that screen](#cases-time-and-digest), **Adjustments** opens [the adjustments](#adjustments), and **Steer and control** opens [the steer screen](#steer-the-delivery). The link of the open view is marked as the current one. Each keeps the header and the line **Main session**, and takes the place of the strip, the agents, the board and the rail. **Back to the board** returns to the board.
 
-While the delivery waits for the final approval, a summary of the delivery takes the place of the board, and the rail holds **Cost and time**, under **Decided for you** while a decision is left to review. Once it is complete, the summary stays, and the strip goes.
+While the delivery waits for the final approval, a summary of the delivery takes the place of the board, and the rail holds **Cost and time**, under **Decided for you** while a decision is left to review and **Findings to review** while a finding waits. Once it is complete, the summary stays, and the strip goes.
 
 ## Confirm the plan
 
@@ -383,13 +385,26 @@ In auto mode, an agent whose session ended at a usage limit, with an expired log
 
 ## The rail
 
-The rail holds two panels: **Decided for you** and **Cost and time**. To talk with the agent, use the terminal of the host session. Beside the board, the rail is no taller than the board and scrolls inside.
+The rail holds the panels **Decided for you** and **Cost and time**, and **Findings to review** between them while a finding waits. To talk with the agent, use the terminal of the host session. Beside the board, the rail is no taller than the board and scrolls inside.
 
 ### Decided for you
 
 The panel lists the decisions that an agent or the judge took, with their number in the head. Each one shows its title, the answer, its unit and who took it. **Review** opens its card, where you can accept it or overturn it. **Accept all** accepts each of them: it sends one control for each decision, one after the other, and stops at the first one that the bench does not take, or when you open another screen. When the kernel refuses one, its entry says why. The panel shows the first three, and **Show all** shows the rest.
 
 **Open each decision** opens the decisions screen. With no decision to review, the panel reads `No decision of an agent waits for your review.`
+
+### Findings to review
+
+A finding is something that an agent saw and that is not part of its work. The kernel raises no decision for one of severity `medium` or `low`, so nothing stops for it. **Findings to review** lists each one that is still a notice, with the count of them in its head. The panel is not there when none waits, or once the delivery is complete.
+
+Each line shows the severity, the place and the title. Press a line to read the whole text. The list shows three lines, and **Show all** shows the rest.
+
+A finding that needs a person stands first, with the action that the agent recommends and the reason for it. An agent gives this mark from contract 3.4.0, for example when a release must wait for a later layer. Then `medium` stands before `low`, and the newest one first.
+
+- **Promote** asks the kernel for a decision about the finding (see [After a bug or a promoted finding](#after-a-bug-or-a-promoted-finding)).
+- **Leave it** says that you read the finding and that it needs no action. It shows from contract 3.4.0.
+
+Each line shows the state of its last control. Both of its buttons are off until the kernel applies or refuses the control, and an applied control takes the finding out of the list. A wound-down delivery shows the findings with no buttons.
 
 ### Cost
 
@@ -440,7 +455,7 @@ Each control goes to the kernel, which reads it at its next read of the controls
 
 A complete delivery takes no more controls, and its header has no link **Steer and control**.
 
-A delivery of contract 3.1.0 has three more controls, each open in each phase but wound down and complete: **Add a bug** and **Promote** on the screen [Adjustments](#adjustments), and **Withdraw** on the [steer screen](#steer-the-delivery).
+A delivery of contract 3.4.0 also has **Leave it**, on a [finding to review](#findings-to-review), in each phase but wound down and complete. A delivery of contract 3.1.0 has three more controls, each open in each phase but wound down and complete: **Add a bug** and **Promote** on the screen [Adjustments](#adjustments), and **Withdraw** on the [steer screen](#steer-the-delivery).
 
 ### The state of a control
 
@@ -507,7 +522,7 @@ When each gate has passed, the phase becomes awaiting approval. The panel **What
 - **Decisions**: who took them, such as `2 by you, 1 by the judge and reviewed`, with the ones that are still open
 - **Spec changes**: `none`, the one change in words, or their count
 
-The rail beside it holds **Cost and time**. While a decision that an agent or the judge took is left to review, **Decided for you** stands above it. The strip shows the item **The delivery waits for your final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When another item stands before it, such as a stopped host with its relaunch, that first item holds the one primary button and the approval is a secondary one. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls. The rail then holds **Cost and time** only, with when the run finished.
+The rail beside it holds **Cost and time**. While a decision that an agent or the judge took is left to review, **Decided for you** stands above it, and so does **Findings to review** while a finding waits. The strip shows the item **The delivery waits for your final approval**, and **Give the final approval** is the one primary action of the tab. It shows its state as sent, or refused with the reason of the kernel. Once the kernel applies it, the tab shows the next phase. When another item stands before it, such as a stopped host with its relaunch, that first item holds the one primary button and the approval is a secondary one. Once the kernel applies the approval, the phase is complete, the summary stays, the strip goes, and the bench offers no more controls. The rail then holds **Cost and time** only, with when the run finished.
 
 The summary of a complete delivery of contract 3.2.0 also has the panel **Actual values**, with the cost, the active run time and the wait for you. Each one stands beside its forecast when two thirds of the units had ended and beside the range of the confirmation, and reads `inside`, or how far it is out, such as `8 min over the range`. The wait has no forecast, and its range comes from the past deliveries. A value that the record does not give reads `not known`, and so does the result of a wait that is only an estimate.
 
@@ -533,9 +548,9 @@ The digest and the timeline come from the events that the server holds in memory
 
 ## Adjustments
 
-**Adjustments** in the header lists each change of the delivery that did not come from the plan: each bug, finding, changed unit, changed case and proposed plan. The link shows the count of the open ones. **Back to the board** returns to the board.
+**Adjustments** in the header lists each change of the delivery that did not come from the plan: each bug, finding, changed unit, changed case and proposed plan. The link shows one count: the open ones and the [findings that wait for a review](#findings-to-review). **Back to the board** returns to the board.
 
-Each line shows the kind, the effect, the author, the time and the first line of the title, the newest first. An adjustment with no author shows **no author**. Press a line to open it: it shows the whole title and each other fact that the record has, such as its unit, its place, its text and its reason.
+Each line shows the kind, the effect, the severity of a finding, the author, the time and the first line of the title, the newest first. An adjustment with no author shows **no author**. Press a line to open it: it shows the whole title and each other fact that the record has, such as its unit, its place, its text and its reason.
 
 The filter **State** starts on **Open**, and each of its choices shows its count:
 
@@ -548,10 +563,13 @@ The filter **State** starts on **Open**, and each of its choices shows its count
 
 The filter **Kind** narrows the list to one kind. An open line stays in the list when the delivery changes its effect, also after you then close it, until you change a filter.
 
-The screen has two controls for the kernel. It offers neither one in the phases wound down and complete.
+With no open adjustment, the filter **Open** says so, and names the filter **Notices** when that one holds some.
+
+The screen has three controls for the kernel. It offers none of them in the phases wound down and complete.
 
 - **Add a bug** shows while the delivery has a verify gate. It opens a form with the **Verify gate**, the **Issue**, the **Title** and the **Text**. Fill in each field: the title and the text have at most 4,000 characters each. **Send the bug** sends one `fix.add`, and the form stays open with what you wrote.
 - **Promote** shows in an opened finding that is a notice. It sends one `finding.promote`, which asks the kernel to take up the finding.
+- **Leave it** shows beside it from contract 3.4.0. It sends one `finding.leave`: you read the finding, and it needs no action. The finding then has the effect `left`, and you can still promote it.
 
 The form and the finding each show the control as sent, then as applied, or as refused with the reason of the kernel, such as `bug_open` or `finding_decided`.
 
@@ -606,6 +624,7 @@ The fixture files are in [`shared/delivery-v3/fixtures/screens/`](../shared/deli
 | `plan-changed`        | A plan that changed after you saw it                     |
 | `decisions`           | The decision cards                                       |
 | `decision-queue`      | A strip with three decisions, and four in the rail       |
+| `findings`            | Four findings to review in the rail                      |
 | `decision-visual`     | The card of a visual case with its two images            |
 | `decision-image-open` | The two images of a visual case at full size             |
 | `decision-no-image`   | The card of a visual case with no image                  |

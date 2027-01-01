@@ -4,6 +4,7 @@ import {
   V3_CONTROL_KINDS,
   V3_CONTROL_KINDS_3_0,
   V3_CONTROL_KINDS_3_1,
+  V3_CONTROL_KINDS_3_4,
   V3_PHASES,
 } from "../contract";
 import {
@@ -75,26 +76,36 @@ describe("DCB-TC-091: the controls that each phase permits", () => {
   });
 });
 
-describe("DCB-WU-035: the kinds that contract 3.1.0 adds", () => {
-  it.each([...V3_CONTROL_KINDS_3_1])("dcb_wu_035_%s_is_open_where_a_steering_note_is", (kind) => {
-    for (const phase of V3_PHASES) {
-      expect(controlAvailability(phase, kind).available, phase).toBe(
-        phase !== "wound_down" && phase !== "complete",
-      );
-    }
-  });
+describe("DCB-WU-035: the kinds that a later minor adds", () => {
+  it.each([...V3_CONTROL_KINDS_3_1, ...V3_CONTROL_KINDS_3_4])(
+    "dcb_wu_035_%s_is_open_where_a_steering_note_is",
+    (kind) => {
+      for (const phase of V3_PHASES) {
+        expect(controlAvailability(phase, kind).available, phase).toBe(
+          phase !== "wound_down" && phase !== "complete",
+        );
+      }
+    },
+  );
 
   it("dcb_wu_035_a_record_has_adjustments_from_contract_3_1_0_on", () => {
     const takes = (contract: string) => takesAdjustments({ contract });
     expect(["3.0.0", "3.0.7", "3.1.0", "3.12.0"].map(takes)).toEqual([false, false, true, true]);
   });
 
-  it("dcb_wu_035_a_delivery_of_3_0_0_takes_the_kinds_of_3_0_0_only", () => {
+  it("dcb_wu_035_a_delivery_takes_the_kinds_of_its_own_contract_only", () => {
     const taken = (contract: string) =>
       V3_CONTROL_KINDS.filter((kind) => contractAvailability({ contract }, kind).available);
     expect(taken("3.0.0")).toEqual([...V3_CONTROL_KINDS_3_0]);
-    expect(taken("3.1.0")).toEqual([...V3_CONTROL_KINDS]);
-    expect(taken("3.2.0")).toEqual([...V3_CONTROL_KINDS]);
+    const since31 = [...V3_CONTROL_KINDS_3_0, ...V3_CONTROL_KINDS_3_1];
+    expect(taken("3.1.0")).toEqual(since31);
+    expect(taken("3.3.0")).toEqual(since31);
+    expect(taken("3.4.0")).toEqual([...V3_CONTROL_KINDS]);
+    expect(contractAvailability({ contract: "3.3.0" }, "finding.leave")).toEqual({
+      available: false,
+      reason:
+        "A delivery of contract 3.3.0 does not take finding.leave. It is open from contract 3.4.0.",
+    });
     expect(contractAvailability({ contract: "3.0.0" }, "fix.add")).toEqual({
       available: false,
       reason: "A delivery of contract 3.0.0 does not take fix.add. It is open from contract 3.1.0.",

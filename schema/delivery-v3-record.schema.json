@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://roubo.dev/schema/delivery-v3-record/v3.3.0.json",
-  "title": "The record of a delivery, contract 3.3.0, as Roubo reads it",
+  "$id": "https://roubo.dev/schema/delivery-v3-record/v3.4.0.json",
+  "title": "The record of a delivery, contract 3.4.0, as Roubo reads it",
   "description": "The reader of <spec>/delivery-observation.json. It takes a record of any minor of major 3 and drops a key it does not know. A record of 3.0.0 has no adjustments and no withdrawn_at of a directive: the reader adds them, empty and null. The keys that 3.2.0 adds are optional here, and the reader refuses a record of 3.2.0 or later without one that the contract requires.",
   "type": "object",
   "properties": {
@@ -1761,6 +1761,26 @@
               {
                 "type": "string",
                 "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "needs_person": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": ["string", "null"]
+                  },
+                  "reason": {
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": ["action", "reason"],
+                "additionalProperties": false
               },
               {
                 "type": "null"

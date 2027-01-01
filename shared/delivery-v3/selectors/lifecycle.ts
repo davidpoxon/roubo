@@ -167,6 +167,7 @@ export function controlSummary(
     case "fix.add":
       return `${kind} to ${String(data.gate)}`;
     case "finding.promote":
+    case "finding.leave":
       return `${kind} of ${String(data.adjustment)}`;
     case "steering.withdraw":
       return `${kind} of ${String(data.directive)}`;
@@ -227,6 +228,8 @@ export function controlTitle(
       return `Fix for ${String(data.gate)}: ${String(data.title)}`;
     case "finding.promote":
       return `Finding ${String(data.adjustment)} promoted`;
+    case "finding.leave":
+      return `Finding ${String(data.adjustment)} left`;
     case "steering.withdraw":
       return `Directive ${String(data.directive)} withdrawn`;
     default:

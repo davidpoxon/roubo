@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Radio, RadioGroup } from "react-aria-components";
 import {
   ADJUSTMENT_FILTERS,
@@ -16,9 +16,9 @@ import type { DeliveryV3View } from "@roubo/shared/delivery-v3/view";
 import { useV3Control, useV3ControlEntries } from "../../hooks/useV3Control";
 import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
-import { FIELD_ERROR_CLASS } from "../ui/styles";
 import AddBugForm, { type BugDraft } from "./AddBugForm";
-import ControlState from "./ControlState";
+import FindingControls from "./FindingControls";
+import { Severity } from "./FindingsToReview";
 import { RAIL_PANEL } from "./panel-classes";
 
 // The screen "Adjustments" of the v3 Delivery tab (DCB-WU-036). The link
@@ -27,22 +27,24 @@ import { RAIL_PANEL } from "./panel-classes";
 // the count of each, and a second one selects the kind. The list scrolls in
 // its own panel, one line for each adjustment, the newest first.
 //
-// A line holds the first line of the title. It is a button that opens its entry
-// under it: the whole title and each other fact that the record has. The text
-// goes into the page only then. Each text of the record shows as text, so
-// markup in it makes no element.
+// A line holds the first line of the title, and the severity of a finding. It is
+// a button that opens its entry under it: the whole title and each other fact
+// that the record has. The text goes into the page only then. Each text of the
+// record shows as text, so markup in it makes no element.
 //
-// The operator has two controls here (DCB-WU-037), each only in a phase that
-// permits it. The button "Add a bug" opens the form of a `fix.add` while the
+// The operator has three controls here (DCB-WU-037, #2326), each only in a phase
+// that permits it. The button "Add a bug" opens the form of a `fix.add` while the
 // record has a verify gate (see AddBugForm.tsx). The opened entry of a finding
-// that is a notice has the button "Promote", which sends one
-// `finding.promote`, and the entry shows the state of the last one.
+// that is a notice has the buttons "Promote" and "Leave it", and shows the state
+// of the last control (see FindingControls.tsx). One that the operator left can
+// still be promoted.
 //
 // An opened entry stays in the list when a new record takes it out of the
 // filter, so it stays open and keeps the focus. When the operator then closes
 // it, its line stays too, so the focus stays. A change of a filter closes and
 // drops each entry that the new filters do not hold. With no open adjustment,
-// the filter "Open" says so, also above a line that stays.
+// the filter "Open" says so, also above a line that stays, and names the filter
+// "Notices" when it holds some.
 
 export default function AdjustmentsView({
   view,
@@ -75,7 +77,6 @@ export default function AdjustmentsView({
       ? "The delivery has no verify gate."
       : null;
   const canAddBug = bugBlocked === null;
-  const canPromote = controlAvailability(record.phase, "finding.promote").available;
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState(() => emptyBug(record));
   // The number of the control that the draft of now was sent as, or null once
@@ -180,7 +181,7 @@ export default function AdjustmentsView({
       <div className={`${RAIL_PANEL} min-h-0 overflow-y-auto`}>
         {(noneOpen || shown.length === 0) && (
           <p className="p-3 text-13 text-text-secondary">
-            {noneOpen ? "No adjustment is open" : "No adjustment matches the filters"}
+            {noneOpen ? noneOpenText(counts.notices) : "No adjustment matches the filters"}
           </p>
         )}
         {shown.length > 0 && (
@@ -194,8 +195,8 @@ export default function AdjustmentsView({
                 onToggle={() => toggle(entry)}
                 projectId={projectId}
                 benchId={benchId}
-                canPromote={canPromote && entry.kind === "finding" && entry.state === "notices"}
-                promotion={promotionOf(controls, entry.id)}
+                record={record}
+                controls={controls}
               />
             ))}
           </ul>
@@ -205,13 +206,19 @@ export default function AdjustmentsView({
   );
 }
 
-// The last `finding.promote` that the bench sent for the adjustment, or null.
-function promotionOf(controls: readonly V3ControlEntry[], id: string): V3ControlEntry | null {
-  return (
-    controls
-      .filter((control) => control.kind === "finding.promote" && control.data.adjustment === id)
-      .at(-1) ?? null
-  );
+// The text of the filter "Open" with no open adjustment.
+function noneOpenText(notices: number): string {
+  if (notices === 0) return "No adjustment is open";
+  return `No adjustment is open. ${notices === 1 ? "1 is" : `${notices} are`} under the filter Notices.`;
+}
+
+// What the operator can do with an entry: a finding that is a notice takes both
+// controls, and one that the operator left takes only the promotion.
+function offersOf(entry: AdjustmentEntry): Array<"finding.promote" | "finding.leave"> {
+  if (entry.isLeft) return ["finding.promote"];
+  return entry.kind === "finding" && entry.state === "notices"
+    ? ["finding.promote", "finding.leave"]
+    : [];
 }
 
 // The empty form of a bug, on the first verify gate of the record.
@@ -273,8 +280,8 @@ function Entry({
   onToggle,
   projectId,
   benchId,
-  canPromote,
-  promotion,
+  record,
+  controls,
 }: {
   entry: AdjustmentEntry;
   now: string;
@@ -282,14 +289,13 @@ function Entry({
   onToggle: () => void;
   projectId: string;
   benchId: number;
-  canPromote: boolean;
-  promotion: V3ControlEntry | null;
+  record: DeliveryV3View["record"];
+  controls: readonly V3ControlEntry[];
 }) {
   const detailId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
-  // The send of "Promote". The line stays while its entry closes and opens, so
-  // one press writes one control, and a failure stays.
-  const promote = useV3Control(projectId, benchId);
+  // The line stays while its text closes and opens, so a failure of a send stays.
+  const control = useV3Control(projectId, benchId);
   return (
     <li data-testid="v3-adjustment" data-adjustment={entry.id} className="min-w-0">
       <button
@@ -304,6 +310,7 @@ function Entry({
         <span className="shrink-0 rounded-sm bg-bg-hover px-1.5 py-px text-11 text-text-body">
           {entry.effectText}
         </span>{" "}
+        {entry.severity !== null && <Severity name={entry.severity} />}{" "}
         <span className="shrink-0 text-12 text-text-secondary">{entry.authorText}</span>{" "}
         <time dateTime={entry.at} className="shrink-0 font-mono text-12 text-text-secondary">
           {localDayClockText(entry.at, now)}
@@ -331,58 +338,17 @@ function Entry({
               </div>
             ))}
           </dl>
-          {(canPromote || promotion !== null || promote.error !== null) && (
-            <div className="flex min-w-0 flex-col items-start gap-1.5 px-3 pb-2">
-              {canPromote && (
-                <PromoteButton
-                  pending={promote.sending || promotion?.status === "sent"}
-                  onPress={() =>
-                    void promote.send({
-                      kind: "finding.promote",
-                      target: null,
-                      data: { adjustment: entry.id },
-                    })
-                  }
-                  fallbackRef={toggleRef}
-                />
-              )}
-              {promotion !== null && <ControlState entry={promotion} />}
-              {promote.error !== null && (
-                <p role="alert" className={FIELD_ERROR_CLASS}>
-                  {promote.error}
-                </p>
-              )}
-            </div>
-          )}
+          <FindingControls
+            finding={entry.id}
+            record={record}
+            control={control}
+            controls={controls}
+            offers={offersOf(entry)}
+            fallbackRef={toggleRef}
+            className="px-3 pb-2"
+          />
         </div>
       )}
     </li>
-  );
-}
-
-// The button "Promote" of a notice. While its control is sent, it is off: it
-// sends nothing and keeps the focus. When a new record takes the button
-// away while it has the focus, the focus goes to the line of its entry.
-function PromoteButton({
-  pending,
-  onPress,
-  fallbackRef,
-}: {
-  pending: boolean;
-  onPress: () => void;
-  fallbackRef: RefObject<HTMLButtonElement | null>;
-}) {
-  const ref = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    const button = ref.current;
-    const fallback = fallbackRef.current;
-    return () => {
-      if (button !== null && document.activeElement === button) fallback?.focus();
-    };
-  }, [fallbackRef]);
-  return (
-    <Button ref={ref} size="sm" isHeld={pending} onPress={onPress}>
-      Promote
-    </Button>
   );
 }

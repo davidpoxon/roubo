@@ -940,7 +940,9 @@ describe("BenchDetail", () => {
       openPageOf("main");
       renderBench();
       await userEvent.click(screen.getByRole("button", POP_OUT));
-      expect(addToast.mock.calls).toEqual([["The window could not be opened"]]);
+      await waitFor(() =>
+        expect(addToast.mock.calls).toEqual([["The window could not be opened"]]),
+      );
     });
 
     it("offers no Pop out in a browser", () => {

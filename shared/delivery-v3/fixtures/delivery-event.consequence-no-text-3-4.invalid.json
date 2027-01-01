@@ -1,0 +1,42 @@
+{
+  "contract": "3.4.0",
+  "delivery_id": "demo-delivery-3",
+  "seq": 45,
+  "at": "2026-12-15T09:40:00Z",
+  "kind": "decision.raised",
+  "subject": "D-3",
+  "data": {
+    "id": "D-3",
+    "kind": "choice",
+    "unit": "WU-002",
+    "case": null,
+    "question": "Where does the count of the strip live?",
+    "options": ["On the control", "In the store"],
+    "default": null,
+    "evidence": null,
+    "significant": true,
+    "class": "interface",
+    "images": null,
+    "status": "raised",
+    "answer": null,
+    "rationale": null,
+    "affected_units": ["WU-002"],
+    "by": null,
+    "note": null,
+    "raised_at": "2026-12-15T09:36:00Z",
+    "resolved_at": null,
+    "title": "Where the count of the strip lives",
+    "context": "The strip and the header both show the count, and a control changes it.",
+    "recommended": "On the control",
+    "reason": "The header reads the control already.",
+    "consequences": [
+      {
+        "option": "On the control"
+      },
+      {
+        "option": "In the store",
+        "text": "Each reader of the store sees the count."
+      }
+    ]
+  }
+}

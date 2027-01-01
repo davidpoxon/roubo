@@ -73,6 +73,7 @@ const SAMPLE: Record<DeliveryV3ControlKind, { target: string | null; data: objec
     data: { gate: "WU-007", ref: "TC-012", title: "The strip shows no count", text: "" },
   },
   "finding.promote": { target: null, data: { adjustment: "adj-1" } },
+  "finding.leave": { target: null, data: { adjustment: "adj-1" } },
   "steering.withdraw": { target: null, data: { directive: "dir-1" } },
 };
 

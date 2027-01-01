@@ -90,7 +90,7 @@ describe("the focus as a screen opens", () => {
 });
 
 describe("the focus after Back to the board", () => {
-  // The link "Adjustments" has the count of the open ones in its name.
+  // The link "Adjustments" has its count in its name.
   it.each([/^Cases, time and digest$/, /^Adjustments/, /^Steer and control$/])(
     "goes back to the link %s of the header",
     async (name) => {

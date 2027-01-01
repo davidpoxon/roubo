@@ -15,7 +15,7 @@
 //   thread.message, steering.note,
 //   mode.switch, ledger.accept,
 //   fix.add, finding.promote,
-//   steering.withdraw                  each phase but wound_down and complete
+//   finding.leave, steering.withdraw   each phase but wound_down and complete
 //   settings.set                       awaiting_confirmation, running, paused
 //   pause                              running, verifying
 //   resume                             paused, wound_down
@@ -25,7 +25,8 @@
 //
 // The contract. fix.add, finding.promote and steering.withdraw came with
 // contract 3.1.0. A kernel of 3.0.0 does not know them, so for a record of
-// 3.0.0 the route answers 409 and the control store writes nothing.
+// 3.0.0 the route answers 409 and the control store writes nothing. The same
+// holds for finding.leave, which came with contract 3.4.0.
 //
 // The status of a control. The kernel handles the controls in the order of
 // their numbers and writes the number of the last one it handled as
@@ -36,7 +37,9 @@
 import {
   V3_CONTROL_KINDS,
   V3_CONTROL_KINDS_3_0,
+  V3_CONTROL_KINDS_3_4,
   controlContractOf,
+  isFromMinor,
   type DeliveryV3ControlKind,
   type DeliveryV3Phase,
   type DeliveryV3Record,
@@ -87,6 +90,7 @@ export const V3_CONTROL_PHASES: Readonly<
   approval: ["awaiting_approval"],
   "fix.add": LIVE_PHASES,
   "finding.promote": LIVE_PHASES,
+  "finding.leave": LIVE_PHASES,
   "steering.withdraw": LIVE_PHASES,
 };
 
@@ -137,11 +141,12 @@ export function contractAvailability(
   record: Pick<DeliveryV3Record, "contract">,
   kind: DeliveryV3ControlKind,
 ): V3ControlAvailability {
-  const since30 = (V3_CONTROL_KINDS_3_0 as readonly string[]).includes(kind);
-  if (since30 || takesAdjustments(record)) return { available: true };
+  const isOf = (kinds: readonly string[]) => kinds.includes(kind);
+  const since = isOf(V3_CONTROL_KINDS_3_0) ? 0 : isOf(V3_CONTROL_KINDS_3_4) ? 4 : 1;
+  if (isFromMinor(record.contract, since)) return { available: true };
   return {
     available: false,
-    reason: `A delivery of contract ${record.contract} does not take ${kind}. It is open from contract 3.1.0.`,
+    reason: `A delivery of contract ${record.contract} does not take ${kind}. It is open from contract 3.${since}.0.`,
   };
 }
 

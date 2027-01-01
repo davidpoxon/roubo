@@ -71,6 +71,10 @@ const StoredDeliveryControlSchema = z.object({
  *             never reads them again: they are the history of the view, so the
  *             state of a control stays after a reload. A store written before
  *             DCB-WU-012 has none.
+ *
+ * A new version of the contract or a new kind of control changes the shape of
+ * state.json, and needs a step: an older build leaves out a bench whose store
+ * it cannot parse (see step 3).
  */
 export const DeliveryV3ControlStoreSchema = z.object({
   seqs: z.record(z.string(), z.number()),
