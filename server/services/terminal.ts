@@ -655,8 +655,9 @@ function endOutlastedWait(internal: InternalSession): void {
  * the user. Such a report raises no alert, and neither does an idle notification
  * or a quiet terminal after it, until the limit BACKGROUND_WAIT_LIMIT_MS. Each
  * other notification ends that wait, and so do input and the end of the session.
- * While the session asks something, the report raises the alert as before: the
- * request can come from a subagent in the background and is still open.
+ * While the session asks something, a report that lists work raises the alert and
+ * keeps the attention: the request can come from a subagent in the background and is
+ * still open.
  */
 export function noteWaitingNotification(
   bench: Bench,
@@ -668,21 +669,19 @@ export function noteWaitingNotification(
   const internal = sessions.get(sessionId);
   let raises = !(kind === "idle" && isLiveDeliveryHost(bench, sessionId));
   if (internal !== undefined) {
+    const listsWork = type === undefined && work.length > 0;
+    const stillAsks = listsWork && internal.attention?.kind === "asks";
     if (kind === "idle") {
       if (holdsBackAlert(internal)) raises = false;
       else if (raises) endOutlastedWait(internal);
-    } else if (
-      type === undefined &&
-      internal.attention?.kind !== "asks" &&
-      work.some((id) => !internal.outlastedWork.has(id))
-    ) {
+    } else if (listsWork && !stillAsks && work.some((id) => !internal.outlastedWork.has(id))) {
       beginBackgroundWait(internal, work);
       raises = false;
     } else {
       endBackgroundWait(internal);
     }
     if (kind !== null) internal.sendsNotificationType = true;
-    setAttention(internal, kind, bench);
+    if (!stillAsks) setAttention(internal, kind, bench);
     internal.clickMayAnswer = false;
     // This alert covers the output so far, so the quiescence fallback raises no
     // second one for the same wait once the user has dismissed it.

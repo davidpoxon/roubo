@@ -386,11 +386,16 @@ describe("a session that waits for its own background work", () => {
     expect(quietRaises()).toBe(1);
   });
 
-  it("keeps the alert of an open request when the turn ends beside it", () => {
+  it("keeps an open request and its alert at each turn that ends beside it", () => {
     report("permission_prompt");
-    expect(endTurn("subagent-1")).toBe(true);
-    drawThenQuiet(8_000);
-    expect(quietRaises()).toBe(1);
+    for (const turn of [1, 2]) {
+      expect(endTurn("subagent-1")).toBe(true);
+      expect(getSessionAttention(sessionId)?.kind).toBe("asks");
+      drawThenQuiet(8_000);
+      expect(quietRaises()).toBe(turn);
+    }
+    type("y");
+    expect(endTurn("subagent-1")).toBe(false);
   });
 
   it("ends with input of the user", () => {
@@ -436,6 +441,15 @@ describe("a session that waits for its own background work", () => {
     vi.advanceTimersByTime(15 * MINUTE);
     expect(report("idle_prompt")).toBe(true);
     expect(endTurn("dev-server")).toBe(true);
+  });
+
+  it("raises nothing at the limit for the quiet host of a live v3 delivery", () => {
+    host(sessionId, true);
+    report("idle_prompt");
+    expect(endTurn("shell-1")).toBe(false);
+    drawThenQuiet(16 * MINUTE);
+    expect(quietRaises()).toBe(0);
+    expect(endTurn()).toBe(true);
   });
 
   it("starts the limit again at each turn, so a loop that wakes in time raises none", () => {
