@@ -181,6 +181,10 @@ export class UpdaterController {
   /** What the native updater did with the build that it points at. */
   #download: "none" | "running" | "done" | "failed" = "none";
   #inFlight: Promise<void> | null = null;
+  /** The cancel of a ready build that runs. No download starts before its end. */
+  #discarding: Promise<void> | null = null;
+  /** A build that no one wants, whose cancel failed. The next check tries it again. */
+  #leftover: string | undefined;
   /** The number of the newest check. An older one that still runs changes nothing. */
   #newest = 0;
   #hasStopped = false;
@@ -254,6 +258,8 @@ export class UpdaterController {
   /**
    * Keep this release channel, and check its feed at once. Nothing for the present one, and
    * for a text that is no release channel, because a page sent it.
+   *
+   * A switch to stable takes a draft build back, so the next quit does not install it.
    */
   setChannel(channel: RouboUpdatesState["channel"]): Promise<void> {
     const { store } = this.#options;
@@ -263,7 +269,20 @@ export class UpdaterController {
     this.#offered = undefined;
     // The edge feed has each stable release too, and only it has the draft builds.
     if (channel === "stable") this.#targets = this.#targets.filter(({ kind }) => kind === "stable");
-    return this.#startCheck();
+    const cancel = channel === "stable" ? this.#dropDraft() : undefined;
+    return Promise.all([cancel, this.#startCheck()]).then(() => undefined);
+  }
+
+  /** Forget the wanted build when it is a draft build, and delete it when it is ready. */
+  #dropDraft(): Promise<void> | undefined {
+    if (this.#wanted?.kind !== "draft") return undefined;
+    this.#chosen = undefined;
+    if (this.#ready()) return this.#discard(this.#wanted.version, "channel");
+    // Nothing stops a download that runs. `#downloaded` deletes the build at its end.
+    this.#pointedAt = undefined;
+    this.#download = "none";
+    this.#want(undefined);
+    return undefined;
   }
 
   /**
@@ -311,7 +330,18 @@ export class UpdaterController {
 
   /** Quit, and install the ready build. Nothing when no build is ready. */
   applyNow(): void {
-    if (this.#ready()) this.#options.quit();
+    if (this.#ready() && !this.#discarding) this.#options.quit();
+  }
+
+  /**
+   * Delete the ready return, because the user does not want it any more. Nothing when no
+   * return is ready.
+   */
+  cancelReady(): Promise<void> {
+    const target = this.readyReturn();
+    if (!target) return Promise.resolve();
+    this.#chosen = undefined;
+    return this.#discard(target.version, "user");
   }
 
   /**
@@ -337,23 +367,63 @@ export class UpdaterController {
     log.write("return", { version, from: running.version, result: "install" });
   }
 
-  /** Delete the ready return, and keep for the next start that it did not take place. */
+  /** Wait for the end of a cancel that runs. Until then, `ready` can be a build that goes. */
+  async settleCancel(): Promise<void> {
+    await this.#discarding;
+  }
+
+  /** Delete the ready return at a quit, and keep for the next start that it did not take place. */
   async cancelReturn(reason: "server-stop" | "down-step"): Promise<void> {
-    const { store, log, running, nativeUpdater } = this.#options;
     const target = this.readyReturn();
     if (!target) return;
-    const { version } = target;
     this.#chosen = undefined;
     this.#wanted = undefined;
     this.#pointedAt = undefined;
     this.#download = "none";
-    store.update({ failedReturn: knownBuild(target), wanted: undefined, ready: undefined });
+    this.#options.store.update({
+      failedReturn: knownBuild(target),
+      wanted: undefined,
+      ready: undefined,
+    });
+    await this.#cancelInstall("return", target.version, reason);
+  }
+
+  /** Delete what the native updater has ready, and log it. True when that build is gone. */
+  async #cancelInstall(
+    event: "apply" | "return",
+    version: string,
+    reason: "server-stop" | "down-step" | "user" | "channel",
+  ): Promise<boolean> {
+    const { log, running, nativeUpdater } = this.#options;
     const isGone = await new CancelResponder(nativeUpdater).cancel();
     const result = isGone ? "cancelled" : "cancel-failed";
-    log.write("return", { version, from: running.version, result, reason });
+    log.write(event, { version, from: running.version, result, reason });
     if (!isGone) {
-      console.error(`[roubo] the return to ${version} is not cancelled, so macOS can install it`);
+      const install = event === "return" ? "return to" : "install of";
+      console.error(`[roubo] the ${install} ${version} is not cancelled, so macOS can install it`);
     }
+    return isGone;
+  }
+
+  /**
+   * Delete a build that the native updater has downloaded, and go on with the offered one. A
+   * ready build stays ready until the native updater confirms that it is gone, because until
+   * then the next quit installs it. A call during a cancel waits for that cancel.
+   */
+  #discard(version: string, reason: "user" | "channel"): Promise<void> {
+    this.#discarding ??= (async () => {
+      const isReturn = this.readyReturn()?.version === version;
+      const isGone = await this.#cancelInstall(isReturn ? "return" : "apply", version, reason);
+      this.#discarding = null;
+      this.#leftover = isGone || this.#ready() ? undefined : version;
+      if (isGone) {
+        this.#pointedAt = undefined;
+        this.#download = "none";
+      }
+      this.#want(isGone ? (this.#chosenTarget() ?? this.#offered) : this.#wanted);
+      this.#push();
+    })();
+    return this.#discarding;
   }
 
   /**
@@ -391,6 +461,8 @@ export class UpdaterController {
     });
     this.#error = undefined;
     this.#checking = true;
+    // The cancel needs no feed, so it also runs with the host out of reach.
+    if (this.#leftover) void this.#discard(this.#leftover, "channel");
     this.#push();
     const [answer, returnLosses] = await Promise.all([
       this.#fetchFeed(channel),
@@ -470,6 +542,8 @@ export class UpdaterController {
 
   #startDownload(version: string): void {
     const { nativeUpdater, log } = this.#options;
+    // The native updater still works on the cancel, or Roubo ends.
+    if (this.#discarding || this.#hasStopped) return;
     const isPointed = this.#pointedAt === version;
     if (isPointed && !this.#hasFailed()) return;
     this.#download = "running";
@@ -487,6 +561,8 @@ export class UpdaterController {
         return;
       }
     }
+    // The first check of a new address deletes each other build.
+    this.#leftover = undefined;
     nativeUpdater.checkForUpdates();
   }
 
@@ -495,7 +571,9 @@ export class UpdaterController {
   }
 
   #downloaded(releaseName: string): void {
-    // The download of a build that was wanted before can still end.
+    // The download of a build that was wanted before can still end. With no other download to
+    // replace it, the next quit would install it.
+    if (this.#pointedAt === undefined) void this.#discard(releaseName, "channel");
     if (releaseName !== this.#pointedAt || this.#download === "done") return;
     this.#download = "done";
     if (!this.#ready()) return;

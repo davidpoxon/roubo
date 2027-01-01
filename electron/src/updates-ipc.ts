@@ -9,7 +9,7 @@ export function registerUpdatesIpc(
   ipcMain: Pick<IpcMain, "handle">,
   updater: Pick<
     UpdaterController,
-    "getState" | "check" | "setChannel" | "chooseTarget" | "applyNow" | "getNotes"
+    "getState" | "check" | "setChannel" | "chooseTarget" | "cancelReady" | "applyNow" | "getNotes"
   >,
 ): void {
   ipcMain.handle("updates:getState", () => updater.getState());
@@ -20,6 +20,7 @@ export function registerUpdatesIpc(
   ipcMain.handle("updates:chooseTarget", (_event, version: string) =>
     updater.chooseTarget(version),
   );
+  ipcMain.handle("updates:cancelReady", () => updater.cancelReady());
   ipcMain.handle("updates:applyNow", () => updater.applyNow());
   ipcMain.handle("updates:getNotes", (_event, version: string) => updater.getNotes(version));
 }
