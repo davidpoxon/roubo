@@ -28,9 +28,17 @@ const SCREENS = [
     releases: 32,
     newest: "0.6.2-rc.a1b2c3d",
   },
+  {
+    title:
+      "PU-TC-122 the updates-after-return screen shows its 29 releases, and a label of 157 characters and each mark stay in their row",
+    screen: "updates-after-return",
+    releases: 29,
+    newest: "0.6.1",
+    heldBack: 2,
+  },
 ];
 
-for (const { title, screen, releases, newest } of SCREENS) {
+for (const { title, screen, releases, newest, heldBack = 0 } of SCREENS) {
   test(title, async ({ page }) => {
     await page.goto(`/updates?${UPDATE_STATE_PARAM}=${screen}`);
     const rows = page.getByRole("list", { name: "Releases" }).getByRole("listitem");
@@ -43,6 +51,18 @@ for (const { title, screen, releases, newest } of SCREENS) {
       if (rowBox === null || buttonBox === null) throw new Error("no box");
       expect(buttonBox.x).toBeGreaterThanOrEqual(rowBox.x);
       expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
+    }
+
+    const held = rows.filter({ hasText: "held back" });
+    await expect(held).toHaveCount(heldBack);
+    for (const row of await held.all()) {
+      const markBox = await row.getByText("held back", { exact: true }).boundingBox();
+      const rowBox = await row.boundingBox();
+      if (markBox === null || rowBox === null) throw new Error("no box");
+      expect(markBox.x).toBeGreaterThanOrEqual(rowBox.x);
+      expect(markBox.x + markBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
+      expect(markBox.y).toBeGreaterThanOrEqual(rowBox.y);
+      expect(markBox.y + markBox.height).toBeLessThanOrEqual(rowBox.y + rowBox.height);
     }
 
     const last = rows.last();

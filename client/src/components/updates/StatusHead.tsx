@@ -4,6 +4,7 @@ import type { UpdateScreenFixture } from "@roubo/shared/update-screen-fixture";
 import {
   buildDay,
   checkTime,
+  isHeldBack,
   isReturning,
   megabytes,
   readyReturnOf,
@@ -46,8 +47,13 @@ function statusOf(state: UpdatesState): Status {
       if (!checked) return { tone: "idle", label: "not checked", text: quiet("Not checked yet.") };
       const isNewestDraft =
         channel === "edge" && running.kind === "draft" && releasesOf(state)[0].isRunning;
-      const text = isNewestDraft ? `${checked} You run the newest draft build.` : checked;
-      return { tone: "active", label: "up to date", text: quiet(text) };
+      const held = releasesOf(state).filter(isHeldBack).length;
+      const text = [
+        checked,
+        isNewestDraft && "You run the newest draft build.",
+        held > 0 && (held === 1 ? "1 build is held back." : `${held} builds are held back.`),
+      ];
+      return { tone: "active", label: "up to date", text: quiet(text.filter(Boolean).join(" ")) };
     }
     case "checking":
       return {
@@ -188,7 +194,9 @@ export default function StatusHead({
                 {state.channel} release channel
               </span>
             )}
-            <ReleaseListBadges release={{ kind: state.running.kind, isRunning: false }} />
+            <ReleaseListBadges
+              release={{ kind: state.running.kind, isRunning: false, hold: null }}
+            />
             {state.running.buildDate && (
               <span className="text-12 text-text-secondary">
                 Built {buildDay(state.running.buildDate)}

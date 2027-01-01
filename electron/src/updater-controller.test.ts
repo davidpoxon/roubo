@@ -699,13 +699,40 @@ describe("the install of the ready build", () => {
       expect(older.getState()).not.toHaveProperty("failedReturn");
       expect(readRecord().returnedFrom).toEqual(RUNNING);
     }
-    // The older build then updates to the one that the user left.
+    // The older build then updates to the one that the user left, because the user chose it.
+    const older = await start({ running: old });
+    older.chooseTarget("0.6.1");
     downloaded("0.6.1");
     expect(readRecord().ready?.version).toBe("0.6.1");
     const updater = await start();
     expect(updater.getState()).not.toHaveProperty("failedReturn");
     expect(readRecord()).not.toHaveProperty("returnedFrom");
   });
+
+  it.each(["starts", "aborts"])(
+    "still holds back the first build that the user left when a second return %s",
+    async (end) => {
+      await installReturn();
+      const old = { version: "0.5.2", kind: "stable", buildDate: "2026-09-22T09:00:00Z" } as const;
+      const older = {
+        version: "0.5.1",
+        kind: "stable",
+        buildDate: "2026-09-19T09:00:00Z",
+      } as const;
+      serve(feedOf(SAME, build("0.5.2", "2026-09-22"), build("0.5.1", "2026-09-19")));
+      const updater = await start({ running: old });
+      updater.chooseTarget("0.5.1");
+      downloaded("0.5.1");
+      updater.recordInstall();
+      updater.stop();
+      nativeUpdater = makeNativeUpdater();
+
+      const next = await start({ running: end === "starts" ? older : old });
+      expect(next.getState()).toMatchObject({ phase: "current", returnedFrom: RUNNING });
+      expect(nativeUpdater.setFeedURL).not.toHaveBeenCalled();
+      expect(next.getState().failedReturn?.version).toBe(end === "starts" ? undefined : "0.5.1");
+    },
+  );
 
   it("PU-TC-017 gives one log line for each event of an update and of a return, with no personal data", async () => {
     const state = path.join(folder, "state");
@@ -925,6 +952,95 @@ describe("the targets of a return", () => {
       offered: { version: "0.6.2" },
       targets: [{ blocked: true }, { blocked: true }, { blocked: true }],
     });
+  });
+});
+
+describe("the builds that the updater holds back after a return", () => {
+  const OLD = { version: "0.5.2", kind: "stable", buildDate: "2026-09-22T09:00:00Z" } as const;
+  const BUILDS = [SAME, build("0.6.0", "2026-12-07"), build("0.5.2", "2026-09-22")];
+  const EARLIER = build("0.5.1", "2026-09-19");
+
+  /** Start 0.5.2 after a return from this build. */
+  function startAfterReturn(returnedFrom: object, ...builds: ReturnType<typeof build>[]) {
+    fs.writeFileSync(path.join(folder, UPDATE_RECORD_FILENAME), JSON.stringify({ returnedFrom }));
+    serve(feedOf(...builds));
+    return start({ running: OLD });
+  }
+
+  const heldOf = (updater: UpdaterController) =>
+    updater
+      .getState()
+      .targets.filter(({ held }) => held)
+      .map(({ version }) => version);
+
+  it("PU-TC-050 are each one up to the build that the user left, and a later one downloads", async () => {
+    const updater = await startAfterReturn(RUNNING, ...BUILDS, EARLIER);
+    expect(updater.getState()).toMatchObject({ phase: "current", returnedFrom: RUNNING });
+    expect(updater.getState()).not.toHaveProperty("offered");
+    expect(nativeUpdater.setFeedURL).not.toHaveBeenCalled();
+    expect(heldOf(updater)).toEqual(["0.6.1", "0.6.0"]);
+
+    serve(feedOf(LATER, ...BUILDS, EARLIER));
+    await updater.check();
+    expect(updater.getState()).toMatchObject({
+      phase: "downloading",
+      offered: { version: "0.6.2" },
+    });
+    expect(pointedAt()).toEqual(["0.6.2"]);
+    expect(heldOf(updater)).toEqual(["0.6.1", "0.6.0"]);
+  });
+
+  it("download when the user chooses one, and a later check keeps that choice", async () => {
+    const updater = await startAfterReturn(RUNNING, ...BUILDS);
+    updater.chooseTarget("0.6.0");
+    await updater.check();
+    expect(pointedAt()).toEqual(["0.6.0"]);
+    expect(updater.getState()).toMatchObject({
+      phase: "downloading",
+      wanted: { version: "0.6.0" },
+    });
+  });
+
+  it("are each later one when the build that the user left has no build date", async () => {
+    const updater = await startAfterReturn({ version: "0.6.1" }, LATER, ...BUILDS);
+    expect(updater.getState()).not.toHaveProperty("offered");
+    expect(heldOf(updater)).toEqual(["0.6.2", "0.6.1", "0.6.0"]);
+  });
+
+  it.each([
+    { left: { version: "0.6.1" }, running: OLD, kept: { version: "0.6.1" } },
+    { left: OLD, running: { version: "0.6.9" }, kept: { version: "0.6.9" } },
+  ])(
+    "stay held back after a return from $running.version when $kept.version has no build date",
+    async ({ left, running, kept }) => {
+      fs.writeFileSync(
+        path.join(folder, UPDATE_RECORD_FILENAME),
+        JSON.stringify({ returnedFrom: left }),
+      );
+      serve(feedOf(...BUILDS, EARLIER));
+      const updater = await start({ running });
+      // The recovery window takes this way, also from a build with no build date.
+      await updater.findBuild("0.5.1", 1);
+      updater.chooseTarget("0.5.1");
+      downloaded("0.5.1");
+      updater.recordInstall();
+      expect(readRecord().returnedFrom).toEqual(kept);
+    },
+  );
+
+  it.each([
+    { left: RUNNING, kept: RUNNING },
+    // With no date, the next build would hold back each later one for good.
+    { left: { version: "0.6.1" }, kept: undefined },
+  ])("keep $kept as the limit when a later build starts after $left", async ({ left, kept }) => {
+    await startAfterReturn(left, ...BUILDS);
+    // An install that stopped starts the same build again.
+    await start({ running: OLD });
+    expect(readRecord().returnedFrom).toEqual(left);
+    await start({
+      running: { version: "0.6.0", kind: "stable", buildDate: "2026-12-07T09:00:00Z" },
+    });
+    expect(readRecord().returnedFrom).toEqual(kept);
   });
 });
 

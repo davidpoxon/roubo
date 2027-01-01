@@ -100,6 +100,12 @@ function knownBuild(value: unknown): RouboUpdatesKnownBuild | undefined {
   };
 }
 
+/** False when one of the two has no build date, because no build is known to be later. */
+const isBuiltAfter = ({ buildDate }: RouboUpdatesKnownBuild, other: RouboUpdatesKnownBuild) =>
+  buildDate !== undefined &&
+  other.buildDate !== undefined &&
+  Date.parse(buildDate) > Date.parse(other.buildDate);
+
 /** With no steps to read, no change to another build is known to be safe. */
 const UNKNOWN_LOSSES: ReturnLosses = () => ({ blocked: true, drops: [] });
 
@@ -152,7 +158,8 @@ function missingSupport({
 /**
  * Reads the feed of the release channel at each start, each hour and on demand, and offers
  * the head of the feed when it was built after the running build. The version does not
- * decide: a stable release can be later than a draft build with a higher version.
+ * decide: a stable release can be later than a draft build with a higher version. After a
+ * return, it holds back each later build up to the one that the user left.
  *
  * It downloads the wanted build: the offered one, or the one that the user chose. That
  * build is ready when the native updater has downloaded it.
@@ -207,16 +214,19 @@ export class UpdaterController {
     const { store, nativeUpdater, running } = this.#options;
     nativeUpdater.on("update-downloaded", (_event, _notes, name) => this.#downloaded(name));
     nativeUpdater.on("error", () => this.#downloadFailed());
-    const { runningBuild: last, returnedFrom, ready } = store.get();
+    const { runningBuild: last, returnedFrom } = store.get();
+    const left = knownBuild(returnedFrom);
+    const lastBuild = knownBuild(last);
     const isNewVersion = isRecord(last) && isText(last.version) && last.version !== running.version;
-    const isLeftBuild = knownBuild(returnedFrom)?.version === running.version;
-    // The user left this build, and no other one started since then, so the install aborted.
-    const failedReturn = isLeftBuild && !isNewVersion ? knownBuild(ready) : undefined;
+    // A left build with no build date would hold back each later build for good, so an update
+    // to a later build ends that.
+    const isHoldOver =
+      left?.version === running.version ||
+      (left && !left.buildDate && lastBuild && isBuiltAfter(running, lastBuild));
     store.update({
       runningBuild: running,
       ...(isNewVersion && { previousBuild: last, failedReturn: undefined }),
-      ...(isLeftBuild && { returnedFrom: undefined }),
-      ...(failedReturn && { failedReturn }),
+      ...(isHoldOver && { returnedFrom: undefined }),
       // The native updater forgets a build that it downloaded in the last run.
       wanted: undefined,
       ready: undefined,
@@ -236,6 +246,7 @@ export class UpdaterController {
   getState(): RouboUpdatesState {
     const { channel, lastCheck, ...record } = this.#options.store.get();
     const failedReturn = knownBuild(record.failedReturn);
+    const returnedFrom = knownBuild(record.returnedFrom);
     const ready = this.#ready();
     // A check that fails after the download did must not hide that nothing downloads now.
     const error = this.#error && (this.#failedDownload() ?? this.#error);
@@ -250,6 +261,7 @@ export class UpdaterController {
       ...(this.#offered && { offered: withoutFormat(this.#offered) }),
       ...(this.#wanted && { wanted: withoutFormat(this.#wanted) }),
       ...(ready && { ready: withoutFormat(ready) }),
+      ...(returnedFrom && { returnedFrom }),
       ...(failedReturn && { failedReturn }),
       targets: this.#targets,
     };
@@ -363,7 +375,16 @@ export class UpdaterController {
       log.write("apply", { version });
       return;
     }
-    store.update({ returnedFrom: running, failedReturn: undefined });
+    // After more than one return, the newest build that the user left decides what is held back.
+    // One with no build date holds back each later build, so it counts as the newest.
+    const left = knownBuild(store.get().returnedFrom);
+    const isLeftNewest = left && running.buildDate && !isBuiltAfter(running, left);
+    store.update({
+      returnedFrom: isLeftNewest ? left : running,
+      // The start of the other build removes it. When this build starts again, the install
+      // stopped, and the page says so.
+      failedReturn: knownBuild(ready),
+    });
     log.write("return", { version, from: running.version, result: "install" });
   }
 
@@ -502,9 +523,9 @@ export class UpdaterController {
       .map((build) => ({
         ...withoutFormat(build),
         ...(returnLosses ?? UNKNOWN_LOSSES)(build.stateFormat),
-        held: false,
+        held: this.#isHeld(build),
       }));
-    this.#offered = head && this.#isLater(head) ? head : undefined;
+    this.#offered = head && this.#isLater(head) && !this.#isHeld(head) ? head : undefined;
     this.#head = head?.version;
     log.write("check-result", {
       channel,
@@ -545,9 +566,14 @@ export class UpdaterController {
     return isStarted && this.#pointedAt === this.#wanted?.version ? this.#wanted : undefined;
   }
 
-  #isLater({ buildDate }: RouboUpdatesFeedBuild): boolean {
-    const { running } = this.#options;
-    return running.buildDate !== undefined && Date.parse(buildDate) > Date.parse(running.buildDate);
+  #isLater(build: RouboUpdatesFeedBuild): boolean {
+    return isBuiltAfter(build, this.#options.running);
+  }
+
+  /** True for a later build that is not later than the one that the user left for this one. */
+  #isHeld(build: RouboUpdatesFeedBuild): boolean {
+    const left = knownBuild(this.#options.store.get().returnedFrom);
+    return left !== undefined && this.#isLater(build) && !isBuiltAfter(build, left);
   }
 
   /** Make `build` the wanted one, and download it unless that runs or is done. */

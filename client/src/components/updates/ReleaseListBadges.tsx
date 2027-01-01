@@ -1,4 +1,4 @@
-import type { Release } from "../../hooks/useUpdatesState";
+import { isHeldBack, type Release } from "../../hooks/useUpdatesState";
 
 const BADGE = "whitespace-nowrap rounded-chip px-1.5 py-px text-11 font-medium";
 
@@ -6,7 +6,7 @@ const BADGE = "whitespace-nowrap rounded-chip px-1.5 py-px text-11 font-medium";
 export default function ReleaseListBadges({
   release,
 }: {
-  release: Pick<Release, "kind" | "isRunning">;
+  release: Pick<Release, "kind" | "isRunning" | "hold">;
 }) {
   return (
     <>
@@ -15,6 +15,9 @@ export default function ReleaseListBadges({
       )}
       {release.isRunning && (
         <span className={`${BADGE} bg-bg-hover text-text-body`}>you run this</span>
+      )}
+      {isHeldBack(release) && (
+        <span className={`${BADGE} bg-bg-hover text-text-body`}>held back</span>
       )}
     </>
   );

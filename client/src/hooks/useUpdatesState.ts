@@ -56,7 +56,21 @@ export interface Release extends UpdatesKnownBuild {
   isReady: boolean;
   /** The size in bytes while Roubo downloads this build, and null at each other time. */
   downloadSize: number | null;
+  /**
+   * Set for a later build that Roubo does not install by itself, because the user returned
+   * from the version `returnedFrom`. Null for each other build.
+   */
+  hold: {
+    returnedFrom: string;
+    /** The user chose it all the same. Roubo also tries a download that failed again. */
+    isChosen: boolean;
+    /** False while Roubo downloads it or has it ready. */
+    canInstall: boolean;
+  } | null;
 }
+
+/** True while Roubo holds this release back, so until the user chooses it. */
+export const isHeldBack = ({ hold }: Pick<Release, "hold">) => hold !== null && !hold.isChosen;
 
 /** True for an earlier build than the running one. With no date of that one, none is earlier. */
 const isEarlierThan = (running: UpdatesKnownBuild, { buildDate }: { buildDate: string }) =>
@@ -112,10 +126,15 @@ export function releasesOf({
   phase,
   wanted,
   ready,
+  error,
+  returnedFrom,
 }: UpdatesState): Release[] {
   const byVersion = new Map<string, Release>();
-  for (const { version, kind, buildDate, size, drops, blocked } of targets) {
+  for (const { version, kind, buildDate, size, drops, blocked, held } of targets) {
     const isDownloading = phase === "downloading" && version === wanted?.version;
+    const isChosen = version === wanted?.version;
+    // Not by the phase: a check can run or fail during the download.
+    const canInstall = !isChosen || error?.reason === "download-failed";
     byVersion.set(version, {
       version,
       kind,
@@ -127,6 +146,8 @@ export function releasesOf({
       isBlocked: blocked,
       isReady: version === ready?.version,
       downloadSize: isDownloading ? wanted.size : null,
+      hold:
+        held && returnedFrom ? { returnedFrom: returnedFrom.version, isChosen, canInstall } : null,
     });
   }
   if (running.kind !== "draft" || channel !== "stable") {
@@ -139,6 +160,7 @@ export function releasesOf({
       isBlocked: false,
       isReady: false,
       downloadSize: null,
+      hold: null,
     });
   }
   const time = ({ buildDate }: Release) => (buildDate ? Date.parse(buildDate) : -Infinity);

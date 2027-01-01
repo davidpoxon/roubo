@@ -1,7 +1,10 @@
 import { useId, useMemo, type ComponentProps } from "react";
+import { useFocusWhenReady } from "../../hooks/useFocusWhenReady";
 import { buildDay, megabytes, type Release } from "../../hooks/useUpdatesState";
 import { readReleaseNotes } from "../../lib/release-notes";
+import { focusRing } from "../ui/focus-ring";
 import StatusIndicator from "../ui/StatusIndicator";
+import HeldBack from "./HeldBack";
 import ReleaseListBadges from "./ReleaseListBadges";
 import ReleaseNotes, { NeedsAction } from "./ReleaseNotes";
 import ReturnAction from "./ReturnAction";
@@ -14,15 +17,21 @@ export default function ReleaseDetail({
   release,
   isNewest,
   notes,
+  onInstall,
   ...returns
 }: {
   release: Release;
   isNewest: boolean;
   /** Null until the notes are there, and when Roubo has none. */
   notes: RouboUpdateNotes | null;
+  /** Download this release, which Roubo holds back. */
+  onInstall: () => void;
 } & Omit<ComponentProps<typeof ReturnAction>, "release">) {
   const titleId = useId();
   const notesId = useId();
+  const { hold, isReady, isBlocked } = release;
+  // Only for a build that the user chose here. Another one is ready with no act of the user.
+  const readyText = useFocusWhenReady(isReady && hold !== null);
   const all = useMemo(() => readReleaseNotes(notes?.body ?? ""), [notes]);
   const needsAction = all.find(({ kind }) => kind === "Needs action");
   const bands = all.filter((band) => band !== needsAction);
@@ -57,7 +66,7 @@ export default function ReleaseDetail({
               {release.downloadSize !== null && (
                 <StatusIndicator tone="preparing" label="downloading" />
               )}
-              {release.isReady && (
+              {isReady && (
                 <StatusIndicator
                   tone="active"
                   label={release.isEarlier ? "return ready" : "ready"}
@@ -74,13 +83,25 @@ export default function ReleaseDetail({
               {megabytes(release.downloadSize)}).
             </p>
           )}
-          {release.isReady && !release.isEarlier && (
-            <p className="text-13 text-text-body">
+          {isReady && !release.isEarlier && (
+            <p
+              ref={readyText}
+              tabIndex={-1}
+              className={`rounded-control text-13 text-text-body ${focusRing}`}
+            >
               This {release.kind === "draft" ? "build" : "release"} is downloaded. It applies at
               Apply now or when you quit.
             </p>
           )}
-          <ReturnAction release={release} {...returns} />
+          {hold && !isReady && !isBlocked ? (
+            <HeldBack
+              release={{ ...release, hold }}
+              isReturning={returns.isReturning}
+              onInstall={onInstall}
+            />
+          ) : (
+            <ReturnAction release={release} {...returns} />
+          )}
           {needsAction && <NeedsAction band={needsAction} id={`${notesId}-action`} />}
         </div>
         {bands.length > 0 && (
