@@ -214,10 +214,11 @@ export class UpdaterController {
     const { store, nativeUpdater, running } = this.#options;
     nativeUpdater.on("update-downloaded", (_event, _notes, name) => this.#downloaded(name));
     nativeUpdater.on("error", () => this.#downloadFailed());
-    const { runningBuild: last, returnedFrom } = store.get();
+    const { runningBuild: last, returnedFrom, notesShownFor } = store.get();
     const left = knownBuild(returnedFrom);
     const lastBuild = knownBuild(last);
-    const isNewVersion = isRecord(last) && isText(last.version) && last.version !== running.version;
+    const lastVersion = isRecord(last) && isText(last.version) ? last.version : running.version;
+    const isNewVersion = lastVersion !== running.version;
     // A left build with no build date would hold back each later build for good, so an update
     // to a later build ends that.
     const isHoldOver =
@@ -227,6 +228,8 @@ export class UpdaterController {
       runningBuild: running,
       ...(isNewVersion && { previousBuild: last, failedReturn: undefined }),
       ...(isHoldOver && { returnedFrom: undefined }),
+      // A new install has no update to tell of. An update tells of it until the user answers.
+      ...(!isText(notesShownFor) && { notesShownFor: lastVersion }),
       // The native updater forgets a build that it downloaded in the last run.
       wanted: undefined,
       ready: undefined,
@@ -263,6 +266,7 @@ export class UpdaterController {
       ...(ready && { ready: withoutFormat(ready) }),
       ...(returnedFrom && { returnedFrom }),
       ...(failedReturn && { failedReturn }),
+      ...(isText(record.notesShownFor) && { notesShownFor: record.notesShownFor }),
       targets: this.#targets,
     };
   }
@@ -470,6 +474,17 @@ export class UpdaterController {
    */
   getNotes(version: string): Promise<RouboUpdateNotes | null> {
     return this.#reason ? Promise.resolve(null) : this.#notes.get(version);
+  }
+
+  /**
+   * Keep that the user knows of the update to this version. Nothing for a version that does
+   * not run, because a page sent it.
+   */
+  markNotesShown(version: string): void {
+    const { running, store } = this.#options;
+    if (version !== running.version || version === store.get().notesShownFor) return;
+    store.update({ notesShownFor: version });
+    this.#push();
   }
 
   /** Check for a later build. A call during a check waits for that check. */

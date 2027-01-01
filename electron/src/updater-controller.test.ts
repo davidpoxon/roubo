@@ -1086,6 +1086,35 @@ describe("the notes of a version", () => {
   });
 });
 
+// The notice on the page is PU-TC-067, in client/src/components/updates/WhatsNewNotice.test.tsx.
+describe("the version whose notes the user saw", () => {
+  const NEXT = { version: "0.6.2", kind: "stable", buildDate: LATER.buildDate } as const;
+
+  it("is the version before an update, until the page marks the new one", async () => {
+    serve(feedOf(LATER));
+    await start();
+    // The second start on the new version comes before the user answers.
+    await start({ running: NEXT });
+    const updater = await start({ running: NEXT });
+    expect(updater.getState().notesShownFor).toBe("0.6.1");
+    updater.markNotesShown("0.6.2");
+    expect(states.at(-1)?.notesShownFor).toBe("0.6.2");
+    expect((await start({ running: NEXT })).getState().notesShownFor).toBe("0.6.2");
+  });
+
+  it("is the running version on a new install", async () => {
+    serve(feedOf(SAME));
+    expect((await start()).getState().notesShownFor).toBe("0.6.1");
+  });
+
+  it("stays for a version that does not run", async () => {
+    serve(feedOf(SAME));
+    const updater = await start();
+    updater.markNotesShown("0.6.2");
+    expect(updater.getState().notesShownFor).toBe("0.6.1");
+  });
+});
+
 describe("the state that the updater pushes", () => {
   it("lists each build of the feed but the running one", async () => {
     const draft = build("0.7.0-rc.a1b2c3d", "2026-12-20", { kind: "draft", size: 2048 });
