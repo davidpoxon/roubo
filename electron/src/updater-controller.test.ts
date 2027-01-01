@@ -567,6 +567,23 @@ describe("the install of the ready build", () => {
     expect(nativeUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
   });
 
+  it("PU-TC-049 installs the target that the user chose while another build was ready", async () => {
+    const { updater, willQuit } = await startApp(feedOf(LATER, SAME, build("0.6.0", "2026-12-07")));
+    downloaded("0.6.2");
+    updater.chooseTarget("0.6.0");
+    expect(readRecord().wanted?.version).toBe("0.6.0");
+    expect(pointedAt()).toEqual(["0.6.2", "0.6.0"]);
+    expect(updater.getState().phase).toBe("downloading");
+
+    downloaded("0.6.0");
+    expect(updater.getState().ready?.version).toBe("0.6.0");
+    quit.mockImplementationOnce(() => void willQuit());
+    updater.applyNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(steps).toEqual(["stop", "stopped", "install"]);
+    expect(nativeUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+  });
+
   it("PU-TC-009 installs a ready build at the next quit, and nothing when none is ready", async () => {
     const first = await startApp(feedOf(SAME));
     await first.willQuit();
