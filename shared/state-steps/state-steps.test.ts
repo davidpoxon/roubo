@@ -107,37 +107,38 @@ describe("the step registry", () => {
   });
 });
 
-describe("returnStatement", () => {
-  const steps = [
-    oneWay(1),
-    twoWay(2, "The colour of each bench."),
-    twoWay(3),
-    twoWay(4, "The order of the projects.", "The size of each pane."),
-  ];
+describe("PU-TC-042 returnStatement", () => {
+  const LAYOUT = "the saved layout of each bench window";
+  const ORDER = "the order of the pinned projects";
+  const steps = [oneWay(1), twoWay(2), twoWay(3, ORDER), twoWay(4), twoWay(5, LAYOUT)];
 
   it("names no loss between two equal formats", () => {
-    expect(returnStatement(3, 3, steps)).toEqual({ blocked: false, drops: [] });
-  });
-
-  it("names the losses of each step between the two formats, in the order of the steps", () => {
-    expect(returnStatement(4, 1, steps)).toEqual({
-      blocked: false,
-      drops: ["The colour of each bench.", "The order of the projects.", "The size of each pane."],
-    });
+    expect(returnStatement(5, 5, steps)).toEqual({ blocked: false, drops: [] });
   });
 
   it("leaves out the step that leads to the older format, and each step after the newer one", () => {
-    expect(returnStatement(3, 2, steps)).toEqual({ blocked: false, drops: [] });
+    expect(returnStatement(5, 3, steps)).toEqual({ blocked: false, drops: [LAYOUT] });
+    expect(returnStatement(4, 3, steps)).toEqual({ blocked: false, drops: [] });
+  });
+
+  it("names the losses from the newest step to the oldest, as the steps run in a return", () => {
+    expect(returnStatement(5, 2, steps)).toEqual({ blocked: false, drops: [LAYOUT, ORDER] });
+  });
+
+  it("keeps the order of the losses of one step", () => {
+    const more = [...steps, twoWay(6, "the colour of each bench", "the size of each pane")];
+    expect(returnStatement(6, 3, more).drops).toEqual([
+      "the colour of each bench",
+      "the size of each pane",
+      LAYOUT,
+    ]);
   });
 
   it("is blocked when a one-way step stands between the two formats", () => {
-    expect(returnStatement(2, 0, steps)).toEqual({
-      blocked: true,
-      drops: ["The colour of each bench."],
-    });
+    expect(returnStatement(3, 0, steps)).toEqual({ blocked: true, drops: [ORDER] });
   });
 
   it("refuses a format that no step leads to, because it cannot know the losses", () => {
-    expect(() => returnStatement(5, 4, steps)).toThrow(RangeError);
+    expect(() => returnStatement(6, 5, steps)).toThrow(RangeError);
   });
 });

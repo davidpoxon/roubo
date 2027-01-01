@@ -3,7 +3,7 @@ import { STEPS, type Step } from "./registry.js";
 export interface ReturnStatement {
   /** True when a one-way step stands between the two formats, so no return is possible. */
   blocked: boolean;
-  /** What the user loses with the return, in the order of the steps. */
+  /** What the user loses with the return, from the newest step to the oldest, as they run. */
   drops: string[];
 }
 
@@ -22,7 +22,7 @@ export function returnStatement(
   if (from > to && !steps.some((step) => step.to === from)) {
     throw new RangeError(`No step leads to the state format ${from}`);
   }
-  const between = steps.filter((step) => step.to > to && step.to <= from);
+  const between = steps.filter((step) => step.to > to && step.to <= from).reverse();
   return {
     blocked: between.some((step) => step.oneWay !== undefined),
     drops: between.flatMap((step) => step.drops ?? []),
