@@ -1,16 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://roubo.dev/schema/delivery-control/v3.3.0.json",
-  "title": "A control of the operator, contract 3.3.0",
-  "description": "The bench and the session send the same data. target holds the id of a decision for decision.answer, decision.overturn and review.accept, the id of a decision or null for thread.message, and null for each other kind. Contract 3.1.0 adds the kinds fix.add, finding.promote and steering.withdraw to 3.0.0, and each control of 3.0.0 is a control of 3.1.0 with its contract. Contract 3.2.0 adds no kind and no field, so each control of 3.1.0 is a control of 3.2.0. Contract 3.3.0 adds the optional permission_mode of plan.confirm, and each control of 3.2.0 is a control of 3.3.0.",
+  "$id": "https://roubo.dev/schema/delivery-control/v3.4.0.json",
+  "title": "A control of the operator, contract 3.4.0",
+  "description": "The bench and the session send the same data. target holds the id of a decision for decision.answer, decision.overturn and review.accept, the id of a decision or null for thread.message, and null for each other kind. Contract 3.1.0 adds the kinds fix.add, finding.promote and steering.withdraw to 3.0.0, and each control of 3.0.0 is a control of 3.1.0 with its contract. Contract 3.2.0 adds no kind and no field, so each control of 3.1.0 is a control of 3.2.0. Contract 3.3.0 adds the optional permission_mode of plan.confirm, and each control of 3.2.0 is a control of 3.3.0. Contract 3.4.0 adds the kind finding.leave, and each control of 3.3.0 is a control of 3.4.0.",
   "type": "object",
   "properties": {
-    "contract": {"enum": ["3.0.0", "3.1.0", "3.2.0", "3.3.0"]},
+    "contract": {"enum": ["3.0.0", "3.1.0", "3.2.0", "3.3.0", "3.4.0"]},
     "control_seq": {"type": "integer", "minimum": 1},
     "at": {"type": "string", "format": "date-time"},
     "kind": {"enum": ["plan.confirm", "plan.edit", "decision.answer", "decision.overturn", "review.accept",
                       "thread.message", "steering.note", "mode.switch", "ledger.accept", "settings.set", "pause",
-                      "resume", "wind_down", "approval", "fix.add", "finding.promote", "steering.withdraw"]},
+                      "resume", "wind_down", "approval", "fix.add", "finding.promote", "steering.withdraw",
+                      "finding.leave"]},
     "target": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]},
     "data": {"type": "object"},
     "author": {"type": "string"}
@@ -236,6 +237,18 @@
           "type": "object",
           "properties": {"directive": {"$ref": "#/$defs/id"}},
           "required": ["directive"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "finding.leave"},
+        "target": {"type": "null"},
+        "data": {
+          "type": "object",
+          "properties": {"adjustment": {"$ref": "#/$defs/id"}, "reason": {"$ref": "#/$defs/text"}},
+          "required": ["adjustment"],
           "additionalProperties": false
         }
       }

@@ -1,0 +1,12 @@
+{
+  "contract": "3.4.0",
+  "control_seq": 1,
+  "at": "2026-12-15T09:40:00Z",
+  "kind": "finding.leave",
+  "target": null,
+  "data": {
+    "adjustment": "ADJ-001",
+    "reason": "It is known"
+  },
+  "author": "operator@example.com"
+}

@@ -110,10 +110,14 @@ describe("the number of a control", () => {
 });
 
 describe("the check of a control", () => {
+  const KINDS_3_1 = [...V3_CONTROL_KINDS_3_0, ...V3_CONTROL_KINDS_3_1];
+
   it.each([
     { record: "3.0.0", written: "3.0.0", kinds: V3_CONTROL_KINDS_3_0 },
-    { record: "3.1.0", written: "3.1.0", kinds: V3_CONTROL_KINDS },
-    { record: "3.2.0", written: "3.1.0", kinds: V3_CONTROL_KINDS },
+    { record: "3.1.0", written: "3.1.0", kinds: KINDS_3_1 },
+    { record: "3.2.0", written: "3.1.0", kinds: KINDS_3_1 },
+    { record: "3.3.0", written: "3.3.0", kinds: KINDS_3_1 },
+    { record: "3.4.0", written: "3.4.0", kinds: V3_CONTROL_KINDS },
   ] as const)(
     "test_dcb_tc_165_each_control_for_a_record_of_$record_passes_the_copied_schema_of_$written",
     ({ record, written, kinds }) => {

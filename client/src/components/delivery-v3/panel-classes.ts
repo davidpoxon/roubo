@@ -8,6 +8,11 @@ export const RAIL_PANEL =
 export const RAIL_PANEL_HEADER =
   "flex min-w-0 flex-wrap items-baseline gap-x-2 border-b border-border px-3 py-2";
 export const RAIL_PANEL_BODY = "flex min-w-0 flex-col gap-2 p-3";
+/** The title of a panel of the rail. */
+export const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
+/** DESIGN.md Count badge: accent-text on accent-muted. */
+export const COUNT =
+  "rounded-sm bg-accent-muted px-1.5 py-0.5 font-mono text-11 font-medium text-accent-text";
 /** The column that stacks the panels: it scrolls inside and takes the focus. */
 export const RAIL_COLUMN =
   "flex w-full shrink-0 flex-col gap-3 rounded-control lg:max-h-full lg:w-80 lg:overflow-y-auto";

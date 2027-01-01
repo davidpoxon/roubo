@@ -1,7 +1,8 @@
 // The adjustments of a delivery of contract 3.1.0 (DCB-WU-036): which state
 // filter holds each one, their order, their counts and the facts of an entry.
 import { describe, expect, it } from "vitest";
-import { openAdjustmentCount, selectAdjustments } from "./adjustments";
+import { adjustmentCounts, findingsToReview, selectAdjustments } from "./adjustments";
+import type { DeliveryV3Adjustment } from "../contract";
 import { deliveryAdjustment } from "../../test/delivery-v3";
 
 const stateOf = (kind: string, effect: string, ref: string | null = null) =>
@@ -83,6 +84,80 @@ describe("selectAdjustments", () => {
       ),
     };
     expect(selectAdjustments(record).counts).toEqual({ open: 1, notices: 2, closed: 1, all: 4 });
-    expect(openAdjustmentCount(record)).toBe(1);
+  });
+
+  it("gives an entry the severity of a finding, and none for a bug", () => {
+    const { entries } = selectAdjustments({
+      adjustments: [
+        deliveryAdjustment({ id: "adj-1", severity: "medium" }),
+        deliveryAdjustment({ id: "adj-2", kind: "bug", severity: "medium" }),
+      ],
+    });
+    expect(entries.map((entry) => entry.severity)).toEqual(["medium", null]);
+  });
+
+  it("gives the mark of a finding as facts, also with no action", () => {
+    const factsWith = (action: string | null, reason: string | null) =>
+      selectAdjustments({
+        adjustments: [deliveryAdjustment({ needs_person: { action, reason } })],
+      }).entries[0]?.facts.slice(2);
+    expect(factsWith("Rotate the key", "It is in the log")).toEqual([
+      { label: "Needs a person", value: "Rotate the key" },
+      { label: "Why", value: "It is in the log" },
+    ]);
+    expect(factsWith(null, null)).toEqual([
+      { label: "Needs a person", value: "The agent names no action." },
+    ]);
+  });
+});
+
+describe("the findings that wait for a review", () => {
+  const phase = "running" as const;
+  const idsOf = (adjustments: DeliveryV3Adjustment[]) =>
+    findingsToReview({ adjustments, phase }).map((finding) => finding.id);
+
+  it("lists a marked finding first, then the higher severity, then the newer one", () => {
+    const at = (hour: number) => `2026-12-15T${hour}:00:00Z`;
+    expect(
+      idsOf([
+        deliveryAdjustment({ id: "low-new", severity: "low", at: at(15) }),
+        deliveryAdjustment({ id: "medium-old", severity: "medium", at: at(10) }),
+        deliveryAdjustment({ id: "none", at: at(16) }),
+        deliveryAdjustment({ id: "medium-new", severity: "medium", at: at(11) }),
+        deliveryAdjustment({
+          id: "low-marked",
+          severity: "low",
+          at: at(9),
+          needs_person: { action: "Tell the team", reason: null },
+        }),
+      ]),
+    ).toEqual(["low-marked", "medium-new", "medium-old", "low-new", "none"]);
+  });
+
+  it("holds a finding that is a notice only, and none of a complete delivery", () => {
+    const notice = deliveryAdjustment({ id: "notice" });
+    const adjustments = [
+      notice,
+      deliveryAdjustment({ id: "left", effect: "left" }),
+      deliveryAdjustment({ id: "asked", effect: "asked" }),
+      deliveryAdjustment({ id: "bug", kind: "bug" }),
+    ];
+    expect(idsOf(adjustments)).toEqual(["notice"]);
+    expect(findingsToReview({ adjustments, phase: "complete" })).toEqual([]);
+  });
+
+  it("names a finding with no title by the first line of its text, or by its id", () => {
+    const titleWith = (text: string | null) =>
+      findingsToReview({ adjustments: [deliveryAdjustment({ text })], phase })[0]?.title;
+    expect(titleWith("A stale name.\nIt is in the parser.")).toBe("A stale name.");
+    expect(titleWith(null)).toBe("adj-1");
+  });
+
+  it("counts the open adjustments and the findings to review", () => {
+    const adjustments = ["asked", "notice", "left"].map((effect) => deliveryAdjustment({ effect }));
+    expect(adjustmentCounts({ adjustments, phase })).toEqual({
+      total: 2,
+      text: "1 open, 1 finding to review",
+    });
   });
 });

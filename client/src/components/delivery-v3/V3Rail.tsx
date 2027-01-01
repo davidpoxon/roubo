@@ -13,11 +13,20 @@ import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
 import AcceptAll from "./AcceptAll";
 import CostTime from "./CostTime";
-import { RAIL_COLUMN, RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./panel-classes";
+import FindingsToReview from "./FindingsToReview";
+import {
+  COUNT,
+  EYEBROW,
+  RAIL_COLUMN,
+  RAIL_PANEL,
+  RAIL_PANEL_BODY,
+  RAIL_PANEL_HEADER,
+} from "./panel-classes";
 
-// The rail beside the stack board of the v3 Delivery tab (DCB-FR-007): two
-// panels, each a card with a header bar (see ./panel-classes). They are "Decided
-// for you" (#2196), then "Cost and time" (DCB-WU-003).
+// The rail beside the stack board of the v3 Delivery tab (DCB-FR-007): its
+// panels are each a card with a header bar (see ./panel-classes). They are "Decided
+// for you" (#2196), then "Findings to review" while one waits (#2326), then "Cost and
+// time" (DCB-WU-003).
 //
 // "Decided for you" is the list of the decisions that an agent or the judge took.
 // The work went on with them, so none of them is in the strip, which holds the
@@ -31,11 +40,6 @@ import { RAIL_COLUMN, RAIL_PANEL, RAIL_PANEL_BODY, RAIL_PANEL_HEADER } from "./p
 // inside, so the tab panel grows no scrollbar of its own (DCB-TC-028). It
 // takes the focus, as the board's scroller does, so the keyboard scrolls it.
 
-const EYEBROW = "font-mono text-11 font-medium uppercase tracking-label text-text-secondary";
-// DESIGN.md Count badge: accent-text on accent-muted.
-const COUNT =
-  "rounded-sm bg-accent-muted px-1.5 py-0.5 font-mono text-11 font-medium text-accent-text";
-
 // How many entries the list shows before "Show all".
 const SHORT_LIST = 3;
 
@@ -48,7 +52,7 @@ export default function V3Rail({
 }: {
   // The view of the bench. Its `now` is the time of the server: the base of the
   // run time.
-  view: Pick<DeliveryV3View, "record" | "controls" | "now">;
+  view: Pick<DeliveryV3View, "record" | "controls" | "history" | "now">;
   projectId: string;
   benchId: number;
   // Opens the `decisions` screen on the card of a decision. For null, it opens on the
@@ -77,6 +81,7 @@ export default function V3Rail({
           onOpenDecision={onOpenDecision}
         />
       )}
+      <FindingsToReview view={view} projectId={projectId} benchId={benchId} />
       <CostTime record={view.record} now={view.now} />
     </aside>
   );

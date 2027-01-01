@@ -1,5 +1,5 @@
 import type { DeliveryV3Record } from "@roubo/shared/delivery-v3/contract";
-import { openAdjustmentCount } from "@roubo/shared/delivery-v3/selectors/adjustments";
+import { adjustmentCounts } from "@roubo/shared/delivery-v3/selectors/adjustments";
 import { repairsText } from "@roubo/shared/delivery-v3/selectors/ledger";
 import { hostStopped } from "@roubo/shared/delivery-v3/selectors/session-line";
 import { selectV3Header } from "@roubo/shared/delivery-v3/view";
@@ -28,8 +28,8 @@ import StatusIndicator from "../ui/StatusIndicator";
 //
 // The links. "Dependencies" opens the dependency map (DCB-WU-020, see
 // DependencyMap), "Cases, time and digest" the digest (DCB-WU-003, see
-// V3Digest), "Adjustments", with the count of the open ones, the adjustments
-// (DCB-WU-036, see AdjustmentsView), and "Steer and control" the steering with
+// V3Digest), "Adjustments", with the count of the open ones and of the findings
+// that wait for a review, the adjustments (DCB-WU-036, see AdjustmentsView), and "Steer and control" the steering with
 // the controls of the delivery (DCB-WU-012, see SteerView). The tab gives a
 // handler only for a view that the phase and the contract of the record have.
 // `current` marks the link of the view that is open. The tab finds the marked
@@ -64,6 +64,7 @@ export default function V3Header({
 }) {
   const header = selectV3Header(record);
   const repairs = repairsText(record);
+  const adjustments = adjustmentCounts(record);
   const counted = useViewClock(now ?? "", countOn);
   const stopped = now !== undefined && hostStopped(record, counted);
   const counts = record.phase !== "awaiting_confirmation" && record.phase !== "complete";
@@ -137,12 +138,14 @@ export default function V3Header({
               size="sm"
               onPress={onOpenAdjustments}
               aria-current={current === "adjustments" ? "page" : undefined}
+              // The name starts with the text of the link (WCAG 2.1 SC 2.5.3).
+              aria-label={`Adjustments ${adjustments.total}: ${adjustments.text}`}
               data-testid="v3-open-adjustments"
               className={current === "adjustments" ? CURRENT : undefined}
             >
               Adjustments{" "}
               <span className="rounded-sm bg-accent-muted px-1.5 font-mono text-11 font-medium text-accent-text">
-                {openAdjustmentCount(record)}
+                {adjustments.total}
               </span>
             </Button>
           )}

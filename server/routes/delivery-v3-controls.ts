@@ -11,8 +11,8 @@
 //     -> 201 {control_seq}: the v3 control store wrote the control for the
 //            delivery of the record, with the next number of that delivery,
 //            and woke a held read of the kernel (see
-//            services/delivery-v3/control-store.ts). The control has the
-//            contract of the record, 3.0.0 or 3.1.0
+//            services/delivery-v3/control-store.ts). The control has a
+//            contract that the kernel of the record knows
 //        400 INVALID_BODY + field: the body is not an object of exactly the
 //            keys kind, target and data, `kind` is not a string, `target` is
 //            not an id or null, or `data` is not an object
@@ -21,7 +21,7 @@
 //            .../v3/ledger-accept
 //        400 NOT_OFFERED + kind: thread.message. The operator talks with the
 //            host session in its terminal, and not on the bench (#2199)
-//        400 UNKNOWN_KIND + kind: contract 3.1.0 has no such kind, such as
+//        400 UNKNOWN_KIND + kind: no contract has such a kind, such as
 //            merge.request, merge.cancel or policy.accept
 //        400 INVALID_CONTROL + errors: the control fails the control type of
 //            the contract, the zod mirror of the copied control schema. The
@@ -34,9 +34,9 @@
 //            or more" (see @roubo/shared/delivery-v3/selectors/settings). The
 //            store writes nothing
 //        409 NOT_V3_DELIVERY + contract: the view of the bench is not v3
-//        409 CONTRACT_REFUSES + contract, kind: the record is of contract
-//            3.0.0, and the kind is one of those that contract 3.1.0 adds:
-//            fix.add, finding.promote or steering.withdraw (DCB-TC-167). The
+//        409 CONTRACT_REFUSES + contract, kind: the contract of the record is
+//            older than the kind. Contract 3.1.0 adds fix.add, finding.promote
+//            and steering.withdraw (DCB-TC-167), and 3.4.0 finding.leave. The
 //            store writes nothing
 //        409 PHASE_REFUSES + phase, kind: the phase of the record does not
 //            permit the kind (see @roubo/shared/delivery-v3/selectors/controls).

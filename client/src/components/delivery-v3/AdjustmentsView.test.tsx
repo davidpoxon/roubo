@@ -139,7 +139,8 @@ describe("the screen Adjustments", () => {
   it("dcb_tc_170_filters_by_state_and_by_kind_and_keeps_an_opened_entry_open", async () => {
     const adjustments = manyAdjustments();
     renderWithProviders(tabOf(adjustments));
-    expect(link()).toHaveAccessibleName("Adjustments 5");
+    expect(link()).toHaveTextContent("Adjustments 130");
+    expect(link()).toHaveAccessibleName("Adjustments 130: 5 open, 125 findings to review");
 
     await userEvent.click(link());
     expect(stateFilter().getByRole("radio", { name: "Open 5" })).toBeChecked();
@@ -199,7 +200,9 @@ describe("the screen Adjustments", () => {
       Array.from({ length: 182 }, (_, index) => deliveryAdjustment({ id: `adj-${index}` })),
     );
     expect(stateFilter().getByRole("radio", { name: "Open 0" })).toBeChecked();
-    expect(screen.getByText("No adjustment is open")).toBeInTheDocument();
+    expect(
+      screen.getByText("No adjustment is open. 182 are under the filter Notices."),
+    ).toBeInTheDocument();
     expect(stateFilter().getByRole("radio", { name: "All 182" })).toBeInTheDocument();
   });
 
@@ -224,6 +227,13 @@ describe("the screen Adjustments", () => {
     await userEvent.click(toggleOf("adj-1"));
     expect(lineOf("adj-1")).toHaveTextContent("Second line");
     expect(screen.getByText("The text.")).toBeInTheDocument();
+  });
+
+  it("shows the severity of a finding in its closed line", async () => {
+    await openAdjustments(ONE_OF_EACH);
+    await chooseState(/^All/);
+    expect(toggleOf("adj-finding")).toHaveAttribute("aria-expanded", "false");
+    expect(toggleOf("adj-finding")).toHaveTextContent("medium");
   });
 
   it("dcb_wu_036_says_that_no_adjustment_matches_the_filters", async () => {
@@ -378,6 +388,24 @@ describe("the button Promote", () => {
     await userEvent.click(toggleOf("ADJ-004"));
     expect(stateOfControl("ADJ-004")).toHaveAttribute("data-control-status", "refused");
     expect(stateOfControl("ADJ-004")).toHaveTextContent("finding_decided");
+  });
+
+  it("has Leave it from contract 3.4.0 on, and a finding that was left has Promote only", async () => {
+    const adjustments = [NOTICE, { ...DISMISSED, effect: "left" }];
+    const { rerender } = renderWithProviders(tabOf(adjustments));
+    await userEvent.click(link());
+    await chooseState(/^All/);
+    for (const id of ["ADJ-004", "ADJ-005"]) await userEvent.click(toggleOf(id));
+    const leave = (id: string) => within(lineOf(id)).queryByRole("button", { name: "Leave it" });
+    expect(leave("ADJ-004")).toBeNull();
+
+    rerender(v3Tab(v3View(deliveryV3Record({ contract: "3.4.0", adjustments }))));
+    expect(leave("ADJ-005")).toBeNull();
+    expect(promote("ADJ-005")).toBeInTheDocument();
+    await userEvent.click(leave("ADJ-004") as HTMLElement);
+    expect(sentV3Controls()).toEqual([
+      { kind: "finding.leave", target: null, data: { adjustment: "ADJ-004" } },
+    ]);
   });
 
   it.each(["wound_down", "complete"] as const)(

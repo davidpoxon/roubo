@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://roubo.dev/schema/delivery-v3-event/v3.3.0.json",
-  "title": "An event of a delivery, contract 3.3.0, as Roubo reads it",
+  "$id": "https://roubo.dev/schema/delivery-v3-event/v3.4.0.json",
+  "title": "An event of a delivery, contract 3.4.0, as Roubo reads it",
   "description": "An outbox line of the kernel and the body of a POST to the bench. The record holds each fact. A directive of an event of 3.0.0 has no withdrawn_at: the reader adds it as null.",
   "oneOf": [
     {

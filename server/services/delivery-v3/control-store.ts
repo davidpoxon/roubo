@@ -7,10 +7,11 @@
 // verdict with it), and refuses a control that fails it. A refused control
 // takes no number.
 //
-// The contract. A control has the contract of the record: 3.0.0 for a record of
-// 3.0.0, and 3.1.0 for a record of 3.1.0 or of a later minor. The store refuses
-// fix.add, finding.promote and steering.withdraw for a record of 3.0.0, whose
-// kernel does not know them (DCB-TC-167).
+// The contract. A control has the newest contract that Roubo writes and that the
+// kernel of the record knows (see controlContractOf). The store refuses
+// fix.add, finding.promote and steering.withdraw for a record of 3.0.0, and
+// finding.leave for one before 3.4.0, whose kernel does not know them
+// (DCB-TC-167).
 //
 // The numbers. The number starts at 1 for each `delivery_id` and goes up by
 // one. The store keeps the last number of each delivery apart from the

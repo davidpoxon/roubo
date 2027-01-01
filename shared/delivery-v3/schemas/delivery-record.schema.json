@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://roubo.dev/schema/delivery-record/v3.3.0.json",
-  "title": "The record of a delivery, contract 3.3.0",
-  "description": "The file <spec>/delivery-observation.json. seq is the number of the last event that the record covers. Each entry of $defs is also the data of an event: see delivery-event.schema.json. Each closed list holds the values of the ledger model dc/2 only. Contract 3.1.0 adds adjustments and withdrawn_at of a directive to 3.0.0, and nothing else: a record without them, with the contract 3.0.0, is a record of 3.0.0. Contract 3.2.0 adds the low and the high value of each estimate, fix_cost, operator_wait, forecast, forecast_two_thirds, ledgers_used and unpriced_models of the plan, size and staffed_by of a unit of the plan, operator_wait_minutes of timings, changed_paths of a unit, and class and images of a decision. A record without them, with the contract 3.1.0, is a record of 3.1.0. Contract 3.3.0 adds parallel_from of the plan, and title, context, recommended, reason and consequences of a decision, and requires none of them. A record without them, with the contract 3.2.0, is a record of 3.2.0. A low or a high value is null when the estimate is not known, and the key of 3.1.0 beside it holds the middle value. The estimates hold neither fix_cost nor operator_wait.",
+  "$id": "https://roubo.dev/schema/delivery-record/v3.4.0.json",
+  "title": "The record of a delivery, contract 3.4.0",
+  "description": "The file <spec>/delivery-observation.json. seq is the number of the last event that the record covers. Each entry of $defs is also the data of an event: see delivery-event.schema.json. Each closed list holds the values of the ledger model dc/2 only. Contract 3.1.0 adds adjustments and withdrawn_at of a directive to 3.0.0, and nothing else: a record without them, with the contract 3.0.0, is a record of 3.0.0. Contract 3.2.0 adds the low and the high value of each estimate, fix_cost, operator_wait, forecast, forecast_two_thirds, ledgers_used and unpriced_models of the plan, size and staffed_by of a unit of the plan, operator_wait_minutes of timings, changed_paths of a unit, and class and images of a decision. A record without them, with the contract 3.1.0, is a record of 3.1.0. Contract 3.3.0 adds parallel_from of the plan, and title, context, recommended, reason and consequences of a decision, and requires none of them. A record without them, with the contract 3.2.0, is a record of 3.2.0. Contract 3.4.0 adds needs_person of an adjustment, and does not require it: the action that an agent recommends for a finding that a person must act on, and the reason. A finding that the operator left has the effect left. A record without needs_person, with the contract 3.3.0, is a record of 3.3.0. A low or a high value is null when the estimate is not known, and the key of 3.1.0 beside it holds the middle value. The estimates hold neither fix_cost nor operator_wait.",
   "type": "object",
   "properties": {
-    "contract": {"const": "3.3.0"},
+    "contract": {"const": "3.4.0"},
     "delivery_id": {"$ref": "#/$defs/id"},
     "spec_slug": {"$ref": "#/$defs/id"},
     "seq": {"$ref": "#/$defs/count"},
@@ -504,6 +504,15 @@
     "adjustment_effect": {"enum": ["fix_unit", "met", "accepted", "next_brief", "asked", "rework", "kept", "notice",
                                    "next_run", "stale", "left", "proposed", "refused", "replaced", "withdrawn",
                                    "confirmed", "issue", "dismissed"]},
+    "needs_person": {
+      "type": "object",
+      "properties": {
+        "action": {"$ref": "#/$defs/text_or_null"},
+        "reason": {"$ref": "#/$defs/text_or_null"}
+      },
+      "required": ["action", "reason"],
+      "additionalProperties": false
+    },
     "adjustment": {
       "type": "object",
       "properties": {
@@ -519,6 +528,7 @@
         "text": {"$ref": "#/$defs/text_or_null"},
         "severity": {"$ref": "#/$defs/id_or_null"},
         "anchor": {"$ref": "#/$defs/id_or_null"},
+        "needs_person": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/needs_person"}]},
         "effect": {"$ref": "#/$defs/adjustment_effect"},
         "decision": {"$ref": "#/$defs/id_or_null"},
         "reason": {"$ref": "#/$defs/text_or_null"},

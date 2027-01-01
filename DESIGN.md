@@ -94,7 +94,7 @@ The palette only reaches programs that print through those sixteen roles. An age
 
 ## Components
 
-Thirty-five components. Each spec is the contract; none is anchored to a source line, because the code follows the spec.
+Thirty-six components. Each spec is the contract; none is anchored to a source line, because the code follows the spec.
 
 - **Primary button.** Amber ground, stone-950 label at 9.20:1. At most one per view.
 - **Secondary button.** Surface ground with a `border-strong` outline. The default action style.
@@ -127,6 +127,7 @@ Thirty-five components. Each spec is the contract; none is anchored to a source 
 - **Generation seam.** A hairline rule with a mono label across the timeline where a fresh session or a compaction took over; its time reads like a Timeline event's. Events above and below it did not share a context.
 - **Decision item.** One question of a delivery that waits for the operator, shown in full in the strip, one at a time. Beside the title of the strip item are Previous, the mono place in the queue (`1 of 8`) and Next. The item holds its state badge, a mono line with its id and its unit, the title, the question and its context in secondary text, then one hairline row for each option: the button, what the option does, and for the recommended option, which stands first, an `accent-text` on `accent-muted` badge with the reason. A long list of affected units is a count that opens the list. An answered decision leaves at once and the next one takes its place, with the focus when the operator used the keyboard.
 - **Review card.** One decision that an agent or the judge took, in the quiet list Decided for you beside the board: the title, the answer, a mono line with the unit and the author, and a secondary Review button that opens the full card with Accept the review and Overturn. Accept all accepts the whole list. The list never counts as something that needs the operator.
+- **Finding line.** One finding of an agent that waits for a review, in the list Findings to review under Decided for you: the severity as a neutral chip beside the mono place, the title as the button that opens the whole text, and the secondary buttons Promote and Leave it. A finding that needs a person stands first, and carries the 2px accent rule beside what the agent recommends and why. The severity is a word and never a status colour. The list shows three lines and folds the rest, and is not there when none waits.
 - **Steering note.** One queued operator note: a state badge (queued, read back, applied), a mono line naming the boundary it lands at, the note, and the session's read-back once it exists. A queued note opens for edit on Enter; the text of an applied note steps down to `text-secondary`, and the note keeps its read-back.
 - **Mode switch.** Chooses who decides in a delivery: two segments, Attended and Auto, in one group. The selected segment sits on `accent-muted` in `accent-text`, as a selected nav item does. A note below states what the selected mode does. It appears in the set-up dialog, where Attended is selected by default. A running delivery changes its mode with a button of the steer screen, and the header of the Delivery tab names the current mode. A bench card in auto mode adds it to its variant badge.
 - **Role matrix row.** One role in the delivery: the mono role name, its model and effort as two menus on the field ground, its spend so far, and an `accent-text` on `accent-muted` badge while a change waits for the next unit boundary. Changing a value writes a control; the badge clears on the session's read-back.
@@ -1043,6 +1044,29 @@ One token layer, one platform. Roubo ships as an Electron desktop app, so `platf
           {"name": "foot", "archetype": "container", "arrangement": {"kind": "row", "gap": "space.3", "align": "center"}, "children": [
             {"name": "review", "archetype": "control", "label": "Review", "bindings": {"background": "color.bg-surface", "color": "color.text-body", "border": "color.border-strong", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.3"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "active": {"background": "color.bg-pressed"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1", "ring_offset": "space.1"}}},
             {"name": "origin", "archetype": "text", "sample": "SB-WU-006 · the agent", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}}
+          ]}
+        ]}
+      ]
+    },
+    {
+      "name": "Finding line",
+      "role": "one finding of an agent that waits for a review, in the list Findings to review under Decided for you: Promote asks for a decision about it, and Leave it says that it needs no action",
+      "states": {"focus": "the line and each button take their own ring", "hover": "the line takes the bg-hover ground", "active": "no change on the line; a button takes the bg-pressed ground", "disabled": "both buttons are held while a control of the finding is sent"},
+      "motion_refs": ["motion.colors"],
+      "parts": [
+        {"name": "entry", "archetype": "container", "arrangement": {"kind": "column", "gap": "space.3", "align": "start"}, "children": [
+          {"name": "line", "archetype": "control", "label": "An older app refuses the new state file", "bindings": {"color": "color.text-primary", "radius": "radius.0"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1"}}, "children": [
+            {"name": "severity", "archetype": "badge", "label": "medium", "bindings": {"background": "color.bg-hover", "color": "color.text-body", "radius": "radius.0", "padding": "space.1"}},
+            {"name": "place", "archetype": "text", "sample": "shared/state/reader.ts:88", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.0", "font_weight": "type.weights.0", "font_family": "type.fonts.mono"}},
+            {"name": "title", "archetype": "text", "sample": "An older app refuses the new state file", "bindings": {"color": "color.text-primary", "font_size": "type.scale.2", "font_weight": "type.weights.1"}}
+          ]},
+          {"name": "action, when it needs a person", "archetype": "container", "bindings": {"border": "color.accent", "border_width": "border_width.thick", "padding": "space.3"}, "arrangement": {"kind": "column", "gap": "space.1", "align": "start"}, "children": [
+            {"name": "recommended", "archetype": "text", "sample": "Make no release that has this layer alone.", "bindings": {"color": "color.text-primary", "font_size": "type.scale.1", "font_weight": "type.weights.0"}},
+            {"name": "why", "archetype": "text", "sample": "The older app starts with no state.", "bindings": {"color": "color.text-secondary", "font_size": "type.scale.1", "font_weight": "type.weights.0"}}
+          ]},
+          {"name": "foot", "archetype": "container", "arrangement": {"kind": "row", "gap": "space.3", "align": "center"}, "children": [
+            {"name": "promote", "archetype": "control", "label": "Promote", "bindings": {"background": "color.bg-surface", "color": "color.text-body", "border": "color.border-strong", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.3"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "active": {"background": "color.bg-pressed"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1", "ring_offset": "space.1"}}},
+            {"name": "leave", "archetype": "control", "label": "Leave it", "bindings": {"background": "color.bg-surface", "color": "color.text-body", "border": "color.border-strong", "border_width": "border_width.hairline", "radius": "radius.1", "padding": "space.3"}, "state_deltas": {"hover": {"background": "color.bg-hover"}, "active": {"background": "color.bg-pressed"}, "focus": {"ring_color": "color.focus-ring", "ring_width": "space.1", "ring_offset": "space.1"}}}
           ]}
         ]}
       ]

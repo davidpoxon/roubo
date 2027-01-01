@@ -163,6 +163,7 @@ describe("DCB-TC-093: the state of each control that the bench sent", () => {
         ["approval", null, {}],
         ["fix.add", null, { gate: "WU-007", ref: "TC-012", title: "No count", text: "" }],
         ["finding.promote", null, { adjustment: "adj-1" }],
+        ["finding.leave", null, { adjustment: "adj-1" }],
         ["steering.withdraw", null, { directive: "dir-1" }],
         ["a.new.kind", null, {}],
       ] as const
@@ -187,6 +188,7 @@ describe("DCB-TC-093: the state of each control that the bench sent", () => {
       "Final approval",
       "Fix for WU-007: No count",
       "Finding adj-1 promoted",
+      "Finding adj-1 left",
       "Directive dir-1 withdrawn",
       "a.new.kind",
     ]);

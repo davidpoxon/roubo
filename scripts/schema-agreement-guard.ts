@@ -7,7 +7,7 @@
 //     exempts them, so a key that zod gained or lost stays wrong there (#1442).
 //   - the `benches` field table and example of docs/configuration.md (#1436).
 //   - shared/delivery-v3/schemas/, the copied schemas of observation contracts
-//     3.3.0 to 3.0.0 (DCB-TC-003, DCB-TC-165, DCB-NFR-012). Each is pinned by
+//     3.4.0 to 3.0.0 (DCB-TC-003, DCB-TC-165, DCB-NFR-012). Each is pinned by
 //     its sha256. Roubo reads the contract through its own zod types, so a copy
 //     and a type can come to give two verdicts.
 //   - docs/specifications/<slug>/work-units.json, the committed work units
@@ -37,6 +37,7 @@ import {
   DELIVERY_V3_READ_CONTRACTS,
   V3_CONTROL_KINDS,
   V3_CONTROL_KINDS_3_0,
+  V3_CONTROL_KINDS_3_1,
   type DeliveryV3ControlKind,
   type DeliveryV3ReadContract,
 } from "../shared/delivery-v3/contract.ts";
@@ -369,7 +370,7 @@ manifest("defaultIntegrationConfig declares both excluded status lists", () => {
   ]);
 });
 
-// ── shared/delivery-v3/schemas: the copied schemas of contracts 3.3.0 to 3.0.0 ──
+// ── shared/delivery-v3/schemas: the copied schemas of contracts 3.4.0 to 3.0.0 ──
 
 const COPIED_SCHEMAS = "shared/delivery-v3/schemas";
 const V3_FIXTURES = "shared/delivery-v3/fixtures";
@@ -383,11 +384,19 @@ const COPIED_NAMES = [
 // The sha256 of each copy, as the delivery core published it. A copy changes
 // only with a new version of the contract, so a new hash goes with a new folder.
 const COPIED_SHA256: Record<string, string> = {
-  "delivery-record.schema.json": "1d33dda22b26006a79d098a345a0c118ebc50dd9f831a519c632412470b26447",
-  "delivery-event.schema.json": "78fdb748aa7dfdaef92b5f753f87b5da317a9003004a56ed42d622ee6681fd23",
+  "delivery-record.schema.json": "4f6fd5d95bed352cd56a97371479b933f26109291893fd7c4752f3ed24801f8d",
+  "delivery-event.schema.json": "33547fab69920edb222f0c40cdbd5b0bccd628f92a3cc01325776c1787c4a09b",
   "delivery-control.schema.json":
-    "e2ef013309d15a93765830c193f5cbfd02e459d465fe3a6d021cc821547d837c",
+    "865517a41c8af17572c355e64e1784efd112bbb782ef549ac9120139b0e53b39",
   "delivery-control-read-response.schema.json":
+    "9e2d14899c7124714820dd3236c4cb6740a24fb09c4e4fc14aed8ca98dece7a0",
+  "3.3.0/delivery-record.schema.json":
+    "1d33dda22b26006a79d098a345a0c118ebc50dd9f831a519c632412470b26447",
+  "3.3.0/delivery-event.schema.json":
+    "78fdb748aa7dfdaef92b5f753f87b5da317a9003004a56ed42d622ee6681fd23",
+  "3.3.0/delivery-control.schema.json":
+    "e2ef013309d15a93765830c193f5cbfd02e459d465fe3a6d021cc821547d837c",
+  "3.3.0/delivery-control-read-response.schema.json":
     "984d35ffd6aa3f73415a71f37d0554c0a9c5f0e3fad75a6d76a8a46a1ea88d8d",
   "3.2.0/delivery-record.schema.json":
     "1bd5bd3b154cf546832fe58f199c436a754c957190c7f7a548a9c0aaf19e7411",
@@ -536,11 +545,13 @@ for (const file of readdirSync(resolve(repoRoot, V3_FIXTURES, "screens"))) {
 
 // The kinds of control of each contract. Roubo writes no control in 3.2.0, which
 // adds nothing to one: a delivery of 3.2.0 gets the controls of 3.1.0.
+const KINDS_3_1 = [...V3_CONTROL_KINDS_3_0, ...V3_CONTROL_KINDS_3_1];
 const CONTROL_KINDS: Record<DeliveryV3ReadContract, readonly DeliveryV3ControlKind[]> = {
   "3.0.0": V3_CONTROL_KINDS_3_0,
-  "3.1.0": V3_CONTROL_KINDS,
-  "3.2.0": V3_CONTROL_KINDS,
-  "3.3.0": V3_CONTROL_KINDS,
+  "3.1.0": KINDS_3_1,
+  "3.2.0": KINDS_3_1,
+  "3.3.0": KINDS_3_1,
+  "3.4.0": V3_CONTROL_KINDS,
 };
 for (const version of DELIVERY_V3_READ_CONTRACTS) {
   const copied = join(COPIED_SCHEMAS, copiedFile("delivery-control", version));
