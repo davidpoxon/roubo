@@ -276,6 +276,8 @@ gh run list --workflow feed.yml --event release --limit 1
 
 When `verify-public-listing` fails, go to [Troubleshooting](#troubleshooting-a-published-release-is-not-offered-to-users), which has the command that reads the listing as the public does. When `self-check` fails, its log says what the feed lacks. Read the log of the `feed` job of the same run, correct the cause, and run `gh workflow run feed.yml -f expected_version=v1.2.3`.
 
+When the `feed` job itself fails with `Deployment failed, try again later.`, GitHub Pages refused the deploy. Run that job again, and `self-check` follows it: `gh run rerun --job <job-id>`. `gh run view <run-id>` shows the id of the job. In a run of `release.yml`, do not use `--failed`, because it also runs a notes job again that failed.
+
 ## Troubleshooting: a published release is not offered to users
 
 **Symptom.** The release page looks correct and the artifacts download, but installs with an earlier updater are never prompted to update. The job `verify-public-listing` fails because the tag is missing from the public listing, while `gh release list` shows it normally.

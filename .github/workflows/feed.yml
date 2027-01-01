@@ -89,11 +89,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: npx tsx scripts/feed/build-feed.mjs "$RUNNER_TEMP/site"
 
+      # The artifact of a try whose deploy failed stays in the run, and the deploy refuses a
+      # run that has two with the same name. So each try has its own name.
       - uses: actions/upload-pages-artifact@v5
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: ${{ runner.temp }}/site
 
       - uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
 
       - name: Record the time of the deploy
         id: deployed
