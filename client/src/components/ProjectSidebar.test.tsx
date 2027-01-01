@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { act, renderHook, render, screen } from "@testing-library/react";
+import { act, renderHook, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, MemoryRouter, RouterProvider, useBlocker } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -508,7 +508,9 @@ describe("ProjectSidebar", () => {
       renderInDesktopApp(["main", "bench:proj-1:1"]);
       await screen.findByRole("img", MARK);
       await userEvent.click(benchRow(/feat\/my-feature/));
-      expect(benchRow(/feat\/my-feature/)).toHaveAttribute("aria-current", "page");
+      await waitFor(() =>
+        expect(benchRow(/feat\/my-feature/)).toHaveAttribute("aria-current", "page"),
+      );
     });
 
     it("opens in the window that is its own, where it has no mark", async () => {
