@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { serverOrigin } from "../lib/loopback.js";
 import { atomicWrite, getRouboDir } from "./state.js";
 
 /**
@@ -49,7 +50,7 @@ export function getNotifierPath(): string {
 }
 
 function notifierEndpoint(port: string): string {
-  return `http://localhost:${port}/api/hooks/agent-notification`;
+  return `${serverOrigin(port)}/api/hooks/agent-notification`;
 }
 
 /** How long the notifier program waits for the event JSON on standard input. */

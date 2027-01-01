@@ -12,7 +12,7 @@ The page follows a delivery in order: [set up the delivery](#set-up-a-delivery),
 
 - **You merge each layer on the forge.** Roubo starts no merge command and has no merge route. The button **Merge on GitHub** opens the pull request of a layer in your browser, and you merge it there, one layer at a time. See [Merge on the forge](#merge-on-the-forge).
 - **The kernel moves the work.** It reads the controls that the tab writes, and it writes the record that the tab reads. A control that the tab sent shows as [sent, applied or refused](#the-state-of-a-control).
-- **The Roubo API has no authentication.** The bench, project, component and tool routes, and the routes of the bench that write a delivery control, trust the machine: the server listens on `127.0.0.1` only, and each program on that machine can call a route, also one that writes a control. Do not expose the port of Roubo to a network that you do not trust. See [Authentication](./api.md#authentication).
+- **The Roubo API has no authentication.** The bench, project, component and tool routes, and the routes of the bench that write a delivery control, trust the machine: the server listens on the loopback addresses `127.0.0.1` and `::1` only, and each program on that machine can call a route, also one that writes a control. Do not expose the port of Roubo to a network that you do not trust. See [Authentication](./api.md#authentication).
 
 ## Set up a delivery
 

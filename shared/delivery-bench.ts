@@ -146,7 +146,7 @@ export interface DeliveryLaunchDescriptor {
 }
 
 export interface DeliveryLaunchInput {
-  // The server origin the session reaches the bench at, e.g. http://localhost:3335.
+  // The server origin the session reaches the bench at, e.g. http://127.0.0.1:3335.
   origin: string;
   projectId: string;
   benchId: number;

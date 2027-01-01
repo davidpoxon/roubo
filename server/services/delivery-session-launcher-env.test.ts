@@ -12,8 +12,8 @@ vi.mock("./notification.js", () => ({ createNotification: vi.fn() }));
 import { deliveryLaunchEnv, deliveryLaunchPrompt } from "./delivery-session-launcher.js";
 
 const descriptor = {
-  eventUrl: "http://localhost:3335/api/hooks/delivery-event?projectId=demo&benchId=4",
-  controlsUrl: "http://localhost:3335/api/hooks/delivery-controls?projectId=demo&benchId=4",
+  eventUrl: "http://127.0.0.1:3335/api/hooks/delivery-event?projectId=demo&benchId=4",
+  controlsUrl: "http://127.0.0.1:3335/api/hooks/delivery-controls?projectId=demo&benchId=4",
   token: "secret-token-value",
 };
 

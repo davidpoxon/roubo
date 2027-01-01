@@ -8,7 +8,7 @@ This document is the authoritative reference for the integration surface. Routes
 
 ## Connection
 
-Roubo runs as a local Electron app or a local Node server. In both modes the API listens on **`127.0.0.1`** only (it does not bind a network interface), so it is reachable from the same machine and only the same machine.
+Roubo runs as a local Electron app or a local Node server. In both modes the API listens on the two loopback addresses, **`127.0.0.1`** and **`::1`**, with the same port (it does not bind a network interface), so it is reachable from the same machine and only the same machine. `localhost` reaches it whichever of the two addresses the name gives first. On a machine with no IPv6 loopback address it listens on `127.0.0.1` alone. When another program holds a fixed port on one of the two addresses, Roubo does not start, and the error names the port and the address.
 
 | Mode             | Base URL                |
 | ---------------- | ----------------------- |

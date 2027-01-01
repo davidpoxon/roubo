@@ -275,11 +275,13 @@ describe("Launch mode", () => {
     const { descriptor } = launch;
     expect(descriptor.eventUrl).toMatch(
       new RegExp(
-        `^http://localhost:\\d+/api/hooks/delivery-event\\?projectId=demo&benchId=${bench.id}$`,
+        `^http://127\\.0\\.0\\.1:\\d+/api/hooks/delivery-event\\?projectId=demo&benchId=${bench.id}$`,
       ),
     );
     expect(descriptor.controlsUrl).toMatch(
-      new RegExp(`/api/hooks/delivery-controls\\?projectId=demo&benchId=${bench.id}$`),
+      new RegExp(
+        `^http://127\\.0\\.0\\.1:\\d+/api/hooks/delivery-controls\\?projectId=demo&benchId=${bench.id}$`,
+      ),
     );
     expect(typeof descriptor.token).toBe("string");
     expect(descriptor.token.length).toBeGreaterThanOrEqual(32);
