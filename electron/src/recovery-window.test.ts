@@ -455,12 +455,13 @@ describe("the build before, when the server does not start", () => {
   );
 
   it("is forgotten after a good try with its download that failed", async () => {
-    feeds = { stable: [open], edge: [] };
+    feeds = { stable: [release("0.5.3", "2026-12-01"), open], edge: [] };
     const app = await startWithFailure();
     await app.press(`Return to ${PREVIOUS}`);
     app.nativeUpdater.emit("error", new Error("no space"));
     await app.press("Try again");
-    expect(app.updater.getState()).toMatchObject({ phase: "current" });
+    const wanted = { version: "0.5.3" };
+    expect(app.updater.getState()).toMatchObject({ phase: "downloading", wanted });
   });
 
   it("is not downloaded when Roubo starts while the search for it runs", async () => {
