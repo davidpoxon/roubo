@@ -310,7 +310,8 @@ const gate = new StartGate({
   openApp,
   showProblem: (problem) => recovery.show(problem),
   startAgain: () => {
-    // The install of a ready build, at the end of this quit, starts Roubo itself.
+    // With a ready build, the end of this quit starts Roubo itself: by the install, or after
+    // the cancel of a return.
     if (!updater.getState().ready) app.relaunch();
     app.quit();
   },

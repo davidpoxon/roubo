@@ -10,7 +10,7 @@ import type { Step } from "../../shared/state-steps/registry.js";
 import { allowConsole, expectConsole } from "../../shared/test/console.js";
 import { CANCEL_LIMIT_MS, CancelResponder } from "./cancel-responder.js";
 import { QuitPipeline } from "./shutdown.js";
-import { UpdateEventLog } from "./update-event-log.js";
+import { UPDATE_LOG_FILENAME, UpdateEventLog } from "./update-event-log.js";
 import { UpdateStore } from "./update-store.js";
 import { UpdaterController } from "./updater-controller.js";
 
@@ -114,6 +114,12 @@ describe("a return that does not take place", () => {
       }
     ).format;
 
+  /** The result of each return in updates.log, with its reason. */
+  const returnResults = () =>
+    fs
+      .readFileSync(path.join(folder, UPDATE_LOG_FILENAME), "utf-8")
+      .match(/"result":"cancel[a-z-]*","reason":"[a-z-]+"/g);
+
   /** 0.6.1 runs, and its first check has ended. */
   async function startRoubo(stopServer: () => Promise<void>) {
     const native = new FakeUpdater();
@@ -210,7 +216,21 @@ describe("a return that does not take place", () => {
     expect(app.runDowns.mock.calls).toEqual([[1]]);
     expect(digests()).toEqual(before);
     expect(formatNumber()).toBe(3);
+    expect(returnResults()).toEqual(['"result":"cancelled","reason":"down-step"']);
     await expectNoReturn(app);
+  });
+
+  it("does not log a cancel that the native updater did not confirm", async () => {
+    expectConsole("error", /step 2 of the return failed/);
+    expectConsole("error", /the return to 0\.5\.2 is not cancelled/);
+    const app = await startRoubo(async () => undefined);
+    app.updater.chooseTarget("0.5.2");
+    app.native.emit("update-downloaded", {}, "", "0.5.2");
+    app.native.checkForUpdates.mockImplementation(() => void app.native.emit("error", new Error()));
+    app.updater.applyNow();
+    await vi.waitFor(() => expect(app.ended).toHaveBeenCalledTimes(1));
+    expect(returnResults()).toEqual(['"result":"cancel-failed","reason":"down-step"']);
+    expect(app.native.quitAndInstall).not.toHaveBeenCalled();
   });
 
   it("PU-TC-125 runs no down step and installs nothing when the server does not stop in 20 seconds", async () => {
@@ -224,6 +244,7 @@ describe("a return that does not take place", () => {
     expect(app.runDowns).not.toHaveBeenCalled();
     expect(digests()).toEqual(before);
     expect(formatNumber()).toBe(3);
+    expect(returnResults()).toEqual(['"result":"cancelled","reason":"server-stop"']);
     await expectNoReturn(app);
   });
 });
