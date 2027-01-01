@@ -147,7 +147,7 @@ describe("a return that does not take place", () => {
       log,
       fetchFeed: async () => Response.json(feed),
       nativeUpdater: native,
-      loadReturnLosses: async () => () => ({ blocked: false, drops: [] }),
+      loadReturnLosses: async () => () => ({ isOlder: false, blocked: false, drops: [] }),
       quit: () => pipeline.onWillQuit({ preventDefault: () => undefined }),
       onState: () => undefined,
     });
@@ -303,7 +303,7 @@ describe("a ready build that the user does not want any more", () => {
         return Response.json(feedOf(name, feeds[name] ?? []));
       },
       nativeUpdater: native,
-      loadReturnLosses: async () => () => ({ blocked: false, drops: [] }),
+      loadReturnLosses: async () => () => ({ isOlder: false, blocked: false, drops: [] }),
       quit: vi.fn(),
       onState: () => undefined,
     });

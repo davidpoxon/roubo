@@ -78,7 +78,7 @@ function screenOf(page: Document, state: RecoveryState, bridge: RecoveryBridge):
   };
   const indicator = (tone: "active" | "preparing", label: string) =>
     element("span", "indicator", element("span", `dot dot-${tone}`), label);
-  const { problem, running, offered, update } = state;
+  const { problem, running, offered, blocked, update } = state;
 
   const statusOf = (): Content => {
     switch (update?.phase) {
@@ -177,6 +177,9 @@ function screenOf(page: Document, state: RecoveryState, bridge: RecoveryBridge):
               ? "Roubo updated your state for this build first."
               : "Your state is not changed.",
           ),
+          ...(blocked === undefined
+            ? []
+            : [paragraph("Roubo cannot return to ", version(blocked), " with this state.")]),
           ...failure,
         ],
         status: statusOf(),

@@ -167,6 +167,11 @@ export interface UpdatesFeedBuild {
   buildDate: string;
   /** In bytes. */
   size: number;
+  /**
+   * True for a build that writes an older format of the state than the running one. A change
+   * to it is a return, also when it was built later. Absent for each other build.
+   */
+  isStateOlder?: true;
 }
 
 /** A build that the page lists, with what a change to it means. */

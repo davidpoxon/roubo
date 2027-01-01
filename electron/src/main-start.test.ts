@@ -236,7 +236,7 @@ const offered = {
   url: "https://example.com/0.6.2.zip",
   size: 1024,
   sha256: "a".repeat(64),
-  stateFormat: 1,
+  stateFormat: runner.HEAD_FORMAT,
 };
 
 describe("the start of the desktop app", () => {

@@ -11,12 +11,13 @@ export const CHECK_LIMIT_MS = 10_000;
 type Failure = NonNullable<RouboUpdatesState["error"]>;
 
 /**
- * What a return of the state to this format loses. A format that is not older loses nothing.
- * The steps of the state are in `shared/`, which the build of the desktop app cannot import.
+ * What a return of the state to this format loses, and if the format is older than the one of
+ * the running build. A format that is not older loses nothing. The steps of the state are in
+ * `shared/`, which the build of the desktop app cannot import.
  */
 export type ReturnLosses = (
   stateFormat: number,
-) => Pick<RouboUpdatesState["targets"][number], "blocked" | "drops">;
+) => Pick<RouboUpdatesState["targets"][number], "blocked" | "drops"> & { isOlder: boolean };
 
 /** A build of a feed, with the format of the state that it writes. */
 interface ListedBuild extends RouboUpdatesFeedBuild {
@@ -78,7 +79,7 @@ function readBuild(value: unknown): ListedBuild | null {
     : null;
 }
 
-/** The build as the pages and the update record have it. */
+/** The build as the update record has it. */
 const withoutFormat = ({
   version,
   kind,
@@ -107,15 +108,14 @@ const isBuiltAfter = ({ buildDate }: RouboUpdatesKnownBuild, other: RouboUpdates
   Date.parse(buildDate) > Date.parse(other.buildDate);
 
 /** With no steps to read, no change to another build is known to be safe. */
-const UNKNOWN_LOSSES: ReturnLosses = () => ({ blocked: true, drops: [] });
+const UNKNOWN_LOSSES: ReturnLosses = () => ({ isOlder: false, blocked: true, drops: [] });
+
+const newestOf = (builds: ListedBuild[]): ListedBuild | undefined =>
+  [...builds].sort((a, b) => Date.parse(b.buildDate) - Date.parse(a.buildDate)).at(0);
 
 /** The newest of the builds that read state of this format. A build also reads older formats. */
-function newestReader(builds: ListedBuild[], format: number): ListedBuild | undefined {
-  return builds
-    .filter(({ stateFormat }) => stateFormat >= format)
-    .sort((a, b) => Date.parse(b.buildDate) - Date.parse(a.buildDate))
-    .at(0);
-}
+const newestReader = (builds: ListedBuild[], format: number): ListedBuild | undefined =>
+  newestOf(builds.filter(({ stateFormat }) => stateFormat >= format));
 
 /**
  * Read the feed of `channel`. Null for a text that does not match `ChannelFeedSchema` of
@@ -158,8 +158,10 @@ function missingSupport({
 /**
  * Reads the feed of the release channel at each start, each hour and on demand, and offers
  * the head of the feed when it was built after the running build. The version does not
- * decide: a stable release can be later than a draft build with a higher version. After a
- * return, it holds back each later build up to the one that the user left.
+ * decide: a stable release can be later than a draft build with a higher version. A change to
+ * a head that writes an older format of the state is a return, so the updater then offers the
+ * newest update below that head. After a return, it holds back each later build up to the one
+ * that the user left.
  *
  * It downloads the wanted build: the offered one, or the one that the user chose. That
  * build is ready when the native updater has downloaded it.
@@ -173,6 +175,8 @@ export class UpdaterController {
   #error: Failure | undefined;
   #offered: ListedBuild | undefined;
   #targets: RouboUpdatesState["targets"] = [];
+  /** From the last check that could read the steps of the state. */
+  #returnLosses: ReturnLosses = UNKNOWN_LOSSES;
   /** Each build of the last good feed of the release channel. */
   #listed: ListedBuild[] = [];
   /** The build that `findBuild` gave. It can be no target, because it is of the edge feed. */
@@ -264,9 +268,9 @@ export class UpdaterController {
       phase: this.#phase(),
       ...(lastCheck !== null && { checkedAt: lastCheck }),
       ...(error && { error }),
-      ...(this.#offered && { offered: withoutFormat(this.#offered) }),
-      ...(this.#wanted && { wanted: withoutFormat(this.#wanted) }),
-      ...(ready && { ready: withoutFormat(ready) }),
+      ...(this.#offered && { offered: this.#shown(this.#offered) }),
+      ...(this.#wanted && { wanted: this.#shown(this.#wanted) }),
+      ...(ready && { ready: this.#shown(ready) }),
       ...(returnedFrom && { returnedFrom }),
       ...(failedReturn && { failedReturn }),
       ...(isText(record.notesShownFor) && { notesShownFor: record.notesShownFor }),
@@ -294,26 +298,45 @@ export class UpdaterController {
 
   /** Forget the wanted build when it is a draft build, and delete it when it is ready. */
   #dropDraft(): Promise<void> | undefined {
-    if (this.#wanted?.kind !== "draft") return undefined;
+    return this.#wanted?.kind === "draft" ? this.#drop(this.#wanted, "channel") : undefined;
+  }
+
+  /** Forget the wanted build, and delete it when it is ready. Go on with the offered one. */
+  #drop({ version }: ListedBuild, reason: "user" | "channel"): Promise<void> | undefined {
     this.#chosen = undefined;
-    if (this.#ready()) return this.#discard(this.#wanted.version, "channel");
+    // Nothing tries a download again that no one wants.
+    if (this.#error?.reason === "download-failed") this.#error = undefined;
+    if (this.#ready()) return this.#discard(version, reason);
     // Nothing stops a download that runs. `#downloaded` deletes the build at its end.
     this.#pointedAt = undefined;
     this.#download = "none";
-    this.#want(undefined);
+    this.#want(this.#offered);
     return undefined;
+  }
+
+  /**
+   * Forget the build that the user chose in the recovery window, because its problem is over.
+   * The next quit must not install it: it can be one that cannot read the state. A build that
+   * the updater also offers by itself stays.
+   */
+  async dropChosen(version: string): Promise<void> {
+    if (this.#found?.version === version) this.#found = undefined;
+    const wanted = this.#wanted;
+    if (wanted?.version !== version || version === this.#offered?.version) return;
+    await this.#drop(wanted, "user");
+    this.#push();
   }
 
   /**
    * Find the build of this version, or else the newest one that reads state of `format`.
    * The feed of the release channel comes first, and then the edge feed, which has each
    * build. This keeps the release channel. `chooseTarget` then takes the build. Null when no
-   * feed has one.
+   * feed has one. `blocked` is as in a target.
    */
   async findBuild(
     version: string,
     format?: number,
-  ): Promise<RouboUpdatesFeedBuild | Failure | null> {
+  ): Promise<(RouboUpdatesFeedBuild & { blocked: boolean }) | Failure | null> {
     const { store, running } = this.#options;
     await this.check();
     if (this.#error && this.#error.reason !== "download-failed") return this.#error;
@@ -329,7 +352,7 @@ export class UpdaterController {
     }
     if (!build) return failure;
     this.#found = build;
-    return withoutFormat(build);
+    return { ...this.#shown(build), blocked: this.#returnLosses(build.stateFormat).blocked };
   }
 
   /**
@@ -365,11 +388,11 @@ export class UpdaterController {
 
   /**
    * The ready build with the format of its state, when it is a return. It is one for each
-   * build that is not known to be later than the running one.
+   * build that is no update.
    */
   readyReturn(): ListedBuild | undefined {
     const ready = this.#ready();
-    return ready && !this.#isLater(ready) ? ready : undefined;
+    return ready && !this.#isUpdate(ready) ? ready : undefined;
   }
 
   /** Keep what the install of the ready build changes. Call it right before the install. */
@@ -526,6 +549,7 @@ export class UpdaterController {
       loadReturnLosses().catch(() => null),
     ]);
     if (this.#hasStopped || number !== this.#newest) return;
+    if (returnLosses) this.#returnLosses = returnLosses;
     this.#checking = false;
     if ("reason" in answer) {
       log.write("check-result", { channel, result: "failed", reason: answer.reason });
@@ -538,12 +562,13 @@ export class UpdaterController {
     this.#listed = builds;
     this.#targets = builds
       .filter(({ version }) => version !== running.version)
-      .map((build) => ({
-        ...withoutFormat(build),
-        ...(returnLosses ?? UNKNOWN_LOSSES)(build.stateFormat),
-        held: this.#isHeld(build),
-      }));
-    this.#offered = head && this.#isLater(head) && !this.#isHeld(head) ? head : undefined;
+      .map((build) => {
+        const { blocked, drops } = this.#returnLosses(build.stateFormat);
+        return { ...this.#shown(build), blocked, drops, held: this.#isHeld(build) };
+      });
+    this.#offered = newestOf(
+      builds.filter((build) => this.#isUpdate(build) && !this.#isHeld(build)),
+    );
     this.#head = head?.version;
     log.write("check-result", {
       channel,
@@ -584,14 +609,25 @@ export class UpdaterController {
     return isStarted && this.#pointedAt === this.#wanted?.version ? this.#wanted : undefined;
   }
 
-  #isLater(build: RouboUpdatesFeedBuild): boolean {
-    return isBuiltAfter(build, this.#options.running);
+  /** The build as the pages have it. */
+  #shown(build: ListedBuild): RouboUpdatesFeedBuild {
+    const { isOlder } = this.#returnLosses(build.stateFormat);
+    return { ...withoutFormat(build), ...(isOlder && { isStateOlder: true }) };
   }
 
-  /** True for a later build that is not later than the one that the user left for this one. */
-  #isHeld(build: RouboUpdatesFeedBuild): boolean {
+  /**
+   * True for a later build that reads the state of the running one. A stable release can be
+   * later than a draft build and come from an older commit, with an older format of the state.
+   */
+  #isUpdate(build: ListedBuild): boolean {
+    const isLater = isBuiltAfter(build, this.#options.running);
+    return isLater && !this.#returnLosses(build.stateFormat).isOlder;
+  }
+
+  /** True for an update that is not later than the build that the user left for this one. */
+  #isHeld(build: ListedBuild): boolean {
     const left = knownBuild(this.#options.store.get().returnedFrom);
-    return left !== undefined && this.#isLater(build) && !isBuiltAfter(build, left);
+    return left !== undefined && this.#isUpdate(build) && !isBuiltAfter(build, left);
   }
 
   /** Make `build` the wanted one, and download it unless that runs or is done. */

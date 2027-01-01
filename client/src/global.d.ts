@@ -30,6 +30,7 @@ interface RouboUpdatesFeedBuild {
   kind: "draft" | "stable";
   buildDate: string;
   size: number;
+  isStateOlder?: true;
 }
 
 /**

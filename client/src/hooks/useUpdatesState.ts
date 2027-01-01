@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
-import type { UpdatesKnownBuild, UpdatesState } from "@roubo/shared/update-contracts";
+import type {
+  UpdatesFeedBuild,
+  UpdatesKnownBuild,
+  UpdatesState,
+} from "@roubo/shared/update-contracts";
 
 // What the update page knows about the updater of the desktop app. The main process
 // decides everything and pushes one state object, and the page only shows it.
@@ -46,7 +50,7 @@ export interface Release extends UpdatesKnownBuild {
   isRunning: boolean;
   /** The running build, which an update brought and whose notes the user had not seen. */
   isNew: boolean;
-  /** An earlier build than the running one, so a change to it is a return. */
+  /** An earlier build, or a later one with an older format of the state: a change is a return. */
   isEarlier: boolean;
   /** The size of its download in bytes. Null for the running build, which has none. */
   size: number | null;
@@ -74,9 +78,16 @@ export interface Release extends UpdatesKnownBuild {
 /** True while Roubo holds this release back, so until the user chooses it. */
 export const isHeldBack = ({ hold }: Pick<Release, "hold">) => hold !== null && !hold.isChosen;
 
-/** True for an earlier build than the running one. With no date of that one, none is earlier. */
-const isEarlierThan = (running: UpdatesKnownBuild, { buildDate }: { buildDate: string }) =>
-  running.buildDate !== undefined && Date.parse(buildDate) < Date.parse(running.buildDate);
+/**
+ * True for an earlier build than the running one. With no date of that one, none is earlier. A
+ * later build that writes an older format of the state counts as an earlier one.
+ */
+const isEarlierThan = (
+  running: UpdatesKnownBuild,
+  { buildDate, isStateOlder }: Pick<UpdatesFeedBuild, "buildDate" | "isStateOlder">,
+) =>
+  isStateOlder === true ||
+  (running.buildDate !== undefined && Date.parse(buildDate) < Date.parse(running.buildDate));
 
 /**
  * True while Roubo downloads the target of a return. The phase does not say it alone: a check
@@ -128,7 +139,8 @@ export function releasesOf(
   newVersion?: string,
 ): Release[] {
   const byVersion = new Map<string, Release>();
-  for (const { version, kind, buildDate, size, drops, blocked, held } of targets) {
+  for (const target of targets) {
+    const { version, kind, buildDate, size, drops, blocked, held } = target;
     const isDownloading = phase === "downloading" && version === wanted?.version;
     const isChosen = version === wanted?.version;
     // Not by the phase: a check can run or fail during the download.
@@ -139,7 +151,7 @@ export function releasesOf(
       buildDate,
       isRunning: false,
       isNew: false,
-      isEarlier: isEarlierThan(running, { buildDate }),
+      isEarlier: isEarlierThan(running, target),
       size,
       losses: drops.map(asLoss),
       isBlocked: blocked,

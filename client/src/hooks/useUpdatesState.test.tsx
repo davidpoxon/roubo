@@ -1,7 +1,13 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UpdatesState } from "@roubo/shared/update-contracts";
-import { checkTime, megabytes, releasesOf, useUpdatesState } from "./useUpdatesState";
+import {
+  checkTime,
+  megabytes,
+  readyReturnOf,
+  releasesOf,
+  useUpdatesState,
+} from "./useUpdatesState";
 
 const STATE: UpdatesState = {
   support: "full",
@@ -62,6 +68,13 @@ describe("releasesOf", () => {
       { version: "0.6.2-rc.a1b2c3d", isRunning: false, isBlocked: false },
       { version: "0.6.1", isRunning: true },
     ]);
+  });
+
+  it("takes a later build that writes an older format of the state for a return", () => {
+    const later = { ...target("0.6.2", "2026-12-29T09:00:00Z"), isStateOlder: true as const };
+    const state = { ...STATE, targets: [{ ...later, drops: ["The layout."] }], ready: later };
+    expect(releasesOf(state)[0]).toMatchObject({ version: "0.6.2", isEarlier: true });
+    expect(readyReturnOf(state)).toEqual({ version: "0.6.2", losses: ["the layout"] });
   });
 
   it("gives the size of the wanted build while it downloads, and not after that", () => {
