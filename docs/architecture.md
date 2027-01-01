@@ -48,17 +48,45 @@ Roubo keeps the state of its server under `~/.roubo/`. The desktop app keeps the
 
 `projects.json` and `state.json` are plain JSON. If you need to inspect or surgically edit the system state, that's where to look. The directory layout is stable.
 
-The server opens the state before any of its services reads it. When the state has an older format, it first runs each numbered step (`shared/state-steps/`) from that format to the one of the build. When a newer build wrote the state, a server that runs alone prints which build and which folder, changes no file and stops with a non-zero exit code. A bench or project record that does not match its schema is left out with a warning in the log, and stays in the file so that you can correct it.
-
-The desktop app opens the state itself before it loads the server (`electron/src/start-gate.ts`), with the format of its `userData` folder too. When a newer build wrote the state, when a step fails, or when the server does not start, it opens a recovery window in place of the app. That window says what happened and offers another try, or a build that can use the state, which it downloads and installs. For the state of a newer build, it offers the build that wrote the state. When no feed has that one, it offers the newest build that reads the format, from the release channel or else from the edge feed. Its page is a file of the app (`electron/src/recovery/`) and needs no server. When the server does not start, Roubo keeps the reason in `updates.json` of the `userData` folder and starts again in a new process, which shows the window. In a development run, the server runs alone and opens its own state folder.
-
-Each quit of the desktop app first stops the server, and then installs a build that is ready (`electron/src/shutdown.ts`). Before the install of an older build, it runs the steps of the state back to the format of that build. When such a step fails, or when the server did not start or does not stop within 20 seconds, the state stays as it was, no build installs and Roubo starts again. When the install itself stops, the next start puts the files of `state-copy/` back. In each of these cases, the update page says that the return did not take place, once Roubo has started.
-
 A project added to, moved in or removed from `projects.json` by hand while Roubo runs takes effect with no relaunch: the project is registered, re-pathed or unregistered, and its `roubo.yaml` and jig watches follow it. A re-path marks the project's benches stale, since each was set up from the old path, and a project with active benches is not removed. An edit with an entry that is not valid, or with two projects that have the same path, the same name or ports that overlap, changes nothing. When Roubo starts with such a file, it loads the other entries: it leaves out an entry that it cannot read, and the later one of two projects that collide has an invalid config, with the reason.
 
 Roubo opens one chokidar file watcher each for the state directory, the plugins directory and the `.roubo/` directory of each project. These watchers hold about 110 entries in total with 20 projects and 20 plugins, which is the accepted size: CI measured 22 watchers, 104 entries and 0.16 percent of one CPU core over 10 idle minutes. The jig watches are separate and are not in these counts.
 
 A terminal session file outlives the server. After a restart the session comes back as ended, with its scrollback, and keeps the record of how an agent session ended (a launch failure, or an unexpected exit) so a tab opened later still says why.
+
+### The state guard
+
+A build reads the state only in a format that it knows. The **covered state files** are the ones whose shape changes only with a numbered step (`shared/state-steps/`). `shared/state-model/covered-files.ts` lists them, each with its schema: `projects.json`, `state.json`, `settings.json`, `auth.json`, the files of the plugins and of the marketplace sources, the folders `permissions`, `integrations`, `agents` and `gate-overrides`, and `window-layout.json` of the `userData` folder of the desktop app. The state runner (`shared/state-runner.ts`) runs the steps on them, and no service reads them while it does.
+
+The runner keeps two things in each of the two folders, `~/.roubo` and `userData`:
+
+- **`state-format.json`** holds the number of the format of the files (`format`), and the build that last ran the steps up on them (`writtenBy`: its version and build date). With no such file, the format is 0. While a change of the format waits for its end, `transition` holds the direction, the two numbers, and the mode and the SHA-256 digests of each file before and after.
+- **`state-copy/`** holds the covered state files as they were before the steps. The runner makes it before it changes a file, and deletes it after a good start. A copy that goes back keeps a file that you edited since the steps beside it, with `.edited` at the end of its name.
+
+The desktop app also keeps **`updates.json`** in the `userData` folder: the release channel, the time of the last good check, the build that is wanted or ready, the build of the last start (`runningBuild`), the one before it (`previousBuild`), the newest one that you left for an older one (`returnedFrom`), which holds back each later build up to it, a return that did not take place, and why the server of a build did not start. No step covers it, because Roubo reads it before the steps run. A field that a build does not know stays in the file. The notes that Roubo fetched are in `update-notes/` beside it.
+
+#### Start order
+
+The desktop app opens the state itself before it loads the server (`electron/src/start-gate.ts`):
+
+1. In an install that can update itself, the updater records in `updates.json` the build that ran before, and starts a check. It goes first, because the recovery window can offer that build.
+2. When `updates.json` holds a failed start of the server of this build, the recovery window opens, and the state stays as it is.
+3. The app loads the runner, a file of the server build, and calls `openState` with both folders and the running build:
+   1. When a folder has a later format than the build knows, the result is `newer`, and no file changes.
+   2. For a build with no build record, the result is `failed` when a step is due on the installed state (`~/.roubo`), and no file changes.
+   3. A change of the format that did not end, or an install of an older build that stopped, first gets its safety copy back. When a file changed since that return, the steps run on the files as they are.
+   4. The runner copies the files, runs each step that is due in the order of the numbers, writes the files and writes the format number last. When a step or a write fails, the files and the number go back.
+4. On `newer` or `failed`, the recovery window opens and the server does not load.
+5. On `ready`, the app starts the server, and the server opens its own folder in the same way before a service reads it.
+6. When the main window has loaded, the start is good: the runner closes the change and deletes `state-copy/`.
+
+The recovery window says what happened and offers another try, or a build that can use the state, which it downloads and installs. For the state of a newer build, it offers the build that wrote the state. When no feed has that one, it offers the newest build that reads the format, from the release channel or else from the edge feed. Its page is a file of the app (`electron/src/recovery/`) and needs no server. When the server does not start, Roubo keeps the reason in `updates.json` and starts again in a new process, which shows the window.
+
+A server that runs alone, as in a development run, opens only its own state folder, before any of its services reads it and before it watches the folder. It deletes the safety copy when it has started. When a newer build wrote the state, or a step fails, it prints the reason, and stops with a non-zero exit code. A bench or project record that does not match its schema is left out with a warning in the log, and stays in the file so that you can correct it.
+
+#### Return to an older build
+
+Each quit of the desktop app first stops the server, and then installs a build that is ready (`electron/src/shutdown.ts`). Before the install of an older build, it runs the steps of the state back to the format of that build. When such a step fails, or when the server did not start or does not stop within 20 seconds, the state stays as it was, no build installs and Roubo starts again. When the install itself stops, the next start puts the files of `state-copy/` back. In each of these cases, the update page says that the return did not take place, once Roubo has started.
 
 ## Project registration
 
