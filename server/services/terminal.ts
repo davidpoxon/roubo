@@ -61,6 +61,11 @@ const QUIESCENCE_DEBOUNCE_MS = 2000;
 // in-terminal question the agent never reports). A hook-driven agent plugin can
 // override it with `capabilities.waitingDetection.quiescenceFallbackMs`.
 const HOOK_QUIESCENCE_FALLBACK_MS = 8000;
+// How long a session that ended its turn with work of its own in flight raises no
+// waiting notification. No agent says whether a task ends by itself, so a dev server
+// looks the same as a watch of the checks of a pull request: without a limit, it
+// would hide a finished turn for as long as it runs.
+const BACKGROUND_WAIT_LIMIT_MS = 15 * 60_000;
 // Host-internal env vars that must not leak into bench sessions (issue #877).
 // The packaged app sets ROUBO_PRODUCTION on its own process and publishes its
 // bound ROUBO_PORT back into process.env; with ROUBO_PRODUCTION inherited, a dev
@@ -243,6 +248,14 @@ interface InternalSession {
   // live v3 host raise no alert (DCB-FR-055): without the type, an idle
   // session and a permission request look equal.
   sendsNotificationType: boolean;
+  // Set while the session ended its turn but waits for its own background work, which
+  // wakes it (noteWaitingNotification). `work` holds the ids of that work. `timer` runs
+  // until BACKGROUND_WAIT_LIMIT_MS is over, and is null after that: the wait then holds
+  // back no notification.
+  backgroundWait: { work: readonly string[]; timer: ReturnType<typeof setTimeout> | null } | null;
+  // The ids of the work that outlasted the limit: a notification was raised while it was
+  // still in flight. Such work, like a dev server, holds back no notification again.
+  outlastedWork: Set<string>;
 }
 
 const sessions = new Map<string, InternalSession>();
@@ -438,6 +451,7 @@ function dismissWaitingNotificationsForSession(
 function dismissNotificationsOnInput(internal: InternalSession): void {
   // Cancel the quiescence timer so active typing doesn't trigger a notification.
   cancelQuiescenceCheck(internal);
+  endBackgroundWait(internal);
   // Reset the notify-gate so the next idle window can fire a fresh notification
   // instead of being suppressed by the reconnect/quiescence guards.
   internal.lastNotifiedAt = null;
@@ -588,6 +602,38 @@ function setAttention(
   }
 }
 
+// ── Background work of the agent ──
+
+function holdsBackAlert({ backgroundWait }: InternalSession): boolean {
+  return backgroundWait !== null && backgroundWait.timer !== null;
+}
+
+function endBackgroundWait(internal: InternalSession): void {
+  if (internal.backgroundWait?.timer) clearTimeout(internal.backgroundWait.timer);
+  internal.backgroundWait = null;
+}
+
+// Starts the wait for the work in flight, from now also when one was on.
+function beginBackgroundWait(internal: InternalSession, work: readonly string[]): void {
+  endBackgroundWait(internal);
+  const wait: NonNullable<InternalSession["backgroundWait"]> = {
+    work,
+    timer: setTimeout(() => {
+      wait.timer = null;
+      // Raises the notification now when the session is quiet. An agent that works at
+      // this moment keeps its output coming, and reports the end of that turn itself.
+      scheduleQuiescenceCheck(internal.session.id);
+    }, BACKGROUND_WAIT_LIMIT_MS),
+  };
+  internal.backgroundWait = wait;
+}
+
+// Notes that a notification was raised after the limit of the wait.
+function endOutlastedWait(internal: InternalSession): void {
+  for (const id of internal.backgroundWait?.work ?? []) internal.outlastedWork.add(id);
+  endBackgroundWait(internal);
+}
+
 /**
  * Takes one waiting notification of a session, from its hook or its notifier,
  * and says whether it raises the alert of today (DCB-FR-054, DCB-FR-055).
@@ -596,18 +642,45 @@ function setAttention(
  * NOTIFICATION_TYPE_ATTENTION). A later notification replaces it, so one with
  * no type, or of a type the table does not hold, clears it.
  *
- * Each notification raises the alert, with one exception: an idle
+ * Each notification raises the alert, with two exceptions. The first is an idle
  * notification of the host of a live delivery of contract 3. An idle host
  * waits for the kernel, not for the operator, and the strip of the Delivery
  * tab says what waits for the operator. A permission request of that host
  * still raises the alert, and so does a notification with no type, because
  * without the type an idle session and a permission request look equal.
+ *
+ * The second is a session that waits for its own background work. `work` has
+ * the ids of the tasks in flight and of the scheduled wakeups that the report of
+ * the end of a turn lists: each of them wakes the agent, so nothing is asked of
+ * the user. Such a report raises no alert, and neither does an idle notification
+ * or a quiet terminal after it, until the limit BACKGROUND_WAIT_LIMIT_MS. Each
+ * other notification ends that wait, and so do input and the end of the session.
+ * While the session asks something, the report raises the alert as before: the
+ * request can come from a subagent in the background and is still open.
  */
-export function noteWaitingNotification(bench: Bench, sessionId: string, type: unknown): boolean {
+export function noteWaitingNotification(
+  bench: Bench,
+  sessionId: string,
+  type: unknown,
+  work: readonly string[] = [],
+): boolean {
   const kind = attentionOfNotificationType(type);
-  const raises = !(kind === "idle" && isLiveDeliveryHost(bench, sessionId));
   const internal = sessions.get(sessionId);
+  let raises = !(kind === "idle" && isLiveDeliveryHost(bench, sessionId));
   if (internal !== undefined) {
+    if (kind === "idle") {
+      if (holdsBackAlert(internal)) raises = false;
+      else if (raises) endOutlastedWait(internal);
+    } else if (
+      type === undefined &&
+      internal.attention?.kind !== "asks" &&
+      work.some((id) => !internal.outlastedWork.has(id))
+    ) {
+      beginBackgroundWait(internal, work);
+      raises = false;
+    } else {
+      endBackgroundWait(internal);
+    }
     if (kind !== null) internal.sendsNotificationType = true;
     setAttention(internal, kind, bench);
     internal.clickMayAnswer = false;
@@ -645,6 +718,8 @@ function scheduleQuiescenceCheck(id: string): void {
     // Guard: session may have been destroyed or exited since the timer was set
     if (!sessions.has(id)) return;
     if (internal.pty === null || internal.exitCode !== null) return;
+    // The session waits for its own work. The limit of that wait checks again.
+    if (holdsBackAlert(internal)) return;
     // Skip if no fresh output has arrived since the last notification we
     // created for this session. This is what makes a WS reconnect a no-op
     // after a user dismissal: without it, every reconnect would re-fire.
@@ -665,6 +740,7 @@ function scheduleQuiescenceCheck(id: string): void {
           label: internal.session.label,
         });
         internal.lastNotifiedAt = Date.now();
+        endOutlastedWait(internal);
       }
     } catch {
       // Best-effort: don't break terminal output on notification errors
@@ -693,6 +769,7 @@ function clearViewerTimers(viewer: Viewer): void {
 function clearTimers(internal: InternalSession): void {
   for (const viewer of internal.viewers.values()) clearViewerTimers(viewer);
   cancelQuiescenceCheck(internal);
+  endBackgroundWait(internal);
   cancelRestoreSize(internal);
 }
 
@@ -899,6 +976,8 @@ function registerSession(
     ...(opts.waitingDetection !== undefined && { waitingDetection: opts.waitingDetection }),
     attention: null,
     sendsNotificationType: false,
+    backgroundWait: null,
+    outlastedWork: new Set(),
   };
   const onExit = opts.onExit;
 
@@ -938,7 +1017,10 @@ function registerSession(
     if (!redraw) {
       dismissWaitingNotificationsForSession(internal, "output");
       // The program went on after the click, so the click was the answer.
-      if (internal.clickMayAnswer) setAttention(internal, null);
+      if (internal.clickMayAnswer) {
+        setAttention(internal, null);
+        endBackgroundWait(internal);
+      }
       internal.clickMayAnswer = false;
     }
     // Schedule a quiescence check: if no further output arrives within the
@@ -954,6 +1036,7 @@ function registerSession(
     internal.session.status = "ended";
     internal.session.exitCode = exitCode;
     cancelQuiescenceCheck(internal);
+    endBackgroundWait(internal);
     // An ended session asks nothing.
     setAttention(internal, null);
     dismissWaitingNotificationsForSession(internal, "exit");
@@ -1580,6 +1663,8 @@ export function loadPersistedSessions(): void {
         ...(persisted.launchFailure !== undefined && { launchFailure: persisted.launchFailure }),
         attention: null,
         sendsNotificationType: false,
+        backgroundWait: null,
+        outlastedWork: new Set(),
       };
 
       sessions.set(persisted.session.id, internal);

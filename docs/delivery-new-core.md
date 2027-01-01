@@ -169,7 +169,7 @@ The line tells a permission request from an idle session by the type of the noti
 - An idle prompt gives the state **Waits at its prompt**. An idle host waits for the kernel and not for you, so it raises no alert and no item in the strip.
 - A notification with no type, and a host that has sent no typed notification, give neither state, and the host keeps the alert of a quiet terminal.
 
-A permission request raises one alert. An idle host of a delivery of contract 3 raises none, from its hook or from the quiet of its terminal, once its agent has sent the type of its notifications. This holds for a host whose agent reports through the hook. A host wired another way keeps the alert of a quiet terminal. The list of types, with the idle prompt and the completed agent as the idle ones, is in [the API reference](./api.md#report-that-a-session-is-waiting-agent-hook). The host of an old delivery keeps the alerts that it had.
+A permission request raises one alert. An idle host of a delivery of contract 3 raises none, from its hook or from the quiet of its terminal, once its agent has sent the type of its notifications. This holds for a host whose agent reports through the hook. A host wired another way keeps the alert of a quiet terminal. As [each session](./architecture.md#two-waiting-detection-mechanisms) does, a host also raises none for up to 15 minutes while it waits for its own background work. The list of types, with the idle prompt and the completed agent as the idle ones, is in [the API reference](./api.md#report-that-a-session-is-waiting-agent-hook). The host of an old delivery keeps the alerts that it had.
 
 ### The host session
 
