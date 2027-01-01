@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from "react";
 import type { RunningSession } from "@roubo/shared";
-import { useUpdateScreenFixture } from "./useUpdateScreenFixture";
-import { readyReturnOf, useUpdatesState, type ReadyReturn } from "./useUpdatesState";
+import { useNoticeState } from "./useUpdateScreenFixture";
+import { readyReturnOf, type ReadyReturn } from "./useUpdatesState";
 
 const STORAGE_KEY = "roubo-ready-notice-closed";
 
@@ -51,15 +51,11 @@ export interface ReadyBuildNotice {
 
 /** The notice of the build that is ready, or null while none is. */
 export function useReadyNotice(): ReadyBuildNotice | null {
-  const updater = useUpdatesState();
-  const screen = useUpdateScreenFixture();
+  const { state, fixture } = useNoticeState();
   const stored = useSyncExternalStore(subscribe, readClosed);
   const [closedHere, setClosedHere] = useState<string[]>([]);
 
-  const fixture = screen.status === "found" ? screen.fixture : null;
-  let state = updater.status === "known" ? updater.state : null;
-  if (screen.status !== "off") state = fixture?.state ?? null;
-  if (state?.support !== "full" || !state.ready) return null;
+  if (!state?.ready) return null;
 
   const { version } = state.ready;
   // A screen does not depend on what the user closed before, and leaves no trace of its own.

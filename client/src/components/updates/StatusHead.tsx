@@ -195,7 +195,7 @@ export default function StatusHead({
               </span>
             )}
             <ReleaseListBadges
-              release={{ kind: state.running.kind, isRunning: false, hold: null }}
+              release={{ kind: state.running.kind, isRunning: false, isNew: false, hold: null }}
             />
             {state.running.buildDate && (
               <span className="text-12 text-text-secondary">

@@ -6,7 +6,7 @@ const BADGE = "whitespace-nowrap rounded-chip px-1.5 py-px text-11 font-medium";
 export default function ReleaseListBadges({
   release,
 }: {
-  release: Pick<Release, "kind" | "isRunning" | "hold">;
+  release: Pick<Release, "kind" | "isRunning" | "isNew" | "hold">;
 }) {
   return (
     <>
@@ -16,6 +16,7 @@ export default function ReleaseListBadges({
       {release.isRunning && (
         <span className={`${BADGE} bg-bg-hover text-text-body`}>you run this</span>
       )}
+      {release.isNew && <span className={`${BADGE} bg-accent-muted text-accent-text`}>new</span>}
       {isHeldBack(release) && (
         <span className={`${BADGE} bg-bg-hover text-text-body`}>held back</span>
       )}

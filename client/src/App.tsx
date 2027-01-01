@@ -21,6 +21,7 @@ import { useMenuNav } from "./hooks/useMenuNav";
 import { useDeepLink } from "./hooks/useDeepLink";
 import { useFocusSession } from "./hooks/useFocusSession";
 import { useReadyNotice } from "./hooks/useReadyNotice";
+import { useWhatsNew } from "./hooks/useWhatsNew";
 import { RegisterProjectModalProvider } from "./components/RegisterProjectModalProvider";
 import { DeclinedSourceOffersProvider } from "./components/DeclinedSourceOffersProvider";
 import ProjectDeclaredSourceOffer from "./components/marketplace/ProjectDeclaredSourceOffer";
@@ -28,6 +29,7 @@ import SystemStatusBanner from "./components/SystemStatusBanner";
 import InputChangeNotices from "./components/InputChangeNotices";
 import WindowCapNotice from "./components/WindowCapNotice";
 import ReadyNotice from "./components/updates/ReadyNotice";
+import WhatsNewNotice from "./components/updates/WhatsNewNotice";
 import { fetchAllBenches } from "./lib/api";
 import FacetRoute from "./components/FacetRoute";
 import { onShowBench, ownBench, ownFacet } from "./lib/window-mode";
@@ -40,6 +42,7 @@ export default function App() {
   useFocusSession();
   useMenuNav();
   const readyNotice = useReadyNotice();
+  const whatsNew = useWhatsNew();
   const projectMatch = useMatch({ path: "/projects/:projectId", end: false });
   const projectId = projectMatch?.params.projectId;
   const location = useLocation();
@@ -126,7 +129,7 @@ export default function App() {
                   </Route>
                   <Route path="/projects/:projectId/benches/:benchId" element={<BenchDetail />} />
                   <Route path="/settings" element={<ProjectSettings />} />
-                  <Route path="/updates" element={<UpdatesPage />} />
+                  <Route path="/updates" element={<UpdatesPage newVersion={whatsNew?.version} />} />
                   <Route path="/jigs/new" element={<JigEditor mode="create" scope="global" />} />
                   <Route
                     path="/jigs/edit/:jigId"
@@ -147,7 +150,11 @@ export default function App() {
           </div>
           <InputChangeNotices />
           <WindowCapNotice />
-          <ReadyNotice notice={readyNotice} />
+          {/* Above the save bar of a settings page and above a toast of one line. */}
+          <div className="fixed right-6 bottom-16 z-40 flex w-[340px] max-w-[calc(100%-3rem)] flex-col gap-3">
+            <WhatsNewNotice whatsNew={whatsNew} />
+            <ReadyNotice notice={readyNotice} />
+          </div>
         </div>
       </RegisterProjectModalProvider>
     </DeclinedSourceOffersProvider>

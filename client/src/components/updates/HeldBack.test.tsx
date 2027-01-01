@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -8,6 +8,7 @@ import {
   installUpdater,
   LATER_BUILD,
   renderUpdatesPage,
+  row,
   target,
   UP_TO_DATE,
 } from "../../test/updates";
@@ -27,10 +28,6 @@ const STATE: UpdatesState = {
 };
 const REASON = "Roubo does not install this release by itself, because you returned from 0.6.1.";
 
-const row = (version: string) =>
-  within(screen.getByRole("list", { name: "Releases" })).getByRole("button", {
-    name: new RegExp(`^${version.replaceAll(".", "\\.")}`),
-  });
 const details = (version: string) => screen.getByRole("region", { name: version });
 const install = () => screen.getByRole("button", { name: "Install 0.6.1" });
 
