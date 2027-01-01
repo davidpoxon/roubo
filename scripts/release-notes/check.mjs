@@ -25,21 +25,31 @@ const LEDGER = "schema/state-format.json";
 
 const COMMENT = /<!--[\s\S]*?-->/g;
 const HEADING = /^#{1,6}\s+(.*)$/;
+/** A heading for GitHub, which the app reads as text. */
+const OTHER_HEADING = /^ {1,3}#{1,6}\s|^ {0,3}(?:=+|-{2,})\s*$|<h[1-6]\b/i;
 const LIST_ITEM = /^\s*[-*+]\s+(.*)$/;
-/** A Markdown link, and not an image. */
+/** GitHub shows no link in a code span. */
+const CODE = /(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g;
+/** Each Markdown link, and not an image. */
 const LINK = /(?<!!)\[([^[\]]*)\]\(([^()\s]*)[^()]*\)/g;
-const BARE_URL = /(?:https?:\/\/|www\.)[^\s()<>[\]"']+/g;
-/** A reference that GitHub shows as a link, such as `#12` or `owner/name#12`. */
-const REFERENCE = /(?<![\w&])(?:([\w.-]+\/[\w.-]+))?#(\d{1,6})\b/g;
+/** The links that the app shows as a link. */
+const APP_LINK = /(?<!!)\[([^[\]]+)\]\((https:\/\/[^\s()]+)\)/g;
+const BARE_URL = /(?:https?:\/\/|www\.)[^\s()<>[\]"']+/gi;
+/** A reference that GitHub shows as a link, such as `#12`, `GH-12` or `owner/name#12`. */
+const REFERENCE = /(?<![\w&])(?:([\w.-]+\/[\w.-]+)?#|GH-)(\d{1,6})\b/gi;
 const PULL_URL = new RegExp(`^https://github\\.com/${REPOSITORY}/pull/(\\d+)$`);
 
 const SPEC_ID = /\b(?:[A-Z][A-Z0-9]*-)*(?:FR|NFR|US|TC|WU|SPIKE)-\d{3,}\b/g;
 const EM_DASH = /\u2014|&mdash;|&#8212;|&#x2014;/i;
 
-/** @returns {{ heading: string, text: string }[]} Each heading, and the notes below it. */
+/**
+ * Each heading, each note with the heading above it, and each line that the app does not show as
+ * it is on GitHub.
+ */
 function readBody(body) {
   const headings = [];
   const notes = [];
+  const unread = [];
   let heading;
   /** Whether the next line can go on with the last note. */
   let isOpen = false;
@@ -47,6 +57,11 @@ function readBody(body) {
     const found = HEADING.exec(line)?.[1].trim();
     const item = LIST_ITEM.exec(line)?.[1];
     const text = (item ?? line).trim();
+    if (OTHER_HEADING.test(line)) {
+      unread.push(`a heading is not in the form "## New": ${shorten(text)}`);
+    } else if (text && found === undefined && heading === undefined) {
+      unread.push(`a text is above the first heading: ${shorten(text)}`);
+    }
     if (found !== undefined) {
       heading = found;
       headings.push(found);
@@ -60,7 +75,7 @@ function readBody(body) {
       isOpen = true;
     }
   }
-  return { headings, notes };
+  return { headings, notes, unread };
 }
 
 const pullOf = (url) => {
@@ -70,7 +85,7 @@ const pullOf = (url) => {
 
 /** The pull requests that a note links, in the one form that the app shows as a link. */
 function pullsOf({ text }) {
-  const pulls = [...text.matchAll(LINK)].map(([, , url]) => pullOf(url));
+  const pulls = [...text.replace(CODE, " ").matchAll(APP_LINK)].map(([, , url]) => pullOf(url));
   return pulls.filter((number) => number !== undefined);
 }
 
@@ -79,7 +94,8 @@ const shorten = (text) => {
   return text.length > 70 ? `"${text.slice(0, 70)}..."` : `"${text}"`;
 };
 
-function* checkHeadings({ headings }) {
+function* checkHeadings({ headings, unread }) {
+  yield* unread;
   for (const heading of headings) {
     if (!HEADINGS.includes(heading)) {
       yield `the heading ${shorten(heading)} is not one of: ${HEADINGS.join(", ")}`;
@@ -93,7 +109,7 @@ function* checkLinks(body, { notes }, inRange) {
       yield `a note has no link to a pull request: ${shorten(note.text)}`;
   }
 
-  const text = body.replace(COMMENT, " ");
+  const text = body.replace(COMMENT, " ").replace(CODE, " ");
   const links = [...text.matchAll(LINK)];
   const bare = text.replace(LINK, " ");
   const urls = [
@@ -177,6 +193,22 @@ const SOURCES = [
   },
 ];
 
+/**
+ * The commits that gave `name` its value at the end of the range. A commit that puts an earlier
+ * value back undoes itself and each commit since that value.
+ */
+function sourcesOf(name, commits) {
+  const sources = [];
+  for (const commit of commits) {
+    const value = commit.after.get(name);
+    if (commit.before.get(name) === value) continue;
+    const undone = sources.findIndex(({ before }) => before.get(name) === value);
+    if (undone === -1) sources.push(commit);
+    else sources.length = undone;
+  }
+  return sources;
+}
+
 function* checkNeedsAction(from, to, range, { notes }) {
   const linked = new Set(notes.filter((note) => note.heading === NEEDS_ACTION).flatMap(pullsOf));
   for (const { file, read } of SOURCES) {
@@ -192,16 +224,14 @@ function* checkNeedsAction(from, to, range, { notes }) {
       .filter(({ sha }) => touching.has(sha))
       .map((commit) => ({ ...commit, before: at(`${commit.sha}^`), after: at(commit.sha) }));
     for (const name of changed) {
-      const sources = commits.filter(
-        (commit) => commit.before.get(name) !== commit.after.get(name),
-      );
+      const sources = sourcesOf(name, commits);
       if (sources.length === 0) {
         yield `${NEEDS_ACTION}: no commit of the range has the change of ${name}`;
       }
       for (const { sha, number } of sources) {
         if (!linked.has(number)) {
           const pull = number === null ? `the commit ${sha.slice(0, 9)}` : `#${number}`;
-          yield `${NEEDS_ACTION} has no link to ${pull}, which added or changed ${name}`;
+          yield `${NEEDS_ACTION} has no link to ${pull}, which added, changed or removed ${name}`;
         }
       }
     }

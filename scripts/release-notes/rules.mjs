@@ -45,6 +45,9 @@ const PULL_OF_SUBJECT = /\(#(\d+)\)$/;
  * @returns {{ sha: string, subject: string, message: string, number: number | null }[]}
  */
 export function readRange(from, to) {
+  if (git("rev-parse", "--is-shallow-repository").trim() === "true") {
+    throw new InputError("This checkout is shallow. Fetch the tags and the whole history.");
+  }
   const range = `${commitOf(from)}..${commitOf(to)}`;
   return git("log", "--reverse", "-z", "--format=%H%n%B", range)
     .split("\0")
@@ -107,10 +110,10 @@ export function reasonToOmit(files) {
   return `changes only ${[...names].sort().join(", ")}`;
 }
 
-/** The files of a commit. A file that moved counts at both places. */
+/** The files that a commit changes against its first parent. A file that moved counts at both places. */
 export function filesOf(sha) {
-  const args = ["--no-commit-id", "--no-renames", "--name-only", "-r", "-z"];
-  return git("diff-tree", ...args, sha)
+  const args = ["--no-renames", "--name-only", "-r", "-z"];
+  return git("diff-tree", ...args, `${sha}^`, sha)
     .split("\0")
     .filter(Boolean);
 }
