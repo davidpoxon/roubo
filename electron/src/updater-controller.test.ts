@@ -1071,6 +1071,17 @@ describe("the notes of a version", () => {
     }
   });
 
+  it("PU-TC-068 come from the disk after a restart with the host out of reach", async () => {
+    const kept = { ...NOTES, version: "0.6.1" };
+    host = async () => Response.json(kept);
+    expect(await makeUpdater().getNotes("0.6.1")).toEqual(kept);
+    refuse();
+    const updater = await start();
+    expect(await updater.getNotes("0.6.1")).toEqual(kept);
+    expect(urls()).toEqual(["https://updates.roubo.dev/v1/notes/0.6.1.json", STABLE_URL]);
+    expect(await updater.getNotes("0.5.2")).toBeNull();
+  });
+
   it("are null with the host out of reach, and that is no failed check", async () => {
     serve(feedOf(SAME));
     const updater = await start();

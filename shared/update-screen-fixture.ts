@@ -13,8 +13,11 @@ export const UPDATE_STATE_PARAM = "update-state";
 export interface UpdateScreenFixture {
   /** What the app shows in place of the state of an updater. */
   state: UpdatesState;
-  /** The notes that the updater would give, by version. A release that is not here has none. */
-  notes?: Record<string, NotesFile>;
+  /**
+   * The notes that the updater would give, by version, or `loading` while it gets them. Roubo
+   * does not have the notes of a release that is not here, and cannot get them.
+   */
+  notes?: Record<string, NotesFile | "loading">;
   /** The release that the page opens with. Without it, the newest one. */
   selected?: string;
   /** The version whose ready notice the user closed. Without it, the notice shows. */

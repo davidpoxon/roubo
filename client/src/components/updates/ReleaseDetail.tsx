@@ -1,12 +1,13 @@
 import { useId, useMemo, type ComponentProps } from "react";
 import { useFocusWhenReady } from "../../hooks/useFocusWhenReady";
+import type { ReleaseNotesRead } from "../../hooks/useReleaseNotes";
 import { buildDay, megabytes, type Release } from "../../hooks/useUpdatesState";
-import { readReleaseNotes } from "../../lib/release-notes";
+import { readPullTitles, readReleaseNotes } from "../../lib/release-notes";
 import { focusRing } from "../ui/focus-ring";
 import StatusIndicator from "../ui/StatusIndicator";
 import HeldBack from "./HeldBack";
 import ReleaseListBadges from "./ReleaseListBadges";
-import ReleaseNotes, { NeedsAction } from "./ReleaseNotes";
+import ReleaseNotes, { NeedsAction, NotesLoading, NotesMissing, PullTitles } from "./ReleaseNotes";
 import ReturnAction from "./ReturnAction";
 
 /**
@@ -16,14 +17,14 @@ import ReturnAction from "./ReturnAction";
 export default function ReleaseDetail({
   release,
   isNewest,
-  notes,
+  notes: read,
   onInstall,
   ...returns
 }: {
   release: Release;
   isNewest: boolean;
-  /** Null until the notes are there, and when Roubo has none. */
-  notes: RouboUpdateNotes | null;
+  /** Null in an install that gets no notes. */
+  notes: ReleaseNotesRead | null;
   /** Download this release, which Roubo holds back. */
   onInstall: () => void;
 } & Omit<ComponentProps<typeof ReturnAction>, "release">) {
@@ -32,9 +33,20 @@ export default function ReleaseDetail({
   const { hold, isReady, isBlocked } = release;
   // Only for a build that the user chose here. Another one is ready with no act of the user.
   const readyText = useFocusWhenReady(isReady && hold !== null);
+  const noun = release.kind === "draft" ? "build" : "release";
+  const notes = read?.status === "known" ? read.notes : null;
   const all = useMemo(() => readReleaseNotes(notes?.body ?? ""), [notes]);
+  const titles = useMemo(() => readPullTitles(notes?.body ?? ""), [notes]);
   const needsAction = all.find(({ kind }) => kind === "Needs action");
   const bands = all.filter((band) => band !== needsAction);
+  let notesPart = null;
+  if (read?.status === "loading") notesPart = <NotesLoading version={release.version} />;
+  else if (read?.status === "missing") notesPart = <NotesMissing noun={noun} />;
+  else if (bands.length > 0) notesPart = <ReleaseNotes bands={bands} id={notesId} />;
+  // A release whose only notes are those that need action shows them above, and no text here.
+  else if (notes && !needsAction) {
+    notesPart = <PullTitles titles={titles} noun={noun} id={`${notesId}-titles`} />;
+  }
   return (
     <div
       data-region="release-detail"
@@ -43,13 +55,13 @@ export default function ReleaseDetail({
       <section aria-labelledby={titleId} className="flex shrink-0 grow flex-col">
         <div
           className={`flex shrink-0 flex-col gap-3 rounded-card border border-border bg-bg-surface p-5 ${
-            bands.length > 0 ? "rounded-b-none" : ""
+            notesPart ? "rounded-b-none" : ""
           }`}
         >
           <div className="flex flex-col gap-1.5">
             {isNewest && (
               <p className="text-11 font-semibold uppercase tracking-label text-text-secondary">
-                {release.kind === "draft" ? "Latest build" : "Latest release"}
+                Latest {noun}
               </p>
             )}
             <div className="flex flex-wrap items-center gap-2">
@@ -79,8 +91,7 @@ export default function ReleaseDetail({
           </div>
           {release.downloadSize !== null && (
             <p className="text-13 text-text-body">
-              Roubo downloads this {release.kind === "draft" ? "build" : "release"} (
-              {megabytes(release.downloadSize)}).
+              Roubo downloads this {noun} ({megabytes(release.downloadSize)}).
             </p>
           )}
           {isReady && !release.isEarlier && (
@@ -89,8 +100,7 @@ export default function ReleaseDetail({
               tabIndex={-1}
               className={`rounded-control text-13 text-text-body ${focusRing}`}
             >
-              This {release.kind === "draft" ? "build" : "release"} is downloaded. It applies at
-              Apply now or when you quit.
+              This {noun} is downloaded. It applies at Apply now or when you quit.
             </p>
           )}
           {hold && !isReady && !isBlocked ? (
@@ -104,9 +114,9 @@ export default function ReleaseDetail({
           )}
           {needsAction && <NeedsAction band={needsAction} id={`${notesId}-action`} />}
         </div>
-        {bands.length > 0 && (
+        {notesPart && (
           <div className="max-h-max shrink-0 grow basis-32 overflow-y-auto rounded-b-card border border-t-0 border-border bg-bg-surface p-5">
-            <ReleaseNotes bands={bands} id={notesId} />
+            {notesPart}
           </div>
         )}
       </section>

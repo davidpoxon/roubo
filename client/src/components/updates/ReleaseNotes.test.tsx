@@ -6,6 +6,7 @@ import type { UpdatesState } from "@roubo/shared/update-contracts";
 import { axe } from "vitest-axe";
 import { expectNoAxeFindings } from "../../test/axe";
 import { renderWithProviders } from "../../test/renderWithProviders";
+import { installUpdater, renderUpdatesPage, UP_TO_DATE } from "../../test/updates";
 import UpdatesPage from "../UpdatesPage";
 
 // The notes in the details of a release, on the update page with a fake updater.
@@ -172,6 +173,67 @@ describe("the notes of the selected release", () => {
     await select("0.6.2");
     expect(await detailOf("0.6.2").findByText("A reviewed note.")).toBeInTheDocument();
     expect(screen.queryByText("notes not reviewed")).not.toBeInTheDocument();
+  });
+
+  it("PU-TC-068 says that Roubo does not have the notes of a release, and gets them after a check", async () => {
+    const { push, getNotes: read } = installUpdater(UP_TO_DATE);
+    renderUpdatesPage();
+    await screen.findByRole("list", { name: "Releases" });
+    await select("0.5.2");
+    const detail = detailOf("0.5.2");
+    const missing =
+      "The notes of this release are not on this Mac yet. Roubo gets them at the next check with a network.";
+    expect(await detail.findByText(missing)).toBeInTheDocument();
+
+    // A check that fails leaves the time of the last good one, and so asks for nothing.
+    read.mockClear();
+    const error = { reason: "unreachable", message: "The feed host is out of reach." } as const;
+    push({ ...UP_TO_DATE, phase: "failed", error });
+    expect(detail.getByText(missing)).toBeInTheDocument();
+    expect(read).not.toHaveBeenCalled();
+    read.mockResolvedValue({ version: "0.5.2", reviewed: true, body: "## New\n- At last." });
+    push({ ...UP_TO_DATE, checkedAt: new Date(2026, 11, 31, 15, 2).toISOString() });
+    expect(await detail.findByText("At last.")).toBeInTheDocument();
+    expect(read.mock.calls).toEqual([["0.5.2"]]);
+  });
+
+  it("PU-TC-072 says that a release has no notes, only titles, or notes that load", async () => {
+    await openPage({
+      "0.6.1": "",
+      "0.6.2": "- feat: add the jig picker\n- fix: free the ports",
+    });
+    const latest = detailOf("0.6.2");
+    const titles = await latest.findByRole("list", {
+      name: "Roubo has no drafted notes for this release. These are the titles of its pull requests.",
+    });
+    const items = within(titles).getAllByRole("listitem");
+    expect(items.map(({ textContent }) => textContent)).toEqual([
+      "feat: add the jig picker",
+      "fix: free the ports",
+    ]);
+    // A band has a heading of this level.
+    expect(latest.queryAllByRole("heading", { level: 4 })).toEqual([]);
+
+    await select("0.6.1");
+    expect(await detailOf("0.6.1").findByText("This release has no notes.")).toBeInTheDocument();
+
+    getNotes.mockReturnValue(new Promise(() => undefined));
+    await select("0.6.0");
+    const loading = detailOf("0.6.0");
+    expect(loading.getByText("loading")).toBeInTheDocument();
+    expect(loading.getByText("Roubo gets the notes of 0.6.0.")).toBeInTheDocument();
+  });
+
+  it("does not say that a release which only needs action has no notes", async () => {
+    await openPage({ "0.6.2": "## Needs action\n- Act." });
+    expect(await detailOf("0.6.2").findByText("Act.")).toBeInTheDocument();
+    expect(screen.queryByText(/has no/)).not.toBeInTheDocument();
+  });
+
+  it("promises no notes in an install with no updater", async () => {
+    await openPage({}, { state: { ...READY, support: "none", reason: "platform" } });
+    await vi.waitFor(() => expect(getNotes).toHaveBeenCalled());
+    expect(screen.queryByText(/notes of/)).not.toBeInTheDocument();
   });
 
   it("has no axe violation", async () => {
