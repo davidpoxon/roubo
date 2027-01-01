@@ -7,6 +7,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import { buildSync } from "esbuild";
 import ts from "typescript";
 
 /** Not the identifier of Roubo, so that macOS keeps the files of the two apart. */
@@ -109,6 +110,18 @@ function compileUpdater(folder) {
       if (fileName.startsWith("./")) names.add(path.basename(fileName, ".js"));
     }
   }
+  // One file with its packages, as `server/tsup.config.ts` makes it for Roubo. The folder of
+  // the build stays in the checkout, where `npm run lint` finds the file.
+  buildSync({
+    entryPoints: [path.join(electronRoot, "../shared/state-runner.ts")],
+    outfile: path.join(folder, "state-runner.js"),
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    banner: {
+      js: '/* eslint-disable */ import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
+    },
+  });
 }
 
 /** Sign each part of the bundle from the inside to the outside, as macOS asks for. */
@@ -164,7 +177,7 @@ export function clone(from, to) {
 }
 
 /** Make a signed bundle in `folder`, and give its path. */
-export function buildApp(folder, { version, buildDate, identity }) {
+export function buildApp(folder, { version, buildDate, stateFormat, identity }) {
   // Electron downloads itself on the first import.
   const executable = createRequire(import.meta.url)("electron");
   const bundle = path.join(folder, APP_NAME);
@@ -179,7 +192,7 @@ export function buildApp(folder, { version, buildDate, identity }) {
     fs.writeFileSync(path.join(app, file), JSON.stringify(value, null, 2));
   // The compiled modules have the extension .js.
   writeJson("package.json", { name: "harness", version, type: "module", main: "app.mjs" });
-  const build = { recordFormat: 1, version, kind: "draft", buildDate, stateFormat: 0 };
+  const build = { recordFormat: 1, version, kind: "draft", buildDate, stateFormat };
   writeJson("resources/roubo-build.json", build);
   compileUpdater(path.join(app, "updater"));
 
@@ -204,11 +217,12 @@ export function buildApp(folder, { version, buildDate, identity }) {
 }
 
 /** Zip a bundle as a release does, and give the zip with its record for the feed. */
-export function zipApp(bundle, { version, buildDate }) {
+export function zipApp(bundle, { version, buildDate, stateFormat }) {
   const zip = `${bundle}.zip`;
   run("/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", bundle, zip);
   const sha256 = crypto.createHash("sha256").update(fs.readFileSync(zip)).digest("hex");
-  return { zip, record: { version, buildDate, size: fs.statSync(zip).size, sha256 } };
+  const { size } = fs.statSync(zip);
+  return { zip, record: { version, buildDate, stateFormat, size, sha256 } };
 }
 
 /** Copy a zip and change the byte in its middle. The record stays the one of the good zip. */

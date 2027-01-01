@@ -11,27 +11,40 @@ import { BuildFileSchema, ChannelFeedSchema } from "../../../shared/update-contr
 export const CHANNEL = "edge";
 
 /**
- * Serve a feed that has one build.
+ * Serve a feed that has these builds, with the first one as its head.
  *
- * `record` of the build is what the feed says about its zip, and `zip` is the file that a
- * download gets. `sentZips` counts the downloads that the feed sent to the end.
+ * `record` of a build is what the feed says about its zip, and `zip` is the file that a
+ * download gets. The download of the version `held` stops halfway and does not end, and the
+ * address `/held` of the feed answers when that happened. The version `missing` has no file
+ * of its own, so its download gets the status 404. `sentZips` counts the downloads that the
+ * feed sent to the end.
  */
-export async function serveFeed({ record, zip }) {
-  const { version, buildDate, size, sha256 } = record;
-  const zipPath = `/zips/${version}.zip`;
+export async function serveFeed(builds, { held, missing } = {}) {
   const files = new Map();
+  const zips = new Map();
   let sentZips = 0;
+  let setHeld;
+  const isHeld = new Promise((resolve) => (setHeld = resolve));
   const server = http.createServer(async (request, response) => {
-    if (request.url === zipPath) {
-      response.writeHead(200, { "content-length": fs.statSync(zip).size });
+    const build = zips.get(request.url);
+    if (build) {
+      const { size } = fs.statSync(build.zip);
+      response.writeHead(200, { "content-length": size });
+      if (build.record.version === held) {
+        const half = fs.createReadStream(build.zip, { end: Math.floor(size / 2) });
+        half.on("end", setHeld);
+        half.pipe(response, { end: false });
+        return;
+      }
       try {
-        await pipeline(fs.createReadStream(zip), response);
+        await pipeline(fs.createReadStream(build.zip), response);
         sentZips += 1;
       } catch {
         // The app can end a download. The count then lacks it.
       }
       return;
     }
+    if (request.url === "/v1/held") await isHeld;
     const file = files.get(request.url);
     response.writeHead(file ? 200 : 404, { "content-type": "application/json" });
     response.end(file && JSON.stringify(file));
@@ -42,18 +55,26 @@ export async function serveFeed({ record, zip }) {
   });
 
   const origin = `http://127.0.0.1:${server.address().port}`;
-  const url = `${origin}${zipPath}`;
-  files.set(
-    `/v1/builds/${version}.json`,
-    BuildFileSchema.parse({ url, name: version, notes: "", pub_date: buildDate, size, sha256 }),
-  );
+  const listed = builds.map((build) => {
+    const { version, buildDate, size, sha256, stateFormat } = build.record;
+    const zipPath = `/zips/${version}.zip`;
+    const url = `${origin}${zipPath}`;
+    zips.set(zipPath, build);
+    if (version !== missing) {
+      files.set(
+        `/v1/builds/${version}.json`,
+        BuildFileSchema.parse({ url, name: version, notes: "", pub_date: buildDate, size, sha256 }),
+      );
+    }
+    return { version, kind: "draft", buildDate, url, size, sha256, stateFormat };
+  });
   files.set(
     `/v1/${CHANNEL}.json`,
     ChannelFeedSchema.parse({
       feedFormat: 1,
       channel: CHANNEL,
-      head: version,
-      builds: [{ version, kind: "draft", buildDate, url, size, sha256, stateFormat: 0 }],
+      head: listed[0].version,
+      builds: listed,
     }),
   );
   return {

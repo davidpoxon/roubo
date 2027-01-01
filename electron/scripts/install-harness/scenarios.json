@@ -1,32 +1,107 @@
 {
   "update": {
     "about": "The user applies a ready build. Roubo quits, installs it and starts again.",
-    "offer": "next",
-    "end": "apply",
-    "serverStopMs": 0,
-    "installs": true
+    "runs": [{ "offer": "next", "end": "apply", "result": { "version": "next", "starts": true } }]
   },
   "held-quit": {
     "about": "The user quits with a ready build, and the quit waits for the stop of the server.",
-    "offer": "next",
-    "end": "quit",
-    "serverStopMs": 3000,
-    "installs": true
+    "runs": [
+      {
+        "offer": "next",
+        "end": "quit",
+        "serverStopMs": 3000,
+        "result": { "version": "next", "starts": true }
+      }
+    ]
   },
   "other-identity": {
     "about": "PU-TC-022: the feed offers a build that is signed with another identity.",
-    "offer": "other-identity",
-    "end": "quit",
-    "serverStopMs": 0,
-    "installs": false,
-    "error": "code signature"
+    "runs": [
+      {
+        "offer": "other-identity",
+        "end": "quit",
+        "result": { "version": "installed", "error": "code signature" }
+      }
+    ]
   },
   "changed-byte": {
     "about": "PU-TC-023: one byte of the zip is not the byte that the feed describes.",
-    "offer": "changed-byte",
-    "end": "quit",
-    "serverStopMs": 0,
-    "installs": false,
-    "error": "digest"
+    "runs": [
+      {
+        "offer": "changed-byte",
+        "end": "quit",
+        "result": { "version": "installed", "error": "digest" }
+      }
+    ]
+  },
+  "return": {
+    "about": "PU-TC-024: an update, and then a return to the earlier build.",
+    "runs": [
+      { "offer": "next", "end": "apply", "result": { "version": "next", "starts": true } },
+      {
+        "target": "installed",
+        "end": "apply",
+        "serverStopMs": 1000,
+        "result": { "version": "installed", "starts": true, "isReturn": true }
+      }
+    ]
+  },
+  "C": {
+    "about": "PU-TC-024: a quit while the target of a return downloads, after an update was ready.",
+    "runs": [
+      {
+        "offer": "next",
+        "target": "earlier",
+        "feed": "holds-target",
+        "end": "quit",
+        "result": { "version": "installed" }
+      }
+    ]
+  },
+  "C2": {
+    "about": "PU-TC-024: the same with a forced install, which Roubo itself never starts then.",
+    "runs": [
+      {
+        "offer": "next",
+        "target": "earlier",
+        "feed": "holds-target",
+        "end": "force-install",
+        "result": { "version": "installed", "starts": true }
+      }
+    ]
+  },
+  "D": {
+    "about": "PU-TC-024: a forced install after the feed had no file for the target of a return.",
+    "runs": [
+      {
+        "offer": "next",
+        "target": "earlier",
+        "feed": "lacks-target",
+        "end": "force-install",
+        "result": { "version": "installed", "starts": true }
+      }
+    ]
+  },
+  "lost-build": {
+    "about": "PU-TC-024: the down steps ran, and then the installer does not find the build.",
+    "runs": [
+      {
+        "target": "earlier",
+        "end": "apply",
+        "losesBuild": true,
+        "result": { "version": "installed", "starts": true, "isReturn": true, "fails": true }
+      }
+    ]
+  },
+  "failed-step": {
+    "about": "A down step fails, so Roubo cancels the ready return and starts again.",
+    "runs": [
+      {
+        "target": "earlier",
+        "end": "apply",
+        "failsStep": true,
+        "result": { "version": "installed", "starts": true, "fails": true }
+      }
+    ]
   }
 }

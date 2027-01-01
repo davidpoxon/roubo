@@ -41,8 +41,11 @@ import { CHANNEL, serveFeed } from "./feed.mjs";
 import scenarios from "./scenarios.json" with { type: "json" };
 
 const OUT = path.resolve(import.meta.dirname, "../../out/install-harness");
-const INSTALLED = { version: "1.0.0", buildDate: "2026-01-01T00:00:00Z" };
-const NEXT = { version: "1.0.1", buildDate: "2026-01-02T00:00:00Z" };
+const BUILDS = {
+  earlier: { version: "0.9.0", buildDate: "2025-12-31T00:00:00Z", stateFormat: 1 },
+  installed: { version: "1.0.0", buildDate: "2026-01-01T00:00:00Z", stateFormat: 2 },
+  next: { version: "1.0.1", buildDate: "2026-01-02T00:00:00Z", stateFormat: 3 },
+};
 
 /** How long the app has for a download and a quit, and macOS for an install. */
 const LIMIT_MS = 120_000;
@@ -123,34 +126,71 @@ async function runApp(bundle, folder) {
   }
 }
 
+/** Install the first build in a new folder, and run each part of the scenario on it. */
 async function runScenario(name, builds) {
-  const { offer, end, serverStopMs, installs, error } = scenarios[name];
   const folder = path.join(OUT, name);
-  const bundle = path.join(folder, "install", APP_NAME);
-  const eventsFile = path.join(folder, "events.jsonl");
-  const readEvents = () =>
-    fs
-      .readFileSync(eventsFile, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
-
-  forgetHarness();
-  clone(builds.installed, bundle);
   const writeJson = (file, value) => {
     fs.mkdirSync(path.dirname(path.join(folder, file)), { recursive: true });
     fs.writeFileSync(path.join(folder, file), JSON.stringify(value));
   };
+  forgetHarness();
+  clone(builds.installed.bundle, path.join(folder, "install", APP_NAME));
   writeJson("user-data/updates.json", { recordFormat: 1, channel: CHANNEL, lastCheck: null });
+  writeJson("state/settings.json", { theme: "dark" });
 
-  const feed = await serveFeed(builds[offer]);
+  const checks = [];
+  let before = BUILDS.installed;
+  for (const run of scenarios[name].runs) {
+    checks.push(...(await runPart(folder, { ...run, before, writeJson }, builds)));
+    before = BUILDS[run.result.version];
+  }
+  return checks;
+}
+
+/** One start of the installed app, up to the next start by the user. */
+async function runPart(folder, run, builds) {
+  const { offer, target, feed: kind, end, result, before, writeJson } = run;
+  const { serverStopMs = 0, losesBuild = false, failsStep = false } = run;
+  const bundle = path.join(folder, "install", APP_NAME);
+  const readText = (file) => fs.readFileSync(path.join(folder, file), "utf8");
+  const readJson = (file) => JSON.parse(readText(file));
+  const readLines = (file) =>
+    fs.existsSync(path.join(folder, file))
+      ? readText(file)
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line))
+      : [];
+  // The events and the log of an earlier part are not of this one.
+  const [oldEvents, oldLines] = ["events.jsonl", "logs/updates.log"].map(
+    (file) => readLines(file).length,
+  );
+  const readEvents = () => readLines("events.jsonl").slice(oldEvents);
+
+  const targetVersion = target && BUILDS[target].version;
+  const feed = await serveFeed(
+    [offer, target].filter(Boolean).map((each) => builds[each]),
+    {
+      held: kind === "holds-target" ? targetVersion : undefined,
+      missing: kind === "lacks-target" ? targetVersion : undefined,
+    },
+  );
   try {
-    writeJson("plan.json", { feed: feed.url, end, serverStopMs });
+    writeJson("plan.json", {
+      feed: feed.url,
+      offers: offer !== undefined,
+      target: targetVersion,
+      isHeld: kind === "holds-target",
+      end,
+      serverStopMs,
+      losesBuild,
+      failsStep,
+    });
     await runApp(bundle, folder);
-    if (installs) {
-      // The installer starts the app again, and that app reports its start and quits.
+    if (result.starts) {
+      // The installer or Roubo starts the app again, and that app reports its start and quits.
       const starts = () => readEvents().filter(({ event }) => event === "start");
-      await waitFor("The start after the install", () => starts().length > 1);
+      await waitFor("The start after the quit", () => starts().length > 1);
     }
     await waitFor("The end of the installer", () => processesOf(bundle).length === 0);
   } finally {
@@ -160,19 +200,24 @@ async function runScenario(name, builds) {
   const events = readEvents();
   // A restart by the user, also after an install that failed.
   await runApp(bundle, folder);
-  const restarted = readEvents().at(-1);
+  const restarted = readEvents()
+    .filter(({ event }) => event === "start")
+    .at(-1);
 
   const find = (event) => events.find((entry) => entry.event === event);
   const phases = events.filter(({ event }) => event === "state");
   const nativeError = find("native-error");
+  const install = find("quit-and-install");
+  const stopped = find("server-stopped");
+  const log = readLines("logs/updates.log").slice(oldLines);
   const signature = verifySignature(bundle);
-  const version = installs ? NEXT.version : INSTALLED.version;
+  const wanted = BUILDS[result.version];
   const installedVersion = readBundleVersion(bundle);
+  const hasInstalled = wanted !== before;
 
   const checks = [["the app got the whole zip", feed.sentZips() > 0, `${feed.sentZips()} time(s)`]];
-  if (installs) {
+  if (hasInstalled) {
     const held = find("will-quit");
-    const install = find("quit-and-install");
     const heldMs = install && held ? install.at - held.at : NaN;
     checks.push(
       ["no error event", !nativeError, nativeError?.message ?? "none"],
@@ -181,30 +226,76 @@ async function runScenario(name, builds) {
         held?.held === true && heldMs >= serverStopMs - TIMER_SLACK_MS,
         `${heldMs} ms`,
       ],
-      ["the install came after the stop of the server", find("server-stopped")?.at <= install?.at],
+      ["the install came after the stop of the server", stopped?.at <= install?.at],
     );
-  } else {
+  }
+  if (result.isReturn) {
+    const format = BUILDS[target].stateFormat;
+    const downs = log.filter((line) => line.event === "step" && line.kind === "down");
+    const returns = log.filter(({ event }) => event === "return");
+    const ran = find("downs");
+    checks.push(
+      [
+        "the down steps ran after the stop of the server and before the install",
+        stopped?.at <= ran?.at && ran?.at <= install?.at && ran?.result.status === "ready",
+      ],
+      [
+        "updates.log has one line for the return and one for each down step",
+        returns.length === 1 && downs.length === before.stateFormat - format,
+        `${returns.length} and ${downs.length}`,
+      ],
+    );
+  }
+  if (result.error) {
     const last = phases.at(-1);
     checks.push(
       [
         "an error event with the expected cause",
-        nativeError !== undefined && new RegExp(error, "i").test(nativeError.message),
+        nativeError !== undefined && new RegExp(result.error, "i").test(nativeError.message),
         nativeError?.message ?? "no error event",
       ],
       ["the phase is failed", last?.phase === "failed", last?.phase],
       ["no build was ready", !phases.some(({ ready }) => ready)],
     );
   }
+  if (kind) {
+    checks.push([
+      "the ready update was gone before the end",
+      phases.some(({ ready }) => ready) && !phases.at(-1)?.ready,
+    ]);
+  }
+  if (failsStep) {
+    checks.push(
+      ["the native updater confirmed the cancel", find("native-not-available") !== undefined],
+      ["no install started", !install],
+    );
+  }
+  const { failedReturn } = readJson("user-data/updates.json");
+  const failedVersion = result.fails ? targetVersion : undefined;
+  const { format } = readJson("state/state-format.json");
+  const settings = readJson("state/settings.json");
   checks.push(
     [
-      `the installed app has the version ${version}`,
-      installedVersion === version,
+      `the record names ${failedVersion ?? "no version"} as a return that did not take place`,
+      failedReturn?.version === failedVersion,
+      failedReturn?.version,
+    ],
+    [
+      `the installed app has the version ${wanted.version}`,
+      installedVersion === wanted.version,
       installedVersion,
     ],
     [
-      `after a restart, the app that runs has the version ${version}`,
-      restarted.event === "start" && restarted.version === version,
-      restarted.version,
+      `after a restart, the app that runs has the version ${wanted.version}`,
+      restarted.version === wanted.version && restarted.status === "ready",
+      `${restarted.version}, ${restarted.status}`,
+    ],
+    [
+      `the state has the format ${wanted.stateFormat}`,
+      format === wanted.stateFormat &&
+        settings.theme === "dark" &&
+        settings.steps.length === wanted.stateFormat,
+      `${format}, with the steps ${settings.steps}`,
     ],
     [
       "codesign --verify --deep --strict has the exit code 0",
@@ -217,21 +308,27 @@ async function runScenario(name, builds) {
 
 /** Build only what the scenarios need. */
 function makeBuilds(names, identity) {
-  const offers = new Set(names.map((name) => scenarios[name].offer));
+  const runs = names.flatMap((name) => scenarios[name].runs);
+  const needed = new Set(runs.flatMap(({ offer, target }) => [offer, target]));
+  if (needed.has("changed-byte")) needed.add("next");
   const folder = path.join(OUT, "builds");
-  const builds = {
-    installed: buildApp(path.join(folder, "installed"), { ...INSTALLED, identity }),
-  };
-  if (offers.has("next") || offers.has("changed-byte")) {
-    const next = zipApp(buildApp(path.join(folder, "next"), { ...NEXT, identity }), NEXT);
-    builds.next = next;
-    builds["changed-byte"] = changeOneByte(next, path.join(folder, "changed-byte.zip"));
+  const builds = {};
+  for (const [name, build] of Object.entries(BUILDS)) {
+    if (name !== "installed" && !needed.has(name)) continue;
+    const bundle = buildApp(path.join(folder, name), { ...build, identity });
+    builds[name] = { bundle, ...(needed.has(name) && zipApp(bundle, build)) };
   }
-  if (offers.has("other-identity")) {
+  if (needed.has("changed-byte")) {
+    builds["changed-byte"] = changeOneByte(builds.next, path.join(folder, "changed-byte.zip"));
+  }
+  if (needed.has("other-identity")) {
     const other = makeOtherIdentity(path.join(OUT, "identity"));
     try {
-      const app = buildApp(path.join(folder, "other"), { ...NEXT, identity: other.identity });
-      builds["other-identity"] = zipApp(app, NEXT);
+      const app = buildApp(path.join(folder, "other"), {
+        ...BUILDS.next,
+        identity: other.identity,
+      });
+      builds["other-identity"] = zipApp(app, BUILDS.next);
     } finally {
       other.remove();
     }
