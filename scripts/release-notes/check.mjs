@@ -1,6 +1,9 @@
 // Checks the notes of a release against the commits between two tags, with no model:
 //
-//   node scripts/release-notes/check.mjs --from <tag> --to <tag> --body <file>
+//   node scripts/release-notes/check.mjs --from <tag> --to <tag> --body <file> [--omitted <file>]
+//
+// `--omitted` is the list of the pull requests with no note, as JSON: `[{ number, title, reason }]`.
+// Without it, each pull request of the range needs a note.
 //
 // Exit code 0: the body meets each rule. 1: a line names each broken rule. 2: the check did not
 // end, for example because an argument is wrong. It reads git and the body only, and it needs the
@@ -122,11 +125,23 @@ function* checkWords(body) {
   }
 }
 
-/** Each pull request of the range is in a note. */
-function* checkRange(range, linked) {
+/** Each pull request of the range is in a note or in the list, and not in both. */
+function* checkRange(range, linked, omitted) {
+  const inRange = new Set(range.map(({ number }) => number));
+  const listed = new Set();
+  for (const { number, reason } of omitted) {
+    if (!inRange.has(number)) yield `#${number} has no note, but it is outside the range`;
+    if (listed.has(number)) yield `#${number} is two times in the list of those with no note`;
+    if (linked.has(number))
+      yield `#${number} has a note, and it is in the list of those with no note`;
+    if (!reason?.trim()) yield `#${number} has no note and no reason`;
+    listed.add(number);
+  }
   for (const { sha, number } of range) {
     if (number === null) yield `the commit ${sha.slice(0, 9)} of the range names no pull request`;
-    else if (!linked.has(number)) yield `#${number} has no note`;
+    else if (!linked.has(number) && !listed.has(number)) {
+      yield `#${number} has no note, and it is not in the list of those with no note`;
+    }
   }
 }
 
@@ -193,8 +208,17 @@ function* checkNeedsAction(from, to, range, { notes }) {
   }
 }
 
-/** Each broken rule of the notes `body` for the range between the tags `from` and `to`. */
-export function checkNotes({ from, to, body }) {
+/**
+ * Each broken rule of the notes `body` for the range between the tags `from` and `to`.
+ *
+ * @param {{
+ *   from: string,
+ *   to: string,
+ *   body: string,
+ *   omitted?: { number: number, title: string, reason: string }[],
+ * }} notes
+ */
+export function checkNotes({ from, to, body, omitted = [] }) {
   const range = readRange(from, to);
   const inRange = new Set(range.map(({ number }) => number).filter((number) => number !== null));
   const text = body.replaceAll("\r\n", "\n");
@@ -204,18 +228,19 @@ export function checkNotes({ from, to, body }) {
     ...checkHeadings(read),
     ...checkLinks(text, read, inRange),
     ...checkWords(text),
-    ...checkRange(range, linked),
+    ...checkRange(range, linked, omitted),
     ...checkNeedsAction(from, to, range, read),
   ];
 }
 
-const USAGE = "Usage: node scripts/release-notes/check.mjs --from <tag> --to <tag> --body <file>";
+const USAGE =
+  "Usage: node scripts/release-notes/check.mjs --from <tag> --to <tag> --body <file> [--omitted <file>]";
 
 function readArguments() {
   const text = { type: "string" };
   let values;
   try {
-    ({ values } = parseArgs({ options: { from: text, to: text, body: text } }));
+    ({ values } = parseArgs({ options: { from: text, to: text, body: text, omitted: text } }));
   } catch (error) {
     throw new InputError(`${error.message}\n${USAGE}`);
   }
@@ -231,10 +256,32 @@ function readText(file) {
   }
 }
 
+/** The list of the pull requests with no note. A wrong form is no broken rule, so it ends the check. */
+function readOmitted(file) {
+  let list;
+  try {
+    list = JSON.parse(readText(file));
+  } catch (error) {
+    if (error instanceof InputError) throw error;
+    throw new InputError(`The file ${file} is no JSON: ${error.message}`);
+  }
+  const isEntry = (entry) =>
+    Number.isInteger(entry?.number) && ["string", "undefined"].includes(typeof entry.reason);
+  if (!Array.isArray(list) || !list.every(isEntry)) {
+    throw new InputError(`The file ${file} is no list of { number, title, reason }.`);
+  }
+  return list;
+}
+
 if (import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   try {
-    const { from, to, body } = readArguments();
-    const broken = checkNotes({ from, to, body: readText(body) });
+    const { from, to, body, omitted } = readArguments();
+    const broken = checkNotes({
+      from,
+      to,
+      body: readText(body),
+      omitted: omitted === undefined ? [] : readOmitted(omitted),
+    });
     for (const rule of broken) console.error(`FAIL  ${rule}`);
     if (broken.length === 0) console.log(`PASS  the notes meet each rule for ${from} to ${to}`);
     process.exitCode = broken.length === 0 ? 0 : 1;

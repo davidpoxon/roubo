@@ -81,7 +81,14 @@ const CLASSES = [
       file !== PINS && (TEST_FILE.test(file) || TEST_FOLDER.test(file) || TEST_SETUP.has(file)),
   },
   { name: "docs", has: (file) => file.startsWith("docs/") || file.endsWith(".md") },
-  { name: "CI", has: (file) => file.startsWith(".github/") },
+  {
+    name: "CI",
+    // The other scripts run in CI or by the maintainer only. npm runs these at an install.
+    has: (file) =>
+      file.startsWith(".github/") ||
+      file === "eslint.config.js" ||
+      (file.startsWith("scripts/") && !file.startsWith("scripts/postinstall/")),
+  },
 ];
 
 /**
@@ -97,7 +104,7 @@ export function reasonToOmit(files) {
     names.add(found.name);
   }
   if (names.size === 0) return "changes no file";
-  return `changes only ${[...names].sort().join(" and ")}`;
+  return `changes only ${[...names].sort().join(", ")}`;
 }
 
 /** The files of a commit. A file that moved counts at both places. */
@@ -134,4 +141,23 @@ export function namesPrivateRepository(text) {
     }
   }
   return false;
+}
+
+const SENTENCES = new Intl.Segmenter("en", { granularity: "sentence" });
+/** An empty line, or the start of a list item, a heading, a quote or a table row. */
+const BLOCK = /\n\s*\n|\n(?=\s*(?:[-*+>|#]|\d+[.)]\s))/;
+
+/** The text with no sentence that names a private repository. A sentence can be on many lines. */
+export function dropPrivateSentences(text) {
+  return text
+    .split(BLOCK)
+    .map((block) =>
+      [...SENTENCES.segment(block.replace(/\s*\n\s*/g, " "))]
+        .map(({ segment }) => segment)
+        .filter((sentence) => !namesPrivateRepository(sentence))
+        .join("")
+        .trim(),
+    )
+    .filter(Boolean)
+    .join("\n");
 }
