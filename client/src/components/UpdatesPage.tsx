@@ -35,7 +35,7 @@ export default function UpdatesPage() {
   const open = chosen ?? fixture?.selected;
   const selected = releases.find(({ version }) => version === open) ?? releases[0];
   const notes = useReleaseNotes(selected?.version, fixture);
-  const onReturn = (version: string) =>
+  const onChoose = (version: string) =>
     void window.roubo?.updates.chooseTarget(version).catch(() => undefined);
 
   return (
@@ -68,7 +68,7 @@ export default function UpdatesPage() {
                 <ReturnFailed
                   state={state}
                   version={state.failedReturn.version}
-                  onReturn={onReturn}
+                  onReturn={onChoose}
                 />
               )}
             </StatusHead>
@@ -91,7 +91,8 @@ export default function UpdatesPage() {
             notes={notes}
             isReturning={isReturning(state)}
             isConfirmOpen={fixture?.dialog === "return" && selected.version === fixture.selected}
-            onReturn={() => onReturn(selected.version)}
+            onReturn={() => onChoose(selected.version)}
+            onInstall={() => onChoose(selected.version)}
           />
         </div>
       )}

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useFocusWhenReady } from "../../hooks/useFocusWhenReady";
 import { lossesText, type Release } from "../../hooks/useUpdatesState";
 import Button from "../ui/Button";
 import { focusRing } from "../ui/focus-ring";
@@ -25,16 +26,8 @@ export default function ReturnAction({
 }) {
   const { version, isEarlier, isBlocked, isReady, losses } = release;
   const [isConfirming, setIsConfirming] = useState(isConfirmOpen);
-  const readyText = useRef<HTMLParagraphElement>(null);
-  const wasReady = useRef(isReady);
-  useEffect(() => {
-    // The button leaves the page, and the focus came back to it after the confirm.
-    const hasNoFocus = document.activeElement === document.body;
-    if (isReady && !wasReady.current && hasNoFocus) {
-      readyText.current?.focus({ preventScroll: true });
-    }
-    wasReady.current = isReady;
-  }, [isReady]);
+  // The focus came back to the button after the confirm.
+  const readyText = useFocusWhenReady(isReady);
   if (isBlocked) {
     return (
       <p className="text-13 text-text-body">
