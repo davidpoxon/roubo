@@ -1,14 +1,13 @@
-import { useState } from "react";
-import type { Release } from "../../hooks/useUpdatesState";
+import { useEffect, useRef, useState } from "react";
+import { lossesText, type Release } from "../../hooks/useUpdatesState";
 import Button from "../ui/Button";
+import { focusRing } from "../ui/focus-ring";
 import ReturnConfirm from "./ReturnConfirm";
 
-const LOSSES = new Intl.ListFormat("en-GB", { type: "conjunction" });
-
 /**
- * What a return to this release loses, and the button that starts it after a confirm. A
- * release that no return can reach has no button, and one that is not earlier than the
- * running one has neither.
+ * What a return to this release loses, and the button that starts it after a confirm. In
+ * place of the button, a return that is ready says when it applies. A release that no return
+ * can reach has no button, and one that is not earlier than the running one has neither.
  */
 export default function ReturnAction({
   release,
@@ -26,6 +25,16 @@ export default function ReturnAction({
 }) {
   const { version, isEarlier, isBlocked, isReady, losses } = release;
   const [isConfirming, setIsConfirming] = useState(isConfirmOpen);
+  const readyText = useRef<HTMLParagraphElement>(null);
+  const wasReady = useRef(isReady);
+  useEffect(() => {
+    // The button leaves the page, and the focus came back to it after the confirm.
+    const hasNoFocus = document.activeElement === document.body;
+    if (isReady && !wasReady.current && hasNoFocus) {
+      readyText.current?.focus({ preventScroll: true });
+    }
+    wasReady.current = isReady;
+  }, [isReady]);
   if (isBlocked) {
     return (
       <p className="text-13 text-text-body">
@@ -38,13 +47,23 @@ export default function ReturnAction({
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <p className="min-w-64 flex-1 text-13 text-text-body">
         A return to <span className="break-all font-mono text-text-primary">{version}</span> loses{" "}
-        {losses.length > 0 ? LOSSES.format(losses) : "nothing"}.
+        {lossesText(losses)}.
       </p>
-      {/* Held and not disabled: the focus comes back to it when the dialog closes. */}
-      <Button isHeld={isReturning || isReady} onPress={() => setIsConfirming(true)}>
-        Return to {version}
-      </Button>
-      {isConfirming && (
+      {isReady ? (
+        <p
+          ref={readyText}
+          tabIndex={-1}
+          className={`rounded-control text-13 text-text-secondary ${focusRing}`}
+        >
+          It applies at Apply now or when you quit.
+        </p>
+      ) : (
+        // Held and not disabled: the focus comes back to it when the dialog closes.
+        <Button isHeld={isReturning} onPress={() => setIsConfirming(true)}>
+          Return to {version}
+        </Button>
+      )}
+      {isConfirming && !isReady && (
         <ReturnConfirm
           release={release}
           onClose={() => setIsConfirming(false)}

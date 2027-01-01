@@ -15,6 +15,7 @@ import {
 import { useProjects } from "../hooks/useProjects";
 import { useAllBenches } from "../hooks/useBenches";
 import { useOpenWindows } from "../hooks/useOpenWindows";
+import type { ReadyBuildNotice } from "../hooks/useReadyNotice";
 import { useSidebarCollapsed } from "../hooks/useSidebarCollapsed";
 import NotificationIndicator from "./NotificationIndicator";
 import { usePileCards } from "./pile/pile-selector";
@@ -73,23 +74,25 @@ function HiddenPileItem({
   );
 }
 
-const UPDATE_READY = "Updates, an update is ready";
+const UPDATE_READY = { name: "Updates, an update is ready", title: "An update is ready" };
+const RETURN_READY = { name: "Updates, a return is ready", title: "A return is ready" };
 
 /** The mark of `Updates` while a build is ready and the user closed its notice. The name says it too. */
-const UpdateMark = ({ className }: { className: string }) => (
+const UpdateMark = ({ title, className }: { title: string; className: string }) => (
   <span
     aria-hidden="true"
-    title="An update is ready"
+    title={title}
     className={`w-1.5 h-1.5 rounded-full shrink-0 ${STATUS_DOT_CLASSES.preparing} ${className}`}
   />
 );
 
 export default function ProjectSidebar({
-  hasClosedUpdate = false,
+  closedNotice = null,
 }: {
-  /** A build is ready, and the user closed its notice. */
-  hasClosedUpdate?: boolean | undefined;
+  /** The notice of the build that is ready, when the user closed it. */
+  closedNotice?: Pick<ReadyBuildNotice, "readyReturn"> | null;
 }) {
+  const mark = closedNotice && (closedNotice.readyReturn ? RETURN_READY : UPDATE_READY);
   const location = useLocation();
   const navigate = useNavigate();
   const { data: projects } = useProjects();
@@ -192,12 +195,12 @@ export default function ProjectSidebar({
           </NavItem>
           <NavItem
             onPress={() => navigate("/updates")}
-            aria-label={hasClosedUpdate ? UPDATE_READY : "Updates"}
+            aria-label={mark?.name ?? "Updates"}
             isSelected={isActive("/updates")}
             className="relative justify-center w-9 h-9 px-0 py-0"
           >
             <ArrowDownToLine size={16} />
-            {hasClosedUpdate && <UpdateMark className="absolute top-1.5 right-1.5" />}
+            {mark && <UpdateMark title={mark.title} className="absolute top-1.5 right-1.5" />}
           </NavItem>
         </div>
       </aside>
@@ -285,13 +288,13 @@ export default function ProjectSidebar({
         </div>
         <NavItem
           onPress={() => navigate("/updates")}
-          aria-label={hasClosedUpdate ? UPDATE_READY : undefined}
+          aria-label={mark?.name}
           isSelected={isActive("/updates")}
           className="w-full gap-2"
         >
           <ArrowDownToLine size={14} />
           Updates
-          {hasClosedUpdate && <UpdateMark className="ml-auto" />}
+          {mark && <UpdateMark title={mark.title} className="ml-auto" />}
         </NavItem>
       </div>
     </aside>

@@ -72,6 +72,27 @@ export const isReturning = ({ wanted, ready, error, running }: UpdatesState) =>
   error?.reason !== "download-failed" &&
   isEarlierThan(running, wanted);
 
+/** A return that is ready. Roubo installs it at an apply or at the next quit. */
+export interface ReadyReturn {
+  version: string;
+  /** What the return loses. Null when the feed does not have the release any more. */
+  losses: string[] | null;
+}
+
+/** The ready build when it is a return, or null when it is an update or none is ready. */
+export function readyReturnOf(state: UpdatesState): ReadyReturn | null {
+  const { ready, running } = state;
+  if (!ready || !isEarlierThan(running, ready)) return null;
+  const release = releasesOf(state).find(({ version }) => version === ready.version);
+  return { version: ready.version, losses: release?.losses ?? null };
+}
+
+const LOSSES = new Intl.ListFormat("en-GB", { type: "conjunction" });
+
+/** What goes on after `loses`, such as `the saved layout of each bench window`. */
+export const lossesText = (losses: string[]) =>
+  losses.length > 0 ? LOSSES.format(losses) : "nothing";
+
 /** A step of the state can give a loss as a sentence of its own, such as `The data of a tool.` */
 const asLoss = (drop: string) =>
   drop.replace(/^(The|An?) /, (article) => article.toLowerCase()).replace(/\.$/, "");
@@ -80,8 +101,18 @@ const asLoss = (drop: string) =>
  * The running build and each build that the updater knows, one time each, the newest
  * first. The build date gives the order, because two draft builds of one version have no
  * order by version. A build with no known date comes last.
+ *
+ * On the stable release channel, a draft build that runs is not in the list, because that
+ * channel has no draft build.
  */
-export function releasesOf({ running, targets, phase, wanted, ready }: UpdatesState): Release[] {
+export function releasesOf({
+  running,
+  channel,
+  targets,
+  phase,
+  wanted,
+  ready,
+}: UpdatesState): Release[] {
   const byVersion = new Map<string, Release>();
   for (const { version, kind, buildDate, size, drops, blocked } of targets) {
     const isDownloading = phase === "downloading" && version === wanted?.version;
@@ -98,16 +129,18 @@ export function releasesOf({ running, targets, phase, wanted, ready }: UpdatesSt
       downloadSize: isDownloading ? wanted.size : null,
     });
   }
-  byVersion.set(running.version, {
-    ...running,
-    isRunning: true,
-    isEarlier: false,
-    size: null,
-    losses: [],
-    isBlocked: false,
-    isReady: false,
-    downloadSize: null,
-  });
+  if (running.kind !== "draft" || channel !== "stable") {
+    byVersion.set(running.version, {
+      ...running,
+      isRunning: true,
+      isEarlier: false,
+      size: null,
+      losses: [],
+      isBlocked: false,
+      isReady: false,
+      downloadSize: null,
+    });
+  }
   const time = ({ buildDate }: Release) => (buildDate ? Date.parse(buildDate) : -Infinity);
   return [...byVersion.values()].sort((a, b) => (time(a) < time(b) ? 1 : -1));
 }

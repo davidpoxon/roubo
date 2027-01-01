@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from "react";
 import type { RunningSession } from "@roubo/shared";
 import { useUpdateScreenFixture } from "./useUpdateScreenFixture";
-import { useUpdatesState } from "./useUpdatesState";
+import { readyReturnOf, useUpdatesState, type ReadyReturn } from "./useUpdatesState";
 
 const STORAGE_KEY = "roubo-ready-notice-closed";
 
@@ -40,6 +40,8 @@ function subscribe(listener: () => void) {
 export interface ReadyBuildNotice {
   /** The version of the build that a restart installs. */
   version: string;
+  /** The build when it is a return, and null for an update. */
+  readyReturn: ReadyReturn | null;
   /** The user closed the notice of this build. */
   isClosed: boolean;
   close: () => void;
@@ -64,6 +66,7 @@ export function useReadyNotice(): ReadyBuildNotice | null {
   const closedBefore = fixture ? [fixture.noticeClosedFor] : stored.split("\n");
   return {
     version,
+    readyReturn: readyReturnOf(state),
     isClosed: closedHere.includes(version) || closedBefore.includes(version),
     close: () => {
       setClosedHere([...closedHere, version]);

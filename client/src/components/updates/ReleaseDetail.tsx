@@ -57,7 +57,12 @@ export default function ReleaseDetail({
               {release.downloadSize !== null && (
                 <StatusIndicator tone="preparing" label="downloading" />
               )}
-              {release.isReady && <StatusIndicator tone="active" label="ready" />}
+              {release.isReady && (
+                <StatusIndicator
+                  tone="active"
+                  label={release.isEarlier ? "return ready" : "ready"}
+                />
+              )}
             </div>
             {release.buildDate && (
               <p className="text-12 text-text-secondary">Built {buildDay(release.buildDate)}</p>
@@ -69,7 +74,7 @@ export default function ReleaseDetail({
               {megabytes(release.downloadSize)}).
             </p>
           )}
-          {release.isReady && (
+          {release.isReady && !release.isEarlier && (
             <p className="text-13 text-text-body">
               This {release.kind === "draft" ? "build" : "release"} is downloaded. It applies at
               Apply now or when you quit.

@@ -3,7 +3,7 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
-import type { UpdatesState, UpdatesTarget } from "@roubo/shared/update-contracts";
+import type { NotesFile, UpdatesState, UpdatesTarget } from "@roubo/shared/update-contracts";
 import UpdatesPage from "../components/UpdatesPage";
 import { renderWithProviders } from "./renderWithProviders";
 
@@ -47,9 +47,11 @@ export const READY: UpdatesState = { ...UP_TO_DATE, phase: "ready", ready: LATER
  */
 export function installUpdater(state: UpdatesState | Error) {
   const listeners = new Set<(state: UpdatesState) => void>();
+  const getNotes = vi.fn((_version: string) => Promise.resolve<NotesFile | null>(null));
   const check = vi.fn(() => Promise.resolve());
   const setChannel = vi.fn((_channel: UpdatesState["channel"]) => Promise.resolve());
   const chooseTarget = vi.fn((_version: string) => Promise.resolve());
+  const cancelReady = vi.fn(() => Promise.resolve());
   const applyNow = vi.fn(() => Promise.resolve());
   vi.stubGlobal("roubo", {
     updates: {
@@ -58,10 +60,11 @@ export function installUpdater(state: UpdatesState | Error) {
         listeners.add(callback);
         return () => void listeners.delete(callback);
       },
-      getNotes: () => Promise.resolve(null),
+      getNotes,
       check,
       setChannel,
       chooseTarget,
+      cancelReady,
       applyNow,
     },
   });
@@ -69,7 +72,7 @@ export function installUpdater(state: UpdatesState | Error) {
     act(() => {
       for (const listener of listeners) listener(next);
     });
-  return { push, check, setChannel, chooseTarget, applyNow };
+  return { push, getNotes, check, setChannel, chooseTarget, cancelReady, applyNow };
 }
 
 export const renderUpdatesPage = (address = "/updates") =>

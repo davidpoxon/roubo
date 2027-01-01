@@ -2,6 +2,7 @@ import { useId } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import type { RunningSession } from "@roubo/shared";
 import { useRunningSessions, type RunningWork } from "../../hooks/useRunningSessions";
+import { lossesText, type ReadyReturn } from "../../hooks/useUpdatesState";
 import { stampAriaModal } from "../../lib/aria-modal";
 import Button from "../ui/Button";
 import Callout from "../ui/Callout";
@@ -101,21 +102,26 @@ function Work({ work }: { work: RunningWork }) {
 
 /**
  * The confirm of an apply. It names each agent session and terminal that the restart ends,
- * bench by bench (PU-FR-016). No other dialog asks: the app quits at once after it.
+ * bench by bench (PU-FR-016), and what a return loses. No other dialog asks: the app quits at
+ * once after it.
  */
 export default function ApplyConfirm({
   version,
+  readyReturn,
   fixture,
   onClose,
   onApply,
 }: {
   version: string;
+  /** The build when it is a return, and null for an update. */
+  readyReturn: ReadyReturn | null;
   /** The running work of a screen fixture. Undefined to ask the server. */
   fixture?: RunningSession[] | null | undefined;
   onClose: () => void;
   onApply: () => void;
 }) {
-  const title = `Restart Roubo to apply ${version}?`; // restart-guard: allow: only a restart installs a build
+  const title = `Restart Roubo to ${readyReturn ? "return to" : "apply"} ${version}?`; // restart-guard: allow: only a restart installs a build
+  const losses = readyReturn?.losses;
   const work = useRunningSessions(fixture);
   const hasWork = work.status === "known" && work.sessions.length > 0;
   return (
@@ -136,6 +142,7 @@ export default function ApplyConfirm({
           <Heading slot="title" className={`${DIALOG_TITLE_CLASS} [overflow-wrap:anywhere]`}>
             {title}
           </Heading>
+          {losses && <p>This return loses {lossesText(losses)}.</p>}
           {/* The work comes after the dialog opened, so a screen reader hears it too. */}
           <div aria-live="polite" className="flex flex-col gap-3">
             <Work work={work} />

@@ -10,7 +10,7 @@ import ApplyConfirm from "./ApplyConfirm";
 const WHEN_IT_APPLIES = "It applies when you select Apply now or quit.";
 
 function Notice({ notice }: { notice: ReadyBuildNotice }) {
-  const { version, close, sessions } = notice;
+  const { version, readyReturn, close, sessions } = notice;
   const navigate = useNavigate();
   const [isConfirming, setIsConfirming] = useState(false);
   // What had the focus before the user came to the notice.
@@ -32,7 +32,8 @@ function Notice({ notice }: { notice: ReadyBuildNotice }) {
           title={
             <span className="flex items-center gap-2">
               <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                Roubo <span className="font-mono">{version}</span> is ready
+                {readyReturn ? "The return to" : "Roubo"}{" "}
+                <span className="font-mono">{version}</span> is ready
               </span>
               <IconButton
                 label="Close"
@@ -62,6 +63,7 @@ function Notice({ notice }: { notice: ReadyBuildNotice }) {
       {isConfirming && (
         <ApplyConfirm
           version={version}
+          readyReturn={readyReturn}
           fixture={sessions}
           onClose={() => setIsConfirming(false)}
           onApply={() => void window.roubo?.updates.applyNow().catch(() => undefined)}
@@ -94,7 +96,8 @@ export default function ReadyNotice({ notice }: { notice: ReadyBuildNotice | nul
           region that it knows. A build that gets ready below an open dialog is not announced:
           the dialog hides the rest of the page. */}
       <div aria-live="polite" className="sr-only">
-        {announcing !== null && `Roubo ${announcing} is ready. ${WHEN_IT_APPLIES}`}
+        {announcing !== null &&
+          `${notice?.readyReturn ? "The return to" : "Roubo"} ${announcing} is ready. ${WHEN_IT_APPLIES}`}
       </div>
       {shown && (
         // Above the save bar of a settings page and above a toast of one line.
