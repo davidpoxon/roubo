@@ -35,7 +35,7 @@ The token file (`~/.roubo/auth.json`) is written with owner-only file permission
 
 Roubo also stores local state about your registered projects, benches, and configuration in `~/.roubo/`, and creates git worktrees under `~/.roubo/workspaces/`. None of this state is transmitted anywhere.
 
-The desktop app keeps the layout of its windows, its update settings, the result of the last update check, and the release notes that it fetched in its own data folder (`~/Library/Application Support/Roubo/` on macOS).
+The desktop app keeps the layout of its windows, its update settings, the result of the last update check, and the release notes that it fetched in its own data folder (`~/Library/Application Support/Roubo/` on macOS). On macOS, the files that the updater downloads are in `~/Library/Caches/dev.roubo.desktop/` and `~/Library/Caches/dev.roubo.desktop.ShipIt/`.
 
 ## GitHub permissions Roubo requests
 
@@ -63,11 +63,11 @@ Every API call is initiated by you, either explicitly or through a workflow you 
 
 The packaged desktop app on a Mac with Apple silicon keeps itself up to date. No other installation makes these requests. The app contacts these hosts, each over HTTPS:
 
-| Host                                   | What the app gets from it                                                                                                  | When                                                                                                                        |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `updates.roubo.dev`                    | The lists of releases, the release notes of a version, and the address of the file of a release. GitHub Pages serves them. | At each start, each hour, and when you choose Check now, switch the release channel, open the update page or pick a release |
-| `github.com`                           | The download of a release file, which GitHub redirects to the next host.                                                   | When the app downloads an update, or a release that you chose                                                               |
-| `release-assets.githubusercontent.com` | The release file itself.                                                                                                   | Right after the redirect                                                                                                    |
+| Host                                   | What the app gets from it                                                                                                  | When                                                                                                                                                                                                          |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `updates.roubo.dev`                    | The lists of releases, the release notes of a version, and the address of the file of a release. GitHub Pages serves them. | At each start, each hour, and when you check for updates, switch the release channel, open the update page, choose a release or cancel a return. Also when Roubo cannot start and looks for a build that can. |
+| `github.com`                           | The download of a release file, which GitHub redirects to the next host.                                                   | When the app downloads an update, or a release that you chose                                                                                                                                                 |
+| `release-assets.githubusercontent.com` | The release file itself.                                                                                                   | Right after the redirect                                                                                                                                                                                      |
 
 The app makes the check, and the download of a later release, by itself. It sends neither your GitHub token nor any data about you, your projects or your benches. As with each web request, GitHub sees your IP address and the technical details that the request carries, such as the name of the software that makes it. GitHub [logs the IP address of each visitor of a GitHub Pages site](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection) for security purposes. The Roubo project cannot see those logs. It can see only how many times each release file was downloaded, which GitHub publishes for everyone.
 
@@ -82,7 +82,7 @@ You can revoke Roubo's access to your GitHub account at any time:
 - Inside Roubo, disconnect the GitHub connection from the application's settings. This deletes `~/.roubo/auth.json` from your computer.
 - On GitHub, visit [Settings → Applications → Authorized OAuth Apps](https://github.com/settings/applications), find "Roubo for Github", and revoke it. This invalidates the token immediately on GitHub's side, regardless of any local copy.
 
-For a complete reset, do both. You can also delete the `~/.roubo/` directory at any time to remove your registered projects, bench state, and token, and the data folder of the desktop app to remove its window layout and update files.
+For a complete reset, do both. You can also delete the `~/.roubo/` directory at any time to remove your registered projects, bench state, and token. To remove the window layout, the update settings, the release notes and the downloaded releases too, delete the data folder of the desktop app and its two folders in `~/Library/Caches/`.
 
 ## Security
 

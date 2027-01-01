@@ -76,11 +76,11 @@ names the file.
    - `touches` names each file or folder that the step reads or changes, by
      its path below the root.
    - `up` takes a map from the path of each file that `touches` names to its
-     parsed content, and returns the map after the change. It is a pure function: it does not read
-     or write a file, and it does not change its input. Return the files that
-     it does not change too, because a file that is not in the result is
-     removed. A user can have edited a file by hand, so leave content of a form
-     that you do not expect as it is.
+     parsed content, and returns the map after the change. It is a pure
+     function: it does not read or write a file, and it does not change its
+     input. Return the files that it does not change too, because a file that
+     is not in the result is removed. A user can have edited a file by hand, so
+     leave content of a form that you do not expect as it is.
 3. **Add the way back, or say why there is none.** Give the step one of these:
    - A `down`, the pure function that gives the older shape back, with
      `drops`: one text for each thing that the user loses in a return, or an
@@ -100,8 +100,9 @@ names the file.
    `schema/state-format.json` and the files in `schema/state-format/` with the
    step.
 6. **Check it**: run `npm run lint:state-format` and
-   `npx vitest run shared/`. The guard compares with `origin/main`, so fetch
-   it first.
+   `npx vitest run shared/`. The guard compares your branch with the commit
+   where it left `origin/main`, so first bring the branch up to date with the
+   `main` of this repository. In a fork, update the `main` of the fork too.
 
 A step that is on `main` never changes, because users already ran it. To
 correct one, add another step. Until your step is on `main`, you can change
