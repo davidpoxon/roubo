@@ -281,8 +281,9 @@ jobs:
         if: always() && runner.os == 'macOS'
         run: security delete-keychain "$RUNNER_TEMP/roubo-signing.keychain-db" || true
 
-  # The one job with the key of the model, so give it no write permission. `continue-on-error`
-  # makes `needs.draft-notes.result` `success` after a failure, so the next jobs read the output.
+  # The one job that signs in to the Claude API. `id-token: write` only lets it ask GitHub for an
+  # identity token, so give it no other write permission and no secret. `continue-on-error` makes
+  # `needs.draft-notes.result` `success` after a failure, so the next jobs read the output.
   draft-notes:
     needs: [build]
     name: draft notes
@@ -293,6 +294,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
+      id-token: write
     outputs:
       from: ${{ steps.range.outputs.from }}
       to: ${{ steps.range.outputs.to }}
@@ -354,10 +356,31 @@ jobs:
           TO: ${{ steps.range.outputs.to }}
         run: node scripts/release-notes/collect.mjs --from "$FROM" --to "$TO" --out "$RUNNER_TEMP/pulls.json"
 
+      # The Claude API takes an identity token one time only, and the token is valid for some
+      # minutes. So keep this step just before the one that uses it.
+      - name: Get an identity token for the Claude API
+        timeout-minutes: 5
+        env:
+          TOKEN_FILE: ${{ runner.temp }}/identity-token
+        run: |
+          set -euo pipefail
+          token="$(curl -fsS --retry 3 --get \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            --data-urlencode "audience=https://api.anthropic.com" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}" | jq -er .value)"
+          echo "::add-mask::${token}"
+          umask 077
+          printf '%s' "$token" > "$TOKEN_FILE"
+
+      # The values of these variables are ids, and not secrets. See docs/releasing.md.
       - name: Draft the notes
         timeout-minutes: 30
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/identity-token
         run: node scripts/release-notes/draft.mjs --input "$RUNNER_TEMP/pulls.json" --out "$RUNNER_TEMP/release-notes"
 
       - id: upload
@@ -407,7 +430,7 @@ jobs:
             --body "$RUNNER_TEMP/release-notes/notes.md" \
             --omitted "$RUNNER_TEMP/release-notes/omitted.json"
 
-  # This job can write to the repository, so give it no key of the model. It runs one script with
+  # This job can write to the repository, so give it no sign-in to the model. It runs one script with
   # no dependency, and the notes reach that script as a file.
   write-notes:
     needs: [check-notes]
