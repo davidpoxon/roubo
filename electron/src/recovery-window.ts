@@ -193,7 +193,7 @@ export class RecoveryWindow {
 
   #update(): RecoveryUpdate | undefined {
     const { wanted, ready, error } = this.#options.updater.getState();
-    // The updater also downloads the head of the feed, which is not the build of this page.
+    // The updater also downloads the build that it offers, which is not the one of this page.
     const isChosen = this.#chosen !== undefined && this.#chosen === wanted?.version;
     // The user can install a ready build also when the feed is out of reach.
     if (isChosen && ready) return { phase: "ready" };

@@ -278,14 +278,16 @@ describe("the install of a build from the recovery window", () => {
   it("offers another build when the feed has dropped the chosen one", async () => {
     feeds = { stable: [release("0.6.1", "2026-12-21")], edge: [] };
     putNewerState("0.6.1");
-    const { press, passTime, buttons, nativeUpdater } = await startApp();
+    const { press, passTime, buttons, nativeUpdater, pointedAt } = await startApp();
     await press("Install 0.6.1");
     nativeUpdater.emit("error", new Error("not found"));
     await passTime();
-    feeds = { stable: [release("0.6.2", "2026-12-29")], edge: [] };
+    feeds = { stable: [], edge: [release("0.6.2", "2026-12-29")] };
     await press("Try again");
     await passTime();
     expect(buttons()).toEqual(["Quit", "Install 0.6.2"]);
+    await press("Install 0.6.2");
+    expect(pointedAt()).toBe("0.6.2");
   });
 
   it("names no build when the feed has dropped the chosen one and has no other", async () => {

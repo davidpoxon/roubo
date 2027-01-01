@@ -111,7 +111,7 @@ const isBuiltAfter = ({ buildDate }: RouboUpdatesKnownBuild, other: RouboUpdates
 const UNKNOWN_LOSSES: ReturnLosses = () => ({ isOlder: false, blocked: true, drops: [] });
 
 const newestOf = (builds: ListedBuild[]): ListedBuild | undefined =>
-  builds.toSorted((a, b) => Date.parse(b.buildDate) - Date.parse(a.buildDate)).at(0);
+  [...builds].sort((a, b) => Date.parse(b.buildDate) - Date.parse(a.buildDate)).at(0);
 
 /** The newest of the builds that read state of this format. A build also reads older formats. */
 const newestReader = (builds: ListedBuild[], format: number): ListedBuild | undefined =>
@@ -158,9 +158,10 @@ function missingSupport({
 /**
  * Reads the feed of the release channel at each start, each hour and on demand, and offers
  * the head of the feed when it was built after the running build. The version does not
- * decide: a stable release can be later than a draft build with a higher version. A
- * change to a head that writes an older format of the state is a return, so the updater then
- * offers the newest update below that head. After a return, it holds back each later build up to the one that the user left.
+ * decide: a stable release can be later than a draft build with a higher version. A change to
+ * a head that writes an older format of the state is a return, so the updater then offers the
+ * newest update below that head. After a return, it holds back each later build up to the one
+ * that the user left.
  *
  * It downloads the wanted build: the offered one, or the one that the user chose. That
  * build is ready when the native updater has downloaded it.
