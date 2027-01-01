@@ -640,7 +640,8 @@ function endOutlastedWait(internal: InternalSession): void {
  *
  * The type of the notification sets the attention of the session (see
  * NOTIFICATION_TYPE_ATTENTION). A later notification replaces it, so one with
- * no type, or of a type the table does not hold, clears it.
+ * no type, or of a type the table does not hold, clears it. The report of a turn
+ * that ends beside an open request does not, as the last paragraph says.
  *
  * Each notification raises the alert, with two exceptions. The first is an idle
  * notification of the host of a live delivery of contract 3. An idle host
@@ -681,8 +682,10 @@ export function noteWaitingNotification(
       endBackgroundWait(internal);
     }
     if (kind !== null) internal.sendsNotificationType = true;
-    if (!stillAsks) setAttention(internal, kind, bench);
-    internal.clickMayAnswer = false;
+    if (!stillAsks) {
+      setAttention(internal, kind, bench);
+      internal.clickMayAnswer = false;
+    }
     // This alert covers the output so far, so the quiescence fallback raises no
     // second one for the same wait once the user has dismissed it.
     if (raises) internal.lastNotifiedAt = internal.lastOutputAt ?? 0;

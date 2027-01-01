@@ -398,6 +398,15 @@ describe("a session that waits for its own background work", () => {
     expect(endTurn("subagent-1")).toBe(false);
   });
 
+  it("lets a click answer a request, also when a turn ends before the agent goes on", () => {
+    report("permission_prompt");
+    type("\x1b[<0;10;5M");
+    endTurn("subagent-1");
+    vi.advanceTimersByTime(1_000);
+    lastPty()._emit("data", "the next step");
+    expect(getSessionAttention(sessionId)).toBeNull();
+  });
+
   it("ends with input of the user", () => {
     endTurn("shell-1");
     type("y");
