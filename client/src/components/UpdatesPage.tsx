@@ -2,7 +2,12 @@ import { useState } from "react";
 import { noFixtureText } from "@roubo/shared/delivery-v3/screen-fixture";
 import { useReleaseNotes } from "../hooks/useReleaseNotes";
 import { useUpdateScreenFixture } from "../hooks/useUpdateScreenFixture";
-import { releasesOf, useUpdatesState, type UpdatesRead } from "../hooks/useUpdatesState";
+import {
+  isReturning,
+  releasesOf,
+  useUpdatesState,
+  type UpdatesRead,
+} from "../hooks/useUpdatesState";
 import Callout from "./ui/Callout";
 import ReleaseChannelSwitch from "./updates/ReleaseChannelSwitch";
 import ReleaseDetail from "./updates/ReleaseDetail";
@@ -64,7 +69,7 @@ export default function UpdatesPage() {
           )}
         </div>
       </div>
-      {selected && (
+      {state && selected && (
         <div ref={showSelected} className="flex min-h-0 max-w-[69rem] flex-1">
           <ReleaseList releases={releases} selected={selected.version} onSelect={setChosen} />
           <ReleaseDetail
@@ -72,6 +77,11 @@ export default function UpdatesPage() {
             release={selected}
             isNewest={selected === releases[0]}
             notes={notes}
+            isReturning={isReturning(state)}
+            isConfirmOpen={fixture?.dialog === "return" && selected.version === fixture.selected}
+            onReturn={() =>
+              void window.roubo?.updates.chooseTarget(selected.version).catch(() => undefined)
+            }
           />
         </div>
       )}

@@ -46,6 +46,8 @@ export interface Release extends UpdatesKnownBuild {
   isRunning: boolean;
   /** An earlier build than the running one, so a change to it is a return. */
   isEarlier: boolean;
+  /** The size of its download in bytes. Null for the running build, which has none. */
+  size: number | null;
   /** What a return to this build loses, as texts that go on after `loses`. */
   losses: string[];
   /** No return to this build is possible. */
@@ -55,6 +57,20 @@ export interface Release extends UpdatesKnownBuild {
   /** The size in bytes while Roubo downloads this build, and null at each other time. */
   downloadSize: number | null;
 }
+
+/** True for an earlier build than the running one. With no date of that one, none is earlier. */
+const isEarlierThan = (running: UpdatesKnownBuild, { buildDate }: { buildDate: string }) =>
+  running.buildDate !== undefined && Date.parse(buildDate) < Date.parse(running.buildDate);
+
+/**
+ * True while Roubo downloads the target of a return. The phase does not say it alone: a check
+ * that runs or fails takes the phase `downloading` away, and the download goes on.
+ */
+export const isReturning = ({ wanted, ready, error, running }: UpdatesState) =>
+  wanted !== undefined &&
+  ready === undefined &&
+  error?.reason !== "download-failed" &&
+  isEarlierThan(running, wanted);
 
 /** A step of the state can give a loss as a sentence of its own, such as `The data of a tool.` */
 const asLoss = (drop: string) =>
@@ -67,15 +83,15 @@ const asLoss = (drop: string) =>
  */
 export function releasesOf({ running, targets, phase, wanted, ready }: UpdatesState): Release[] {
   const byVersion = new Map<string, Release>();
-  const runningSince = running.buildDate ? Date.parse(running.buildDate) : -Infinity;
-  for (const { version, kind, buildDate, drops, blocked } of targets) {
+  for (const { version, kind, buildDate, size, drops, blocked } of targets) {
     const isDownloading = phase === "downloading" && version === wanted?.version;
     byVersion.set(version, {
       version,
       kind,
       buildDate,
       isRunning: false,
-      isEarlier: Date.parse(buildDate) < runningSince,
+      isEarlier: isEarlierThan(running, { buildDate }),
+      size,
       losses: drops.map(asLoss),
       isBlocked: blocked,
       isReady: version === ready?.version,
@@ -86,6 +102,7 @@ export function releasesOf({ running, targets, phase, wanted, ready }: UpdatesSt
     ...running,
     isRunning: true,
     isEarlier: false,
+    size: null,
     losses: [],
     isBlocked: false,
     isReady: false,

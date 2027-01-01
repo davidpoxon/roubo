@@ -217,6 +217,8 @@ export class UpdaterController {
   getState(): RouboUpdatesState {
     const { channel, lastCheck } = this.#options.store.get();
     const ready = this.#ready();
+    // A check that fails after the download did must not hide that nothing downloads now.
+    const error = this.#error && (this.#failedDownload() ?? this.#error);
     return {
       support: this.#reason ? "none" : "full",
       ...(this.#reason && { reason: this.#reason }),
@@ -224,7 +226,7 @@ export class UpdaterController {
       channel,
       phase: this.#phase(),
       ...(lastCheck !== null && { checkedAt: lastCheck }),
-      ...(this.#error && { error: this.#error }),
+      ...(error && { error }),
       ...(this.#offered && { offered: this.#offered }),
       ...(this.#wanted && { wanted: this.#wanted }),
       ...(ready && { ready }),
@@ -444,11 +446,18 @@ export class UpdaterController {
     // The native updater also reports an install that failed.
     if (this.#download !== "running") return;
     this.#download = "failed";
-    if (!this.#wanted) return;
+    const failure = this.#failedDownload();
+    if (!failure) return;
+    this.#error = failure;
+    this.#push();
+  }
+
+  /** The failure of the download of the wanted build, until that download starts again. */
+  #failedDownload(): Failure | undefined {
+    if (!this.#wanted || !this.#hasFailed()) return undefined;
     // The message of the native updater can hold a path, and so the name of the user.
     const message = `Roubo could not download ${this.#wanted.version}.`;
-    this.#error = { reason: "download-failed", message };
-    this.#push();
+    return { reason: "download-failed", message };
   }
 
   #ready(): RouboUpdatesFeedBuild | undefined {

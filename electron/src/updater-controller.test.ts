@@ -445,6 +445,22 @@ describe("the download of the wanted build", () => {
     expect(nativeUpdater.checkForUpdates).toHaveBeenCalledTimes(2);
   });
 
+  it("still says that the download failed when the next check fails too", async () => {
+    serve(feedOf(SAME, build("0.6.0", "2026-12-07")));
+    const updater = await start();
+    updater.chooseTarget("0.6.0");
+    refuse();
+    await updater.check();
+    // The download runs on, so only the check failed.
+    expect(updater.getState().error?.reason).toBe("unreachable");
+    nativeUpdater.emit("error", new Error("offline"));
+    await updater.check();
+    expect(updater.getState()).toMatchObject({
+      phase: "failed",
+      error: { reason: "download-failed", message: "Roubo could not download 0.6.0." },
+    });
+  });
+
   it("gives the address again after the native updater refused it", async () => {
     nativeUpdater.setFeedURL.mockImplementationOnce(() =>
       nativeUpdater.emit("error", new Error("no signature")),
@@ -560,6 +576,23 @@ describe("the install of the ready build", () => {
     updater.applyNow();
     expect(quit).not.toHaveBeenCalled();
     downloaded("0.6.2");
+    quit.mockImplementationOnce(() => void willQuit());
+    updater.applyNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(steps).toEqual(["stop", "stopped", "install"]);
+    expect(nativeUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+  });
+
+  it("PU-TC-049 installs the target that the user chose while another build was ready", async () => {
+    const { updater, willQuit } = await startApp(feedOf(LATER, SAME, build("0.6.0", "2026-12-07")));
+    downloaded("0.6.2");
+    updater.chooseTarget("0.6.0");
+    expect(readRecord().wanted?.version).toBe("0.6.0");
+    expect(pointedAt()).toEqual(["0.6.2", "0.6.0"]);
+    expect(updater.getState().phase).toBe("downloading");
+
+    downloaded("0.6.0");
+    expect(updater.getState().ready?.version).toBe("0.6.0");
     quit.mockImplementationOnce(() => void willQuit());
     updater.applyNow();
     await vi.advanceTimersByTimeAsync(0);

@@ -1,4 +1,4 @@
-import { useId, useMemo } from "react";
+import { useId, useMemo, type ComponentProps } from "react";
 import { buildDay, megabytes, type Release } from "../../hooks/useUpdatesState";
 import { readReleaseNotes } from "../../lib/release-notes";
 import StatusIndicator from "../ui/StatusIndicator";
@@ -14,12 +14,13 @@ export default function ReleaseDetail({
   release,
   isNewest,
   notes,
+  ...returns
 }: {
   release: Release;
   isNewest: boolean;
   /** Null until the notes are there, and when Roubo has none. */
   notes: RouboUpdateNotes | null;
-}) {
+} & Omit<ComponentProps<typeof ReturnAction>, "release">) {
   const titleId = useId();
   const notesId = useId();
   const all = useMemo(() => readReleaseNotes(notes?.body ?? ""), [notes]);
@@ -74,7 +75,7 @@ export default function ReleaseDetail({
               Apply now or when you quit.
             </p>
           )}
-          <ReturnAction release={release} />
+          <ReturnAction release={release} {...returns} />
           {needsAction && <NeedsAction band={needsAction} id={`${notesId}-action`} />}
         </div>
         {bands.length > 0 && (

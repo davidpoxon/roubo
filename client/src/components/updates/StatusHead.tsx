@@ -1,7 +1,13 @@
 import { useState, type ReactNode } from "react";
 import type { UpdatesState } from "@roubo/shared/update-contracts";
 import type { UpdateScreenFixture } from "@roubo/shared/update-screen-fixture";
-import { buildDay, checkTime, megabytes, releasesOf } from "../../hooks/useUpdatesState";
+import {
+  buildDay,
+  checkTime,
+  isReturning,
+  megabytes,
+  releasesOf,
+} from "../../hooks/useUpdatesState";
 import Button from "../ui/Button";
 import Callout from "../ui/Callout";
 import StatusIndicator from "../ui/StatusIndicator";
@@ -52,7 +58,8 @@ function statusOf(state: UpdatesState): Status {
         label: "downloading",
         text: wanted ? (
           <>
-            Roubo downloads {mono(wanted.version)} ({megabytes(wanted.size)}).
+            Roubo downloads {mono(wanted.version)}
+            {isReturning(state) && " for the return"} ({megabytes(wanted.size)}).
           </>
         ) : (
           "Roubo downloads a later build."
