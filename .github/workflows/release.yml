@@ -7,6 +7,9 @@ name: release
 # - Each other release is a stable release: it stays a draft until the maintainer publishes it.
 #   That publish starts `feed.yml`, and here only the job `verify-public-listing`.
 #
+# The tag must exist before the start. The app is built from the commit of the tag and the notes
+# end there, so a merge to `main` after the tag changes neither.
+#
 # The release starts with the list of titles that GitHub generates. Three jobs replace it with
 # notes: a model drafts them, a script checks them, and a script writes them. When one of these
 # jobs fails, the release keeps its text and the workflow goes on.
@@ -24,7 +27,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Tag of the release to build (must already exist as a draft release on GitHub)'
+        description: 'Tag of the release to build (the tag and its draft release must exist on GitHub)'
         required: true
 
 jobs:
@@ -88,6 +91,11 @@ jobs:
             echo "::error::The release ${RELEASE_TAG} is public already, so its files cannot change. Build a new version."
             exit 1
           fi
+          # Without the tag, the publish would create it at a later commit than the one of the app.
+          if ! gh api --silent "repos/${GH_REPO}/git/ref/tags/${RELEASE_TAG}"; then
+            echo "::error::GitHub gives no tag ${RELEASE_TAG}, so this build has no commit. Create the tag at the commit to release, as docs/releasing.md says, and start the workflow again."
+            exit 1
+          fi
           kind="$(jq -r 'if .isPrerelease then "draft" else "stable" end' <<<"$release")"
           echo "kind=${kind}" >> "$GITHUB_OUTPUT"
           echo "${RELEASE_TAG} is a ${kind} build."
@@ -97,6 +105,8 @@ jobs:
           fi
 
       - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag_name }}
 
       - uses: actions/setup-node@v7.2.0
         with:
@@ -315,8 +325,8 @@ jobs:
           scripts: 'false'
 
       # A stable release starts at the last public stable release, and a draft build at the last
-      # public build of any kind. A release that is still a draft is in neither list. The tag of
-      # a stable release can come with its publish only, so the range then ends at this commit.
+      # public build of any kind. A release that is still a draft is in neither list. The range
+      # ends at the tag, which is the commit of the app.
       - name: Find the range of the notes
         id: range
         env:
@@ -326,7 +336,7 @@ jobs:
           KIND: ${{ needs.build.outputs.kind }}
         run: |
           set -euo pipefail
-          to="$(git rev-parse --verify --quiet "refs/tags/${RELEASE_TAG}^{commit}" || git rev-parse HEAD)"
+          to="$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")"
           options=(--exclude-drafts)
           [[ "$KIND" == "draft" ]] || options+=(--exclude-pre-releases)
           tags="$(gh release list --limit 1000 "${options[@]}" --json tagName --jq '.[].tagName')"
