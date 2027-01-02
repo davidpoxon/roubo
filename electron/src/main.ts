@@ -6,6 +6,7 @@ import {
   ipcMain,
   Notification,
   screen,
+  session,
   shell,
 } from "electron";
 import os from "node:os";
@@ -150,6 +151,19 @@ const loadRunner = () =>
     importRunner: () => import(builtServerFile("state-runner.js")),
   });
 
+/**
+ * Ask the feed host through the proxy of the system, and with the certificates of its
+ * keychain, which the `fetch` of Node uses neither of. The session of the windows would name
+ * the version of Roubo, the system and the language of the user in each request, also to the
+ * proxy. So the updater has a session of its own, which keeps nothing on disk. It has no
+ * cache, because GitHub Pages lets a cache keep an old feed.
+ */
+function fetchFeed(url: string, init: RequestInit): Promise<Response> {
+  const feedSession = session.fromPartition("updates", { cache: false });
+  feedSession.setUserAgent("Roubo", "en");
+  return feedSession.fetch(url, init);
+}
+
 // A build downloads in the background, and no dialog asks for a restart. Only the user ends
 // Roubo, with Apply now or with a quit (HR-FR-018), and `QuitPipeline` then installs.
 const updater = new UpdaterController({
@@ -157,7 +171,7 @@ const updater = new UpdaterController({
   running: runningBuild,
   store: updateStore,
   log: updateLog,
-  fetchFeed: (url, init) => fetch(url, init),
+  fetchFeed,
   nativeUpdater: autoUpdater,
   loadReturnLosses: async () => {
     const runner = await loadRunner();

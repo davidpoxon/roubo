@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: January 1, 2027**
+**Last updated: January 2, 2027**
 
 This Privacy Policy describes how the Roubo OAuth App ("Roubo for Github") and the Roubo desktop application handle your information.
 
@@ -69,7 +69,7 @@ The packaged desktop app on a Mac with Apple silicon keeps itself up to date. No
 | `github.com`                           | The download of a release file, which GitHub redirects to the next host.                                                   | When the app downloads an update, or a release that you chose                                                                                                                                                 |
 | `release-assets.githubusercontent.com` | The release file itself.                                                                                                   | Right after the redirect                                                                                                                                                                                      |
 
-The app makes the check, and the download of a later release, by itself. It sends neither your GitHub token nor any data about you, your projects or your benches. As with each web request, GitHub sees your IP address and the technical details that the request carries, such as the name of the software that makes it. GitHub [logs the IP address of each visitor of a GitHub Pages site](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection) for security purposes. The Roubo project cannot see those logs. It can see only how many times each release file was downloaded, which GitHub publishes for everyone.
+The app makes the check, and the download of a later release, by itself. It sends neither your GitHub token nor any data about you, your projects or your benches. As with each web request, GitHub sees your IP address and the technical details that the request carries, such as the name of the software that makes it. The requests use the proxy settings of macOS, so the operator of a proxy sees your IP address and the host of each request. GitHub [logs the IP address of each visitor of a GitHub Pages site](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection) for security purposes. The Roubo project cannot see those logs. It can see only how many times each release file was downloaded, which GitHub publishes for everyone.
 
 ## Third parties
 

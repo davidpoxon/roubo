@@ -116,6 +116,7 @@ function fakeElectron({ lock = true, packaged = false } = {}) {
     }),
     Menu: { buildFromTemplate: (template: MenuItem[]) => template, setApplicationMenu },
     Notification: FakeNotification,
+    session: { fromPartition },
     shell: { openExternal: vi.fn() },
   };
   /** What the preload script of a page of `window` imports. */
@@ -157,6 +158,8 @@ const emptyFeed = async (url: string) => {
 };
 /** The host of the update feed, whose channel has no build unless the test gives it one. */
 const fetchFeed = vi.fn(emptyFeed);
+const setUserAgent = vi.fn();
+const fromPartition = vi.fn((_name: string) => ({ setUserAgent, fetch: fetchFeed }));
 
 /** What the code reads from `process`, with the rest as it is. */
 function stubProcess(values: { platform?: NodeJS.Platform; arch?: string; argv?: string[] }) {
@@ -217,7 +220,6 @@ beforeEach(() => {
   resolveBootstrap.mockResolvedValue({ url: URL_OF_SERVER, serverHandle: { shutdown } });
   shutdown.mockResolvedValue(undefined);
   fetchFeed.mockClear();
-  vi.stubGlobal("fetch", fetchFeed);
   allowConsole("log", /^\[roubo\] (loading http|shutting down server)/);
   allowConsole("info", /^\{"event":"window-(open|close)"/);
 });
@@ -797,6 +799,9 @@ describe("Check for Updates in the menu", () => {
     await vi.waitFor(() => expect(phases).toEqual(["checking", "current"]));
     expect(navigate.mock.calls).toEqual([["/updates"]]);
     expect(fetchFeed.mock.calls.map(([url]) => url)).toEqual([STABLE_URL, STABLE_URL]);
+    // A user agent of Electron names the version and the system, and a saved session the user.
+    expect(setUserAgent).toHaveBeenCalledWith("Roubo", "en");
+    expect(fromPartition.mock.lastCall?.[0]).not.toMatch(/^persist:/);
   });
 });
 
