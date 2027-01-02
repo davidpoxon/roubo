@@ -168,10 +168,12 @@ async function runPart(folder, run, builds) {
   const readEvents = () => readLines("events.jsonl").slice(oldEvents);
 
   const targetVersion = target && BUILDS[target].version;
+  const isHeld = kind === "holds-target" || kind === "withdraws-download";
+  const isWithdrawn = kind === "withdraws-ready" || kind === "withdraws-download";
   const feed = await serveFeed(
     [offer, target].filter(Boolean).map((each) => builds[each]),
     {
-      held: kind === "holds-target" ? targetVersion : undefined,
+      held: isHeld ? BUILDS[target ?? offer].version : undefined,
       missing: kind === "lacks-target" ? targetVersion : undefined,
     },
   );
@@ -180,7 +182,8 @@ async function runPart(folder, run, builds) {
       feed: feed.url,
       offers: offer !== undefined,
       target: targetVersion,
-      isHeld: kind === "holds-target",
+      isHeld,
+      isWithdrawn,
       end,
       serverStopMs,
       losesBuild,
@@ -258,7 +261,17 @@ async function runPart(folder, run, builds) {
       ["no build was ready", !phases.some(({ ready }) => ready)],
     );
   }
-  if (kind) {
+  if (isWithdrawn) {
+    checks.push(
+      ["the native updater confirmed the cancel", find("native-not-available") !== undefined],
+      ["no install started", !install],
+      ["no build was ready at the end", !phases.at(-1)?.ready],
+      [
+        "updates.log has the deletion with its reason",
+        log.some(({ result: end, reason }) => end === "cancelled" && reason === "feed"),
+      ],
+    );
+  } else if (kind) {
     checks.push([
       "the ready update was gone before the end",
       phases.some(({ ready }) => ready) && !phases.at(-1)?.ready,

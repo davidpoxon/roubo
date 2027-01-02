@@ -189,12 +189,9 @@ describe("a check of the feed", () => {
     expect(updater.getState().offered?.version).toBe("0.6.2");
     serve(feedOf(SAME));
     await updater.check();
+    expect(updater.getState().phase).toBe("current");
     expect(updater.getState()).not.toHaveProperty("offered");
-    // Its download goes on, and macOS then installs it.
-    expect(updater.getState()).toMatchObject({
-      phase: "downloading",
-      wanted: { version: "0.6.2" },
-    });
+    expect(updater.getState()).not.toHaveProperty("wanted");
   });
 
   it("keeps the offer, the builds and the time of the last good check when the next check fails", async () => {
@@ -382,26 +379,14 @@ describe("the download of the wanted build", () => {
     const next = await start();
     next.chooseTarget("0.5.2");
     downloaded("0.5.2");
-    // Also when the feed has dropped the release.
-    for (const feed of [feedOf(HEAD, SAME, OLDER), feedOf(HEAD, SAME)]) {
-      serve(feed);
-      await next.check();
-      expect(next.getState()).toMatchObject({
-        phase: "ready",
-        offered: { version: "0.6.3" },
-        ready: { version: "0.5.2" },
-      });
-    }
+    serve(feedOf(HEAD, SAME, OLDER));
+    await next.check();
+    expect(next.getState()).toMatchObject({
+      phase: "ready",
+      offered: { version: "0.6.3" },
+      ready: { version: "0.5.2" },
+    });
     expect(pointedAt()).toEqual(["0.5.2"]);
-  });
-
-  it("keeps a build that the feed drops, because macOS installs it at the next quit", async () => {
-    const updater = await startReady();
-    serve(feedOf(SAME));
-    await updater.check();
-    expect(updater.getState()).toMatchObject({ phase: "ready", ready: { version: "0.6.2" } });
-    expect(updater.getState()).not.toHaveProperty("offered");
-    expect(readRecord().ready?.version).toBe("0.6.2");
   });
 
   it("forgets a build that the feed drops after its download failed", async () => {
@@ -427,11 +412,15 @@ describe("the download of the wanted build", () => {
     expect(requests).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps the ready build when the next check fails", async () => {
+  it.each([
+    ["the host is out of reach", refuse],
+    ["the feed is not valid", () => serve({ ...feedOf(SAME), builds: "none" })],
+  ])("keeps the ready build when %s", async (_why, fail) => {
     const updater = await startReady();
-    refuse();
+    fail();
     await updater.check();
     expect(updater.getState()).toMatchObject({ phase: "failed", ready: { version: "0.6.2" } });
+    expect(pointedAt()).toEqual(["0.6.2"]);
   });
 
   it("forgets at the start what the last run had ready", async () => {
