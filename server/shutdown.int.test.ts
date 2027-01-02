@@ -14,7 +14,7 @@ const server = useLiveServer((live) => {
 });
 
 // On macOS the close of a directory watch blocks the process, for seconds when the file
-// event service is busy, and the end of the process frees the watches at once (#2350).
+// event service is busy (#2350).
 it("closes no file watch at a shutdown", async () => {
   const probe = fs.watch(server.plugins);
   const close = vi.spyOn(Object.getPrototypeOf(probe) as fs.FSWatcher, "close");

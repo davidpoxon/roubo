@@ -460,8 +460,8 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
     releaseDeliveryControlWaiters();
     stopDeliveryRecordWatch();
     stopProjectJigWatches();
-    // The process ends after this, so the watches are left open: to close them can take
-    // longer than a quit waits for the server.
+    // The watches are left open: to close them can take longer than a quit waits for
+    // the server.
     const leaveOpen = { leaveOpen: true };
     jigManager.stopAllWatchers(leaveOpen);
     await projectRegistry.unwatchProjectConfigs(leaveOpen);

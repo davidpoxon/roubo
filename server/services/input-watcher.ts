@@ -205,10 +205,10 @@ export interface WatchInputOptions {
 /** How a file watch stops. */
 export interface WatchStopOptions {
   /**
-   * Leave the watch of the system open, and only end what it does. For the end of the
-   * process, which frees it at once: on macOS the close of one directory watch makes the
-   * system set up every other one again, and blocks the process until that is done. With
-   * a busy file event service, 20 watches then take seconds (#2350).
+   * Leave the watch of the system open, and only end what it does. For a shutdown: on
+   * macOS the close of a directory watch blocks the process, and with a busy file event
+   * service the close of 20 watches takes seconds (#2350). `process.exit` does not close
+   * them. The desktop app closes them when it ends, after the stop of the server.
    */
   leaveOpen?: boolean;
 }
@@ -595,7 +595,8 @@ const WATCHER_CLOSE_TIMEOUT_MS = 1_000;
  * Close a chokidar watcher, and wait for it no longer than the limit. On macOS the
  * close of chokidar 6.0.0 never ends after a directory below a watch with a `depth`
  * was replaced by a symlink. The watcher sends no event from the call on, so what
- * waits here, a shutdown or a re-arm, can go on without the end of it (#2149).
+ * waits here, a dispose or a re-arm, can go on without the end of it (#2149). The
+ * limit does not help against a close that blocks the process (#2350).
  */
 async function closeWithin(w: FSWatcher, dir: string): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
