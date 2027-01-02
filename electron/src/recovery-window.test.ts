@@ -280,10 +280,10 @@ describe("the install of a build from the recovery window", () => {
     putNewerState("0.6.1");
     const { page, press, passTime, updater } = await startApp();
     await press("Install 0.6.1");
-    feeds = {};
+    feeds = null;
     await updater.check();
     await passTime();
-    expect(updater.getState().error?.reason).not.toBe("download-failed");
+    expect(updater.getState().error?.reason).toBe("unreachable");
     expect(page.queryByText(/could not/)).toBeNull();
   });
 
