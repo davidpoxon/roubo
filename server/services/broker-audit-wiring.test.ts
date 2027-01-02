@@ -42,6 +42,9 @@ function fakeDocker(): DockerLike {
     composeRunInit: async () => ({ success: true, stdout: "", stderr: "" }),
     composeStop: async () => undefined,
     composeDown: async () => undefined,
+    getComposeProjectName: () => "roubo-demo-bench-1",
+    readComposeProjectState: async () => "none",
+    isStartingContainers: () => false,
     getContainerId: async () => "container-1",
   };
 }

@@ -10,16 +10,21 @@ import {
   registerBrokerHandlers,
   BROKER_API_VERSION,
   BROKER_METHODS,
-  type DockerLike,
   type ProcessManagerLike,
 } from "./component-broker.js";
-import { makeConnection, makeDocker, makeProcessManager } from "../test/plugin-broker.js";
+import {
+  makeConnection,
+  makeDocker,
+  makeLedger,
+  makeProcessManager,
+} from "../test/plugin-broker.js";
 import { need } from "../../shared/test/items.js";
 
 interface Harness {
   connection: ReturnType<typeof makeConnection>;
   pm: ProcessManagerLike;
-  docker: DockerLike;
+  docker: ReturnType<typeof makeDocker>;
+  ledger: ReturnType<typeof makeLedger>;
   ctx: BrokerContext;
   reportStatus: ReturnType<typeof vi.fn>;
   reportLog: ReturnType<typeof vi.fn>;
@@ -48,7 +53,8 @@ function setup(
   const reportStatus = vi.fn();
   const reportLog = vi.fn();
   const assignContainer = vi.fn();
-  const recordProcess = vi.fn();
+  const ledger = makeLedger();
+  const { recordProcess } = ledger;
   // `deny` (a set of categories to refuse) takes precedence; otherwise fall
   // back to the blanket `allow` flag (default: every category permitted).
   const denied = new Set(opts.deny ?? []);
@@ -78,7 +84,7 @@ function setup(
     log,
     // Only wire a ledger when the test asks for one, so the ledger-tracking
     // tests can assert recordProcess without every other test doing state I/O.
-    ...(opts.withLedger ? { ledger: { recordProcess } } : {}),
+    ...(opts.withLedger ? { ledger } : {}),
   });
   // Wrap in an async function so a handler's synchronous throw (validation
   // errors on the sync handlers) surfaces as a rejected promise, exactly as
@@ -102,6 +108,7 @@ function setup(
     connection,
     pm,
     docker,
+    ledger,
     ctx,
     reportStatus,
     reportLog,
@@ -585,6 +592,97 @@ describe("ledger tracking of broker-spawned processes (#887)", () => {
       h.call("host.process.start", { id: "svc-1", command: "node", env: {}, cwd: "/work" }),
     ).rejects.toBeDefined();
     expect(h.recordProcess).not.toHaveBeenCalled();
+  });
+});
+
+describe("ledger tracking of the compose projects that a plugin starts (#2047)", () => {
+  const OWNER = ["plugin-under-test", "demo", 7] as const;
+  const params = {
+    composeFile: "c.yml",
+    cwd: "/w",
+    service: "db",
+    initService: "init",
+    env: {},
+  };
+
+  it.each(["host.docker.composeUp", "host.docker.composeRunInit"])(
+    "%s lists a project that Docker has nothing of, before it starts containers",
+    async (method) => {
+      const h = setup({ withLedger: true });
+      const start = method.endsWith("Up") ? h.docker.composeUp : h.docker.composeRunInit;
+      start.mockImplementation(async () => {
+        expect(h.ledger.recordComposeProject).toHaveBeenCalledWith(...OWNER, "tunnel");
+        return { success: true, stdout: "", stderr: "" };
+      });
+
+      await h.call(method, { ...params, projectName: "tunnel" });
+
+      expect(start).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    ["a project that is there already", "tunnel", "stopped"],
+    ["a project that Docker did not tell about", "tunnel", undefined],
+    ["the project of another bench", "roubo-demo-bench-8", "none"],
+  ] as const)("does not list %s, and says so in the log", async (_, projectName, state) => {
+    const h = setup({ withLedger: true });
+    h.docker.readComposeProjectState.mockResolvedValue(state);
+
+    await h.call("host.docker.composeUp", { ...params, projectName });
+
+    expect(h.ledger.recordComposeProject).not.toHaveBeenCalled();
+    expect(h.log).toHaveBeenCalledWith("warn", expect.stringContaining(projectName));
+  });
+
+  it("lists the name that Roubo gives to the bench, whatever Docker has of it", async () => {
+    const h = setup({ withLedger: true });
+    h.docker.readComposeProjectState.mockResolvedValue("stopped");
+
+    await h.call("host.docker.composeUp", { ...params, projectName: "roubo-demo-bench-7" });
+
+    expect(h.ledger.recordComposeProject).toHaveBeenCalledWith(...OWNER, "roubo-demo-bench-7");
+  });
+
+  it.each([
+    ["roubo", true],
+    ["no-containers", true],
+    ["elsewhere", false],
+  ] as const)(
+    "starts again in a project on record whose containers are from %s: listed is %s",
+    async (origin, isListed) => {
+      const h = setup({ withLedger: true });
+      h.ctx.readComposeProjectOrigin = async () => origin;
+      h.docker.readComposeProjectState.mockResolvedValue("up");
+      h.ledger.getAllEntries.mockReturnValue([
+        {
+          pluginId: "p",
+          projectId: "demo",
+          benchId: 1,
+          processIds: [],
+          composeProjects: ["tunnel"],
+        },
+      ]);
+
+      await h.call("host.docker.composeUp", { ...params, projectName: "tunnel" });
+
+      expect(h.ledger.recordComposeProject.mock.calls.length > 0).toBe(isListed);
+    },
+  );
+
+  it.each([
+    ["none", "removeComposeProject"],
+    ["stopped", "stopComposeProjectForAll"],
+  ] as const)("after an up that fails and leaves %s, calls %s", async (state, correction) => {
+    const h = setup({ withLedger: true });
+    h.docker.composeUp.mockResolvedValue({ success: false, stdout: "", stderr: "no image" });
+    h.docker.readComposeProjectState.mockResolvedValueOnce("none").mockResolvedValue(state);
+
+    await expect(
+      h.call("host.docker.composeUp", { ...params, projectName: "tunnel" }),
+    ).rejects.toBeDefined();
+
+    expect(h.ledger[correction]).toHaveBeenCalledWith("tunnel");
   });
 });
 

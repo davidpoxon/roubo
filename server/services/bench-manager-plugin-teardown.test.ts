@@ -1,0 +1,574 @@
+// What ends a bench takes away what an imperative component plugin started in it (#2047). The
+// broker and the ledger are the real ones. Docker is a stand-in that keeps the compose projects.
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import type { PersistedState, ResourceOwnershipEntry } from "@roubo/shared";
+import {
+  useBenchManager,
+  benchManager,
+  stateService,
+  dockerService,
+  processManager,
+  ledgerService,
+  pluginManager,
+  imperativeRecord,
+  setupProcessMocks,
+  setupExistingBench,
+} from "../test/bench-manager.js";
+import { makeConfig, makePersistedBench } from "../test/fixtures.js";
+import { makeConnection } from "../test/plugin-broker.js";
+import { expectConsole } from "../../shared/test/console.js";
+import { need } from "../../shared/test/items.js";
+
+useBenchManager();
+
+const PROJECT = "test-project";
+const WORKSPACE = "/home/.roubo/workspaces/test-project/bench-1";
+const STACK = "tunnel-stack";
+const NO_DOCKER = "Cannot connect to the Docker daemon";
+
+type Hook = "start" | "stop" | "cleanup";
+type HookContext = { projectId: string; benchId: number; workspacePath: string };
+
+/** What Docker has of a compose project: the folder that each container was started from. */
+interface Stack {
+  folders: string[];
+  isUp: boolean;
+}
+
+let docker: Map<string, Stack>;
+let isDockerOn: boolean;
+let hooks: Record<Hook, (context: HookContext) => unknown>;
+let hookCalls: Hook[];
+let isPluginOn: boolean;
+/** A call of the plugin to the host, as the SDK sends it from a hook. */
+let host: (method: string, context: HookContext, params: object) => Promise<unknown>;
+
+const up = (context: HookContext, projectName = STACK) =>
+  host("host.docker.composeUp", context, {
+    projectName,
+    composeFile: "compose.yml",
+    cwd: context.workspacePath,
+    service: "tunnel",
+  });
+
+function askDocker(): void {
+  if (!isDockerOn) throw new Error(NO_DOCKER);
+}
+
+function row(benchId = 1): ResourceOwnershipEntry | undefined {
+  return ledgerService.getEntry("process", PROJECT, benchId);
+}
+
+const start = (benchId = 1) => benchManager.startComponent(PROJECT, benchId, "backend");
+const bench = (benchId = 1) => need(benchManager.getBench(PROJECT, benchId), `bench ${benchId}`);
+
+async function clear(benchId = 1): Promise<void> {
+  benchManager.teardownBench(PROJECT, benchId);
+  await vi.waitFor(() => expect(benchManager.getBench(PROJECT, benchId)).toBeUndefined());
+}
+
+async function retry(): Promise<void> {
+  bench().error = "workspace error";
+  await benchManager.cleanupAndRetryBench(PROJECT, 1);
+}
+
+async function forceUnregister(): Promise<void> {
+  expectConsole("warn", "repository /repos/test-project is missing, so bench 1's workspace");
+  await benchManager.removeProjectBenchWorkspaces(PROJECT, "/repos/test-project", []);
+}
+
+const TEARDOWNS: [string, () => Promise<void>][] = [
+  ["Clear", clear],
+  ["Cleanup & Retry", retry],
+  ["a forced removal of the project", forceUnregister],
+];
+
+beforeEach(async () => {
+  docker = new Map();
+  isDockerOn = true;
+  isPluginOn = true;
+  hookCalls = [];
+  hooks = { start: (context) => up(context), stop: () => {}, cleanup: () => {} };
+
+  setupExistingBench();
+  setupProcessMocks();
+  const real = await vi.importActual<typeof ledgerService>("./resource-ownership-ledger.js");
+  for (const name of Object.keys(real) as (keyof typeof real)[]) {
+    vi.mocked<(...args: never[]) => unknown>(ledgerService[name]).mockImplementation(real[name]);
+  }
+  useLedgerOver({ benches: [makePersistedBench()] });
+  benchManager.initialize();
+
+  vi.mocked(dockerService.getComposeProjectName).mockImplementation(
+    (projectId, benchId) => `roubo-${projectId}-bench-${benchId}`,
+  );
+  vi.mocked(dockerService.isStartingContainers).mockReturnValue(false);
+  vi.mocked(dockerService.readComposeProjectState).mockImplementation(async (name) => {
+    if (!isDockerOn) return undefined;
+    const stack = docker.get(name);
+    return stack ? (stack.isUp ? "up" : "stopped") : "none";
+  });
+  vi.mocked(dockerService.readComposeProjectFolders).mockImplementation(async (name) => {
+    askDocker();
+    return docker.get(name)?.folders ?? [];
+  });
+  vi.mocked(dockerService.composeUp).mockImplementation(async ({ projectName, cwd }) => {
+    if (!isDockerOn) return { success: false, error: NO_DOCKER, stdout: "", stderr: "" };
+    const folders = docker.get(projectName)?.folders ?? [];
+    docker.set(projectName, { folders: [...folders, cwd], isUp: true });
+    return { success: true, stdout: "", stderr: "" };
+  });
+  vi.mocked(dockerService.stopRunningContainers).mockImplementation(async (name) => {
+    askDocker();
+    const stack = docker.get(name);
+    if (stack) stack.isUp = false;
+  });
+  const takeDown = async (name: string) => {
+    askDocker();
+    docker.delete(name);
+  };
+  vi.mocked(dockerService.composeDown).mockImplementation(takeDown);
+  vi.mocked(dockerService.composeDownByProject).mockImplementation(takeDown);
+
+  const { registerBrokerHandlers } = await import("./component-broker.js");
+  const contexts = new Map<number, Parameters<typeof pluginManager.registerBrokerContext>[1]>();
+  vi.mocked(pluginManager.registerBrokerContext).mockImplementation((_plugin, context) => {
+    contexts.set(context.benchId, context);
+  });
+  vi.mocked(pluginManager.unregisterBrokerContextsOfBench).mockImplementation((_project, id) => {
+    contexts.delete(id);
+  });
+  const connection = makeConnection();
+  registerBrokerHandlers(connection, (benchId) => contexts.get(benchId) ?? null, {
+    docker: dockerService,
+    processManager,
+    ledger: ledgerService,
+  });
+  host = async (method, { projectId, benchId }, params) =>
+    need(connection.handlers.get(method), method)({ projectId, benchId, ...params });
+
+  vi.mocked(pluginManager.getRecord).mockReturnValue(imperativeRecord());
+  vi.mocked(pluginManager.invoke).mockImplementation((async (
+    _plugin: string,
+    hook: Hook,
+    context: HookContext,
+  ) => {
+    if (!isPluginOn) throw new Error("the plugin does not run");
+    hookCalls.push(hook);
+    await hooks[hook](context);
+  }) as typeof pluginManager.invoke);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const bench2Path = "/home/.roubo/workspaces/test-project/bench-2";
+
+/** Gives the ledger a state file in memory. */
+function useLedgerOver(state: PersistedState): void {
+  vi.mocked(stateService.loadState).mockReturnValue(state);
+  vi.mocked(stateService.saveState).mockImplementation((next) => void Object.assign(state, next));
+}
+
+/** The plugin does not answer, so its hooks fail. */
+function turnPluginOff(): void {
+  isPluginOn = false;
+  expectConsole("warn", "imperative stop hook failed for 'backend'");
+  expectConsole("warn", "imperative cleanup hook failed for 'backend'");
+}
+
+describe.each(TEARDOWNS)("%s", (_, teardown) => {
+  it("calls the stop and then the cleanup hook, while the host still runs what the plugin started", async () => {
+    await start();
+    hookCalls = [];
+    vi.mocked(processManager.stopProcess).mockClear();
+    hooks.stop = async (context) => {
+      expect(processManager.stopProcess).not.toHaveBeenCalled();
+      await host("host.process.stop", context, { id: "tunnel" });
+    };
+    hooks.cleanup = (context) =>
+      host("host.process.run", context, {
+        id: "remote",
+        command: "remove-tunnel",
+        cwd: context.workspacePath,
+      });
+
+    await teardown();
+
+    expect(hookCalls).toEqual(["stop", "cleanup"]);
+    expect(processManager.stopProcess).toHaveBeenCalledWith("process:test-project:1:tunnel");
+    expect(processManager.runProcess).toHaveBeenCalledWith(
+      "process:test-project:1:remote",
+      "remove-tunnel",
+      [],
+      {},
+      WORKSPACE,
+      0,
+    );
+  });
+
+  it("takes the containers of the plugin down when the plugin does not run", async () => {
+    await start();
+    expect(docker.has(STACK)).toBe(true);
+    turnPluginOff();
+
+    await teardown();
+
+    expect(docker.has(STACK)).toBe(false);
+    expect(row()).toBeUndefined();
+  });
+});
+
+describe("Clear of a bench whose plugin starts something now", () => {
+  /** A start hook that waits, and then goes on. */
+  function holdStart(next: (context: HookContext) => unknown): () => void {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    hooks.start = async (context) => {
+      await held;
+      await next(context);
+    };
+    return release;
+  }
+
+  it("waits until the start hook has ended, so the stop hook finds what it started", async () => {
+    const release = holdStart(() => {});
+    ledgerService.recordProcess("process", PROJECT, 1, "process:test-project:1:tunnel");
+    const started = start();
+    await vi.waitFor(() => expect(hookCalls).toEqual(["start"]));
+    vi.mocked(processManager.stopProcess).mockImplementation(async () => release());
+    let hasStarted = false;
+    void started.then(() => (hasStarted = true));
+    hooks.stop = () => expect(hasStarted).toBe(true);
+
+    await clear();
+
+    expect(hookCalls).toEqual(["start", "stop", "cleanup"]);
+  });
+
+  it("ends the start of its containers, so the hook that waits for it can end", async () => {
+    let end = () => {};
+    vi.mocked(dockerService.composeUp).mockImplementation(async () => {
+      await new Promise<void>((resolve) => (end = resolve));
+      return { success: false, error: "ended", stdout: "", stderr: "" };
+    });
+    vi.mocked(dockerService.endStartingCommands).mockImplementation(async (name) => {
+      if (name === STACK) end();
+    });
+    void start();
+    await vi.waitFor(() => expect(dockerService.composeUp).toHaveBeenCalled());
+
+    await clear();
+
+    expect(hookCalls).toEqual(["start", "stop", "cleanup"]);
+  });
+
+  it("goes on without a start hook that hangs, which then starts nothing", async () => {
+    vi.useFakeTimers();
+    const refusals: unknown[] = [];
+    const startAll = async (context: HookContext) => {
+      const params = { id: "late", command: "sleep", cwd: WORKSPACE, initService: "init" };
+      const compose = { projectName: STACK, composeFile: "compose.yml", service: "tunnel" };
+      for (const method of [
+        "host.process.start",
+        "host.docker.composeUp",
+        "host.docker.composeRunInit",
+      ]) {
+        await host(method, context, { ...params, ...compose }).catch((err) => refusals.push(err));
+      }
+    };
+    const release = holdStart(startAll);
+    void start();
+    await vi.advanceTimersByTimeAsync(0);
+    // The plugin has its broker back for this hook, and the start hook goes on now.
+    hooks.stop = async (context) => {
+      release();
+      await startAll(context);
+    };
+
+    benchManager.teardownBench(PROJECT, 1);
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(hookCalls).toEqual(["start"]);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(hookCalls).toEqual(["start", "stop", "cleanup"]);
+    expect(benchManager.getBench(PROJECT, 1)).toBeUndefined();
+    expect(refusals).toHaveLength(6);
+    expect(processManager.startProcess).not.toHaveBeenCalled();
+    expect(docker.size).toBe(0);
+    expect(row()).toBeUndefined();
+  });
+
+  it("does not start the containers of an up that it overtakes", async () => {
+    let answer = () => {};
+    vi.mocked(dockerService.readComposeProjectState).mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return "none";
+    });
+    void start();
+    await vi.waitFor(() => expect(dockerService.readComposeProjectState).toHaveBeenCalled());
+
+    const cleared = clear();
+    answer();
+    await cleared;
+
+    expect(dockerService.composeUp).not.toHaveBeenCalled();
+    expect(row()).toBeUndefined();
+  });
+});
+
+it("Clear ends when a hook fails, and still calls the next one", async () => {
+  expectConsole("warn", "imperative stop hook failed for 'backend'");
+  await start();
+  hooks.stop = () => {
+    throw new Error("stop failed");
+  };
+
+  await clear();
+
+  expect(hookCalls).toEqual(["start", "stop", "cleanup"]);
+});
+
+it("Clear takes the broker from the plugin again before it stops what the hooks left", async () => {
+  await start();
+  const process = { id: "tunnel", command: "echo", cwd: WORKSPACE };
+  const context = { projectId: PROJECT, benchId: 1, workspacePath: WORKSPACE };
+  hooks.cleanup = () => host("host.process.run", context, process);
+  let refusal: unknown;
+  vi.mocked(processManager.stopProcess).mockImplementation(async () => {
+    await host("host.process.run", context, process).catch((err) => (refusal = err));
+  });
+
+  await clear();
+
+  expect(processManager.runProcess).toHaveBeenCalledOnce();
+  expect(refusal).toBeDefined();
+});
+
+it("Clear calls the hooks of a component before those of what it depends on", async () => {
+  const component = { plugin: { id: "process" }, config: {} };
+  setupExistingBench({
+    config: makeConfig({
+      components: { api: component, web: { ...component, dependsOn: ["api"] } },
+    }),
+  });
+  useLedgerOver({ benches: [] });
+  const order: string[] = [];
+  vi.mocked(pluginManager.invoke).mockImplementation(
+    (async (_plugin: string, hook: Hook, context: { componentName: string }) =>
+      void order.push(`${hook} ${context.componentName}`)) as typeof pluginManager.invoke,
+  );
+
+  await clear();
+
+  expect(order).toEqual(["stop web", "cleanup web", "stop api", "cleanup api"]);
+});
+
+it("Clear takes down containers that come from the folder of the plugin", async () => {
+  hooks.start = (context) => up({ ...context, workspacePath: "/home/.roubo/plugins/process" });
+  await start();
+
+  await clear();
+
+  expect(docker.has(STACK)).toBe(false);
+});
+
+describe("a stack of the user", () => {
+  const theirs = (): Stack => ({ folders: ["/home/me/tunnel"], isUp: true });
+
+  it("stays at a Clear when it was there before the plugin started containers in it", async () => {
+    docker.set(STACK, theirs());
+    await start();
+
+    await clear();
+
+    expect(docker.get(STACK)).toMatchObject({ isUp: true });
+  });
+
+  it("stays when Docker did not say what it has of the project before the up", async () => {
+    vi.mocked(dockerService.readComposeProjectState).mockResolvedValueOnce(undefined);
+    await start();
+
+    await clear();
+
+    expect(docker.has(STACK)).toBe(true);
+  });
+
+  // The user removed the containers of the plugin by hand, and used the name for a stack.
+  it.each([
+    ["a stack that is up", theirs()],
+    ["the volumes of a stack with no container", { folders: [], isUp: false }],
+  ])("stays when the name of the plugin is now the one of %s", async (_, stack) => {
+    expectConsole("warn", `docker compose -p ${STACK} down -v`);
+    await start();
+    await benchManager.stopComponent(PROJECT, 1, "backend");
+    docker.set(STACK, stack);
+
+    await clear();
+
+    expect(docker.has(STACK)).toBe(true);
+  });
+
+  it("stays when the plugin adds containers to a stack that took its name", async () => {
+    await start();
+    docker.set(STACK, theirs());
+    await start();
+    expectConsole("warn", `docker compose -p ${STACK} down -v`);
+
+    await clear();
+
+    expect(docker.has(STACK)).toBe(true);
+  });
+});
+
+describe("two benches whose plugin uses one compose project", () => {
+  beforeEach(() => {
+    useLedgerOver({
+      benches: [makePersistedBench(), makePersistedBench({ id: 2, workspacePath: bench2Path })],
+    });
+    benchManager.initialize();
+  });
+
+  it("the first Clear leaves the containers, and the last one takes them down", async () => {
+    await start(1);
+    await start(2);
+
+    await clear(1);
+    expect(docker.get(STACK)).toMatchObject({ isUp: true });
+    expect(row(1)).toBeUndefined();
+
+    await clear(2);
+    expect(docker.has(STACK)).toBe(false);
+  });
+
+  it("two Clears at one time take them down", async () => {
+    await start(1);
+    await start(2);
+
+    await Promise.all([clear(1), clear(2)]);
+
+    expect(docker.has(STACK)).toBe(false);
+  });
+
+  it("a Stop of one leaves the containers up", async () => {
+    await start(1);
+    await start(2);
+
+    await benchManager.stopAllComponents(PROJECT, 1);
+
+    expect(docker.get(STACK)).toMatchObject({ isUp: true });
+  });
+});
+
+describe("Stop", () => {
+  const stops: [string, () => Promise<void>][] = [
+    ["of the component", () => benchManager.stopComponent(PROJECT, 1, "backend")],
+    ["of the bench", () => benchManager.stopAllComponents(PROJECT, 1)],
+  ];
+
+  it.each(stops)(
+    "%s stops the containers when the plugin does not run, and a Clear takes them down",
+    async (_, stop) => {
+      await start();
+      turnPluginOff();
+
+      await stop();
+
+      expect(docker.get(STACK)).toMatchObject({ isUp: false });
+      expect(row()).toMatchObject({ composeProjects: [], stoppedComposeProjects: [STACK] });
+
+      await clear();
+      expect(docker.has(STACK)).toBe(false);
+    },
+  );
+
+  it.each(stops)(
+    "%s fails when the hooks fail and Docker does not run, since the containers can be up",
+    async (_, stop) => {
+      await start();
+      bench().components.backend.status = "running";
+      turnPluginOff();
+      isDockerOn = false;
+
+      await expect(stop()).rejects.toThrow(NO_DOCKER);
+
+      expect(bench().components.backend.status).toBe("running");
+      expect(row()).toMatchObject({ composeProjects: [STACK] });
+    },
+  );
+
+  it("leaves no record of a project that the cleanup hook took down", async () => {
+    await start();
+    hooks.cleanup = (context) =>
+      host("host.docker.composeDown", context, {
+        projectName: STACK,
+        composeFile: "compose.yml",
+        cwd: context.workspacePath,
+      });
+
+    await benchManager.stopComponent(PROJECT, 1, "backend");
+
+    expect(row()).toBeUndefined();
+  });
+});
+
+it("Clear fails and keeps the bench when Docker does not run, so a second Clear finds the containers", async () => {
+  await start();
+  turnPluginOff();
+  isDockerOn = false;
+  benchManager.teardownBench(PROJECT, 1);
+  await vi.waitFor(() => expect(bench().status).toBe("error"));
+  expect(bench().error).toContain(NO_DOCKER);
+
+  isDockerOn = true;
+  await clear();
+
+  expect(docker.has(STACK)).toBe(false);
+});
+
+it("a crash of the plugin stops its containers and keeps their data", async () => {
+  expectConsole("info", `stopped the containers of ${STACK}`);
+  await start();
+
+  await benchManager.handleComponentPluginPreRestart("process");
+
+  expect(docker.get(STACK)).toMatchObject({ isUp: false });
+  expect(row()).toMatchObject({ stoppedComposeProjects: [STACK] });
+});
+
+describe("the startup sweep", () => {
+  it("keeps the project of a plugin in the row of its bench, so Clear finds it", async () => {
+    await start();
+    turnPluginOff();
+
+    await benchManager.sweepOrphanedComposeProjects();
+
+    expect(docker.get(STACK)).toMatchObject({ isUp: true });
+    expect(row()).toMatchObject({ composeProjects: [STACK] });
+    await clear();
+    expect(docker.has(STACK)).toBe(false);
+  });
+
+  it("stops a project that a plugin gave a name of Roubo, and keeps its data", async () => {
+    const name = "roubo-tunnel";
+    hooks.start = (context) => up(context, name);
+    await start();
+
+    await benchManager.sweepOrphanedComposeProjects();
+
+    expect(docker.get(name)).toMatchObject({ isUp: false });
+    expect(row()).toMatchObject({ composeProjects: [], stoppedComposeProjects: [name] });
+  });
+
+  it("forgets a project of a plugin whose bench is gone, and says so", async () => {
+    expectConsole("warn", `docker compose -p ${STACK} down -v`);
+    ledgerService.recordComposeProject("process", PROJECT, 9, STACK);
+    docker.set(STACK, { folders: ["/gone"], isUp: true });
+
+    await benchManager.sweepOrphanedComposeProjects();
+
+    expect(docker.has(STACK)).toBe(true);
+    expect(row(9)).toBeUndefined();
+  });
+});

@@ -34,6 +34,7 @@ import {
   getComposeProjectName,
   getContainerId,
   getContainerInfoById,
+  readComposeProjectFolders,
   readComposeProjectState,
 } from "./docker.js";
 import { oneTurn } from "../test/waits.js";
@@ -77,6 +78,25 @@ describe("stopRunningContainers", () => {
       ["stop", "a".padEnd(64, "0")],
       process.cwd(),
     );
+  });
+});
+
+describe("readComposeProjectFolders", () => {
+  it("gives the folder of each container of the project, and an empty text for none", async () => {
+    const container = (project: string, folder?: string) => ({
+      Labels: {
+        "com.docker.compose.project": project,
+        ...(folder ? { "com.docker.compose.project.working_dir": folder } : {}),
+      },
+    });
+    mockListContainers.mockResolvedValue([
+      container("p", "/work"),
+      container("p"),
+      container("another", "/home"),
+      {},
+    ]);
+
+    expect(await readComposeProjectFolders("p")).toEqual(["/work", ""]);
   });
 });
 

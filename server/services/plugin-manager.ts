@@ -333,7 +333,8 @@ export interface ComponentPluginHooks {
   /**
    * The numbers of the benches with a component of this imperative plugin that
    * runs, starts or stops. Such a plugin holds the component in its process, and the
-   * ownership ledger does not list all that it started, such as a container (#2156).
+   * ownership ledger does not list all that it started, such as a container in a
+   * compose project that was there already (#2047, #2156).
    * Empty for another plugin. Host-internal, like `onComponentPluginSwapped`.
    */
   findBenchesRunningImperativePlugin?: (pluginId: string) => number[];

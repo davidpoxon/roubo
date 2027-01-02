@@ -11,6 +11,12 @@ import type { JsonRpcConnection } from "./plugin-rpc.js";
 import * as processManager from "./process-manager.js";
 import * as dockerService from "./docker.js";
 import * as ledger from "./resource-ownership-ledger.js";
+import {
+  listStartingProject,
+  mayListProject,
+  noteFailedStart,
+  noteStoppedProject,
+} from "./compose-claims.js";
 import { pluginProcessId } from "../lib/plugin-process-id.js";
 
 // JSON-RPC server-error range; mirrors the conventions in plugin-host-api.ts so
@@ -85,14 +91,28 @@ export type DockerLike = Pick<
   | "composeStop"
   | "composeDown"
   | "getContainerId"
+  | "getComposeProjectName"
+  | "readComposeProjectState"
+  | "isStartingContainers"
 >;
 
 /**
  * The subset of the ResourceOwnershipLedger the broker writes to (FR-015). Every
  * process the broker spawns on a plugin's behalf is recorded so the pre-restart
- * crash cleanup and the startup orphan sweep can reap it (#887, AC4).
+ * crash cleanup can reap it (#887, AC4), and so is each compose project that the
+ * plugin starts containers in, when it is not one of the user (`mayListProject`, #2047).
  */
-export type LedgerLike = Pick<typeof ledger, "recordProcess">;
+export type LedgerLike = Pick<
+  typeof ledger,
+  | "recordProcess"
+  | "getEntry"
+  | "getAllEntries"
+  | "recordComposeProject"
+  | "stopComposeProject"
+  | "stopComposeProjectForAll"
+  | "removeComposeProject"
+  | "isComposeProjectUpForAnother"
+>;
 
 export interface BrokerLogger {
   (level: "info" | "warn" | "error", text: string): void;
@@ -102,8 +122,8 @@ export interface CreateBrokerOptions {
   processManager?: ProcessManagerLike;
   docker?: DockerLike;
   /**
-   * Ledger the broker records host-spawned processes into. Supplied by the
-   * production caller (plugin-manager) so a broker-spawned process is
+   * Ledger the broker records host-spawned processes and compose projects into.
+   * Supplied by the production caller (plugin-manager) so what a plugin starts is
    * ledger-tracked; omitted in unit tests that do not assert ledger writes, in
    * which case no ledger I/O happens.
    */
@@ -361,6 +381,54 @@ export function registerBrokerHandlers(
     return resolved;
   };
 
+  // `requireCtx` for a call that starts something that runs on. While the host tears the
+  // bench down, it refuses the call: the `stop` and `cleanup` hooks have the broker, and a
+  // start hook that hangs would start something that nothing stops (#2047).
+  const requireStartCtx = (method: string, params: unknown): BrokerContext => {
+    const resolved = requireCtx(method, params);
+    if (resolved.canStart?.() === false) {
+      throw new ResponseError(
+        INTERNAL_ERROR_CODE,
+        `${method}: the bench is being stopped, so nothing can start in it`,
+        { code: "bench-stopping" },
+      );
+    }
+    return resolved;
+  };
+
+  // Runs a command that starts containers in a compose project, and keeps the ledger
+  // in line with it, so that a Clear finds the containers without the plugin (#2047).
+  const startInProject = async <R extends { success: boolean }>(
+    method: string,
+    params: unknown,
+    projectName: string,
+    start: () => Promise<R>,
+  ): Promise<R> => {
+    const ctx = requireStartCtx(method, params);
+    if (!led) return start();
+    const state = await docker.readComposeProjectState(projectName);
+    const isListed = await mayListProject(ctx, projectName, state, docker, led);
+    // The host can have called the bench off while Docker answered.
+    requireStartCtx(method, params);
+    if (!isListed) {
+      log(
+        "warn",
+        `${method}: the compose project "${projectName}" can have containers or volumes that ` +
+          `this plugin did not start, so a Clear of the bench does not take it down`,
+      );
+      return start();
+    }
+    const before = listStartingProject(ctx, projectName, state, led);
+    const result = await start();
+    const isCalledOff = () => ctx.canStart?.() === false;
+    if (!result.success) {
+      await noteFailedStart(ctx, projectName, before, docker, led, isCalledOff);
+    } else if (!isCalledOff()) {
+      led.recordComposeProject(ctx.pluginId, ctx.projectId, ctx.benchId, projectName);
+    }
+    return result;
+  };
+
   // Resolve the per-bench context for a NOTIFICATION (no id to error back on):
   // return null on a missing/unroutable benchId rather than throwing, so a
   // malformed push is dropped (and logged) instead of surfacing an unhandled
@@ -385,6 +453,7 @@ export function registerBrokerHandlers(
       const args = requireStringArray(method, "args", params?.args);
       const env = requireEnv(method, params?.env);
       const cwd = requireString(method, "cwd", params?.cwd);
+      requireStartCtx(method, params);
       try {
         const result = await pm.startProcess(processId, command, args, env, cwd);
         // Record the now-running process so crash cleanup / the startup sweep can
@@ -504,13 +573,9 @@ export function registerBrokerHandlers(
     // reconcile by passing the broker `env` straight through.
     const env = requireEnv(method, params?.env);
     try {
-      const result = await docker.composeUp({
-        projectName,
-        composeFile,
-        cwd,
-        service,
-        portOverrides: env,
-      });
+      const result = await startInProject(method, params, projectName, () =>
+        docker.composeUp({ projectName, composeFile, cwd, service, portOverrides: env }),
+      );
       if (!result.success) {
         throw new ResponseError(INTERNAL_ERROR_CODE, result.error ?? "composeUp failed", {
           code: "compose-up-failed",
@@ -562,13 +627,10 @@ export function registerBrokerHandlers(
       const cwd = requireString(method, "cwd", params?.cwd);
       const initService = requireString(method, "initService", params?.initService);
       try {
-        const result = await docker.composeRunInit({
-          projectName,
-          composeFile,
-          cwd,
-          initService,
-          portOverrides: {},
-        });
+        // It also starts what the init service depends on, which runs on after it.
+        const result = await startInProject(method, params, projectName, () =>
+          docker.composeRunInit({ projectName, composeFile, cwd, initService, portOverrides: {} }),
+        );
         if (!result.success) {
           throw new ResponseError(INTERNAL_ERROR_CODE, result.error ?? "composeRunInit failed", {
             code: "compose-run-init-failed",
@@ -597,6 +659,7 @@ export function registerBrokerHandlers(
           : requireString(method, "service", params.service);
       try {
         await docker.composeStop(projectName, composeFile, cwd, service);
+        if (led) await noteStoppedProject(projectName, docker, led);
         return null;
       } catch (err) {
         wrapInternal(method, log, err);
@@ -612,6 +675,7 @@ export function registerBrokerHandlers(
     const cwd = requireString(method, "cwd", params?.cwd);
     try {
       await docker.composeDown(projectName, composeFile, cwd);
+      if (led) await noteStoppedProject(projectName, docker, led);
       return null;
     } catch (err) {
       wrapInternal(method, log, err);

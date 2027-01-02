@@ -56,7 +56,7 @@ export function isStartingContainers(projectName: string): boolean {
  * `up` that pulls an image would start its container after the `down` (#2043).
  * `runCommand` kills a command that does not end by itself.
  */
-async function endStartingCommands(projectName: string): Promise<void> {
+export async function endStartingCommands(projectName: string): Promise<void> {
   const commands = [...(startingCommands.get(projectName) ?? [])];
   for (const { abort } of commands) abort.abort();
   await Promise.allSettled(commands.map(({ ended }) => ended));
@@ -445,6 +445,16 @@ export async function readComposeProjectState(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The folder of the compose file that each container of a project was started with, or an
+ * empty text when Docker does not name it. Throws when Docker does not answer.
+ */
+export async function readComposeProjectFolders(projectName: string): Promise<string[]> {
+  return (await docker.listContainers({ all: true }))
+    .filter((c) => c.Labels?.["com.docker.compose.project"] === projectName)
+    .map((c) => c.Labels["com.docker.compose.project.working_dir"] ?? "");
 }
 
 export function getComposeProjectName(projectId: string, benchNumber: number): string {

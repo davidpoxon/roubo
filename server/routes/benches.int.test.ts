@@ -652,7 +652,7 @@ describe("the components of a bench", () => {
     });
 
     const removeByForceWithoutDocker = async () => {
-      expectConsole("warn", "stays in the ledger, so the startup sweep takes it down");
+      expectConsole("warn", "stays in the ledger for the startup sweep");
       await removeBenchesByForce();
     };
 

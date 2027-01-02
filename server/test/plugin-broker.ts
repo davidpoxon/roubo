@@ -1,6 +1,7 @@
 // The two sides of the component broker: the connection to the plugin, and the
 // services of the host that the broker and the lifecycle engine call.
 import { vi } from "vitest";
+import type { ResourceOwnershipEntry } from "@roubo/shared";
 import type { ComposeProjectState } from "../services/docker.js";
 import type { JsonRpcConnection } from "../services/plugin-rpc.js";
 
@@ -98,7 +99,8 @@ export function makeLedger() {
     recordComposeProject: vi.fn(),
     stopComposeProject: vi.fn(),
     stopComposeProjectForAll: vi.fn(),
-    getEntry: vi.fn(),
+    getEntry: vi.fn<() => ResourceOwnershipEntry | undefined>(),
+    getAllEntries: vi.fn<() => ResourceOwnershipEntry[]>(() => []),
     isComposeProjectUpForAnother: vi.fn(() => false),
     removeComposeProject: vi.fn(),
   };
