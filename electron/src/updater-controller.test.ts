@@ -1259,6 +1259,16 @@ describe("the log of the updater", () => {
     expect(events().slice(4)).toMatchObject([{ event: "check" }, { event: "check-result" }]);
   });
 
+  it("has one line for a failed download, with no text of the native updater", async () => {
+    serve(feedOf(LATER, SAME));
+    await start();
+    nativeUpdater.emit("error", new Error(`no space in ${os.homedir()}`));
+    // It can send more than one error for a download.
+    nativeUpdater.emit("error", new Error("cancelled"));
+    const at = NOW.toISOString();
+    expect(events().slice(3)).toEqual([{ at, event: "download-failed", version: "0.6.2" }]);
+  });
+
   it("gives the reason of a failed check, without the home folder in the error", async () => {
     refuse();
     await start();

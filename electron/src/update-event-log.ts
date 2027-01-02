@@ -5,12 +5,21 @@ export const UPDATE_LOG_FILENAME = "updates.log";
 
 /**
  * An event of the updater. A later part of the updater adds its own. `download`: Roubo asked
- * for the download of a build. `ready`: that download ended. `apply`: its install starts, or
- * Roubo cancelled that install. `return`: the same for an older build. `step`: a step of the
- * state ran. `start-failed`: the server did not start.
+ * for the download of a build. `ready`: that download ended. `download-failed`: it failed, and
+ * the line has no reason, because the one of the native updater can hold a path. `apply`: the
+ * install of the build starts, or Roubo cancelled that install. `return`: the same for an
+ * older build. `step`: a step of the state ran. `start-failed`: the server did not start.
  */
 export type UpdateEvent =
-  "check" | "check-result" | "download" | "ready" | "apply" | "return" | "step" | "start-failed";
+  | "check"
+  | "check-result"
+  | "download"
+  | "download-failed"
+  | "ready"
+  | "apply"
+  | "return"
+  | "step"
+  | "start-failed";
 
 /**
  * The log of the updater: one line of JSON for each event, in a file of its own, because
