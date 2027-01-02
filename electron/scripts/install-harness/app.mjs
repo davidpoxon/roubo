@@ -83,6 +83,15 @@ function startUpdater() {
   /** Roubo has one fixed address for its feed, so the harness changes it on the way out. */
   const local = (url) => url.replace(FEED_URL, plan.feed);
 
+  /** The maintainer deletes the release. Roubo reads the feed, and deletes its download. */
+  async function withdraw() {
+    const isGone = new Promise((resolve) => autoUpdater.once("update-not-available", resolve));
+    await fetch(`${plan.feed}/withdraw`);
+    await updater.check();
+    await isGone;
+    await updater.cancelEnd();
+  }
+
   let hasChosen = false;
   let hasEnded = false;
   /** Do what the user does when the state of the updater is the one that the plan names. */
@@ -101,6 +110,7 @@ function startUpdater() {
     hasEnded = true;
     setImmediate(async () => {
       if (isHeld) await fetch(`${plan.feed}/held`);
+      if (plan.isWithdrawn) await withdraw();
       report("end", { by: end });
       if (end === "force-install") autoUpdater.quitAndInstall();
       else if (phase === "ready" && end === "apply") updater.applyNow();

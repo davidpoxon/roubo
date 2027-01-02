@@ -164,6 +164,7 @@ It installs a small signed app with the real updater of macOS and the updater co
 - an update with a restart, and an update at a quit that waits for the server
 - a build with another signature, and a build with a changed byte, which must not install
 - a return to an earlier build, a quit while the target of a return downloads, and a return that does not take place
+- a release that you delete while it is ready, or while it downloads, which must not install
 
 The command ends with the exit code 0 when each scenario has the result `PASS`. It does not cover the window of Roubo, its server, its real state files, the public feed or the notarized app. After the publish, step 6 of the next section checks an update of the real app from the public feed, but with the updater of the previous release. No check installs a return of the real app. Tests cover the steps that take its state files back.
 
@@ -239,7 +240,7 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
 
 ## Giving up a draft release
 
-Delete the draft release, and then its tag. This is for a release that was never published, so the version stays free, and you can use the same tag at another commit.
+Delete the draft release, and then its tag. This is for a release that was never published, so the version stays free, and you can use the same tag at another commit. No Mac has its download, because the feed lists no draft release. To withdraw a published release, see [Old releases](#old-releases).
 
 First look for a run that still builds it, whose title has the tag, and cancel that one with `gh run cancel <run-id>`. Then make sure that the release is a draft. The second command must print `true`:
 
@@ -287,7 +288,11 @@ Each check for an update downloads a channel feed, so the feed job fails when on
 gh release delete v1.2.3-rc.a1b2c3d
 ```
 
-The deletion starts `feed.yml`, which builds the feed without that build and its notes. No install can then download it, and no user can return to it. When an install has state that the deleted build wrote, its recovery window offers the newest build that reads that state, if there is one. So delete old draft builds before stable releases.
+The deletion starts `feed.yml`, which builds the feed without that build and its notes. No install can then download it, and no user can return to it.
+
+An install that already has the download deletes it at its next check, which comes each hour while Roubo runs, and goes on with the build that the feed offers. So you withdraw a bad release in the same way. This holds for each deleted release, because the feed does not say why one is gone. When a user chose to return to that release, the update page says that Roubo no longer installs it. A deletion does not reach an install that quits before its next check, which still installs the download, nor one that already runs the release.
+
+When an install has state that the deleted build wrote, its recovery window offers the newest build that reads that state, if there is one. So delete old draft builds before stable releases.
 
 When the size limit stopped the feed of a new version, delete releases first. Then run `gh workflow run feed.yml -f expected_version=v1.2.3` with that version, so that `self-check` confirms it.
 

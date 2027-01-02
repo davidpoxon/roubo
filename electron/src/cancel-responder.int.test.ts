@@ -676,4 +676,113 @@ describe("a ready build that the user does not want any more", () => {
     await check;
     expect(statuses()).toEqual([204]);
   });
+
+  describe("because the feed withdrew it", () => {
+    const BEFORE_LATER = { ...LATER, version: "0.6.2-a", buildDate: "2026-12-28T09:00:00Z" };
+    const line = (event: string, version: string, result = "cancelled") =>
+      `event:${event},version:${version},from:0.6.1,result:${result},reason:feed}`;
+
+    it("deletes a ready update, and the next quit installs nothing", async () => {
+      const feeds = { stable: [LATER, STABLE] as Build[] };
+      const { native, updater, downloaded } = await startRoubo(STABLE, "stable", feeds);
+      downloaded("0.6.2");
+      feeds.stable = [STABLE];
+      await updater.check();
+      // Until the end of the cancel, a quit can still install it.
+      expect(updater.getState()).toMatchObject({ ready: { version: "0.6.2" } });
+      await willQuit(updater, native);
+      expect(native.quitAndInstall).not.toHaveBeenCalled();
+      expect(updater.getState().phase).toBe("current");
+      expect(readRecord()).not.toHaveProperty("ready");
+      expect(cancels()).toEqual([line("apply", "0.6.2")]);
+    });
+
+    it("deletes a ready return that the user chose, says so, and goes on with the offered build", async () => {
+      const feeds = { stable: [LATER, STABLE, OLDER] as Build[] };
+      const { native, updater, downloaded } = await startRoubo(STABLE, "stable", feeds);
+      updater.chooseTarget("0.5.2");
+      downloaded("0.5.2");
+      feeds.stable = [LATER, STABLE];
+      await updater.check();
+      await updater.settleCancel();
+      expect(updater.getState()).toMatchObject({
+        phase: "downloading",
+        wanted: { version: "0.6.2" },
+        droppedChoice: { version: "0.5.2" },
+      });
+      expect(pointedAt(native)).toEqual(["0.6.2", "0.5.2", expect.any(String), "0.6.2"]);
+      expect(cancels()).toEqual([line("return", "0.5.2")]);
+    });
+
+    it("deletes one whose download ends after the withdrawal", async () => {
+      const feeds = { stable: [LATER, STABLE] as Build[] };
+      const { updater, downloaded } = await startRoubo(STABLE, "stable", feeds);
+      feeds.stable = [STABLE];
+      await updater.check();
+      expect(updater.getState().phase).toBe("current");
+      downloaded("0.6.2");
+      expect(updater.getState()).not.toHaveProperty("ready");
+      await updater.settleCancel();
+      expect(statuses()).toEqual([204]);
+      expect(cancels()).toEqual([line("apply", "0.6.2")]);
+    });
+
+    it.each(["before", "after"])(
+      "deletes one whose download ends %s the withdrawal, while the next one still runs",
+      async (order) => {
+        const feeds = { stable: [BEFORE_LATER, STABLE] as Build[] };
+        const { native, updater, downloaded } = await startRoubo(STABLE, "stable", feeds);
+        feeds.stable = [LATER, BEFORE_LATER, STABLE];
+        await updater.check();
+        if (order === "before") downloaded("0.6.2-a");
+        expect(answers).toEqual([]);
+        feeds.stable = [LATER, STABLE];
+        await updater.check();
+        if (order === "after") downloaded("0.6.2-a");
+        await updater.settleCancel();
+        expect(cancels()).toEqual([line("apply", "0.6.2-a")]);
+        expect(pointedAt(native)).toEqual(["0.6.2-a", "0.6.2", expect.any(String), "0.6.2"]);
+        expect(updater.getState()).toMatchObject({
+          phase: "downloading",
+          wanted: { version: "0.6.2" },
+        });
+      },
+    );
+
+    it("tries again at the quit when the native updater refuses the cancel", async () => {
+      expectConsole("error", /the install of 0\.6\.2 is not cancelled/);
+      const feeds = { stable: [LATER, STABLE] as Build[] };
+      const { native, updater, downloaded } = await startRoubo(STABLE, "stable", feeds);
+      downloaded("0.6.2");
+      feeds.stable = [STABLE];
+      native.checkForUpdates.mockImplementationOnce(() => void native.emit("error", new Error()));
+      await updater.check();
+      await updater.cancelEnd();
+      expect(updater.getState()).toMatchObject({
+        ready: { version: "0.6.2" },
+        cancel: { version: "0.6.2", phase: "failed" },
+      });
+      await willQuit(updater, native);
+      expect(native.quitAndInstall).not.toHaveBeenCalled();
+      expect(cancels()).toEqual([line("apply", "0.6.2", "cancel-failed"), line("apply", "0.6.2")]);
+    });
+
+    it("keeps a draft build of the recovery window, which the stable feed never has", async () => {
+      const feeds = { stable: [STABLE] as Build[], edge: [DRAFT, STABLE] as Build[] };
+      const { updater, downloaded } = await startRoubo(STABLE, "stable", feeds);
+      await updater.findBuild(DRAFT.version);
+      updater.chooseTarget(DRAFT.version);
+      downloaded(DRAFT.version);
+      await updater.check();
+      await updater.settleCancel();
+      expect(updater.getState().ready?.version).toBe(DRAFT.version);
+      expect(answers).toEqual([]);
+      // The edge feed has each draft build, so there the missing one is withdrawn.
+      feeds.edge = [STABLE];
+      await updater.setChannel("edge");
+      await updater.settleCancel();
+      expect(updater.getState()).not.toHaveProperty("ready");
+      expect(updater.getState().droppedChoice?.version).toBe(DRAFT.version);
+    });
+  });
 });

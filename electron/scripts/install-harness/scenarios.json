@@ -82,6 +82,28 @@
       }
     ]
   },
+  "withdrawn": {
+    "about": "The maintainer deletes a release that is ready, so the quit installs nothing.",
+    "runs": [
+      {
+        "offer": "next",
+        "feed": "withdraws-ready",
+        "end": "quit",
+        "result": { "version": "installed" }
+      }
+    ]
+  },
+  "withdrawn-download": {
+    "about": "The maintainer deletes a release that downloads, and the download then ends.",
+    "runs": [
+      {
+        "offer": "next",
+        "feed": "withdraws-download",
+        "end": "quit",
+        "result": { "version": "installed" }
+      }
+    ]
+  },
   "lost-build": {
     "about": "PU-TC-024: the down steps ran, and then the installer does not find the build.",
     "runs": [
