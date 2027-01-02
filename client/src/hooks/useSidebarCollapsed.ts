@@ -21,16 +21,15 @@ function write(collapsed: boolean): void {
 
 // App-global projects-sidebar collapse (#525). The sidebar is not scoped to a
 // bench, so its collapse preference lives in its own top-level key rather than
-// the per-bench view-state store. Reads straight from localStorage each render
-// and bumps a version counter on write so the value is correct immediately.
+// the per-bench view-state store. The page reads it once, when the sidebar mounts:
+// the pages of one browser share localStorage, and a toggle in another one must
+// not change this page.
 export function useSidebarCollapsed() {
-  const [, setVersion] = useState(0);
-
-  const collapsed = read();
+  const [collapsed, setShown] = useState(read);
 
   const setCollapsed = useCallback((next: boolean) => {
     write(next);
-    setVersion((v) => v + 1);
+    setShown(next);
   }, []);
 
   return { collapsed, setCollapsed };

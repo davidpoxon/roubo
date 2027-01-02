@@ -1,7 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 import { act } from "@testing-library/react";
 import { notifyManager } from "@tanstack/react-query";
-import { vi } from "vitest";
+import { beforeEach, vi } from "vitest";
+import { _resetBenchViewStateForTest } from "../hooks/useBenchViewState";
 
 // The setup of the `dom` project (vitest.config.ts): each test file here runs
 // in jsdom.
@@ -43,3 +44,6 @@ if (!window.matchMedia) {
 notifyManager.setNotifyFunction((notify) => {
   act(notify);
 });
+
+// Each test has a page of its own, which reads the stored view of a bench anew.
+beforeEach(_resetBenchViewStateForTest);
