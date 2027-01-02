@@ -204,7 +204,7 @@ function isSameBench(a: unknown, b: unknown): boolean {
  * The bench records that the start left out and that state.json still has, corrected or not.
  * Such a bench is not in memory: it loads at the first start after a correction.
  */
-export function getLeftOutBenches(): unknown[] {
+function getLeftOutBenches(): unknown[] {
   if (leftOutAtStart === null || leftOutAtStart.length === 0) return [];
   const file = readStateFileForMerge();
   if (file === null) return leftOutAtStart;
@@ -215,6 +215,36 @@ export function getLeftOutBenches(): unknown[] {
 /** Whether a record, or a project with a bench number, is of a bench that the start left out. */
 export function isLeftOutBench(record: unknown): boolean {
   return getLeftOutBenches().some((each) => isSameBench(each, record));
+}
+
+/** The workspace folder that each left-out record names. */
+export function getLeftOutWorkspaces(): string[] {
+  return getLeftOutBenches()
+    .map((record) => ((record ?? {}) as { workspacePath?: unknown }).workspacePath)
+    .filter((folder) => typeof folder === "string");
+}
+
+/**
+ * How to name each left-out bench of a project whose record is still not valid. A record with no
+ * usable `projectId` is of the project in whose workspaces folder its workspace is.
+ */
+export function getLeftOutBenchNames(projectId: string, projectName?: string): string[] {
+  const persisted = getPersistedBenches();
+  return getLeftOutBenches()
+    .filter((record) => !persisted.some((bench) => isSameBench(bench, record)))
+    .map((record) => (record ?? {}) as Partial<PersistedBench>)
+    .filter(
+      (record) =>
+        record.projectId === projectId ||
+        (projectName !== undefined &&
+          typeof record.workspacePath === "string" &&
+          path.dirname(record.workspacePath) === getProjectWorkspacesDir(projectName)),
+    )
+    .map((record) => {
+      const number = benchNumberOf(record);
+      const name = number === undefined ? "a bench with no number" : `bench ${number}`;
+      return record.workspacePath ? `${name} (${String(record.workspacePath)})` : name;
+    });
 }
 
 /** The parsed content of state.json. Throws when more than a bench record is not valid. */

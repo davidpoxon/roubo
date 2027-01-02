@@ -163,6 +163,19 @@ describe("createBench", () => {
     vi.mocked(stateService.isLeftOutBench).mockReset();
   });
 
+  it("does not take the folder that a left-out record with no valid project names", () => {
+    setupCreateBenchMocks();
+    setupProcessMocks();
+    const root = "/home/.roubo/workspaces/test-project";
+    vi.mocked(stateService.getProjectWorkspacesDir).mockReturnValue(root);
+    vi.mocked(stateService.getLeftOutWorkspaces).mockReturnValueOnce([
+      `${root}/bench-1`,
+      "/home/.roubo/workspaces/other-project/bench-2",
+    ]);
+
+    expect(benchManager.createBench("test-project").id).toBe(2);
+  });
+
   it("assigns different bench IDs when called concurrently", () => {
     setupCreateBenchMocks();
     setupProcessMocks();

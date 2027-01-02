@@ -422,13 +422,29 @@ export type ProjectsFileEdit =
       unregistered: string[];
       /**
        * The projects the edit removed that are still registered, since each has
-       * active benches. The file is written back with them, so it holds what
+       * active benches or benches that the start left out. The file is written back with them, so it holds what
        * the registry does.
        */
-      refused: { projectId: string; benchIds: number[] }[];
+      refused: RefusedRemoval[];
       /** The registered projects whose settings the edit changed. */
       settingsChanged: string[];
     };
+
+/** Why the removal of a project by hand is refused. */
+export interface RefusedRemoval {
+  projectId: string;
+  /** Its active benches. */
+  benchIds: number[];
+  /** The names of its benches whose record in state.json is not valid. */
+  leftOut: string[];
+}
+
+/** What keeps a project registered when it is removed from projects.json. */
+function removalRefusal(project: RegisteredProject): RefusedRemoval | null {
+  const benchIds = projectBenchIds(project.id);
+  const leftOut = state.getLeftOutBenchNames(project.id, project.config?.project.name);
+  return benchIds.length + leftOut.length > 0 ? { projectId: project.id, benchIds, leftOut } : null;
+}
 
 /** The persisted record of a registered project. */
 function toPersistedEntry(project: RegisteredProject): PersistedProjectEntry {
@@ -488,14 +504,14 @@ function projectsFileError(
   }
   // The projects that stay registered after the edit: each one listed, at its
   // new record when the edit adds or moves it, and each one removed whose
-  // removal is refused for its active benches, since it stays too.
+  // removal is refused for its benches, since it stays too.
   const after: RegisteredProject[] = [];
   for (const entry of entries) {
     const project = loaded.get(entry.id) ?? projects.get(entry.id);
     if (project) after.push(project);
   }
   for (const project of projects.values()) {
-    if (!seen.has(project.id) && projectBenchIds(project.id).length > 0) after.push(project);
+    if (!seen.has(project.id) && removalRefusal(project) !== null) after.push(project);
   }
   for (const project of loaded.values()) {
     const collision = projectCollision(project, after);
@@ -530,7 +546,7 @@ function configErrorOf(
  *   roubo.yaml is read at the new path, its watch moves there, and each of its
  *   benches is marked stale, unless it was set up from the new path.
  * - a registered project with no record is unregistered, unless it has an
- *   active bench: then it stays, and the file is written back from the
+ *   active bench or one that the start left out: then it stays, and the file is written back from the
  *   registry, a self-write, so the next launch loads it too.
  * - a registered project whose record carries other settings takes them.
  *
@@ -565,12 +581,12 @@ export async function applyProjectsFileEdit(
   const disposed: Promise<void>[] = [];
   const listed = new Set(entries.map((e) => e.id));
   const unregistered: string[] = [];
-  const refused: { projectId: string; benchIds: number[] }[] = [];
+  const refused: RefusedRemoval[] = [];
   for (const project of [...projects.values()]) {
     if (listed.has(project.id)) continue;
-    const benchIds = projectBenchIds(project.id);
-    if (benchIds.length > 0) {
-      refused.push({ projectId: project.id, benchIds });
+    const refusal = removalRefusal(project);
+    if (refusal !== null) {
+      refused.push(refusal);
       continue;
     }
     disposed.push(dropProject(project.id));
@@ -731,6 +747,18 @@ async function unregisterProjectNow(projectId: string, opts: { force?: boolean }
   const project = projects.get(projectId);
   if (!project) {
     throw new ProjectRegistryError(`Project '${projectId}' not found`, "NOT_FOUND");
+  }
+
+  // Also with `force`: Roubo does not know what such a record holds, so it can remove neither
+  // the record nor the workspace, and both would stay with no project.
+  const leftOut = state.getLeftOutBenchNames(projectId, project.config?.project.name);
+  if (leftOut.length > 0) {
+    throw new ProjectRegistryError(
+      `Cannot unregister '${projectId}': the record of ${leftOut.join(" and of ")} in state.json is not valid. ` +
+        `Correct the record, or remove it, and then try again.`,
+      "HAS_LEFT_OUT_BENCHES",
+      { leftOut },
+    );
   }
 
   // Count the union of both bench representations, deduped by id, so the guard can

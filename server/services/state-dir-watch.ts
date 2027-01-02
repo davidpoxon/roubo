@@ -15,7 +15,8 @@
  *   a record removed unregisters its project and disposes its watches. A file
  *   with an invalid entry (no repoPath, a duplicate id, a port conflict) is
  *   rejected whole, and the registry keeps what it has. Removing a project
- *   with active benches is refused with a notice that names them, and the file
+ *   with active benches, or with benches that the start left out, is refused
+ *   with a notice that names them, and the file
  *   is written back with it.
  * - state.json: the hand-editable fields of each bench that is not live. An
  *   edit of a live bench is refused with a notice that names it, and the bench
@@ -346,24 +347,29 @@ export function projectUnregisteredNotice(projectId: string): string {
   return `Project ${projectId} unregistered.`;
 }
 
-/** "benches 2, 3 of lantern are active", the clause of a refused removal. */
-export function projectRemovalRefusedClause(
-  projectId: string,
-  benchIds: readonly number[],
-): string {
+/**
+ * "benches 2, 3 of lantern are active", the clause of a refused removal. For a bench that the
+ * start left out, "the record of bench 2 of lantern in state.json is not valid".
+ */
+export function projectRemovalRefusedClause({
+  projectId,
+  benchIds,
+  leftOut,
+}: projectRegistry.RefusedRemoval): string {
+  if (leftOut.length > 0) {
+    return `the record of ${leftOut.join(" and of ")} of ${projectId} in state.json is not valid`;
+  }
   const one = benchIds.length === 1;
   return `${one ? "bench" : "benches"} ${benchIds.join(", ")} of ${projectId} ${one ? "is" : "are"} active`;
 }
 
 /** "Project lantern not unregistered: bench 2 of lantern is active. Clear it first." */
-export function projectRemovalRefusedNotice(
-  projectId: string,
-  benchIds: readonly number[],
-): string {
-  const one = benchIds.length === 1;
+export function projectRemovalRefusedNotice(refusal: projectRegistry.RefusedRemoval): string {
+  const { projectId, benchIds, leftOut } = refusal;
+  const clear = `Clear ${benchIds.length === 1 ? "it" : "them"} first.`;
   return (
-    `Project ${projectId} not unregistered: ${projectRemovalRefusedClause(projectId, benchIds)}. ` +
-    `Clear ${one ? "it" : "them"} first.`
+    `Project ${projectId} not unregistered: ${projectRemovalRefusedClause(refusal)}. ` +
+    (leftOut.length > 0 ? "Correct the record, or remove it, first." : clear)
   );
 }
 
@@ -412,7 +418,7 @@ async function handleProjects(absPath: string): Promise<HandlerResult> {
       projectRepathedNotice(p.projectId, p.repoPath, p.staleBenchIds.length, p.configError),
     ),
     ...edit.unregistered.map((id) => projectUnregisteredNotice(id)),
-    ...edit.refused.map((r) => projectRemovalRefusedNotice(r.projectId, r.benchIds)),
+    ...edit.refused.map((r) => projectRemovalRefusedNotice(r)),
     ...(edit.settingsChanged.length === 0
       ? []
       : [`Project settings applied: ${edit.settingsChanged.join(", ")}.`]),
@@ -443,7 +449,7 @@ async function handleProjects(absPath: string): Promise<HandlerResult> {
         summary,
         error: {
           path: "projects.json",
-          first: projectRemovalRefusedClause(firstRefused.projectId, firstRefused.benchIds),
+          first: projectRemovalRefusedClause(firstRefused),
         },
       },
     };

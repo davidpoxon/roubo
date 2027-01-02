@@ -36,12 +36,12 @@ Errors are JSON. A typical error response looks like:
 
 The `code` field is present for known, classified errors. The status code is set as follows:
 
-| Status | Meaning                                                      | Common `code` values                                                                      |
-| ------ | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| `400`  | Validation failure or invalid state for the requested action | `INVALID_CONFIG`, `NO_CONFIG`, untyped errors                                             |
-| `404`  | Referenced resource does not exist                           | `NOT_FOUND`, `PROJECT_NOT_FOUND`, `CONTAINER_NOT_FOUND`                                   |
-| `409`  | Conflict that the client can resolve                         | `DUPLICATE`, `PORT_CONFLICT`, `HAS_BENCHES`, `NO_BENCHES`, `INVALID_STATE`, `bench-dirty` |
-| `500`  | Unhandled server error                                       | (no code)                                                                                 |
+| Status | Meaning                                                      | Common `code` values                                                                                              |
+| ------ | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `400`  | Validation failure or invalid state for the requested action | `INVALID_CONFIG`, `NO_CONFIG`, untyped errors                                                                     |
+| `404`  | Referenced resource does not exist                           | `NOT_FOUND`, `PROJECT_NOT_FOUND`, `CONTAINER_NOT_FOUND`                                                           |
+| `409`  | Conflict that the client can resolve                         | `DUPLICATE`, `PORT_CONFLICT`, `HAS_BENCHES`, `HAS_LEFT_OUT_BENCHES`, `NO_BENCHES`, `INVALID_STATE`, `bench-dirty` |
+| `500`  | Unhandled server error                                       | (no code)                                                                                                         |
 
 Some endpoints return additional fields alongside `error` and `code`:
 
@@ -147,6 +147,7 @@ DELETE /api/projects/:projectId?force=true
 - `204 No Content` on success
 - `404 NOT_FOUND` if no such project
 - `409 HAS_BENCHES` if any bench still exists for the project (clear them first). The body carries `benchCount` and `benchIds` for every bench the guard is objecting to: the union of the persisted `state.json` records and the benches still tracked in memory, since a bench that is still being provisioned, or one whose provisioning failed, has no persisted record yet. A client can therefore name what `?force=true` would drop.
+- `409 HAS_LEFT_OUT_BENCHES`, also with `?force=true`, if `state.json` has a bench record of the project that is not valid and that the start left out. Roubo cannot tell what such a record holds, so it removes neither the record nor its workspace. The message and the array `leftOut` in the body name each bench. Correct the record, or remove it, and then try again.
 - Pass `?force=true` (or `?force=1`) to drop bench state records, and the project's in-memory bench entries (returning their global-cap slots immediately), without clearing benches first. Use this when the project folder is no longer accessible or its `roubo.yaml` can't be loaded, so the normal "clear benches first" flow is unreachable. Before the records are dropped, each bench's workspace and its git admin dir under `.git/worktrees/` are removed, uncommitted changes included, and any in-flight provisioning is stopped first. Bench branches are kept. When the project's repository is missing, the workspaces cannot be removed through git: they stay on disk, the server logs each path, and the unregister still succeeds. Each bench is also stopped before its workspace is removed, as Clear stops it: terminals are closed, component processes stopped, and compose projects taken down. When compose down succeeds, the bench's rows leave the resource-ownership ledger. When it fails, the compose project stays in the ledger, so the startup sweep takes it down on the next launch, and only the bench's process rows leave. Ledger rows carry the project id, so another project's bench with the same id keeps its rows (#1499). These steps are best effort: a failure is logged and does not stop the unregister.
 
 ### Get parsed config

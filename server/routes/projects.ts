@@ -346,7 +346,8 @@ router.delete("/:projectId", async (req, res) => {
     res.status(204).send();
   } catch (err) {
     if (err instanceof ProjectRegistryError) {
-      const status = err.code === "NOT_FOUND" ? 404 : err.code === "HAS_BENCHES" ? 409 : 400;
+      const isConflict = err.code === "HAS_BENCHES" || err.code === "HAS_LEFT_OUT_BENCHES";
+      const status = err.code === "NOT_FOUND" ? 404 : isConflict ? 409 : 400;
       // Spread the code-specific details (HAS_BENCHES carries benchCount /
       // benchIds) so the client can explain what forcing would drop (#1191).
       res.status(status).json({ error: err.message, code: err.code, ...(err.details ?? {}) });
