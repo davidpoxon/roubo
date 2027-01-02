@@ -69,6 +69,7 @@ vi.mock("./plugin-provenance-state.js", () => ({
 }));
 
 import * as pluginManager from "./plugin-manager.js";
+import { setPluginEnabled } from "./plugin-enable-state.js";
 import * as swapState from "./plugin-swap-state.js";
 import { addOwnedWatchRoot } from "./input-watcher.js";
 import { PluginInUseError } from "./plugin-in-use.js";
@@ -306,6 +307,20 @@ describe("swapProcess (HR-FR-009)", () => {
     expect(restarted).not.toHaveBeenCalled();
     expect(record().restartHistory).toEqual([]);
     expect(record().pid).toBe(newPid);
+  }, 30_000);
+
+  it("waits for the end of an enable() that runs, and then starts the new process (#2389)", async () => {
+    await startDatabase();
+    await pluginManager.disable("database");
+    const enabling = pluginManager.enable("database");
+    await waitFor(() => record().pid !== null);
+    await writePlugin({ version: "1.0.1" });
+
+    await Promise.all([enabling, pluginManager.swapProcess("database")]);
+
+    expect(setPluginEnabled).toHaveBeenLastCalledWith("database", true);
+    expect(record()).toMatchObject({ status: "enabled", pid: expect.any(Number) as number });
+    expect(record().manifest?.version).toBe("1.0.1");
   }, 30_000);
 
   it("HR-TC-056 keeps the bench resources and marks the plugin stale when the new process does not start", async () => {

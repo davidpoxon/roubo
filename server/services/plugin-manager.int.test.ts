@@ -2988,6 +2988,52 @@ describe("plugin-enable-state integration (IP-WU-046)", () => {
     15_000,
   );
 
+  describe("a second action during the start of a plugin (#2389)", () => {
+    /** The saved value of `id` is "disabled", and its process starts. */
+    async function startEnable(id: string) {
+      enableStateMocks.loadEnableState.mockReturnValueOnce({
+        schemaVersion: 1,
+        installInitialized: true,
+        plugins: { [id]: "disabled" },
+      });
+      sandbox = await makeSandbox({ bundled: [id] });
+      mgr = await loadManager();
+      await mgr.initialize();
+      const enabling = mgr.enable(id);
+      await waitFor(() => findRecord(getManager().listInstalled(), id).pid !== null);
+      return { manager: mgr, enabling };
+    }
+
+    it.each(["enable", "restart"] as const)(
+      "gives %s the failure of a process that then exits, and saves no enabled state",
+      async (action) => {
+        vi.stubEnv("CRASHY_START_MS", "600");
+        const { manager, enabling } = await startEnable("crashy");
+        const second = manager[action]("crashy");
+        await expect(enabling).rejects.toThrow(/failed to start/i);
+        await expect(second).rejects.toThrow(/failed to start/i);
+
+        expect(enableStateMocks.setPluginEnabled).not.toHaveBeenCalled();
+        const rec = findRecord(manager.listInstalled(), "crashy");
+        expect(rec).toMatchObject({ status: "disabled", pid: null });
+      },
+      15_000,
+    );
+
+    it.each(["enable", "restart"] as const)(
+      "saves the enabled state one time when %s comes during a good start",
+      async (action) => {
+        const { manager, enabling } = await startEnable("echo");
+        await Promise.all([enabling, manager[action]("echo")]);
+
+        expect(enableStateMocks.setPluginEnabled.mock.calls).toEqual([["echo", true]]);
+        const rec = findRecord(manager.listInstalled(), "echo");
+        expect(rec).toMatchObject({ status: "enabled", pid: expect.any(Number) as number });
+      },
+      15_000,
+    );
+  });
+
   it("write-throughs disable() to setPluginEnabled before stopping the process", async () => {
     enableStateMocks.loadEnableState.mockReturnValueOnce({
       schemaVersion: 1,
