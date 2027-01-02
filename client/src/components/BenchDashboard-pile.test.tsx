@@ -9,7 +9,7 @@ import { Link, Navigate, Route, Routes } from "react-router";
 import { makeIssue } from "../../../shared/test/issues";
 import { refusal, server } from "../test/fake-server";
 import { makeIntegration } from "../test/integration";
-import { givePileServer, renderPile, wait, waitingBench } from "../test/pile";
+import { givePileServer, renderPile, wait, waitingBench, settle } from "../test/pile";
 import { makeProject } from "../test/projects";
 import BenchDashboard from "./BenchDashboard";
 import BenchesTab from "./BenchesTab";
@@ -80,6 +80,7 @@ async function openBenchesPage() {
     ...page,
     /** The pile takes the place of the page, and Show benches gives the page back. */
     showAndHidePile: async () => {
+      await settle();
       await page.change(waiting);
       const showBenches = await screen.findByRole("button", { name: "Show benches" });
       expect(screen.queryByText("Cut List")).not.toBeInTheDocument();

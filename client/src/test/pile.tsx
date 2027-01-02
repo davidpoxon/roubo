@@ -14,6 +14,7 @@ import type {
 } from "@roubo/shared";
 import TeardownTrackerProvider from "../components/ClearingTrackerProvider";
 import ToastProvider from "../components/ToastProvider";
+import { SETTLE_MS } from "../components/pile/work-in-progress";
 import { nextFrame } from "./frames";
 import { server } from "./fake-server";
 import { makeBench, makeProject } from "./projects";
@@ -92,6 +93,18 @@ export function givePileServer(): Map<string, string> {
   );
   return typed;
 }
+
+/**
+ * Wait until the page knows that no menu is open and that no request runs, which it says a
+ * moment later. Without this wait, the pile can come between two calls of `act`.
+ */
+export const settle = (): Promise<void> =>
+  act(async () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    const end = performance.now() + SETTLE_MS;
+    while (performance.now() < end) await frame();
+    await frame();
+  });
 
 /** Show `page` on a server that has these benches, and give a function that changes them. */
 export async function renderPile(page: ReactNode, ...initial: Bench[]) {

@@ -23,17 +23,24 @@ const isDialogOpen = () => document.querySelector('[role="dialog"], [role="alert
  * moves from one field to the next, no element has it, and the result of a request can be a
  * dialog, which comes a moment later.
  */
-const SETTLE_MS = 50;
+export const SETTLE_MS = 50;
 
 /** A state that is true as soon as `read` says so, and false only when that is not so for a moment. */
 function useSettled(read: () => boolean) {
   const [value, setValue] = useState(read);
+  /** The value that the last call of `setValue` gave, which a render can still not have. */
+  const last = useRef(value);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const update = useCallback(() => {
+    const change = (next: boolean) => {
+      last.current = next;
+      setValue(next);
+    };
     clearTimeout(timer.current);
-    if (read()) setValue(true);
-    else timer.current = setTimeout(() => setValue(false), SETTLE_MS);
+    if (read()) change(true);
+    // With nothing to change, a timer would only render the page again.
+    else if (last.current) timer.current = setTimeout(() => change(false), SETTLE_MS);
   }, [read]);
   return [value, update] as const;
 }
