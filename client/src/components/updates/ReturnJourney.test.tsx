@@ -7,6 +7,7 @@ import { expectNoAxeFindings } from "../../test/axe";
 import { server } from "../../test/fake-server";
 import {
   installUpdater,
+  LATER_BUILD,
   openDialog,
   renderUpdatesPage,
   target,
@@ -116,6 +117,31 @@ describe("a return from the update page", () => {
     await userEvent.click(button("Cancel return"));
     expect(cancelReady).toHaveBeenCalledTimes(2);
     expect(check).not.toHaveBeenCalled();
+  });
+
+  it("lets the user cancel a choice that waits for a good check, and the install of a later build", async () => {
+    const error = { reason: "unreachable", message: "No host." } as const;
+    const { kind, buildDate } = target("0.5.2", "2026-09-22T09:00:00Z");
+    const { push, cancelReady } = installUpdater({
+      ...STATE,
+      phase: "failed",
+      error,
+      chosen: { version: "0.5.2", kind, buildDate },
+    });
+    renderUpdatesPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel return" }));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Roubo downloads 0\.5\.2 after the next good check\.$/,
+    );
+    push({
+      ...STATE,
+      phase: "ready",
+      chosen: LATER_BUILD,
+      wanted: LATER_BUILD,
+      ready: LATER_BUILD,
+    });
+    await userEvent.click(button("Cancel install"));
+    expect(cancelReady).toHaveBeenCalledTimes(2);
   });
 
   it("asks before the apply of a return that the feed has dropped, and states no loss", async () => {

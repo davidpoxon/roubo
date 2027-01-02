@@ -219,6 +219,8 @@ export interface UpdatesState {
   returnedFrom?: UpdatesKnownBuild;
   /** The target of a return that did not take place. */
   failedReturn?: UpdatesKnownBuild;
+  /** The build that the user chose, when Roubo does not install it by itself. */
+  chosen?: UpdatesKnownBuild;
   /** A build that the user chose, and that Roubo does not install any more. */
   droppedChoice?: UpdatesKnownBuild;
   /** The version whose notes the user saw. */

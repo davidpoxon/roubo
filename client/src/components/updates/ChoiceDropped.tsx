@@ -5,10 +5,10 @@ import Callout from "../ui/Callout";
 /** Says that Roubo no longer installs a build that the user chose, and if it can be chosen again. */
 export default function ChoiceDropped({
   state,
-  version,
+  choice: { version, kind },
 }: {
   state: UpdatesState;
-  version: string;
+  choice: NonNullable<UpdatesState["droppedChoice"]>;
 }) {
   const release = releasesOf(state).find((each) => each.version === version);
   const canChoose = release !== undefined && !release.isRunning && !release.isBlocked;
@@ -19,8 +19,7 @@ export default function ChoiceDropped({
       title={<span className="[overflow-wrap:anywhere]">Roubo no longer installs {version}</span>}
     >
       <p>
-        You chose this {release?.kind === "draft" ? "build" : "release"}, and Roubo did not install
-        it.{" "}
+        You chose this {kind === "draft" ? "build" : "release"}, and Roubo did not install it.{" "}
         {canChoose
           ? "You can choose it again below."
           : "This release channel does not offer it now."}

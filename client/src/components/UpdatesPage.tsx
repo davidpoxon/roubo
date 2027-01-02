@@ -85,13 +85,11 @@ export default function UpdatesPage({
               state={state}
               // A check that fails comes back as a pushed state.
               onCheck={() => void window.roubo?.updates.check().catch(() => undefined)}
-              onCancelReturn={() => void window.roubo?.updates.cancelReady().catch(() => undefined)}
+              onCancel={() => void window.roubo?.updates.cancelReady().catch(() => undefined)}
               onApply={() => void window.roubo?.updates.applyNow().catch(() => undefined)}
               fixture={fixture}
             >
-              {state?.droppedChoice && (
-                <ChoiceDropped state={state} version={state.droppedChoice.version} />
-              )}
+              {state?.droppedChoice && <ChoiceDropped state={state} choice={state.droppedChoice} />}
               {state?.failedReturn && (
                 <ReturnFailed
                   state={state}

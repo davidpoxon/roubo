@@ -548,9 +548,24 @@ describe("the download of the wanted build", () => {
     expect(states.at(-1)).toMatchObject({ phase: "downloading", wanted: { version: "0.6.2" } });
     expect(states.at(-1)).not.toHaveProperty("droppedChoice");
     expect(pointedAt()).toEqual(["0.6.2", "0.6.0", "0.6.2"]);
-    // An update has no cancel.
+    // An update that Roubo installs by itself has no cancel.
     await updater.cancelReady();
     expect(updater.getState().wanted?.version).toBe("0.6.2");
+  });
+
+  it("takes back a chosen update, which a new head of the feed does not replace", async () => {
+    serve(feedOf(LATER, SAME));
+    const updater = await start();
+    updater.chooseTarget("0.6.2");
+    expect(updater.getState()).not.toHaveProperty("chosen");
+    serve(feedOf(build("0.6.3", "2026-12-30"), LATER, SAME));
+    await updater.check();
+    expect(updater.getState()).toMatchObject({
+      chosen: { version: "0.6.2" },
+      wanted: { version: "0.6.2" },
+    });
+    await updater.cancelReady();
+    expect(updater.getState().wanted?.version).toBe("0.6.3");
   });
 
   it("goes on at the next start with a choice that a quit came before", async () => {
@@ -561,6 +576,15 @@ describe("the download of the wanted build", () => {
     nativeUpdater = makeNativeUpdater();
     expect((await start()).getState().wanted?.version).toBe("0.6.0");
     expect(pointedAt()).toEqual(["0.6.0"]);
+
+    // With the host out of reach, the user can still take it back.
+    nativeUpdater = makeNativeUpdater();
+    refuse();
+    const next = await start();
+    expect(next.getState()).toMatchObject({ phase: "failed", chosen: { version: "0.6.0" } });
+    await next.cancelReady();
+    expect(next.getState()).not.toHaveProperty("chosen");
+    expect(readRecord()).not.toHaveProperty("chosen");
   });
 
   it.each([

@@ -20,7 +20,7 @@ describe("StatusHead", () => {
       <StatusHead
         state={{ ...STATE, error }}
         onCheck={onCheck}
-        onCancelReturn={vi.fn()}
+        onCancel={vi.fn()}
         onApply={vi.fn()}
       />,
     );
@@ -44,7 +44,7 @@ describe("StatusHead", () => {
       <StatusHead
         state={{ ...STATE, error }}
         onCheck={vi.fn()}
-        onCancelReturn={vi.fn()}
+        onCancel={vi.fn()}
         onApply={vi.fn()}
       />,
     );
@@ -66,7 +66,7 @@ describe("StatusHead", () => {
       <StatusHead
         state={{ ...STATE, phase, ready }}
         onCheck={vi.fn()}
-        onCancelReturn={vi.fn()}
+        onCancel={vi.fn()}
         onApply={vi.fn()}
       />
     );
@@ -90,7 +90,7 @@ describe("StatusHead", () => {
       <StatusHead
         state={{ ...state, channel: "edge" }}
         onCheck={vi.fn()}
-        onCancelReturn={vi.fn()}
+        onCancel={vi.fn()}
         onApply={vi.fn()}
       />,
     );
@@ -104,9 +104,7 @@ describe("StatusHead", () => {
       { ...state, channel: "edge", targets: [target] },
     ];
     for (const other of others) {
-      rerender(
-        <StatusHead state={other} onCheck={vi.fn()} onCancelReturn={vi.fn()} onApply={vi.fn()} />,
-      );
+      rerender(<StatusHead state={other} onCheck={vi.fn()} onCancel={vi.fn()} onApply={vi.fn()} />);
       expect(screen.getByRole("status")).not.toHaveTextContent("newest draft build");
     }
   });
@@ -116,7 +114,7 @@ describe("StatusHead", () => {
       <StatusHead
         state={{ ...STATE, phase: "checking" }}
         onCheck={vi.fn()}
-        onCancelReturn={vi.fn()}
+        onCancel={vi.fn()}
         onApply={vi.fn()}
       />,
     );
