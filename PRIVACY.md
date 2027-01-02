@@ -24,14 +24,9 @@ There is no Roubo-operated server, database, log sink, analytics provider, error
 
 ## Information Roubo stores on your computer
 
-When you authenticate, Roubo stores the following locally in `~/.roubo/`:
+When you connect GitHub, Roubo stores your GitHub OAuth access token in the credential store of your operating system: the Keychain on macOS, or the Secret Service (such as GNOME Keyring) on Linux. The entry has the service `roubo-plugins` and the account `github-com/github-token`. The token is sent only in the `Authorization` header of HTTPS requests made by your local Roubo installation to GitHub.
 
-- Your GitHub OAuth access token
-- Your GitHub username (the `login` returned by GitHub for your account)
-- The OAuth scopes that were granted
-- The timestamp at which authorization completed
-
-The token file (`~/.roubo/auth.json`) is written with owner-only file permissions (mode `0600`), following the same pattern used by tools like git's credential helpers. Roubo never transmits this file off your machine. The token is sent only in the `Authorization` header of HTTPS requests made by your local Roubo installation to GitHub.
+An early version of Roubo kept the token in the file `~/.roubo/auth.json`, with your GitHub username, the granted scopes and the time of the sign-in. At its first start, a later version moves the token to the credential store and deletes that file. When the move fails, it keeps the file and tries again at each start. A token that you put in that file by hand while Roubo runs is copied to the credential store, and the file stays.
 
 Roubo also stores local state about your registered projects, benches, and configuration in `~/.roubo/`, and creates git worktrees under `~/.roubo/workspaces/`. None of this state is transmitted anywhere.
 
@@ -57,7 +52,7 @@ The Roubo application, running on your computer, uses your token to call the Git
 - Reading GitHub Projects (v2) data linked to those projects.
 - Creating or updating issues and pull requests in response to actions you take inside Roubo.
 
-Every API call is initiated by you, either explicitly or through a workflow you have started inside the Roubo application, and goes directly from your machine to GitHub. The Roubo project never sees these requests or their responses.
+Every API call is initiated by you, either explicitly or through a workflow you have started inside the Roubo application, and goes from your machine to GitHub, with no server of the Roubo project in between. When the environment of Roubo names a proxy (`HTTPS_PROXY`, or `HTTP_PROXY` when that one is not set, unless `NO_PROXY` leaves out the host), the GitHub plugin sends its requests through that proxy, and its operator sees your IP address and the host of each request. The requests of the sign-in do not use this proxy. The Roubo project never sees these requests or their responses.
 
 ## Updates of the desktop app
 
@@ -104,14 +99,14 @@ GitHub is the only third party that Roubo contacts by itself, in each installati
 
 You can revoke Roubo's access to your GitHub account at any time:
 
-- Inside Roubo, disconnect the GitHub connection from the application's settings. This deletes `~/.roubo/auth.json` from your computer.
+- Inside Roubo, open **Configure** of the GitHub plugin and press **Disconnect**. This deletes the token from the credential store of your computer. It does not revoke the token on GitHub, and it does not delete a file `~/.roubo/auth.json` that is still there.
 - On GitHub, visit [Settings → Applications → Authorized OAuth Apps](https://github.com/settings/applications), find "Roubo for Github", and revoke it. This invalidates the token immediately on GitHub's side, regardless of any local copy.
 
-For a complete reset, do both. You can also delete the `~/.roubo/` directory at any time to remove your registered projects, bench state, and token. To remove the window layout, the update settings, the release notes and the downloaded releases too, delete the data folder of the desktop app and its two folders in `~/Library/Caches/`.
+For a complete reset, do both in this order, because Roubo shows **Disconnect** only while the connection works. An uninstall of the GitHub plugin or of Roubo does not delete the token, so disconnect before that too. You can also delete the `~/.roubo/` directory at any time to remove your registered projects and bench state. That does not remove the token: disconnect first, or delete the entry `roubo-plugins` from the credential store yourself. To remove the window layout, the update settings, the release notes and the downloaded releases too, delete the data folder of the desktop app and its two folders in `~/Library/Caches/`.
 
 ## Security
 
-Your OAuth token is stored in a file readable only by your operating system user account. As with any locally stored credential (such as the keys in `~/.ssh/` or the cache used by your git credential helper), anyone with administrative or physical access to your computer could in principle read that file. We recommend keeping disk encryption enabled and following normal account-level security practices on your machine.
+Your OAuth token is stored in the credential store of your operating system, which normally encrypts it. As with any locally stored credential (such as the keys in `~/.ssh/` or the cache used by your git credential helper), a program that runs as your user account, or anyone with administrative or physical access to your computer, could in principle read it. We recommend keeping disk encryption enabled and following normal account-level security practices on your machine.
 
 If you discover a security issue in Roubo, please do not open a public issue. Email <security@roubo.dev> directly.
 
