@@ -289,6 +289,8 @@ describe("restartBenchWithConfig (HR-FR-005)", () => {
       "/home/.roubo/workspaces/test-project/bench-1",
       undefined,
       600_000,
+      undefined,
+      { signal: expect.any(AbortSignal) },
     );
     expect(benchManager.getBench("test-project", 1)?.benchSetupComplete).toBe(true);
   });

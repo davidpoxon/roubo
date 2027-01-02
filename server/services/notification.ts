@@ -202,11 +202,40 @@ export function createNotification(
   return notification;
 }
 
+/**
+ * Note on the record of a bench that a quit stopped its setup (#2355). The next start
+ * reads it, so it stays when the user opens the bench, until the bench is set up again.
+ */
+export function noteSetupStopped(bench: Bench): void {
+  createNotification(bench, "bench-error", undefined, { setupStopped: true });
+}
+
+const isSetupStoppedNote = (n: BenchNotification): boolean =>
+  n.type === "bench-error" && n.metadata?.setupStopped === true;
+
+/** Whether a quit stopped the setup of this bench, and nothing has set it up since. */
+export function wasSetupStopped(bench: Bench): boolean {
+  return bench.notifications.some(isSetupStoppedNote);
+}
+
+/** Drop the note of `noteSetupStopped`: the bench is set up again. */
+export function dismissSetupStopped(bench: Bench): void {
+  dropBenchLevel(bench, (n) => !isSetupStoppedNote(n));
+}
+
 export function dismissBenchLevelForBench(bench: Bench): void {
-  const before = bench.notifications.length;
-  bench.notifications = bench.notifications.filter(
-    (n) => n.sourceSessionId || STICKY_BENCH_NOTIFICATION_TYPES.has(n.type),
+  dropBenchLevel(
+    bench,
+    (n) =>
+      n.sourceSessionId !== undefined ||
+      STICKY_BENCH_NOTIFICATION_TYPES.has(n.type) ||
+      isSetupStoppedNote(n),
   );
+}
+
+function dropBenchLevel(bench: Bench, keep: (notification: BenchNotification) => boolean): void {
+  const before = bench.notifications.length;
+  bench.notifications = bench.notifications.filter(keep);
   if (bench.notifications.length !== before) {
     persistBench(bench);
     sseService.broadcast({

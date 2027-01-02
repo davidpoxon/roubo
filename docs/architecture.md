@@ -136,6 +136,8 @@ When you click **Set up bench**, Roubo runs the following in order:
 5. Initialise submodules (meta-repos only). By default, a bench clones each submodule from its remote. With [`layout.submoduleInit.reuseMainCheckout`](./configuration.md#layoutsubmoduleinit-optional-meta-repo-only), a bench borrows objects from the main checkout's clone of each submodule.
 6. Run `benches.setup` if defined (typically `npm ci` or similar workspace-wide setup). The command is executed through the user's login shell, so `&&` chaining, redirection, and pipes all work. On zsh the shell is started interactively as well, so `~/.zshrc` loads and version managers such as `nvm`, `fnm`, and `asdf` resolve. On bash and other shells only the login profile files load (`~/.bash_profile`, `~/.profile`, not `~/.bashrc`), so a version-manager snippet installed into `~/.bashrc` must be moved into the profile file to resolve here.
 
+A quit stops a setup that runs, and the command of `benches.setup` with it. On the next start the bench shows an error that says so, and you can choose **Cleanup & Retry** or clear the bench. Once the server has stopped, it writes no state file any more.
+
 When you click **Start**, Roubo starts each component in dependency order (declared via `dependsOn`):
 
 1. **Database components** run `docker compose up` with port overrides, wait for the container to report healthy, then run migrations.

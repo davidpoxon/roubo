@@ -171,6 +171,8 @@ vi.mock("./services/config-parser.js", () => ({
 vi.mock("./services/notification.js", () => ({
   createNotification: vi.fn(),
   dismissBenchLevelForBench: vi.fn(),
+  dismissSetupStopped: vi.fn(),
+  wasSetupStopped: vi.fn(() => false),
   dismissOne: vi.fn(),
   dismissBySession: vi.fn(),
   getNotifications: vi.fn(() => []),

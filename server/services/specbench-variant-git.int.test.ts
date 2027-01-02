@@ -79,6 +79,8 @@ vi.mock("./terminal.js", () => ({
 
 vi.mock("./notification.js", () => ({
   createNotification: vi.fn(),
+  dismissSetupStopped: vi.fn(),
+  wasSetupStopped: vi.fn(() => false),
   getNotifications: vi.fn(() => []),
 }));
 
