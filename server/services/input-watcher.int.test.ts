@@ -1,11 +1,10 @@
 /**
- * InputWatcher against real temp directories and real chokidar. Only the state
+ * InputWatcher against real temp directories and real watches. Only the state
  * dir and the registered project roots are redirected, so the allowlist cases
  * are deterministic; `atomicWrite` stays real so the self-write path is the one
  * the server runs.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -24,12 +23,12 @@ vi.mock("./state.js", async (importOriginal) => {
   };
 });
 
-vi.mock("chokidar", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("chokidar")>();
-  return { ...actual, watch: vi.fn(actual.watch) };
+vi.mock("./file-watch.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./file-watch.js")>();
+  return { ...actual, openWatch: vi.fn(actual.openWatch) };
 });
 
-import { watch, type FSWatcher } from "chokidar";
+import { openWatch } from "./file-watch.js";
 import { atomicWrite } from "./state.js";
 import {
   DEFAULT_OUTCOME_REASONS,
@@ -97,19 +96,22 @@ function withPolls(check: () => boolean, passPoll: () => void): () => boolean {
  * (fakeIntervals), so no poll runs while the directory is away. The caller then
  * lets one poll interval pass.
  *
- * On Linux, chokidar tells the watch, and the directory stays away until then.
+ * On Linux, the system tells the watch, and the directory stays away until then.
  * macOS can send the event of the rename late or never, more so on a loaded
- * machine (#2277). So there the test sends what chokidar sends for the directory
- * itself when the event comes.
+ * machine (#2277). So there the test sends what the watch sends when the event
+ * comes.
  */
 async function renameAwayAndBackWithinOnePoll(dir: string, away: string): Promise<void> {
-  const watcher = vi.mocked(watch).mock.results.at(-1)?.value as FSWatcher;
+  const [, owner] = vi.mocked(openWatch).mock.calls.at(-1) ?? [];
+  if (!owner) throw new Error("No watch is open");
   let gone = false;
-  watcher.on("all", (event, p) => {
-    if (event === "unlinkDir" && p === dir) gone = true;
-  });
+  const tell = owner.onLost;
+  owner.onLost = () => {
+    gone = true;
+    tell?.();
+  };
   fs.renameSync(dir, away);
-  if (process.platform === "darwin") watcher.emit("all", "unlinkDir", dir);
+  if (process.platform === "darwin") owner.onLost();
   await waitFor(() => gone);
   fs.renameSync(away, dir);
 }
@@ -148,11 +150,11 @@ afterEach(async () => {
 
 describe("watchInput allowlist", () => {
   it("HR-TC-046 rejects /etc/hosts with WatchRootError and creates no watcher", () => {
-    const before = vi.mocked(watch).mock.calls.length;
+    const before = vi.mocked(openWatch).mock.calls.length;
     expect(() => watchInput("/etc/hosts", { surface: "test", settleMs: 50 }, vi.fn())).toThrow(
       WatchRootError,
     );
-    expect(vi.mocked(watch).mock.calls.length).toBe(before);
+    expect(vi.mocked(openWatch).mock.calls.length).toBe(before);
   });
 
   it("HR-TC-046 accepts a path inside a project root and one inside the state dir", async () => {
@@ -174,11 +176,11 @@ describe("watchInput allowlist", () => {
     fs.writeFileSync(secret, "{}");
     const link = path.join(projectDir, "linked.json");
     fs.symlinkSync(secret, link);
-    const before = vi.mocked(watch).mock.calls.length;
+    const before = vi.mocked(openWatch).mock.calls.length;
     expect(() => watchInput(link, { surface: "project", settleMs: 50 }, vi.fn())).toThrow(
       WatchRootError,
     );
-    expect(vi.mocked(watch).mock.calls.length).toBe(before);
+    expect(vi.mocked(openWatch).mock.calls.length).toBe(before);
   });
 
   it("HR-TC-046 refuses to arm a missing directory that later appears as a symlink outside every root", async () => {
@@ -190,7 +192,7 @@ describe("watchInput allowlist", () => {
       watchInput(plugins, { surface: "plugin", settleMs: 50, rearmPollMs: 100 }, handler),
     );
     await w.ready;
-    const before = vi.mocked(watch).mock.calls.length;
+    const before = vi.mocked(openWatch).mock.calls.length;
 
     const refused = expectConsole("warn", "[input-watcher] arm refused");
     fs.symlinkSync(outsideDir, plugins);
@@ -200,7 +202,7 @@ describe("watchInput allowlist", () => {
 
     expect(handler).not.toHaveBeenCalled();
     expect(applyLines()).toEqual([]);
-    expect(vi.mocked(watch).mock.calls.length).toBe(before);
+    expect(vi.mocked(openWatch).mock.calls.length).toBe(before);
     expect(refused).toEqual([`[input-watcher] arm refused path=${plugins} reason=outside-roots`]);
   });
 
@@ -629,7 +631,7 @@ describe("watchInput lifecycle", () => {
     expect(applyLines()[0]).toContain(`path=${file} outcome=applied `);
   });
 
-  it("settles ready when the watch is disposed before chokidar is ready", async () => {
+  it("settles ready when the watch is disposed before the watch is ready", async () => {
     const dir = path.join(stateDir, "plugins");
     fs.mkdirSync(dir);
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
@@ -646,97 +648,22 @@ describe("watchInput lifecycle", () => {
 });
 
 /**
- * Arm the next watch on a chokidar stand-in that delivers only the events a
- * case sends. On macOS the system can drop the event of a save, repeat it, or
- * deliver one for a write made before the watch was armed; this makes each of
- * those happen every time.
+ * Arm the next watch on a stand-in that delivers only the changes a case sends.
+ * On macOS the system can drop the event of a save, repeat it, or deliver one
+ * for a write made before the watch was armed; this makes each of those happen
+ * every time.
  */
-function silentChokidar(
-  dir: string,
-  {
-    close = async () => {},
-    ready = Promise.resolve(),
-  }: { close?: () => Promise<void>; ready?: Promise<void> } = {},
-): (event: string, file: string) => void {
-  const fake = Object.assign(new EventEmitter(), {
-    getWatched: () => ({ [dir]: [] }),
-    close,
+function silentWatch({ ready = Promise.resolve() }: { ready?: Promise<void> } = {}): (
+  file: string,
+) => void {
+  let change: (file: string) => void = () => {};
+  vi.mocked(openWatch).mockImplementationOnce((_spec, owner) => {
+    change = owner.onChange;
+    setImmediate(() => void ready.then(() => owner.onReady?.()));
+    return { close: () => {} };
   });
-  vi.mocked(watch).mockImplementationOnce(() => {
-    setImmediate(() => void ready.then(() => fake.emit("ready")));
-    return fake as unknown as FSWatcher;
-  });
-  return (event, file) => void fake.emit("all", event, file);
+  return (file) => change(file);
 }
-
-// Its real close can block the process for seconds on macOS (#2350).
-it("does not close the watch of the system when its dispose leaves it open, and then does nothing for it", async () => {
-  const close = vi.fn(async () => {});
-  const send = silentChokidar(stateDir, { close });
-  const file = path.join(stateDir, "settings.json");
-  fs.writeFileSync(file, "{}");
-  const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
-  const w = watchInput(file, { surface: "state", settleMs: 20, rearmPollMs: 50 }, handler);
-  await w.ready;
-
-  await w.dispose({ leaveOpen: true });
-
-  fs.writeFileSync(file, '{"theme":"dark"}');
-  send("change", file);
-  await quiet({ settleMs: 20, pollMs: 50 });
-  expect(close).not.toHaveBeenCalled();
-  expect(handler).not.toHaveBeenCalled();
-});
-
-describe("watchInput with a chokidar close that never ends (#2149)", () => {
-  // As chokidar 6.0.0 does on macOS after a directory below a watch with a
-  // `depth` was replaced by a symlink.
-  const OPTS = { surface: "plugin", settleMs: 20, rearmPollMs: 50 };
-
-  it("ends its dispose, says so, and calls no handler after it", async () => {
-    const send = silentChokidar(stateDir, { close: () => new Promise(() => {}) });
-    const file = path.join(stateDir, "settings.json");
-    fs.writeFileSync(file, "{}");
-    const warnings = expectConsole("warn", "watch close not ended");
-    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
-    const w = watchInput(file, OPTS, handler);
-    await w.ready;
-
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    let ended = false;
-    const end = w.dispose().then(() => (ended = true));
-    await vi.advanceTimersByTimeAsync(999);
-    expect(ended).toBe(false);
-    await vi.advanceTimersByTimeAsync(1);
-    await end;
-    vi.useRealTimers();
-
-    expect(warnings).toHaveLength(1);
-    fs.writeFileSync(file, '{"theme":"dark"}');
-    send("change", file);
-    await quiet({ settleMs: OPTS.settleMs, pollMs: OPTS.rearmPollMs });
-    expect(handler).not.toHaveBeenCalled();
-  });
-
-  // The limit of one second is real here: the second watcher is a real one, and
-  // its events do not come on a fake clock.
-  it("arms again after its directory was replaced", async () => {
-    const plugins = path.join(stateDir, "plugins");
-    fs.mkdirSync(plugins);
-    silentChokidar(plugins, { close: () => new Promise(() => {}) });
-    expectConsole("warn", "watch close not ended");
-    const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
-    const w = track(watchInput(plugins, OPTS, handler));
-    await w.ready;
-
-    fs.renameSync(plugins, path.join(stateDir, "away"));
-    fs.mkdirSync(plugins);
-    await waitFor(() => rearmedLines().length === 1);
-    fs.mkdirSync(path.join(plugins, "p1"));
-
-    await waitFor(() => handler.mock.calls.length === 1);
-  });
-});
 
 describe("watchInput when the system drops, repeats or delays events", () => {
   // As a gate that names this one file, with no wait.
@@ -761,13 +688,13 @@ describe("watchInput when the system drops, repeats or delays events", () => {
         fs.writeFileSync(fileOf(unit), "one");
       }
       let armed = () => {};
-      const send = silentChokidar(inputs, { ready: new Promise((resolve) => (armed = resolve)) });
+      const send = silentWatch({ ready: new Promise((resolve) => (armed = resolve)) });
       const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
       const w = track(watchInput(inputs, { ...OPTS, ...options }, handler));
 
       fs.writeFileSync(fileOf(saved), "two");
-      send("change", fileOf(early));
-      send("change", fileOf(saved));
+      send(fileOf(early));
+      send(fileOf(saved));
       await waitFor(() => outcomeCount("applied") === 1);
       armed();
       await w.ready;
@@ -791,10 +718,10 @@ describe("watchInput when the system drops, repeats or delays events", () => {
       return ["entry.js"];
     });
     let armed = () => {};
-    const send = silentChokidar(inputs, { ready: new Promise((resolve) => (armed = resolve)) });
+    const send = silentWatch({ ready: new Promise((resolve) => (armed = resolve)) });
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
     const w = track(watchInput(inputs, { ...OPTS, settled: gate, ungatedHash }, handler));
-    send("change", entry);
+    send(entry);
     await waitFor(() => gate.mock.calls.length === 1);
 
     fs.writeFileSync(entry, "two");
@@ -856,7 +783,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
       } else {
         fs.writeFileSync(path.join(unit, "entry.js"), "one");
       }
-      silentChokidar(inputs);
+      silentWatch();
       const gate = vi.fn(async () => ["entry.js"]);
       gate.mockImplementationOnce(async () => {
         change(unit, target);
@@ -880,7 +807,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
       const entry = path.join(unit, "entry.js");
       fs.mkdirSync(unit, { recursive: true });
       fs.writeFileSync(entry, "one");
-      silentChokidar(inputs);
+      silentWatch();
       const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
       const appWrite = () => {
         fs.writeFileSync(entry, "two");
@@ -920,7 +847,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     const removed = path.join(inputs, "removed");
     fs.mkdirSync(inputs);
     fs.writeFileSync(removed, "one");
-    silentChokidar(inputs);
+    silentWatch();
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
     const w = track(watchInput(inputs, OPTS, handler));
 
@@ -935,7 +862,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
   it("applies a save, a delete and a new file whose events never arrive, once each", async () => {
     const file = path.join(projectDir, "roubo.yaml");
     fs.writeFileSync(file, "name: one\n");
-    silentChokidar(projectDir);
+    silentWatch();
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
     const w = track(watchInput(file, OPTS, handler));
     await w.ready;
@@ -957,7 +884,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
   it("takes an app write whose event never arrives as a self-write", async () => {
     const file = path.join(stateDir, "settings.json");
     fs.writeFileSync(file, "{}");
-    silentChokidar(stateDir);
+    silentWatch();
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
     const w = track(watchInput(file, OPTS, handler));
     await w.ready;
@@ -975,10 +902,10 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     const p1 = path.join(plugins, "p1");
     const entry = path.join(p1, "dist", "index.js");
     fs.mkdirSync(plugins);
-    silentChokidar(plugins);
+    silentWatch();
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
     const settled = vi.fn(async () => ["roubo-plugin.yaml", path.join("dist", "index.js")]);
-    const ignored = (p: string) => path.basename(p) === "logs";
+    const ignored = /(^|\/)logs$/;
     const w = track(watchInput(plugins, { ...OPTS, surface: "plugin", settled, ignored }, handler));
     await w.ready;
 
@@ -1006,12 +933,12 @@ describe("watchInput when the system drops, repeats or delays events", () => {
   it("logs nothing for an event of a write made before the watch was armed", async () => {
     const file = path.join(projectDir, "roubo.yaml");
     fs.writeFileSync(file, "name: one\n");
-    const send = silentChokidar(projectDir);
+    const send = silentWatch();
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
     const w = track(watchInput(file, OPTS, handler));
     await w.ready;
 
-    send("change", file);
+    send(file);
     await quiet(QUIET);
 
     expect(handler).not.toHaveBeenCalled();
@@ -1021,20 +948,20 @@ describe("watchInput when the system drops, repeats or delays events", () => {
   it("HR-NFR-003 runs a rejected save once when its event arrives twice, and again when it is saved again", async () => {
     const file = path.join(projectDir, "roubo.yaml");
     fs.writeFileSync(file, "name: one\n");
-    const send = silentChokidar(projectDir);
+    const send = silentWatch();
     const handler = vi.fn(async (): Promise<HandlerResult> => "rejected");
     const w = track(watchInput(file, OPTS, handler));
     await w.ready;
 
     fs.writeFileSync(file, "name: bad\n");
-    send("change", file);
+    send(file);
     await waitFor(() => outcomeCount("rejected") === 1);
-    send("change", file);
+    send(file);
     await quiet(QUIET);
     expect(handler).toHaveBeenCalledTimes(1);
 
     fs.writeFileSync(file, "name: bad\n");
-    send("change", file);
+    send(file);
     await waitFor(() => outcomeCount("rejected") === 2);
     expect(applyLines()).toHaveLength(2);
   });
@@ -1042,7 +969,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
   it("HR-NFR-003 refuses a symlink outside every root once, however many events it gets", async () => {
     const plugins = path.join(stateDir, "plugins");
     fs.mkdirSync(plugins);
-    const send = silentChokidar(plugins);
+    const send = silentWatch();
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
     const w = track(watchInput(plugins, { ...OPTS, surface: "plugin" }, handler));
     await w.ready;
@@ -1050,7 +977,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     const link = path.join(plugins, "linked");
     fs.symlinkSync(outsideDir, link);
     await waitFor(() => outcomeCount("refused") === 1);
-    send("add", link);
+    send(link);
     await quiet(QUIET);
 
     expect(handler).not.toHaveBeenCalled();
@@ -1062,7 +989,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     const p1 = path.join(plugins, "p1");
     const readme = path.join(p1, "docs", "README.md");
     fs.mkdirSync(plugins);
-    const send = silentChokidar(plugins);
+    const send = silentWatch();
     const handler = vi.fn(async (): Promise<HandlerResult> => "rejected");
     const settled = vi.fn(async () => ["roubo-plugin.yaml"]);
     const w = track(watchInput(plugins, { ...OPTS, surface: "plugin", settled }, handler));
@@ -1071,14 +998,14 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     fs.mkdirSync(path.dirname(readme), { recursive: true });
     fs.writeFileSync(readme, "one");
     fs.writeFileSync(path.join(p1, "roubo-plugin.yaml"), "id: p1\n");
-    send("addDir", p1);
+    send(p1);
     await waitFor(() => outcomeCount("rejected") === 1);
-    send("change", readme);
+    send(readme);
     await quiet(QUIET);
     expect(handler).toHaveBeenCalledTimes(1);
 
     fs.writeFileSync(readme, "two");
-    send("change", readme);
+    send(readme);
     await waitFor(() => outcomeCount("rejected") === 2);
     expect(handler).toHaveBeenCalledTimes(2);
   });
@@ -1087,7 +1014,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     const plugins = path.join(stateDir, "plugins");
     const entry = path.join(plugins, "p1", "dist", "index.js");
     fs.mkdirSync(plugins);
-    silentChokidar(plugins);
+    silentWatch();
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
     const settled = vi.fn(async () => fs.existsSync(entry) && [path.join("dist", "index.js")]);
     const w = track(watchInput(plugins, { ...OPTS, surface: "plugin", settled }, handler));
@@ -1105,7 +1032,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     const plugins = path.join(stateDir, "plugins");
     const entry = path.join(plugins, "p1", "index.js");
     fs.mkdirSync(plugins);
-    silentChokidar(plugins);
+    silentWatch();
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
     const settled = vi.fn(async () => {
       if (fs.existsSync(entry)) return ["index.js"];
@@ -1126,14 +1053,14 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     const p1 = path.join(plugins, "p1");
     fs.mkdirSync(p1, { recursive: true });
     fs.mkdirSync(path.join(outsideDir, "p1"));
-    const send = silentChokidar(plugins);
+    const send = silentWatch();
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
     const w = track(
       watchInput(plugins, { ...OPTS, surface: "plugin", rearmPollMs: 60_000 }, handler),
     );
     await w.ready;
 
-    send("change", p1);
+    send(p1);
     fs.renameSync(plugins, path.join(stateDir, "plugins-away"));
     fs.symlinkSync(outsideDir, plugins);
     const readdir = vi.spyOn(fs, "readdirSync");
@@ -1147,7 +1074,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
     const watched = path.join(projectDir, ".roubo");
     fs.mkdirSync(watched);
     fs.mkdirSync(path.join(outsideDir, "p1"));
-    silentChokidar(watched);
+    silentWatch();
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
     const w = track(watchInput(watched, { ...OPTS, rearmPollMs: 60_000 }, handler));
     fs.renameSync(watched, path.join(projectDir, "roubo-away"));
@@ -1162,7 +1089,7 @@ describe("watchInput when the system drops, repeats or delays events", () => {
   it("rejects an incomplete directory once while nothing in it changes", async () => {
     const plugins = path.join(stateDir, "plugins");
     fs.mkdirSync(plugins);
-    silentChokidar(plugins);
+    silentWatch();
     const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
     const settled = vi.fn(async (): Promise<boolean> => false);
     const w = track(watchInput(plugins, { ...OPTS, surface: "plugin", settled }, handler));

@@ -894,8 +894,6 @@ describe("a plugin directory changed in place", () => {
   }, 30_000);
 
   it("says that an update was refused when the directory left the roots while the old process stopped (#2148)", async () => {
-    // The close of chokidar does not end after such a replacement (#2149).
-    allowConsole("warn", "watch close not ended");
     benchesFromLedger();
     await startWatch();
     const startedOutside = path.join(scratch, "outside.started");

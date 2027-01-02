@@ -17,6 +17,9 @@ vi.mock("./config-parser.js", () => ({
   resolveTemplate: vi.fn((content: string) => content),
 }));
 
+vi.mock("./file-watch.js", () => ({ openWatch: vi.fn() }));
+
+import { openWatch } from "./file-watch.js";
 import * as projectRegistry from "./project-registry.js";
 import * as state from "./state.js";
 import { resolveTemplate } from "./config-parser.js";
@@ -913,9 +916,7 @@ describe("a jig watch whose first change sends no event (#2150)", () => {
     } as unknown as ReturnType<typeof projectRegistry.getProject>);
     vi.useFakeTimers();
     // A watch that reports nothing, as on macOS just after the arm.
-    vi.spyOn(fs, "watch").mockImplementation((() => ({
-      close() {},
-    })) as unknown as typeof fs.watch);
+    vi.mocked(openWatch).mockReturnValue({ close: () => {} });
     invalidateCache();
   });
 
