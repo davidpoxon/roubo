@@ -17,7 +17,7 @@
 // A draft build is a public pre-release, and it can be listed above the release. The
 // service skips it, so this check leaves it out too.
 //
-// See docs/releasing.md, "Verifying a public release", for the manual equivalent
+// See docs/releasing.md, "Verifying a public release", for the installs that depend on it,
 // and "Troubleshooting: a published release is not offered to users" for the fix.
 
 export const RELEASES_URL = "https://api.github.com/repos/davidpoxon/roubo/releases?per_page=100";
@@ -245,8 +245,8 @@ export async function checkUpdateFeed({ releases, tag, fetchImpl = fetch, log = 
       log(
         `::warning::The update feed still reports ${previous} as current (HTTP 204) instead of ` +
           `offering ${tag}. update.electronjs.org caches its per-repo result for roughly 15 ` +
-          "minutes, so this is expected straight after publishing and is not a failure. Re-run " +
-          "check 2 in docs/releasing.md until it flips.",
+          "minutes, so this is expected straight after publishing and is not a failure. To ask " +
+          "again, run this job again, as docs/releasing.md says.",
       );
       return "stale";
     }

@@ -147,7 +147,10 @@ export const UpdateRecordSchema = z
       .object({ version: VersionSchema, message: z.string(), at: DateTimeSchema })
       .loose()
       .optional(),
-    /** The target of a return that did not take place. */
+    /**
+     * The target of a return that did not take place. It is also there from just before the
+     * install of a return until the other build starts.
+     */
     failedReturn: KnownBuildSchema.optional(),
   })
   .loose();
@@ -213,7 +216,7 @@ export interface UpdatesState {
   ready?: UpdatesFeedBuild;
   /** The build that the user left for an older one. */
   returnedFrom?: UpdatesKnownBuild;
-  /** The target of a return that did not take place. */
+  /** The target of a return that did not take place, as in `UpdateRecordSchema`. */
   failedReturn?: UpdatesKnownBuild;
   /** The version whose notes the user saw. */
   notesShownFor?: string;
