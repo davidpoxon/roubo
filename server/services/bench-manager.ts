@@ -1826,9 +1826,10 @@ export async function stopSetups(): Promise<void> {
   for (const [key, bench] of benches) {
     // A Clear that did not end, or failed, keeps the record that the bench has. A bench with no
     // record gets one.
-    const isClearedWithNone = bench.teardownSteps.length > 0 && !recorded.has(key);
-    if (isClearedWithNone) stopped.set(bench, "workspace");
-    else if (bench.status === "clearing") stopped.delete(bench);
+    if (bench.teardownSteps.length > 0) {
+      if (recorded.has(key)) stopped.delete(bench);
+      else stopped.set(bench, "workspace");
+    }
     const part = stopped.get(bench);
     if (!part) continue;
     notificationService.noteStoppedSetup(bench, part);

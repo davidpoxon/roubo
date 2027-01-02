@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import request from "supertest";
-import type { Bench } from "@roubo/shared";
+import type { Bench, PersistedState } from "@roubo/shared";
 import { allowConsole } from "../shared/test/console.js";
 import { initRepository } from "./test/repository.js";
 import { makeWaitFor, quiet } from "./test/waits.js";
@@ -47,6 +47,17 @@ const benchUrl = (bench: Bench) => `/api/projects/lantern/benches/${bench.id}`;
 const readBench = async (bench: Bench) =>
   (await request(server.origin).get(benchUrl(bench)).expect(200)).body as Bench;
 
+/**
+ * The stopped setup that state.json notes on this bench, and undefined for a bench with no
+ * record. The second start of a test is in the same process, so what it shows can also come from
+ * memory.
+ */
+function noteInFile(bench: Bench): unknown[] | undefined {
+  const text = fs.readFileSync(server.stateFile("state.json"), "utf-8");
+  const record = (JSON.parse(text) as PersistedState).benches.find(({ id }) => id === bench.id);
+  return record && (record.notifications ?? []).map(({ metadata }) => metadata?.stoppedSetup);
+}
+
 /** Quit while a new bench is in `step`, and start Roubo again. Gives the bench as it was. */
 async function quitDuring(step: "setup" | "checkout"): Promise<Bench> {
   const made = await request(server.origin).post("/api/projects/lantern/benches").send({});
@@ -59,6 +70,8 @@ async function quitDuring(step: "setup" | "checkout"): Promise<Bench> {
   await quiet({ settleMs: 50 });
   expect(fs.readFileSync(server.stateFile("state.json"), "utf-8")).toBe(state);
   expect(fs.existsSync(mark(`${step}-ended`))).toBe(false);
+  const part = step === "setup" ? "command" : "workspace";
+  expect(noteInFile(made.body as Bench)).toEqual([part]);
   await server.start();
   return made.body as Bench;
 }
@@ -96,6 +109,29 @@ describe("a quit while a new bench is set up (#2355)", () => {
     await server.stop();
 
     expect(fs.existsSync(bench.workspacePath)).toBe(false);
+    expect(noteInFile(bench)).toBeUndefined();
+    await server.start();
+  });
+
+  it("keeps a record of a bench whose Clear failed, and which had none", async () => {
+    allowConsole("error", "lantern");
+    fs.writeFileSync(mark("hold-checkout"), "");
+    const made = await request(server.origin).post("/api/projects/lantern/benches").send({});
+    const bench = made.body as Bench;
+    await waitFor(() => fs.existsSync(mark("checkout")));
+    const folder = path.dirname(bench.workspacePath);
+    fs.chmodSync(folder, 0o555);
+    try {
+      await request(server.origin)
+        .delete(`${benchUrl(bench)}?removeWorkspace=true&force=true`)
+        .expect(202);
+      await vi.waitFor(async () => expect((await readBench(bench)).status).toBe("error"));
+      await server.stop();
+    } finally {
+      fs.chmodSync(folder, 0o755);
+    }
+
+    expect(noteInFile(bench)).toEqual(["workspace"]);
     await server.start();
   });
 
