@@ -1,5 +1,6 @@
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import path from "node:path";
+import { format } from "node:util";
 import { getRouboDir } from "./state.js";
 import { redactSecrets } from "./log-redaction.js";
 
@@ -49,6 +50,7 @@ function previousLogPath(): string {
   return path.join(logDir(), "previous.log");
 }
 
+/** The objects are in JSON, which is the form that `redactSecrets` reads. */
 function describe(value: unknown): string {
   if (value instanceof Error) return value.stack ?? value.message;
   if (typeof value === "string") return value;
@@ -59,9 +61,18 @@ function describe(value: unknown): string {
   }
 }
 
+/** Each placeholder for an object becomes one for a text. `%%` is a percent sign. */
+const asTextFormat = (text: string): string =>
+  text.replace(/%[%joO]/g, (match) => (match === "%%" ? match : "%s"));
+
 function formatLine(level: "warn" | "error", args: unknown[]): string {
   const ts = new Date().toISOString();
-  const text = args.map(describe).join(" ");
+  const [first, ...rest] = args;
+  // `format` prints an object in a form of its own, so it gets each one as a text.
+  const text =
+    typeof first === "string" && rest.length > 0
+      ? format(asTextFormat(first), ...rest.map((v) => (typeof v === "object" ? describe(v) : v)))
+      : args.map(describe).join(" ");
   // The single chokepoint every line passes through, same guarantee
   // plugin-manager's formatLogLine gives its own logs.
   return `${ts} [${level}] ${redactSecrets(text)}\n`;

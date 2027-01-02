@@ -683,6 +683,7 @@ export class UpdaterController {
     // The native updater also reports an install that failed.
     if (this.#download !== "running") return;
     this.#download = "failed";
+    if (this.#pointedAt) this.#options.log.write("download-failed", { version: this.#pointedAt });
     const failure = this.#failedDownload();
     if (!failure) return;
     this.#error = failure;

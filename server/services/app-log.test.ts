@@ -58,6 +58,18 @@ describe("installAppLogging", () => {
     expect(text).toContain("Error: boom");
   });
 
+  it("puts the values of a format text in their places, without the secrets", () => {
+    const visible = expectConsole("warn", /listener of demo threw/);
+    installAppLogging();
+
+    const answer = { token: "not-for-the-log", bench: 3 };
+    console.warn("%s listener of %s threw %d times: %j", "config", "demo", 2, answer, "100%");
+    expect(visible).toHaveLength(1);
+    expect(currentLog()).toContain(
+      '[warn] config listener of demo threw 2 times: {"token":"[REDACTED]","bench":3} 100%\n',
+    );
+  });
+
   it("redacts secrets before writing to disk (NFR-004)", () => {
     expectConsole("warn", "Authorization: Bearer");
     installAppLogging();
