@@ -290,7 +290,7 @@ gh release delete v1.2.3-rc.a1b2c3d
 
 The deletion starts `feed.yml`, which builds the feed without that build and its notes. No install can then download it, and no user can return to it.
 
-An install that already has the download deletes it at its next check, which comes each hour while Roubo runs, and goes on with the build that the feed offers. So you withdraw a bad release in the same way. This holds for each deleted release, because the feed does not say why one is gone. When a user chose to return to that release, the update page says that Roubo no longer installs it. A deletion does not reach an install that quits before its next check, which still installs the download, nor one that already runs the release.
+An install that already has the download deletes it at its next check, which comes each hour while Roubo runs, and goes on with the build that the feed offers. So you withdraw a bad release in the same way. This holds for each deleted release, because the feed does not say why one is gone. When a user chose to return to that release, the update page says that Roubo no longer installs it. A deletion does not reach an install that already runs the release. An install that quits before its next check still installs the download, and so does one that runs a version older than this behaviour (#2386).
 
 When an install has state that the deleted build wrote, its recovery window offers the newest build that reads that state, if there is one. So delete old draft builds before stable releases.
 

@@ -558,6 +558,11 @@ export class UpdaterController {
     return build !== undefined && this.#isWithdrawn(build);
   }
 
+  /** Why Roubo deletes a download: `reason`, unless the feed withdrew the build. */
+  #reasonFor(version: string, reason: DiscardReason): DiscardReason {
+    return this.#isWithdrawnDownload(version) ? "feed" : reason;
+  }
+
   /**
    * Delete each downloaded build that the feed withdrew, also a return that the user chose. One
    * that still downloads goes when its download ends.
@@ -643,7 +648,7 @@ export class UpdaterController {
         this.#lateBuild = undefined;
         this.#pointedAt = undefined;
         this.#download = "none";
-        return this.#discard(late, this.#isWithdrawnDownload(late) ? "feed" : reason);
+        return this.#discard(late, this.#reasonFor(late, reason === "feed" ? "user" : reason));
       }
       // Not by `reason`: the user can switch to stable while the cancel of a return runs.
       this.#leftover = isGone || this.#canStay() ? undefined : { version, reason };
@@ -654,7 +659,12 @@ export class UpdaterController {
         this.#pointedAt = undefined;
         this.#download = "none";
       }
-      this.#want(isGone ? (this.#chosenTarget() ?? this.#offered) : this.#wanted);
+      const ready = this.#ready();
+      // The download of another build also deletes a withdrawn one that the cancel did not. At
+      // the end of Roubo none starts, so that build stays ready, because macOS installs it.
+      const canReplace = ready && this.#isWithdrawn(ready) && this.#offered && !this.#hasStopped;
+      const next = isGone || canReplace ? (this.#chosenTarget() ?? this.#offered) : this.#wanted;
+      this.#want(next);
       this.#push();
     })();
     return this.#discarding;
@@ -859,8 +869,9 @@ export class UpdaterController {
     }
     // The download of a build that was wanted before can still end. With no other download to
     // replace it, the next quit would install it.
-    if (this.#pointedAt === undefined) void this.#discard(releaseName, this.#gaveUpFor);
-    else if (releaseName !== this.#pointedAt) {
+    if (this.#pointedAt === undefined) {
+      void this.#discard(releaseName, this.#reasonFor(releaseName, this.#gaveUpFor));
+    } else if (releaseName !== this.#pointedAt) {
       this.#replaced = releaseName;
       // A withdrawn build does not wait for the download that replaces it: a quit before the
       // end of that one would install it.

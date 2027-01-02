@@ -767,6 +767,59 @@ describe("a ready build that the user does not want any more", () => {
       expect(cancels()).toEqual([line("apply", "0.6.2", "cancel-failed"), line("apply", "0.6.2")]);
     });
 
+    it("replaces one by the offered build when the native updater refuses each cancel", async () => {
+      expectConsole("error", /the install of 0\.6\.2-a is not cancelled/);
+      const feeds = { stable: [BEFORE_LATER, STABLE] as Build[] };
+      const { native, updater, downloaded } = await startRoubo(STABLE, "stable", feeds);
+      downloaded("0.6.2-a");
+      feeds.stable = [LATER, STABLE];
+      native.checkForUpdates.mockImplementationOnce(() => void native.emit("error", new Error()));
+      await updater.check();
+      await updater.cancelEnd();
+      expect(pointedAt(native)).toEqual(["0.6.2-a", expect.any(String), "0.6.2"]);
+      expect(updater.getState()).toMatchObject({
+        phase: "downloading",
+        wanted: { version: "0.6.2" },
+      });
+      expect(updater.getState()).not.toHaveProperty("cancel");
+    });
+
+    it("takes the state back for a withdrawn return whose cancel fails at a quit", async () => {
+      expectConsole("error", /the return to 0\.5\.2 is not cancelled/);
+      const feeds = { stable: [STABLE, OLDER] as Build[] };
+      const { native, updater, downloaded } = await startRoubo(STABLE, "stable", feeds);
+      updater.chooseTarget("0.5.2");
+      downloaded("0.5.2");
+      feeds.stable = [LATER, STABLE];
+      native.checkForUpdates.mockImplementation(() => void native.emit("error", new Error()));
+      await updater.check();
+      updater.stop();
+      const { runDowns } = await willQuit(updater, native);
+      // macOS installs it, so the state must have its format.
+      expect(runDowns).toHaveBeenCalledTimes(1);
+      expect(native.quitAndInstall).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives the reason of each build when the next one ends during the cancel", async () => {
+      const feeds = { stable: [BEFORE_LATER, STABLE] as Build[] };
+      const { updater, downloaded } = await startRoubo(STABLE, "stable", feeds);
+      feeds.stable = [LATER, BEFORE_LATER, STABLE];
+      await updater.check();
+      feeds.stable = [LATER, STABLE];
+      await updater.check();
+      downloaded("0.6.2-a");
+      downloaded("0.6.2");
+      await updater.settleCancel();
+      expect(cancels()).toEqual([
+        line("apply", "0.6.2-a"),
+        line("apply", "0.6.2").replace("reason:feed", "reason:user"),
+      ]);
+      expect(updater.getState()).toMatchObject({
+        phase: "downloading",
+        wanted: { version: "0.6.2" },
+      });
+    });
+
     it("keeps a draft build of the recovery window, which the stable feed never has", async () => {
       const feeds = { stable: [STABLE] as Build[], edge: [DRAFT, STABLE] as Build[] };
       const { updater, downloaded } = await startRoubo(STABLE, "stable", feeds);
