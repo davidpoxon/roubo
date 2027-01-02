@@ -9,6 +9,7 @@ import {
   megabytes,
   readyReturnOf,
   releasesOf,
+  wantsReturn,
   type ReadyReturn,
 } from "../../hooks/useUpdatesState";
 import Button from "../ui/Button";
@@ -40,7 +41,7 @@ const mono = (text: string) => (
 );
 
 function statusOf(state: UpdatesState): Status {
-  const { phase, checkedAt, error, wanted, ready, running, channel } = state;
+  const { phase, checkedAt, error, wanted, ready, running, channel, chosen } = state;
   const checked = checkedAt && `Checked ${checkTime(checkedAt)}.`;
   switch (phase) {
     case "current": {
@@ -93,7 +94,14 @@ function statusOf(state: UpdatesState): Status {
       return {
         tone: "error",
         label: error?.reason === "download-failed" ? "download failed" : "check failed",
-        text: quiet(checkedAt ? `Last good check: ${checkTime(checkedAt)}.` : "No good check yet."),
+        text: (
+          <>
+            {quiet(checkedAt ? `Last good check: ${checkTime(checkedAt)}.` : "No good check yet.")}
+            {chosen && !wanted && (
+              <> Roubo downloads {mono(chosen.version)} after the next good check.</>
+            )}
+          </>
+        ),
       };
   }
 }
@@ -153,8 +161,8 @@ export interface StatusHeadProps {
   /** Null when the page has no updater to ask, as in a plain browser. */
   state: UpdatesState | null;
   onCheck: () => void;
-  /** Delete the ready return. */
-  onCancelReturn: () => void;
+  /** Take back the build that the user chose, or the return that is ready. */
+  onCancel: () => void;
   /** Quit, and install the ready build. The user confirmed it. */
   onApply: () => void;
   /** The screen that the page shows in place of an updater. */
@@ -167,7 +175,7 @@ export interface StatusHeadProps {
 export default function StatusHead({
   state,
   onCheck,
-  onCancelReturn,
+  onCancel,
   onApply,
   fixture,
   children,
@@ -175,6 +183,9 @@ export default function StatusHead({
   const hasUpdater = state?.support === "full";
   const { tone, label, text } = hasUpdater ? statusOf(state) : NO_UPDATER;
   const readyReturn = state && readyReturnOf(state);
+  const isReturn = state !== null && (readyReturn !== null || wantsReturn(state));
+  // Roubo installs each other build by itself, so that one has no cancel.
+  const canCancel = isReturn || state?.chosen !== undefined;
   const isBusy = state?.phase === "checking" || state?.phase === "downloading";
   return (
     <section
@@ -217,8 +228,8 @@ export default function StatusHead({
         {hasUpdater && (
           // Held and not disabled: a disabled button loses the focus. One button for both, so
           // the focus also stays when the cancel of a return ends.
-          <Button isHeld={isBusy && !readyReturn} onPress={readyReturn ? onCancelReturn : onCheck}>
-            {readyReturn ? "Cancel return" : "Check now"}
+          <Button isHeld={isBusy && !canCancel} onPress={canCancel ? onCancel : onCheck}>
+            {canCancel ? (isReturn ? "Cancel return" : "Cancel install") : "Check now"}
           </Button>
         )}
         {hasUpdater && state.ready && (

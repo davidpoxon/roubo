@@ -24,6 +24,8 @@ export interface RecoveryState {
   offered?: string;
   /** The version that ran before this build, when no return can reach it. */
   blocked?: string;
+  /** A build that the user chose before this start, and that Roubo did not install. */
+  droppedChoice?: string;
   /** Absent while the user has not chosen the build and Roubo can install it. */
   update?: RecoveryUpdate;
   logFile: string;
@@ -126,10 +128,12 @@ export class RecoveryWindow {
     const offered = this.#offered(this.#problem);
     const isBlocked = offered !== undefined && this.#isBlocked(this.#problem, offered);
     const update = this.#update();
+    const droppedChoice = this.#options.updater.getState().droppedChoice?.version;
     return {
       running: running.version,
       problem: this.#problem,
       ...(offered !== undefined && { [isBlocked ? "blocked" : "offered"]: offered }),
+      ...(droppedChoice !== undefined && { droppedChoice }),
       ...(update && { update }),
       logFile,
     };

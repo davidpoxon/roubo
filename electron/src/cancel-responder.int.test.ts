@@ -448,6 +448,47 @@ describe("a ready build that the user does not want any more", () => {
     expect(updater.getState().phase).toBe("current");
   });
 
+  it("deletes a replaced build whose download ends after the wanted one, and gets that one again", async () => {
+    const { native, updater, downloaded } = await startRoubo(STABLE, "stable", {
+      stable: [LATER, STABLE, OLDER],
+    });
+    updater.chooseTarget("0.5.2");
+    await updater.cancelReady();
+    downloaded("0.6.2");
+    downloaded("0.5.2");
+    await updater.settleCancel();
+    expect(pointedAt(native).slice(-2)).toEqual([expect.any(String), "0.6.2"]);
+    const wanted = { phase: "downloading", wanted: { version: "0.6.2" } };
+    expect(updater.getState()).toMatchObject(wanted);
+    expect(cancels()).toEqual([
+      "event:return,version:0.5.2,from:0.6.1,result:cancelled,reason:user}",
+    ]);
+
+    // The wanted download can also fail after the replaced one ended.
+    updater.chooseTarget("0.5.2");
+    updater.chooseTarget("0.6.2");
+    downloaded("0.5.2");
+    native.emit("error", new Error("no space"));
+    await updater.settleCancel();
+    expect(updater.getState()).toMatchObject(wanted);
+    native.emit("error", new Error("no space"));
+    expect(updater.getState().phase).toBe("failed");
+  });
+
+  it("says that a draft build is dropped only when the next quit does not install it", async () => {
+    const { updater, downloaded } = await startRoubo(STABLE, "edge", {
+      stable: [STABLE],
+      edge: [DRAFT, STABLE],
+    });
+    updater.chooseTarget(DRAFT.version);
+    downloaded(DRAFT.version);
+    const change = updater.setChannel("stable");
+    expect(updater.getState()).toMatchObject({ ready: { version: DRAFT.version } });
+    expect(updater.getState()).not.toHaveProperty("droppedChoice");
+    await change;
+    expect(updater.getState().droppedChoice?.version).toBe(DRAFT.version);
+  });
+
   it("does not cancel a ready update", async () => {
     const { updater, downloaded } = await startRoubo(STABLE, "stable", {
       stable: [LATER, STABLE],

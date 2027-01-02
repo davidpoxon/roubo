@@ -50,6 +50,8 @@ interface RouboUpdatesState {
   ready?: RouboUpdatesFeedBuild;
   returnedFrom?: RouboUpdatesKnownBuild;
   failedReturn?: RouboUpdatesKnownBuild;
+  chosen?: RouboUpdatesKnownBuild;
+  droppedChoice?: RouboUpdatesKnownBuild;
   notesShownFor?: string;
   targets: Array<RouboUpdatesFeedBuild & { drops: string[]; held: boolean; blocked: boolean }>;
 }

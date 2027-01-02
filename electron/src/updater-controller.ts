@@ -19,6 +19,11 @@ export type ReturnLosses = (
   stateFormat: number,
 ) => Pick<RouboUpdatesState["targets"][number], "blocked" | "drops"> & { isOlder: boolean };
 
+/** A build that the user chose. The one of the recovery window counts only until Roubo starts. */
+type Choice = RouboUpdatesKnownBuild & { inRecovery?: true };
+
+type DiscardReason = "user" | "channel" | "feed";
+
 /** A build of a feed, with the format of the state that it writes. */
 interface ListedBuild extends RouboUpdatesFeedBuild {
   stateFormat: number;
@@ -183,14 +188,16 @@ export class UpdaterController {
   #found: ListedBuild | undefined;
   /** The build of the feed that the updater downloads, or has ready. */
   #wanted: ListedBuild | undefined;
-  /** The target that the user chose, and the head of the feed at that time. */
-  #chosen: { version: string; head: string | undefined } | undefined;
-  /** The version of the head of the feed. */
-  #head: string | undefined;
+  /** The target that the user chose. `updates.json` has it too, for the next start. */
+  #chosen: Choice | undefined;
   /** The version that the native updater points at. Each new call deletes a ready build. */
   #pointedAt: string | undefined;
   /** What the native updater did with the build that it points at. */
   #download: "none" | "running" | "done" | "failed" = "none";
+  /** Why Roubo gave up the last download that could still run. */
+  #gaveUpFor: DiscardReason = "channel";
+  /** A replaced build whose download ended while the next one runs. macOS has it ready. */
+  #replaced: string | undefined;
   #inFlight: Promise<void> | null = null;
   /** The cancel of a ready build that runs. No download starts before its end. */
   #discarding: Promise<void> | null = null;
@@ -218,7 +225,7 @@ export class UpdaterController {
     const { store, nativeUpdater, running } = this.#options;
     nativeUpdater.on("update-downloaded", (_event, _notes, name) => this.#downloaded(name));
     nativeUpdater.on("error", () => this.#downloadFailed());
-    const { runningBuild: last, returnedFrom, notesShownFor } = store.get();
+    const { runningBuild: last, returnedFrom, notesShownFor, chosen, droppedChoice } = store.get();
     const left = knownBuild(returnedFrom);
     const lastBuild = knownBuild(last);
     const lastVersion = isRecord(last) && isText(last.version) ? last.version : running.version;
@@ -231,7 +238,11 @@ export class UpdaterController {
       (left.version === running.version ||
         isBuiltAfter(running, left) ||
         (!left.buildDate && lastBuild && isBuiltAfter(running, lastBuild)));
+    const kept = knownBuild(chosen);
+    this.#chosen = kept?.version === running.version ? undefined : kept;
     store.update({
+      chosen: this.#chosen,
+      droppedChoice: isNewVersion ? undefined : droppedChoice,
       runningBuild: running,
       ...(isNewVersion && { previousBuild: last, failedReturn: undefined }),
       ...(isHoldOver && { returnedFrom: undefined }),
@@ -241,6 +252,8 @@ export class UpdaterController {
       wanted: undefined,
       ready: undefined,
     });
+    // The user chose it for another build, or for a start that failed.
+    if (isNewVersion || (isRecord(chosen) && chosen.inRecovery === true)) this.#endChoice();
     void this.check();
     setInterval(() => void this.check(), CHECK_INTERVAL_MS);
   }
@@ -257,7 +270,11 @@ export class UpdaterController {
     const { channel, lastCheck, ...record } = this.#options.store.get();
     const failedReturn = knownBuild(record.failedReturn);
     const returnedFrom = knownBuild(record.returnedFrom);
+    const droppedChoice = knownBuild(record.droppedChoice);
     const ready = this.#ready();
+    const chosen = knownBuild(this.#chosen);
+    // The next quit can still install it, until its cancel ends.
+    const isDropped = droppedChoice && droppedChoice.version !== this.#wanted?.version;
     // A check that fails after the download did must not hide that nothing downloads now.
     const error = this.#error && (this.#failedDownload() ?? this.#error);
     return {
@@ -273,6 +290,9 @@ export class UpdaterController {
       ...(ready && { ready: this.#shown(ready) }),
       ...(returnedFrom && { returnedFrom }),
       ...(failedReturn && { failedReturn }),
+      // With no choice, Roubo installs the offered build too, so that one has no cancel.
+      ...(chosen && chosen.version !== this.#offered?.version && { chosen }),
+      ...(isDropped && { droppedChoice }),
       ...(isText(record.notesShownFor) && { notesShownFor: record.notesShownFor }),
       targets: this.#targets,
     };
@@ -298,20 +318,39 @@ export class UpdaterController {
 
   /** Forget the wanted build when it is a draft build, and delete it when it is ready. */
   #dropDraft(): Promise<void> | undefined {
-    return this.#wanted?.kind === "draft" ? this.#drop(this.#wanted, "channel") : undefined;
+    if (this.#wanted?.kind !== "draft") return undefined;
+    this.#endChoice();
+    return this.#drop(this.#wanted, "channel");
   }
 
   /** Forget the wanted build, and delete it when it is ready. Go on with the offered one. */
   #drop({ version }: ListedBuild, reason: "user" | "channel"): Promise<void> | undefined {
-    this.#chosen = undefined;
+    this.#choose(undefined);
     // Nothing tries a download again that no one wants.
     if (this.#error?.reason === "download-failed") this.#error = undefined;
     if (this.#ready()) return this.#discard(version, reason);
-    // Nothing stops a download that runs. `#downloaded` deletes the build at its end.
-    this.#pointedAt = undefined;
-    this.#download = "none";
+    this.#giveUpDownload(reason);
     this.#want(this.#offered);
     return undefined;
+  }
+
+  /** Nothing stops a download that runs. `#downloaded` deletes the build at its end. */
+  #giveUpDownload(reason: DiscardReason): void {
+    this.#pointedAt = undefined;
+    this.#download = "none";
+    this.#gaveUpFor = reason;
+  }
+
+  #choose(chosen: Choice | undefined): void {
+    this.#chosen = chosen;
+    this.#options.store.update({ chosen });
+  }
+
+  /** Forget the choice of the user with no word of the user, so the page says so. */
+  #endChoice(): void {
+    if (!this.#chosen) return;
+    this.#options.store.update({ droppedChoice: knownBuild(this.#chosen) });
+    this.#choose(undefined);
   }
 
   /**
@@ -321,8 +360,13 @@ export class UpdaterController {
    */
   async dropChosen(version: string): Promise<void> {
     if (this.#found?.version === version) this.#found = undefined;
+    const isOffered = version === this.#offered?.version;
+    if (this.#chosen?.version === version) {
+      if (isOffered) this.#choose(undefined);
+      else this.#endChoice();
+    }
     const wanted = this.#wanted;
-    if (wanted?.version !== version || version === this.#offered?.version) return;
+    if (wanted?.version !== version || isOffered) return;
     await this.#drop(wanted, "user");
     this.#push();
   }
@@ -363,9 +407,10 @@ export class UpdaterController {
   chooseTarget(version: string): void {
     const target = this.#choosable(version);
     if (!target) return;
-    this.#chosen = { version, head: this.#head };
+    const isFound = this.#found?.version === version;
+    this.#choose({ ...knownBuild(target), version, ...(isFound && { inRecovery: true }) });
     this.#error = undefined;
-    this.#options.store.update({ failedReturn: undefined });
+    this.#options.store.update({ failedReturn: undefined, droppedChoice: undefined });
     this.#want(target);
     this.#push();
   }
@@ -376,14 +421,19 @@ export class UpdaterController {
   }
 
   /**
-   * Delete the ready return, because the user does not want it any more. Nothing when no
-   * return is ready.
+   * Forget the build that the user chose, or the return that is ready, because the user does
+   * not want it any more. Nothing for an update that Roubo installs by itself.
    */
-  cancelReady(): Promise<void> {
-    const target = this.readyReturn();
-    if (!target) return Promise.resolve();
-    this.#chosen = undefined;
-    return this.#discard(target.version, "user");
+  async cancelReady(): Promise<void> {
+    const wanted = this.#wanted;
+    const chosen = this.#chosen;
+    if (!wanted) this.#choose(undefined);
+    else if (!this.#isUpdate(wanted) || chosen?.version === wanted.version) {
+      await this.#drop(wanted, "user");
+      // The cancel failed. The choice stays, so that the user can cancel it again.
+      if (chosen && this.#ready() === wanted && this.#isUpdate(wanted)) this.#choose(chosen);
+    }
+    this.#push();
   }
 
   /**
@@ -415,6 +465,8 @@ export class UpdaterController {
       // stopped, and the page says so.
       failedReturn: knownBuild(ready),
     });
+    // No start tries this return again by itself.
+    this.#choose(undefined);
     log.write("return", { version, from: running.version, result: "install" });
   }
 
@@ -443,7 +495,7 @@ export class UpdaterController {
   async cancelReturn(reason: "server-stop" | "down-step"): Promise<void> {
     const target = this.readyReturn();
     if (!target) return;
-    this.#chosen = undefined;
+    this.#choose(undefined);
     this.#wanted = undefined;
     this.#pointedAt = undefined;
     this.#download = "none";
@@ -459,7 +511,7 @@ export class UpdaterController {
   async #cancelInstall(
     event: "apply" | "return",
     version: string,
-    reason: "server-stop" | "down-step" | "user" | "channel",
+    reason: "server-stop" | "down-step" | DiscardReason,
   ): Promise<boolean> {
     const { log, running, nativeUpdater } = this.#options;
     const isGone = await new CancelResponder(nativeUpdater).cancel();
@@ -477,9 +529,10 @@ export class UpdaterController {
    * ready build stays ready until the native updater confirms that it is gone, because until
    * then the next quit installs it. A call during a cancel waits for that cancel.
    */
-  #discard(version: string, reason: "user" | "channel"): Promise<void> {
+  #discard(version: string, reason: DiscardReason): Promise<void> {
     this.#discarding ??= (async () => {
-      const isReturn = this.readyReturn()?.version === version;
+      const build = this.#ready() ?? this.#listed.find((each) => each.version === version);
+      const isReturn = build !== undefined && !this.#isUpdate(build);
       const isGone = await this.#cancelInstall(isReturn ? "return" : "apply", version, reason);
       this.#discarding = null;
       // Not by `reason`: the user can switch to stable while the cancel of a return runs.
@@ -569,7 +622,6 @@ export class UpdaterController {
     this.#offered = newestOf(
       builds.filter((build) => this.#isUpdate(build) && !this.#isHeld(build)),
     );
-    this.#head = head?.version;
     log.write("check-result", {
       channel,
       result: this.#offered ? "offered" : "current",
@@ -583,12 +635,20 @@ export class UpdaterController {
   }
 
   /**
-   * The build that the user chose, until the feed gets another head or drops it. One that
-   * `findBuild` gave stays also when the feed of the release channel does not have it.
+   * The build that the user chose, until the feed drops it. One that `findBuild` gave stays
+   * also when the feed of the release channel does not have it.
    */
   #chosenTarget(): ListedBuild | undefined {
-    if (this.#chosen?.head !== this.#head) this.#chosen = undefined;
-    return this.#chosen && this.#choosable(this.#chosen.version);
+    if (!this.#chosen) return undefined;
+    const { version } = this.#chosen;
+    const target = this.#choosable(version);
+    if (target) return target;
+    const ready = this.#ready();
+    // Only another download replaces a ready build, so the next quit still installs it.
+    if (ready?.version === version && !this.#offered) return ready;
+    this.#endChoice();
+    if (this.#pointedAt === version && !ready) this.#giveUpDownload("feed");
+    return undefined;
   }
 
   #choosable(version: string): ListedBuild | undefined {
@@ -670,13 +730,28 @@ export class UpdaterController {
   #downloaded(releaseName: string): void {
     // The download of a build that was wanted before can still end. With no other download to
     // replace it, the next quit would install it.
-    if (this.#pointedAt === undefined) void this.#discard(releaseName, "channel");
+    if (this.#pointedAt === undefined) void this.#discard(releaseName, this.#gaveUpFor);
+    else if (releaseName !== this.#pointedAt) {
+      this.#replaced = releaseName;
+      if (this.#download !== "running") this.#discardReplaced();
+    }
     if (releaseName !== this.#pointedAt || this.#download === "done") return;
     this.#download = "done";
+    this.#replaced = undefined;
     if (!this.#ready()) return;
     this.#error = undefined;
     this.#keep();
     this.#push();
+  }
+
+  /** Delete a replaced build that came last, and then download the wanted one again. */
+  #discardReplaced(): void {
+    if (this.#replaced === undefined) return;
+    const version = this.#replaced;
+    this.#replaced = undefined;
+    this.#pointedAt = undefined;
+    this.#download = "none";
+    void this.#discard(version, "user");
   }
 
   #downloadFailed(): void {
@@ -684,6 +759,10 @@ export class UpdaterController {
     if (this.#download !== "running") return;
     this.#download = "failed";
     if (this.#pointedAt) this.#options.log.write("download-failed", { version: this.#pointedAt });
+    if (this.#replaced !== undefined) {
+      this.#discardReplaced();
+      return;
+    }
     const failure = this.#failedDownload();
     if (!failure) return;
     this.#error = failure;

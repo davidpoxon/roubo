@@ -40,6 +40,7 @@ const build = (version: string, day: string, more: object = {}) => ({
 });
 const LATER = build("0.6.2", "2026-12-29");
 const SAME = build("0.6.1", "2026-12-21");
+const OLDER = build("0.6.0", "2026-12-01");
 /** A feed whose head is its first build. */
 const feedOf = (...builds: ReturnType<typeof build>[]) => ({
   feedFormat: 1,
@@ -499,10 +500,9 @@ describe("the download of the wanted build", () => {
     expect(updater.getState().phase).toBe("downloading");
   });
 
-  it("downloads the target that the user chooses, until the feed gets another head", async () => {
-    const older = build("0.6.0", "2026-12-01");
+  it("downloads the target that the user chooses, until the feed drops it", async () => {
     const updater = await startReady();
-    serve(feedOf(LATER, SAME, older));
+    serve(feedOf(LATER, SAME, OLDER));
     await updater.check();
     updater.chooseTarget("0.6.0");
     expect(pointedAt()).toEqual(["0.6.2", "0.6.0"]);
@@ -510,14 +510,106 @@ describe("the download of the wanted build", () => {
     expect(readRecord().wanted).toEqual({
       version: "0.6.0",
       kind: "stable",
-      buildDate: older.buildDate,
+      buildDate: OLDER.buildDate,
       size: 1024,
     });
+    const HEAD = build("0.6.3", "2026-12-30");
+    serve(feedOf(HEAD, LATER, SAME, OLDER));
     await updater.check();
-    expect(updater.getState().wanted?.version).toBe("0.6.0");
-    serve(feedOf(build("0.6.3", "2026-12-30"), LATER, SAME, older));
+    expect(updater.getState()).toMatchObject({
+      offered: { version: "0.6.3" },
+      wanted: { version: "0.6.0" },
+    });
+    expect(updater.getState()).not.toHaveProperty("droppedChoice");
+    serve(feedOf(HEAD, LATER, SAME));
     await updater.check();
     expect(pointedAt()).toEqual(["0.6.2", "0.6.0", "0.6.3"]);
+    expect(updater.getState().droppedChoice?.version).toBe("0.6.0");
+    updater.chooseTarget("0.6.2");
+    expect(updater.getState()).not.toHaveProperty("droppedChoice");
+  });
+
+  it("does not wait for a choice that the feed drops while it downloads", async () => {
+    serve(feedOf(SAME, OLDER));
+    const updater = await start();
+    updater.chooseTarget("0.6.0");
+    serve(feedOf(SAME));
+    await updater.check();
+    const state = updater.getState();
+    expect(state).toMatchObject({ phase: "current", droppedChoice: { version: "0.6.0" } });
+    expect(state).not.toHaveProperty("wanted");
+  });
+
+  it("takes back a return that still downloads, and goes on with the offered build", async () => {
+    serve(feedOf(LATER, SAME, OLDER));
+    const updater = await start();
+    updater.chooseTarget("0.6.0");
+    await updater.cancelReady();
+    expect(states.at(-1)).toMatchObject({ phase: "downloading", wanted: { version: "0.6.2" } });
+    expect(states.at(-1)).not.toHaveProperty("droppedChoice");
+    expect(pointedAt()).toEqual(["0.6.2", "0.6.0", "0.6.2"]);
+    // An update that Roubo installs by itself has no cancel.
+    await updater.cancelReady();
+    expect(updater.getState().wanted?.version).toBe("0.6.2");
+  });
+
+  it("takes back a chosen update, which a new head of the feed does not replace", async () => {
+    serve(feedOf(LATER, SAME));
+    const updater = await start();
+    updater.chooseTarget("0.6.2");
+    expect(updater.getState()).not.toHaveProperty("chosen");
+    serve(feedOf(build("0.6.3", "2026-12-30"), LATER, SAME));
+    await updater.check();
+    expect(updater.getState()).toMatchObject({
+      chosen: { version: "0.6.2" },
+      wanted: { version: "0.6.2" },
+    });
+    await updater.cancelReady();
+    expect(updater.getState().wanted?.version).toBe("0.6.3");
+  });
+
+  it("goes on at the next start with a choice that a quit came before", async () => {
+    serve(feedOf(LATER, SAME, OLDER));
+    const updater = await start();
+    updater.chooseTarget("0.6.0");
+    updater.stop();
+    nativeUpdater = makeNativeUpdater();
+    expect((await start()).getState().wanted?.version).toBe("0.6.0");
+    expect(pointedAt()).toEqual(["0.6.0"]);
+
+    // With the host out of reach, the user can still take it back.
+    nativeUpdater = makeNativeUpdater();
+    refuse();
+    const next = await start();
+    expect(next.getState()).toMatchObject({ phase: "failed", chosen: { version: "0.6.0" } });
+    await next.cancelReady();
+    expect(next.getState()).not.toHaveProperty("chosen");
+    expect(readRecord()).not.toHaveProperty("chosen");
+  });
+
+  it.each([
+    ["another version runs", "0.6.0", { running: { ...RUNNING, version: "0.6.3" } }],
+    ["the recovery window had it", "9.9.9", {}],
+  ])("says at the next start that a choice ended, because %s", async (_why, version, options) => {
+    const found = build(version, "2026-12-01", { kind: "draft" });
+    serveChannels(feedOf(LATER, SAME, OLDER), feedOf(found, LATER, SAME));
+    const updater = await start();
+    if (version === "9.9.9") await updater.findBuild(version);
+    updater.chooseTarget(version);
+    updater.stop();
+    nativeUpdater = makeNativeUpdater();
+    const next = (await start(options)).getState();
+    expect(next.droppedChoice?.version).toBe(version);
+    expect(next.wanted?.version).not.toBe(version);
+  });
+
+  it("forgets a choice that runs", async () => {
+    serve(feedOf(SAME, OLDER));
+    (await start()).chooseTarget("0.6.0");
+    const { version, kind, buildDate } = OLDER;
+    const next = await start({ running: { version, kind: kind as "stable", buildDate } });
+    expect(next.getState()).not.toHaveProperty("droppedChoice");
+    expect(readRecord()).not.toHaveProperty("chosen");
   });
 
   it("finds a draft build on the stable channel, and keeps it as the choice at the next check", async () => {

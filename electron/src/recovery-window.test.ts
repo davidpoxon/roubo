@@ -390,6 +390,23 @@ describe("the install of a build from the recovery window", () => {
     expect(app.buttons()).toEqual(["Quit", "Try again", "Restart to install"]);
   });
 
+  it("says at the next start that it did not install the chosen build", async () => {
+    feeds = { stable: [release("0.5.1", "2026-10-01")], edge: [] };
+    new UpdateStore(() => folder).update({
+      runningBuild: RUNNING,
+      previousBuild: { version: "0.5.1" },
+    });
+    const first = await startApp({ serverError: "Error: no port" });
+    await first.press("Return to 0.5.1");
+    first.updater.stop();
+    const { page, press } = await startApp({ serverError: "Error: no port" });
+    const isText = (_text: string, element: Element | null) =>
+      element?.textContent === "You chose 0.5.1, and Roubo did not install it.";
+    expect(page.getByText(isText)).toBeTruthy();
+    await press("Return to 0.5.1");
+    expect(page.queryByText(isText)).toBeNull();
+  });
+
   it("says when the feed does not have the build before", async () => {
     new UpdateStore(() => folder).update({
       runningBuild: RUNNING,

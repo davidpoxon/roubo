@@ -78,7 +78,7 @@ function screenOf(page: Document, state: RecoveryState, bridge: RecoveryBridge):
   };
   const indicator = (tone: "active" | "preparing", label: string) =>
     element("span", "indicator", element("span", `dot dot-${tone}`), label);
-  const { problem, running, offered, blocked, update } = state;
+  const { problem, running, offered, blocked, droppedChoice, update } = state;
 
   const statusOf = (): Content => {
     switch (update?.phase) {
@@ -98,6 +98,11 @@ function screenOf(page: Document, state: RecoveryState, bridge: RecoveryBridge):
     }
   };
   const failure: HTMLElement[] = [];
+  if (droppedChoice !== undefined) {
+    failure.push(
+      paragraph("You chose ", version(droppedChoice), ", and Roubo did not install it."),
+    );
+  }
   if (update?.phase === "failed") {
     const [title, fix] = failureTexts(update.reason, offered);
     failure.push(callout(title, paragraph(fix)));
