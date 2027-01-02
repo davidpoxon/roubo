@@ -15,6 +15,7 @@ import {
   type PermissionRule,
   type RuleType,
 } from "./permissionsTable";
+import { permissionsErrorText } from "./permissionsError";
 import { ImportPermissionsModal } from "./ImportPermissionsModal";
 import type { ProjectPermissions } from "@roubo/shared";
 
@@ -73,6 +74,7 @@ export function ProjectPermissionsEditorPage({ projectId }: ProjectPermissionsEd
     isLoading,
     updatePermissions,
     isError,
+    loadFailed,
     error,
     resyncBenches,
     isResyncing,
@@ -86,6 +88,9 @@ export function ProjectPermissionsEditorPage({ projectId }: ProjectPermissionsEd
   const [isDuplicate, setIsDuplicate] = useState(false);
   const [showImport, setShowImport] = useState(false);
 
+  // Each save replaces the whole set, so an edit without the stored rules, or on
+  // an older copy of them, would write over the file.
+  const canEdit = permissions !== undefined && !loadFailed;
   const currentPermissions: ProjectPermissions = permissions ?? { allow: [], deny: [], ask: [] };
   const rules = flattenPermissions(currentPermissions);
   const project = projects?.find((p) => p.id === projectId);
@@ -237,7 +242,7 @@ export function ProjectPermissionsEditorPage({ projectId }: ProjectPermissionsEd
               new benches immediately; existing benches can be re-synced.
             </p>
           </div>
-          {showRules && (
+          {showRules && canEdit && (
             <div className="flex items-center gap-2 shrink-0 ml-4">
               <Button
                 onPress={() => setShowImport(true)}
@@ -263,7 +268,7 @@ export function ProjectPermissionsEditorPage({ projectId }: ProjectPermissionsEd
         </div>
       )}
 
-      {!isLoading && showPosture && (
+      {!isLoading && canEdit && showPosture && (
         <div className="rounded-xl border border-border bg-bg-surface p-4">
           <div className="text-11 text-text-secondary mb-2 font-medium">Posture</div>
           <div className="grid grid-cols-12 gap-2 items-center">
@@ -288,7 +293,7 @@ export function ProjectPermissionsEditorPage({ projectId }: ProjectPermissionsEd
         </div>
       )}
 
-      {!isLoading && showRules && (
+      {!isLoading && canEdit && showRules && (
         <>
           {/* Add rule container */}
           <div className="rounded-xl border border-border bg-bg-surface p-4">
@@ -403,16 +408,14 @@ export function ProjectPermissionsEditorPage({ projectId }: ProjectPermissionsEd
           posture PUT or a permissions GET. */}
       {!isLoading && isError && (
         <p className="text-13 text-danger-text">
-          {error instanceof Error && /rejected because/.test(error.message)
-            ? error.message
-            : "Failed to load or save permissions. Please try again."}
+          {permissionsErrorText(error, "Failed to load or save permissions. Please try again.")}
         </p>
       )}
 
       {/* An agent that declares no permissions capability at all reports both
           `postures: []` and `rules: false`, so there is no posture control above
           to point the reader at. Name only the axes actually on screen. */}
-      {!isLoading && !showRules && (
+      {!isLoading && canEdit && !showRules && (
         <p className="text-12 text-text-secondary leading-relaxed">
           {showPosture
             ? `${agentLabel} does not support fine-grained permission rules, so only the posture above applies to this project.`
@@ -421,7 +424,7 @@ export function ProjectPermissionsEditorPage({ projectId }: ProjectPermissionsEd
       )}
 
       <ImportPermissionsModal
-        isOpen={showImport}
+        isOpen={showImport && canEdit}
         onClose={() => setShowImport(false)}
         currentProjectId={projectId}
         currentPermissions={currentPermissions}

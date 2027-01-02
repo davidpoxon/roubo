@@ -10,6 +10,7 @@ export function permissionsResult(overrides: Partial<PermissionsResult> = {}): P
     isLoading: false,
     updatePermissions: vi.fn(),
     isError: false,
+    loadFailed: false,
     error: null,
     resyncBenches: vi.fn(),
     isResyncing: false,

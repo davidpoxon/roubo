@@ -9,11 +9,15 @@ export function useProjectPermissions(projectId: string) {
     queryKey: ["project-permissions", projectId],
     queryFn: () => api.fetchProjectPermissions(projectId),
     enabled: !!projectId,
+    // The server is on this machine, so a read or a save needs no network. A
+    // save that waits for one would write over a later edit of the file.
+    networkMode: "always",
   });
 
   const mutation = useMutation({
     mutationFn: (permissions: ProjectPermissions) =>
       api.updateProjectPermissions(projectId, permissions),
+    networkMode: "always",
     onMutate: async (newPermissions) => {
       await queryClient.cancelQueries({
         queryKey: ["project-permissions", projectId],
@@ -57,7 +61,9 @@ export function useProjectPermissions(projectId: string) {
     isLoading: query.isLoading,
     updatePermissions: mutation.mutate,
     isError: mutation.isError || query.isError,
-    error: mutation.error ?? query.error,
+    // The last read failed. `permissions` can still hold the answer before it.
+    loadFailed: query.isError,
+    error: query.error ?? mutation.error,
     resyncBenches: resyncMutation.mutate,
     isResyncing: resyncMutation.isPending,
     capabilities: capabilities.data,

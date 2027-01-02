@@ -1615,6 +1615,25 @@ describe("extractWorkspacePermissions via teardown", () => {
     expect(stateService.setProjectPermissions).not.toHaveBeenCalled();
   });
 
+  // A write would replace the broken file, and the deny rules in it, by only the
+  // rules of this bench.
+  it("does not write over a permissions file of the project that is not valid", async () => {
+    setupExistingBench();
+    setupProcessMocks();
+    vi.mocked(fs.readFileSync).mockReturnValue(
+      JSON.stringify({ permissions: { allow: ["Bash(npm:*)"] } }),
+    );
+    vi.mocked(stateService.getProjectPermissions).mockImplementation(() => {
+      throw new Error("The permissions file is not valid");
+    });
+    expectConsole("warn", "extractWorkspacePermissions failed");
+
+    benchManager.teardownBench("test-project", 1);
+    await oneTurn();
+
+    expect(stateService.setProjectPermissions).not.toHaveBeenCalled();
+  });
+
   it("deduplicates permissions when extracted entries overlap with existing", async () => {
     setupExistingBench();
     setupProcessMocks();

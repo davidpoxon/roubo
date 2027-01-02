@@ -102,6 +102,26 @@ describe("the permissions of a project", () => {
     expect((await saved()).deny).toEqual(deny);
   });
 
+  // An empty answer would show a project with no rules, and the next save would
+  // write over the deny rules that are still in the file.
+  it("answer 500 with the file to correct when it is not valid, and keep it", async () => {
+    const file = path.join(permissionsDir, "project-1.json");
+    const broken = '{ "deny": ["Bash(rm:*)"], }';
+    fs.mkdirSync(permissionsDir, { recursive: true });
+    fs.writeFileSync(file, broken);
+
+    const read = await request(app).get(url).expect(500);
+    expect(read.body.error).toContain(
+      `The permissions file ${file} cannot be used: it is not valid JSON.`,
+    );
+    const resync = await request(app).post(`${url}/resync`).expect(500);
+    expect(resync.body).toEqual(read.body);
+    expect(fs.readFileSync(file, "utf-8")).toBe(broken);
+
+    await put({ deny: ["Bash(rm:*)"] }).expect(200);
+    expect((await saved()).deny).toEqual(["Bash(rm:*)"]);
+  });
+
   it("answer 500 when they cannot be saved", async () => {
     fs.writeFileSync(permissionsDir, "not a folder");
     const res = await put({ allow: ["Read"] }).expect(500);

@@ -1095,8 +1095,12 @@ describe("raw field persistence (TC-045, NFR-004)", () => {
 });
 
 describe("getProjectPermissions", () => {
+  const fail = (code: string): never => {
+    throw Object.assign(new Error(code), { code });
+  };
+
   it("returns empty allow/deny when file does not exist", () => {
-    existsSync.mockReturnValue(false);
+    readFileSync.mockImplementation(() => fail("ENOENT"));
     expect(stateModule.getProjectPermissions("project1")).toEqual({
       allow: [],
       deny: [],
@@ -1105,7 +1109,6 @@ describe("getProjectPermissions", () => {
   });
 
   it("returns allow and deny arrays when file exists", () => {
-    existsSync.mockReturnValue(true);
     readFileSync.mockReturnValue(
       JSON.stringify({
         allow: ["tool:Bash", "tool:Read"],
@@ -1120,7 +1123,6 @@ describe("getProjectPermissions", () => {
   });
 
   it("defaults deny to [] when file has no deny key (legacy file)", () => {
-    existsSync.mockReturnValue(true);
     readFileSync.mockReturnValue(JSON.stringify({ allow: ["tool:Bash"] }));
     expect(stateModule.getProjectPermissions("project1")).toEqual({
       allow: ["tool:Bash"],
@@ -1130,7 +1132,6 @@ describe("getProjectPermissions", () => {
   });
 
   it("defaults ask to [] when file has no ask key (legacy file)", () => {
-    existsSync.mockReturnValue(true);
     readFileSync.mockReturnValue(JSON.stringify({ allow: ["tool:Bash"], deny: [] }));
     expect(stateModule.getProjectPermissions("project1")).toEqual({
       allow: ["tool:Bash"],
@@ -1140,27 +1141,26 @@ describe("getProjectPermissions", () => {
   });
 
   it("reads from the correct per-project file path", () => {
-    existsSync.mockReturnValue(false);
+    readFileSync.mockImplementation(() => fail("ENOENT"));
     stateModule.getProjectPermissions("my-project");
-    expect(existsSync).toHaveBeenCalledWith("/mock-home/.roubo/permissions/my-project.json");
+    expect(readFileSync).toHaveBeenCalledWith(
+      "/mock-home/.roubo/permissions/my-project.json",
+      "utf-8",
+    );
   });
 
   it.each([
-    ["malformed JSON", "not valid json{{{"],
-    ["a rule list that is not a list", '{ "allow": [], "deny": "Bash(rm:*)" }'],
-  ])("warns and returns no rule when the file holds %s", (_, text) => {
-    expectConsole("warn", "permissions/project1.json is not valid");
-    existsSync.mockReturnValue(true);
-    readFileSync.mockReturnValue(text);
-    expect(stateModule.getProjectPermissions("project1")).toEqual({
-      allow: [],
-      deny: [],
-      ask: [],
-    });
+    ["holds malformed JSON", () => "not valid json{{{", "it is not valid JSON"],
+    ["holds a deny that is no list", () => '{ "deny": "Bash(rm:*)" }', "deny: "],
+    ["cannot be read", () => fail("EACCES"), "it cannot be read (EACCES)"],
+  ])("throws, with the file and the reason, when the file %s", (_, read, reason) => {
+    readFileSync.mockImplementation(read);
+    expect(() => stateModule.getProjectPermissions("project1")).toThrow(
+      `/mock-home/.roubo/permissions/project1.json cannot be used: ${reason}`,
+    );
   });
 
   it("returns empty allow/deny when file exists but has no permission keys", () => {
-    existsSync.mockReturnValue(true);
     readFileSync.mockReturnValue(JSON.stringify({}));
     expect(stateModule.getProjectPermissions("project1")).toEqual({
       allow: [],

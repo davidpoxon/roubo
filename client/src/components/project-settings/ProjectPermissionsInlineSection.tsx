@@ -1,6 +1,7 @@
 import Spinner from "../Spinner";
 import { useProjectPermissions } from "../../hooks/useProjectPermissions";
 import { PermissionsRulesTable } from "./PermissionsRulesTable";
+import { permissionsErrorText } from "./permissionsError";
 import { ALL_RULE_TYPES, flattenPermissions } from "./permissionsTable";
 
 interface ProjectPermissionsInlineSectionProps {
@@ -10,7 +11,7 @@ interface ProjectPermissionsInlineSectionProps {
 export function ProjectPermissionsInlineSection({
   projectId,
 }: ProjectPermissionsInlineSectionProps) {
-  const { permissions, isLoading, isError, capabilities } = useProjectPermissions(projectId);
+  const { permissions, isLoading, isError, error, capabilities } = useProjectPermissions(projectId);
 
   const allow = permissions?.allow ?? [];
   const deny = permissions?.deny ?? [];
@@ -37,7 +38,9 @@ export function ProjectPermissionsInlineSection({
       )}
 
       {!isLoading && isError && (
-        <p className="text-12 text-danger-text leading-relaxed">Could not load permissions.</p>
+        <p className="text-12 text-danger-text leading-relaxed">
+          {permissionsErrorText(error, "Could not load permissions.")}
+        </p>
       )}
 
       {!isLoading && !isError && (
