@@ -42,7 +42,10 @@ async function findProblem() {
     if (!expected) return null;
     const build = edge.builds.find(({ version }) => version === expected);
     if (!build) return `edge.json does not list the version ${expected}`;
-    if (build.kind === "stable" && !stable.builds.some(({ version }) => version === expected)) {
+    // The version says what the release is. The kind in the feed comes from the pre-release flag,
+    // and the feed can hold an old value of it.
+    const isStable = build.kind === "stable" || !expected.includes("-");
+    if (isStable && !stable.builds.some(({ version }) => version === expected)) {
       return `stable.json does not list the version ${expected}`;
     }
     return null;
