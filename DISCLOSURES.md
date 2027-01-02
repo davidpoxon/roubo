@@ -23,10 +23,10 @@ GitHub sees the IP address of each request. When macOS uses a proxy, these reque
 
 Each installation reads the plugin catalog over HTTPS and without the OAuth token:
 
-- `davidpoxon.github.io`: the list of plugins and the public keys of its signature, at each start and when the user opens or searches the **Marketplace** tab. The files are on GitHub Pages.
+- `davidpoxon.github.io`: the list of plugins and the public keys of its signature, at each start, and when the user opens or searches the **Marketplace** tab or installs or updates a plugin. The files are on GitHub Pages.
 - `github.com` and `release-assets.githubusercontent.com`: the file of a plugin that the user installs or updates.
 
-A plugin contacts the host of its own service, such as the one of an issue tracker. It must declare its hosts. Roubo shows them before it installs or updates the plugin, and then under **Network access** in the details of the plugin on the **Marketplace** tab. [PRIVACY.md](PRIVACY.md#hosts-that-you-choose) lists each other host that a choice of the user brings: plugin sources, git remotes, the registries of Docker and the providers of AI coding agents.
+A plugin contacts the host of its own service, such as the one of an issue tracker. It must declare its hosts. Roubo shows them before it installs or updates the plugin, and, for a plugin that the **Marketplace** tab lists, under **Network access** in its details there. A plugin for a server of the user declares `**`, which means any host, and contacts the address that the user sets. [PRIVACY.md](PRIVACY.md#hosts-that-you-choose) says what else contacts a host because of a choice of the user: AI coding agents, plugin sources and Git URLs, git remotes, the commands of a project, and Docker.
 
 ## OAuth scope minimisation
 

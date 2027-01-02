@@ -87,11 +87,12 @@ Earlier builds shipped a Claude Code launch path inside Roubo itself, configured
 
 ## Privacy
 
-Roubo runs on your machine, and the Roubo project receives no data from it. The [privacy policy](./PRIVACY.md) changed on January 2, 2027. It now names each host that Roubo contacts:
+Roubo runs on your machine, and the Roubo project receives no data from it. The [privacy policy](./PRIVACY.md) changed on January 2, 2027. It now says which hosts Roubo contacts:
 
 - The desktop app reads its updates from files that GitHub hosts, at each start and each hour.
-- Roubo reads the plugin catalog from files that GitHub hosts, at each start and when you open the Marketplace tab.
-- A plugin that you install contacts the host of its own service, and Roubo shows you which one before you install it.
+- Roubo reads the plugin catalog from files that GitHub hosts, at each start, when you open the Marketplace tab, and when you install or update a plugin.
+- A plugin that you install contacts the host of its own service, and Roubo shows you the hosts that it declares before you install it.
+- An AI coding agent that you start gets the issue of the bench in its prompt, and contacts its own provider.
 
 None of the requests for updates or for the catalog holds your GitHub token or data about you or your projects.
 

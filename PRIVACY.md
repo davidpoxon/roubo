@@ -6,7 +6,7 @@ This Privacy Policy describes how the Roubo OAuth App ("Roubo for Github") and t
 
 ## Summary
 
-Roubo runs entirely on your computer. It has no hosted backend, no analytics, no crash reporting, and no telemetry. The Roubo project does not collect, store, transmit, or have access to any of your data. Your GitHub access token, and any GitHub data Roubo reads or writes on your behalf, stay on your machine and are exchanged only between your machine and GitHub. Roubo also reads public files that GitHub hosts: the updates of the desktop app and the plugin catalog. It sends no data of yours with these requests (see [Updates of the desktop app](#updates-of-the-desktop-app) and [The plugin catalog](#the-plugin-catalog)). A plugin that you install, an AI coding agent that you run and a repository that is not on GitHub have hosts of their own (see [Hosts that you choose](#hosts-that-you-choose)).
+Roubo runs entirely on your computer. It has no hosted backend, no analytics, no crash reporting, and no telemetry. The Roubo project does not collect, store, transmit, or have access to any of your data. Your GitHub access token is exchanged only between your machine and GitHub. The GitHub data that Roubo reads stays on your machine, except for what goes to an AI coding agent or a plugin that you use (see [Hosts that you choose](#hosts-that-you-choose)). Roubo also reads public files that GitHub hosts: the updates of the desktop app and the plugin catalog. It sends no data of yours with these requests (see [Updates of the desktop app](#updates-of-the-desktop-app) and [The plugin catalog](#the-plugin-catalog)).
 
 ## Who this policy covers
 
@@ -75,11 +75,11 @@ The app makes the check, and the download of a later release, by itself. It send
 
 The plugins that the **Marketplace** tab lists come from a public catalog. Each installation of Roubo contacts these hosts for it, over HTTPS:
 
-| Host                                   | What Roubo gets from it                                                                           | When                                                                                                |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `davidpoxon.github.io`                 | The list of plugins, and the public keys that prove that it is genuine. GitHub Pages serves them. | At each start, and when you open or search the **Marketplace** tab, at most one time in each minute |
-| `github.com`                           | The download of a plugin, which GitHub redirects to the next host.                                | When you install or update a plugin of the catalog                                                  |
-| `release-assets.githubusercontent.com` | The file of the plugin itself.                                                                    | Right after the redirect                                                                            |
+| Host                                   | What Roubo gets from it                                                                           | When                                                                                                                                     |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `davidpoxon.github.io`                 | The list of plugins, and the public keys that prove that it is genuine. GitHub Pages serves them. | At each start, and when you open or search the **Marketplace** tab, or install or update a plugin. Roubo keeps the answer for one minute |
+| `github.com`                           | The download of a plugin, which GitHub redirects to the next host.                                | When you install or update a plugin of the catalog                                                                                       |
+| `release-assets.githubusercontent.com` | The file of the plugin itself.                                                                    | Right after the redirect                                                                                                                 |
 
 The requests hold neither your GitHub token nor any data about you, your projects or your benches, and not what you search for. As for [the updates](#updates-of-the-desktop-app), GitHub sees your IP address and the technical details of the request.
 
@@ -87,10 +87,12 @@ The requests hold neither your GitHub token nor any data about you, your project
 
 Roubo contacts other hosts only because of something that you install, add or configure:
 
-- **A plugin** contacts the host of its own service. For example, an integration with an issue tracker contacts the host of that tracker, with the credentials that you gave to the plugin. Each plugin must declare its hosts, and Roubo shows them before it installs or updates the plugin. For an installed plugin, they are under **Network access** in its details on the **Marketplace** tab. A plugin for a service with an address of your own, such as a server of your company, contacts the address that you set in its configuration. An **AI coding agent** contacts the hosts of its own provider, which Roubo neither sees nor limits.
-- **A plugin source that you add** to the marketplace is read at the address that you gave, with the credential that you gave for it.
-- **Your repositories**: Roubo runs `git`, which contacts the remote of each registered project, wherever it is.
-- **Docker**, when it runs on your computer: Roubo runs plugins in containers, and your project can have container images. Docker gets an image that is not there yet from its registry, which is Docker Hub for the one of the plugins. To limit a plugin to its hosts, Roubo also installs one package from the Debian servers into that image.
+- **A plugin** contacts the host of its own service. For example, an integration with an issue tracker contacts the host of that tracker, with the credentials that you gave to the plugin. Each plugin must declare its hosts, and Roubo shows them before it installs or updates the plugin. For an installed plugin that the **Marketplace** tab lists, they are also under **Network access** in its details. A plugin for a server of your own declares `**`, which means any host, and contacts the address that you set in its configuration.
+- **An AI coding agent** that you start gets a prompt from Roubo. The prompt can hold the title, the text and the comments of the issue of the bench. The agent contacts the hosts of its own provider, and Roubo does not see what it sends.
+- **A plugin source or a Git URL that you add** is read at the address that you gave. The credential that you gave for a source goes only to the address of that source. The files of a plugin can come from another host that the source names.
+- **Your repositories**: Roubo runs `git`, which contacts the remote of a registered project and of its submodules, for example when you set up a bench.
+- **The commands of your project**: Roubo runs the commands that `roubo.yaml` names, and they can contact any host, such as a package registry.
+- **Docker**, when it runs on your computer: Roubo runs plugins in containers, and your project can have container images. Docker gets an image that is not there yet from its registry, which is Docker Hub for the one of the plugins. To limit a plugin to its hosts, Roubo also installs the package `iptables` from the Debian servers into that image. Without Docker, Roubo checks only the requests that a plugin makes through Roubo.
 
 The privacy policy of each of these services applies to what it receives.
 
