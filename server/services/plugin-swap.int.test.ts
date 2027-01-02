@@ -549,6 +549,23 @@ describe("swapProcess (HR-FR-009)", () => {
     expect(await pluginManager.invoke("database", "ping", {})).toBe("pong");
   }, 30_000);
 
+  it("refuses an imperative plugin that a bench begins to use during its start (#2389)", async () => {
+    await startDatabase({ componentMode: "imperative" });
+    await pluginManager.disable("database");
+    const refused = expect(pluginManager.swapProcess("database")).rejects.toMatchObject({
+      reason: "imperative",
+      benchIds: [2],
+    });
+    await new Promise((done) => setImmediate(done));
+    const enabling = pluginManager.enable("database");
+    await waitFor(() => record().pid !== null);
+    const { pid } = record();
+    ledgerFake.entries = [twoBenches()[0]];
+
+    await Promise.all([enabling, refused]);
+    expect(record().pid).toBe(pid);
+  }, 30_000);
+
   it("refuses a contractVersion change before the stop", async () => {
     const pid = await startDatabase();
     await writePlugin({ contractVersion: 2 });

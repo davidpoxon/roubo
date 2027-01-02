@@ -2631,11 +2631,18 @@ async function leftWatchRoots(
 
 async function runSwap(entry: PluginEntry): Promise<void> {
   const pluginId = entry.record.id;
+  let built: Awaited<ReturnType<typeof buildEntryFromDir>>;
+  do {
+    // The swap needs a process of its own, because the directory changed. After a start that
+    // failed the plugin is off, and the swap then starts nothing. An enable() can also come
+    // during the read, and a bench or the directory can change during the wait for it.
+    await entry.enabling?.catch(() => {});
+    built = await buildEntryFromDir(entry.record.pluginDir, entry.record.source, pluginId);
+  } while (entry.enabling);
   if (plugins.get(pluginId) !== entry) throw new Error(`Unknown plugin: ${pluginId}`);
   const current = entry.record.manifest;
   if (!current) throw new Error(`Plugin "${pluginId}" has no valid manifest`);
 
-  const built = await buildEntryFromDir(entry.record.pluginDir, entry.record.source, pluginId);
   const refusal = swapRefusal(entry, current, built);
   if (refusal || !built?.manifest) {
     const error =
@@ -2644,9 +2651,6 @@ async function runSwap(entry: PluginEntry): Promise<void> {
     throw error;
   }
 
-  // The swap needs a process of its own, because the directory changed. After a start that
-  // failed the plugin is off, and the swap then starts nothing.
-  await entry.enabling?.catch(() => {});
   const wasRunning = entry.process !== null;
   entry.record.manifest = built.manifest;
   entry.record.manifestPath = built.entry.record.manifestPath;
