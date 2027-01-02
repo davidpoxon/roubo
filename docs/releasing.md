@@ -67,7 +67,7 @@ These start a run:
 - You delete a release.
 - You start it by hand, with or without an expected version: `gh workflow run feed.yml -f expected_version=v1.2.3`.
 
-An edit of a release, such as of its text or of its pre-release flag, starts no run. One run goes at a time, and each run that waits is kept.
+An edit of a release, such as of its text or of its pre-release flag, starts no run, so start one by hand after it. One run goes at a time, and each run that waits is kept.
 
 The workflow has two jobs:
 
@@ -80,9 +80,9 @@ The workflow has two jobs:
    | `v1/builds/<version>.json` | What the updater of macOS reads to download one build     |
    | `v1/notes/<version>.json`  | The text of the release, and whether a person reviewed it |
 
-   A build record that is not valid, or a channel feed of more than 100,000 bytes, fails the job before the deploy, so the public feed stays as it is (see [Old releases](#old-releases)).
+   A build record that is not valid, one whose `name` is not its `version`, or a channel feed of more than 100,000 bytes, fails the job before the deploy, so the public feed stays as it is (see [Old releases](#old-releases)).
 
-2. **`self-check`** runs [`scripts/feed/check-feed.mjs`](../scripts/feed/check-feed.mjs), which reads `stable.json` and `edge.json` with no credential. With an expected version, it fails when `edge.json` does not list it, or when `stable.json` does not list a stable one. It reads again until 8 minutes after the deploy. With no expected version, it fails only when a feed does not load. A publish gives the tag as the expected version only when the release has a build record.
+2. **`self-check`** runs [`scripts/feed/check-feed.mjs`](../scripts/feed/check-feed.mjs), which reads `stable.json` and `edge.json` with no credential. With an expected version, it fails when `edge.json` does not list it, or when `stable.json` does not list a version with no pre-release part, such as `1.2.3`. It reads again until 8 minutes after the deploy. With no expected version, it fails only when a feed does not load. A publish gives the tag as the expected version only when the release has a build record.
 
 The workflow needs three settings of the repository: GitHub Actions as the source of Pages, the custom domain `updates.roubo.dev`, and an environment `github-pages` that permits the branch `main` and the tags `v*` to deploy. A run that a release event starts has the tag as its ref.
 
@@ -335,6 +335,14 @@ gh release edit v1.2.3 --prerelease=false --latest
 Then run the failed job again, with `gh run rerun <run-id> --failed`. The tag should appear immediately. The job can still warn about the update service until its cache has the new answer.
 
 Releases report `immutable: true`, which locks published assets but does not block these metadata edits. Marking the release as a pre-release briefly is safe: the updater already ignores it in that state, which is the state it was effectively stuck in anyway.
+
+Last, start the update feed again with the version. A feed run that read the list between the two edits leaves the release out of the stable feed, and the edits start no run:
+
+```bash
+gh workflow run feed.yml -f expected_version=v1.2.3
+```
+
+Its job `self-check` fails while `stable.json` does not list the release. Then start the feed again.
 
 **If the toggle does not take.** Cut the next patch version and abandon the stuck tag. Do not delete the release to create it again: GitHub permits no new release on the tag of a deleted immutable release.
 
