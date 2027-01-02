@@ -56,6 +56,7 @@ export interface QuitPipelineDeps {
     | "settleCancel"
     | "cancelReturn"
     | "isApplying"
+    | "cancelEnd"
     | "recordFailedReturn"
   >;
   /** Take the state back to the format of an older build, or leave it as it was. */
@@ -130,14 +131,16 @@ export class QuitPipeline {
       this.#quit();
       return;
     }
-    // The download of a replaced build can end during the steps, and take the place of the
-    // return. This build then starts again and runs its steps up.
-    await updater.settleCancel();
-    if (!this.#hasReadyBuild()) {
-      if (target) updater.recordFailedReturn(target);
-      relaunch();
-      this.#quit();
-      return;
+    if (target) {
+      // The download of a replaced build can end during the steps, and take the place of the
+      // return. This build then starts again and runs its steps up.
+      await updater.cancelEnd();
+      if (!this.#hasReadyBuild()) {
+        updater.recordFailedReturn(target);
+        relaunch();
+        this.#quit();
+        return;
+      }
     }
     updater.recordInstall();
     this.#phase = "installing";

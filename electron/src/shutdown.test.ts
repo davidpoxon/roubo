@@ -121,6 +121,7 @@ describe("QuitPipeline", () => {
         settleCancel: calls.settleCancel,
         cancelReturn: calls.cancelReturn,
         isApplying: calls.isApplying,
+        cancelEnd: async () => undefined,
         recordFailedReturn: calls.recordFailedReturn,
       },
       runDowns: calls.runDowns,
@@ -175,6 +176,14 @@ describe("QuitPipeline", () => {
     expect(calls.relaunch).toHaveBeenCalledBefore(calls.quit);
     expect(recordInstall).not.toHaveBeenCalled();
     expect(calls.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it("tries a failed cancel again only before the install of an update", async () => {
+    const { pipeline, settleCancel, ...calls } = makePipeline(LATER);
+    pipeline.onWillQuit(event());
+    await vi.waitFor(() => expect(calls.quitAndInstall).toHaveBeenCalledTimes(1));
+    expect(settleCancel).toHaveBeenCalledTimes(1);
+    expect(calls.relaunch).not.toHaveBeenCalled();
   });
 
   it.each([

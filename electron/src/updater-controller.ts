@@ -216,7 +216,7 @@ export class UpdaterController {
   #isPointing = false;
   /** The number of the newest check. An older one that still runs changes nothing. */
   #newest = 0;
-  /** A replaced build whose download ended during a cancel, which can have missed it. */
+  /** A build whose download ended during a cancel, which can have missed it. */
   #lateBuild: string | undefined;
   #hasStopped = false;
   #isApplying = false;
@@ -446,6 +446,11 @@ export class UpdaterController {
     return this.#isApplying;
   }
 
+  /** A window stopped the quit of Apply now, so the next quit is another one. */
+  stopApplying(): void {
+    this.#isApplying = false;
+  }
+
   /**
    * Forget the build that the user chose, or the return that is ready, because the user does
    * not want it any more. Nothing for an update that Roubo installs by itself.
@@ -502,6 +507,11 @@ export class UpdaterController {
    */
   async settleCancel(): Promise<void> {
     await (this.#discarding ?? this.#retryDiscard());
+  }
+
+  /** Wait for the end of a cancel that runs, with no further try. */
+  async cancelEnd(): Promise<void> {
+    await this.#discarding;
   }
 
   /** Try again to delete a build that no one wants, such as a draft build on stable. */
@@ -568,10 +578,9 @@ export class UpdaterController {
    * Delete a build that the native updater has downloaded, and go on with the offered one. A
    * ready build stays ready until the native updater confirms that it is gone, because until
    * then the next quit installs it. A call during a cancel waits for that cancel, which then
-   * runs again for another version.
+   * runs again for a build whose download ended during it.
    */
   #discard(version: string, reason: DiscardReason): Promise<void> {
-    if (this.#discarding && version !== this.#cancel?.version) this.#lateBuild = version;
     this.#discarding ??= (async () => {
       const build = this.#ready() ?? this.#listed.find((each) => each.version === version);
       const isReturn = build !== undefined && !this.#isUpdate(build);
@@ -788,6 +797,11 @@ export class UpdaterController {
 
   #downloaded(releaseName: string): void {
     this.#due = Math.max(0, this.#due - 1);
+    // No download of a wanted build starts before the end of the cancel.
+    if (this.#discarding) {
+      this.#lateBuild = releaseName;
+      return;
+    }
     // The download of a build that was wanted before can still end. With no other download to
     // replace it, the next quit would install it.
     if (this.#pointedAt === undefined) void this.#discard(releaseName, this.#gaveUpFor);

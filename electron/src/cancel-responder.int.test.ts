@@ -504,6 +504,21 @@ describe("a ready build that the user does not want any more", () => {
     expect(updater.getState().droppedChoice?.version).toBe(DRAFT.version);
   });
 
+  it("cancels again when a second download of the same version ends during the cancel", async () => {
+    const { updater, downloaded } = await startRoubo(STABLE, "stable", {
+      stable: [STABLE, OLDER],
+    });
+    updater.chooseTarget("0.5.2");
+    await updater.cancelReady();
+    updater.chooseTarget("0.5.2");
+    downloaded("0.5.2");
+    const cancel = updater.cancelReady();
+    downloaded("0.5.2");
+    await cancel;
+    expect(statuses()).toEqual([204, 204]);
+    expect(updater.getState().phase).toBe("current");
+  });
+
   it.each(["ends", "fails"])(
     "cancels a return also when the download of a replaced build %s during the cancel",
     async (how) => {
