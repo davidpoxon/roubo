@@ -657,9 +657,8 @@ async function sweepLeakedWorktrees(): Promise<void> {
         claimed.add(canonicalPath(bench.workspacePath));
       }
     }
-    for (const record of stateService.getLeftOutBenches()) {
-      const { workspacePath } = (record ?? {}) as { workspacePath?: unknown };
-      if (typeof workspacePath === "string") claimed.add(canonicalPath(workspacePath));
+    for (const workspacePath of stateService.getLeftOutWorkspaces()) {
+      claimed.add(canonicalPath(workspacePath));
     }
     // `git worktree list` omits an admin dir whose `gitdir` file is unreadable,
     // so nothing proves who owns one. Report it rather than remove it.
@@ -691,16 +690,37 @@ async function sweepLeakedWorktrees(): Promise<void> {
   }
 }
 
-function findNextBenchNumber(projectId: string, maxBenches: number): number | null {
+/**
+ * The bench numbers in the names of the workspaces that left-out records have in the folder of
+ * this project. Such a record can have no usable `projectId`. The setup of a new bench removes
+ * what is in its folder first, so a new bench must not get the folder of such a record.
+ */
+function leftOutWorkspaceNumbers(projectName: string): Set<number> {
+  const folder = canonicalPath(stateService.getProjectWorkspacesDir(projectName));
+  return new Set(
+    stateService
+      .getLeftOutWorkspaces()
+      .map(canonicalPath)
+      .filter((workspace) => path.dirname(workspace) === folder)
+      .map((workspace) => Number(/^bench-(\d+)/.exec(path.basename(workspace))?.[1])),
+  );
+}
+
+function findNextBenchNumber(
+  projectId: string,
+  projectName: string,
+  maxBenches: number,
+): number | null {
   const usedIds = new Set<number>();
   for (const bench of benches.values()) {
     if (bench.projectId === projectId) {
       usedIds.add(bench.id);
     }
   }
+  const leftOut = leftOutWorkspaceNumbers(projectName);
   const free = Array.from({ length: maxBenches }, (_, i) => i + 1).filter(
     // state.json still has the record of a bench that the start left out.
-    (n) => !usedIds.has(n) && !stateService.isLeftOutBench({ projectId, id: n }),
+    (n) => !usedIds.has(n) && !leftOut.has(n) && !stateService.isLeftOutBench({ projectId, id: n }),
   );
   // The containers of a bench that was removed by force can wait for the startup
   // sweep. A new bench of the same number would get their data, so take another
@@ -1673,7 +1693,7 @@ export function createBench(
   // No `await` between findNextBenchNumber and benches.set: this guarantees atomic
   // bench reservation in Node.js single-threaded event loop. Do not add async
   // operations between here and the benches.set() call below.
-  const benchNumber = findNextBenchNumber(projectId, config.benches.max);
+  const benchNumber = findNextBenchNumber(projectId, config.project.name, config.benches.max);
   if (benchNumber === null) {
     throw new BenchError(
       `No available benches for '${projectId}' (max: ${config.benches.max})`,

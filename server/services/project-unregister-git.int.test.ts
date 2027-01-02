@@ -18,6 +18,8 @@ vi.mock("./state.js", () => ({
   removeBench: vi.fn(),
   updateBench: vi.fn(),
   getPersistedBenches: vi.fn(() => []),
+  getLeftOutBenchNames: vi.fn(() => []),
+  getLeftOutWorkspaces: vi.fn(() => []),
   getProjectWorkspacesDir: vi.fn(),
   loadSettings: vi.fn(() => ({ benches: {} })),
 }));

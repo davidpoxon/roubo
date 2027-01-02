@@ -77,6 +77,7 @@ beforeEach(async () => {
   cutListMocks.evictProject.mockReset();
   pluginManagerMocks.getComponentManifests.mockReset().mockReturnValue([PROCESS_MANIFEST]);
   mockedCheckPortConflicts.mockReturnValue([]);
+  vi.mocked(state.getLeftOutBenchNames).mockReturnValue([]);
   registryModule = await import("./project-registry.js");
 });
 
@@ -559,6 +560,16 @@ describe("applyProjectsFileEdit project set (HR-FR-014)", () => {
     });
   });
 
+  it("refuses to unregister a project removed by hand that has a left-out bench", async () => {
+    vi.mocked(state.getLeftOutBenchNames).mockReturnValue(["bench 2"]);
+    const edit = await registryModule.applyProjectsFileEdit({ projects: [] });
+    expect(edit).toMatchObject({
+      unregistered: [],
+      refused: [{ projectId: "lantern", benchIds: [], leftOut: ["bench 2"] }],
+    });
+    expect(registryModule.getProject("lantern")).toBeDefined();
+  });
+
   it.each([
     ["no repoPath", [{ id: "lantern-2" }], "project lantern-2 has no repoPath"],
     [
@@ -919,6 +930,24 @@ describe("unregisterProject", () => {
     await expect(refused).rejects.toBeInstanceOf(registryModule.ProjectRegistryError);
     await expect(refused).rejects.toMatchObject({ code: "HAS_BENCHES" });
   });
+
+  it.each([false, true])(
+    "keeps a project with a left-out bench and names the bench (force: %s)",
+    async (force) => {
+      mockedParseConfig.mockReturnValue({ valid: true, config: makeConfig() });
+      registryModule.registerProject("/repos/test-project");
+      vi.mocked(state.getLeftOutBenchNames).mockReturnValue(["bench 3 (/w/bench-3)"]);
+
+      await expect(
+        registryModule.unregisterProject("test-project", { force }),
+      ).rejects.toMatchObject({
+        code: "HAS_LEFT_OUT_BENCHES",
+        message: expect.stringContaining("the record of bench 3 (/w/bench-3) in state.json"),
+      });
+      expect(registryModule.getProject("test-project")).toBeDefined();
+      expect(mockedRemoveProject).not.toHaveBeenCalled();
+    },
+  );
 
   it("carries the persisted bench count and ids on the HAS_BENCHES refusal (#1191)", async () => {
     // The guard counts state.json, which can list records the Benches view never

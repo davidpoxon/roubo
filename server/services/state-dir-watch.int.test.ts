@@ -70,7 +70,7 @@ const NO_PROJECTS_EDIT = vi.hoisted(() => ({
     staleBenchIds: number[];
   }[],
   unregistered: [] as string[],
-  refused: [] as { projectId: string; benchIds: number[] }[],
+  refused: [] as { projectId: string; benchIds: number[]; leftOut: string[] }[],
   settingsChanged: [] as string[],
 }));
 
@@ -1185,7 +1185,7 @@ describe("state dir watch", () => {
   it("refuses the removal of a project with active benches and names them", async () => {
     vi.mocked(projectRegistry.applyProjectsFileEdit).mockResolvedValueOnce({
       ...NO_PROJECTS_EDIT,
-      refused: [{ projectId: "lantern", benchIds: [2] }],
+      refused: [{ projectId: "lantern", benchIds: [2], leftOut: [] }],
     });
     fs.writeFileSync(path.join(dir, "projects.json"), JSON.stringify({ projects: [] }));
 
@@ -1607,8 +1607,18 @@ describe("project notices (HR-FR-014)", () => {
       "Project lantern now at /srv/lantern. 2 benches are stale.",
     );
     expect(projectUnregisteredNotice("lantern")).toBe("Project lantern unregistered.");
-    expect(projectRemovalRefusedNotice("lantern", [2, 3])).toBe(
+    const refusal = { projectId: "lantern", benchIds: [2, 3], leftOut: [] };
+    expect(projectRemovalRefusedNotice(refusal)).toBe(
       "Project lantern not unregistered: benches 2, 3 of lantern are active. Clear them first.",
+    );
+    const ofRecord =
+      "the record of bench 4 of lantern in state.json is not valid. Correct the record, or remove it, first.";
+    const leftOut = ["bench 4"];
+    expect(projectRemovalRefusedNotice({ ...refusal, benchIds: [], leftOut })).toBe(
+      `Project lantern not unregistered: ${ofRecord}`,
+    );
+    expect(projectRemovalRefusedNotice({ ...refusal, leftOut })).toBe(
+      `Project lantern not unregistered: benches 2, 3 of lantern are active. Clear them first. Also, ${ofRecord}`,
     );
   });
 });

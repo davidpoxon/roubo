@@ -1473,10 +1473,7 @@ describe("a cleared bench leaves nothing behind (#1433)", () => {
       setupExistingBench();
       const project = vi.mocked(projectRegistry.getProject)("test-project");
       vi.mocked(projectRegistry.getProjects).mockReturnValue(project ? [project] : []);
-      vi.mocked(stateService.getLeftOutBenches).mockReturnValueOnce([
-        null,
-        { workspacePath: `${root}/bench-4` },
-      ]);
+      vi.mocked(stateService.getLeftOutWorkspaces).mockReturnValueOnce([`${root}/bench-4`]);
       vi.mocked(fs.existsSync).mockReturnValue(false);
       vi.mocked(execModule.runCommand).mockImplementation(async (_cmd: string, args: string[]) => {
         if (args[0] === "worktree" && args[1] === "list") {

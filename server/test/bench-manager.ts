@@ -31,7 +31,7 @@ vi.mock("../services/state.js", async (importOriginal) => {
     saveState: vi.fn(),
     rememberState: vi.fn(),
     isLeftOutBench: vi.fn(() => false),
-    getLeftOutBenches: vi.fn(() => []),
+    getLeftOutWorkspaces: vi.fn(() => []),
     getKnownState: vi.fn(() => null),
     getProjectPermissions: vi.fn(() => ({ allow: [], deny: [] })),
     setProjectPermissions: vi.fn(),
