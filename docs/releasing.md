@@ -161,9 +161,9 @@ It installs a small signed app with the real updater of macOS and the updater co
 
 - an update with a restart, and an update at a quit that waits for the server
 - a build with another signature, and a build with a changed byte, which must not install
-- a return to an earlier build, a return that the user leaves while it downloads, and a return that does not take place
+- a return to an earlier build, a quit while the target of a return downloads, and a return that does not take place
 
-The command ends with the exit code 0 when each scenario has the result `PASS`. It covers neither the window of Roubo, its server and its real state files, nor the public feed and the notarized app. Step 6 of the next section does that after the publish.
+The command ends with the exit code 0 when each scenario has the result `PASS`. It does not cover the window of Roubo, its server, its real state files, the public feed or the notarized app. After the publish, step 6 of the next section checks an update of the real app from the public feed, but with the updater of the previous release. No check covers a return with the real state files of Roubo.
 
 ## Publishing a public release
 
@@ -216,7 +216,7 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
 
 5. **Read the result of the two jobs.** The publish starts `feed.yml` and the job `verify-public-listing`, which read what a user reads. See [Verifying a public release](#verifying-a-public-release).
 
-6. **Check the update on a Mac that has the previous release.** No automated test covers the install itself: `PU-TC-012` in [`electron/src/main-start.test.ts`](../electron/src/main-start.test.ts) runs the updater on a fake Electron, and the real one needs a signed app and a published release. The [install harness](#checking-the-install-before-a-release) comes close, but it is not automatic and it installs a small app and not Roubo. Use an Apple silicon Mac with the previous public release in `/Applications`. The updater that runs is the one of the previous release, so a change to the updater itself shows only in the check of the release after it.
+6. **Check the update on a Mac that has the previous release.** No automated test covers the install itself: `PU-TC-012` in [`electron/src/main-start.test.ts`](../electron/src/main-start.test.ts) runs the updater on a fake Electron. The [install harness](#checking-the-install-before-a-release) runs the real updater, but no CI job can run it, and it installs a small app from a local feed and not Roubo. Use an Apple silicon Mac with the previous public release in `/Applications`. The updater that runs is the one of the previous release, so a change to the updater itself shows only in the check of the release after it.
    1. Wait until the updater of the previous release can find the new version. One that logs to `~/.roubo/logs/updates.log` reads the update feed, which has the version when the job `self-check` passed. An earlier one reads `update.electronjs.org`, which can take about 15 minutes more: see [Verifying a public release](#verifying-a-public-release).
    2. Open Roubo, confirm the old version in **Roubo → About Roubo**, then start a bench and open a terminal in it. Roubo checks for an update when it starts and then each hour, and downloads it with no prompt to quit.
    3. Wait until `updates.log` has a `download` line and then a `ready` line, both with the new version. No dialog must open. An earlier updater has no such log and opens a dialog with **Restart** and **Later**: click **Later**.

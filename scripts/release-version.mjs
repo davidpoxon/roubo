@@ -20,9 +20,8 @@ function stripV(tag) {
  *
  * The result follows the SemVer pre-release format (spec item 9): the bumped
  * release version, then "-rc." and the short commit sha as the pre-release
- * identifier (e.g. "v0.1.3-rc.a1b2c3d"). SemVer refuses an identifier that has
- * only digits and starts with a zero, and it reads each part between two dots as
- * an identifier. So "rc" does not protect the sha: the caller gives a longer one
+ * identifier (e.g. "v0.1.3-rc.a1b2c3d"). SemVer refuses a number with a leading
+ * zero, and it reads each part between two dots as an identifier of its own. So "rc" does not protect the sha: the caller gives a longer one
  * when the short one is such a number.
  *
  * @param {object} params

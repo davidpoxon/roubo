@@ -1074,7 +1074,7 @@ One token layer, one platform. Roubo ships as an Electron desktop app, so `platf
     {
       "name": "Mode switch",
       "role": "chooses one of two modes, who decides in a delivery (attended or auto) or the release channel on the update page (stable or edge): two segments in one group, and a note that states what the selected mode does",
-      "states": {"focus": "the focused segment takes a tight two-pixel focus ring; arrow keys move between the two segments", "hover": "the unselected segment takes the bg-hover wash; the selected one is unchanged", "active": "the pressed segment takes the bg-pressed wash", "disabled": "the control is never disabled: the set-up dialog and the update page always offer the choice"},
+      "states": {"focus": "the focused segment takes a tight two-pixel focus ring; arrow keys move between the two segments", "hover": "the unselected segment takes the bg-hover wash; the selected one is unchanged", "active": "the pressed segment takes the bg-pressed wash", "disabled": "the control is never disabled: the set-up dialog always offers the choice, and the update page leaves the control out when Roubo cannot update itself"},
       "motion_refs": ["motion.colors"],
       "parts": [
         {"name": "field", "archetype": "container", "arrangement": {"kind": "column", "gap": "space.3", "align": "start"}, "children": [
