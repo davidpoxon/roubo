@@ -6,7 +6,7 @@ This Privacy Policy describes how the Roubo OAuth App ("Roubo for Github") and t
 
 ## Summary
 
-Roubo runs entirely on your computer. It has no hosted backend, no analytics, no crash reporting, and no telemetry. The Roubo project does not collect, store, transmit, or have access to any of your data. Your GitHub access token, and any GitHub data Roubo reads or writes on your behalf, stay on your machine and are exchanged only between your machine and GitHub. The desktop app also asks for updates: it reads public files that GitHub hosts, and sends no data of yours with the request (see [Updates of the desktop app](#updates-of-the-desktop-app)).
+Roubo runs entirely on your computer. It has no hosted backend, no analytics, no crash reporting, and no telemetry. The Roubo project does not collect, store, transmit, or have access to any of your data. Your GitHub access token, and any GitHub data Roubo reads or writes on your behalf, stay on your machine and are exchanged only between your machine and GitHub. Roubo also reads public files that GitHub hosts: the updates of the desktop app and the plugin catalog. It sends no data of yours with these requests (see [Updates of the desktop app](#updates-of-the-desktop-app) and [The plugin catalog](#the-plugin-catalog)). A plugin that you install, an AI coding agent that you run and a repository that is not on GitHub have hosts of their own (see [Hosts that you choose](#hosts-that-you-choose)).
 
 ## Who this policy covers
 
@@ -71,9 +71,32 @@ The packaged desktop app on a Mac with Apple silicon keeps itself up to date. No
 
 The app makes the check, and the download of a later release, by itself. It sends neither your GitHub token nor any data about you, your projects or your benches. As with each web request, GitHub sees your IP address and the technical details that the request carries, such as the name of the software that makes it. The requests use the proxy settings of macOS, so the operator of a proxy sees your IP address and the host of each request. GitHub [logs the IP address of each visitor of a GitHub Pages site](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection) for security purposes. The Roubo project cannot see those logs. It can see only how many times each release file was downloaded, which GitHub publishes for everyone.
 
+## The plugin catalog
+
+The plugins that the **Marketplace** tab lists come from a public catalog. Each installation of Roubo contacts these hosts for it, over HTTPS:
+
+| Host                                   | What Roubo gets from it                                                                           | When                                                                                                |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `davidpoxon.github.io`                 | The list of plugins, and the public keys that prove that it is genuine. GitHub Pages serves them. | At each start, and when you open or search the **Marketplace** tab, at most one time in each minute |
+| `github.com`                           | The download of a plugin, which GitHub redirects to the next host.                                | When you install or update a plugin of the catalog                                                  |
+| `release-assets.githubusercontent.com` | The file of the plugin itself.                                                                    | Right after the redirect                                                                            |
+
+The requests hold neither your GitHub token nor any data about you, your projects or your benches, and not what you search for. As for [the updates](#updates-of-the-desktop-app), GitHub sees your IP address and the technical details of the request.
+
+## Hosts that you choose
+
+Roubo contacts other hosts only because of something that you install, add or configure:
+
+- **A plugin** contacts the host of its own service. For example, an integration with an issue tracker contacts the host of that tracker, with the credentials that you gave to the plugin. Each plugin must declare its hosts, and Roubo shows them before it installs or updates the plugin. For an installed plugin, they are under **Network access** in its details on the **Marketplace** tab. A plugin for a service with an address of your own, such as a server of your company, contacts the address that you set in its configuration. An **AI coding agent** contacts the hosts of its own provider, which Roubo neither sees nor limits.
+- **A plugin source that you add** to the marketplace is read at the address that you gave, with the credential that you gave for it.
+- **Your repositories**: Roubo runs `git`, which contacts the remote of each registered project, wherever it is.
+- **Docker**, when it runs on your computer: Roubo runs plugins in containers, and your project can have container images. Docker gets an image that is not there yet from its registry, which is Docker Hub for the one of the plugins. To limit a plugin to its hosts, Roubo also installs one package from the Debian servers into that image.
+
+The privacy policy of each of these services applies to what it receives.
+
 ## Third parties
 
-The only third party involved is GitHub itself, which also serves the [update files](#updates-of-the-desktop-app). Your interactions with the GitHub API, with GitHub Pages and with the release files are governed by [GitHub's Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) and [GitHub's Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service). Roubo does not share data with any other third party, because there is no Roubo infrastructure from which it could.
+GitHub is the only third party that Roubo contacts by itself, in each installation. It serves the API, the [update files](#updates-of-the-desktop-app) and the [plugin catalog](#the-plugin-catalog). Each other third party is one of the [hosts that you choose](#hosts-that-you-choose). Your interactions with the GitHub API, with GitHub Pages and with the release files are governed by [GitHub's Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) and [GitHub's Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service). The Roubo project shares no data with any third party, because it receives none.
 
 ## Revoking access
 

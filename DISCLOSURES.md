@@ -2,11 +2,11 @@
 
 ## Architecture and security
 
-Roubo is open-source software that runs entirely on the developer's local machine. There is no Roubo-operated backend, database, log sink, telemetry pipeline, or hosted inference service. The update feed is a set of static public files that GitHub Pages serves (see [Update hosts](#update-hosts)). The "Roubo for Github" OAuth App exists only so the local app can call the GitHub API on the user's behalf.
+Roubo is open-source software that runs entirely on the developer's local machine. There is no Roubo-operated backend, database, log sink, telemetry pipeline, or hosted inference service. The update feed and the plugin catalog are static public files that GitHub Pages serves (see [Update hosts](#update-hosts) and [Plugin hosts](#plugin-hosts)). The "Roubo for Github" OAuth App exists only so the local app can call the GitHub API on the user's behalf.
 
 - The OAuth token is stored at `~/.roubo/auth.json` with mode `0600` (owner-only).
 - All GitHub API traffic goes directly from the user's machine to `api.github.com` over HTTPS.
-- No code, repository content, issue or PR data, or token material is transmitted to the Roubo project, which runs no endpoint that could receive it. A request for an update carries none of these.
+- No code, repository content, issue or PR data, or token material is transmitted to the Roubo project, which runs no endpoint that could receive it. A request for an update or for the plugin catalog carries none of these.
 - Full source is auditable at github.com/davidpoxon/roubo.
 
 ## Update hosts
@@ -18,6 +18,15 @@ The packaged desktop app on a Mac with Apple silicon checks for an update at eac
 - `release-assets.githubusercontent.com`: the release file itself.
 
 GitHub sees the IP address of each request. When macOS uses a proxy, these requests go through it. [PRIVACY.md](PRIVACY.md#updates-of-the-desktop-app) says when the app contacts each host and what GitHub records.
+
+## Plugin hosts
+
+Each installation reads the plugin catalog over HTTPS and without the OAuth token:
+
+- `davidpoxon.github.io`: the list of plugins and the public keys of its signature, at each start and when the user opens or searches the **Marketplace** tab. The files are on GitHub Pages.
+- `github.com` and `release-assets.githubusercontent.com`: the file of a plugin that the user installs or updates.
+
+A plugin contacts the host of its own service, such as the one of an issue tracker. It must declare its hosts. Roubo shows them before it installs or updates the plugin, and then under **Network access** in the details of the plugin on the **Marketplace** tab. [PRIVACY.md](PRIVACY.md#hosts-that-you-choose) lists each other host that a choice of the user brings: plugin sources, git remotes, the registries of Docker and the providers of AI coding agents.
 
 ## OAuth scope minimisation
 
@@ -34,7 +43,7 @@ Roubo can launch AI coding agents inside isolated git worktrees ("benches") loca
 
 ## Data governance
 
-Because no personal data is collected, transmitted, or stored by the Roubo project, no controller-processor relationship arises under GDPR, CCPA, or analogous regimes. The user remains the sole controller of any data on their machine and of any data exchanged with GitHub, including the requests for an update (governed by GitHub's Privacy Statement).
+Because no personal data is collected, transmitted, or stored by the Roubo project, no controller-processor relationship arises under GDPR, CCPA, or analogous regimes. The user remains the sole controller of any data on their machine and of any data exchanged with GitHub, including the requests for an update and for the plugin catalog (governed by GitHub's Privacy Statement).
 
 ## EU AI Act classification
 

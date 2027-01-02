@@ -85,6 +85,16 @@ Earlier builds shipped a Claude Code launch path inside Roubo itself, configured
 | [Releasing](./docs/releasing.md)                   | How releases are cut, signed, and published.                                  |
 | [Integrations](./docs/integrations.md)             | Configuring GitHub OAuth and other external services.                         |
 
+## Privacy
+
+Roubo runs on your machine, and the Roubo project receives no data from it. The [privacy policy](./PRIVACY.md) changed on January 2, 2027. It now names each host that Roubo contacts:
+
+- The desktop app reads its updates from files that GitHub hosts, at each start and each hour.
+- Roubo reads the plugin catalog from files that GitHub hosts, at each start and when you open the Marketplace tab.
+- A plugin that you install contacts the host of its own service, and Roubo shows you which one before you install it.
+
+None of the requests for updates or for the catalog holds your GitHub token or data about you or your projects.
+
 ## Project status
 
 Roubo is **early**. See the [latest release](https://github.com/davidpoxon/roubo/releases/latest) for what is currently shipping; the surface area is small but real, and the data format (`roubo.yaml`, `~/.roubo/state.json`) may still change before a 1.0. Bug reports and design feedback are welcome; please open an [issue](https://github.com/davidpoxon/roubo/issues) before sending a large PR so we can align on direction.
