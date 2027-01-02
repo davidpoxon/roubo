@@ -185,6 +185,26 @@ describe("ProjectPermissionsEditorPage", () => {
     ).toBeInTheDocument();
   });
 
+  // Each save replaces the whole set, so an edit after a failed load would
+  // write over the stored rules.
+  it("names the file and offers no edit when the stored permissions are not valid", () => {
+    const message =
+      "The permissions file /home/me/.roubo/permissions/my-app.json is not valid, so Roubo cannot apply its rules.";
+    mockedUseProjectPermissions.mockReturnValue(
+      permissionsResult({
+        permissions: undefined,
+        isError: true,
+        error: new Error(message),
+        capabilities: FULL_CAPABILITIES,
+      }),
+    );
+    renderEditor();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.queryByText("Add rule")).not.toBeInTheDocument();
+    expect(screen.queryByText("Posture")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Import from project" })).not.toBeInTheDocument();
+  });
+
   it("back link navigates to settings overview", async () => {
     const user = userEvent.setup();
     const { getCapturedPath } = renderEditor("my-app");

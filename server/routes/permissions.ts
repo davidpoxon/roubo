@@ -1,5 +1,9 @@
-import { Router } from "express";
-import { getProjectPermissions, setProjectPermissions } from "../services/state.js";
+import { Router, type Response } from "express";
+import {
+  getProjectPermissions,
+  ProjectPermissionsError,
+  setProjectPermissions,
+} from "../services/state.js";
 import { getBenches } from "../services/bench-manager.js";
 import * as projectRegistry from "../services/project-registry.js";
 import {
@@ -20,6 +24,17 @@ import type { PermissionsResyncResult, ProjectPermissions } from "@roubo/shared"
 
 const router = Router();
 
+/** The stored permissions, or undefined after a 500 that says why they cannot be used. */
+function readPermissions(projectId: string, res: Response): ProjectPermissions | undefined {
+  try {
+    return getProjectPermissions(projectId);
+  } catch (err) {
+    if (!(err instanceof ProjectPermissionsError)) throw err;
+    res.status(500).json({ error: err.message });
+    return undefined;
+  }
+}
+
 router.get("/:projectId/permissions", (req, res) => {
   const project = projectRegistry.getProject(req.params.projectId);
   if (!project) {
@@ -27,8 +42,8 @@ router.get("/:projectId/permissions", (req, res) => {
     return;
   }
 
-  const permissions = getProjectPermissions(req.params.projectId);
-  res.json(permissions);
+  const permissions = readPermissions(req.params.projectId, res);
+  if (permissions) res.json(permissions);
 });
 
 /**
@@ -134,7 +149,8 @@ router.post("/:projectId/permissions/resync", (req, res) => {
     return;
   }
 
-  const permissions = getProjectPermissions(projectId);
+  const permissions = readPermissions(projectId, res);
+  if (!permissions) return;
   const benches = getBenches(projectId);
 
   const result: PermissionsResyncResult = { resynced: 0, skipped: 0, errors: [] };

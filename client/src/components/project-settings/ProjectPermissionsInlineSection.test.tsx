@@ -100,6 +100,16 @@ describe("ProjectPermissionsInlineSection", () => {
     expect(screen.queryByText(/No permissions saved/)).not.toBeInTheDocument();
   });
 
+  it("names the file when the stored permissions are not valid", () => {
+    const message =
+      "The permissions file /home/me/.roubo/permissions/my-app.json is not valid, so Roubo cannot apply its rules.";
+    mockedUseProjectPermissions.mockReturnValue(
+      permissionsResult({ permissions: undefined, isError: true, error: new Error(message) }),
+    );
+    renderSection();
+    expect(screen.getByText(message)).toBeInTheDocument();
+  });
+
   it("shows deny chip when only deny rules exist", () => {
     mockedUseProjectPermissions.mockReturnValue(
       permissionsResult({

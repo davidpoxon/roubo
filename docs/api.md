@@ -404,6 +404,8 @@ One per-project permissions model, shared by every AI coding agent. It has two a
 
 Both are per project, not per bench, and are applied to a bench workspace when a session starts. Rule injection is **additive**: a rule removed from the project is never removed from an existing bench, and only stops applying when that bench is cleared.
 
+The permissions are in `~/.roubo/permissions/<projectId>.json`. When that file cannot be read or is not valid, Roubo does not treat the project as one with no rules: each agent launch of the project fails, and a read or a re-sync answers `500`. The `error` names the file. Correct the file, or delete it to start with no rules. `PUT` still replaces it.
+
 ### Read the stored permissions
 
 ```

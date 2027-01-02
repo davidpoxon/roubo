@@ -3,7 +3,7 @@ import { useLiveTerminal } from "../test/live-terminal.js";
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AssignedIssue, Bench, JigCreateRequest, UserPreferences } from "@roubo/shared";
 import { AGENT_STARTUP_DELAY_MS } from "@roubo/shared";
 import router from "./terminal.js";
@@ -164,6 +164,19 @@ describe("a launch of an agent (AP-FR-011)", () => {
       args: ["--session", sessionId],
       cwd: live.dir,
     });
+  });
+
+  it("starts no agent while the permissions file of the project is not valid", async () => {
+    const dir = path.join(state.getRouboDir(), "permissions");
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, "project-1.json");
+    fs.writeFileSync(file, '{ "deny": ["Bash(rm:*)"], }');
+    onTestFinished(() => fs.rmSync(file));
+    expectConsole("error", "createAgentSession failed");
+
+    const res = await launch().expect(500);
+    expect(res.body.error).toMatch(/permissions file .*project-1\.json is not valid/);
+    expect(started()).toBe(0);
   });
 
   it("AP-TC-066 raises an alert when the agent exits (#1053)", async () => {

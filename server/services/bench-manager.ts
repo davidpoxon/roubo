@@ -2226,7 +2226,8 @@ async function runWorktreeProvisioning(
     stateService.addBench(stateService.toPersistedBench(bench));
 
     // Inject project-level permissions into the workspace before any sessions start.
-    // Failure is non-fatal: the bench can still run without pre-seeded permissions.
+    // Failure is non-fatal: each agent launch applies the permissions again, and
+    // refuses to start while the permissions file of the project is not valid.
     // Filtered on the way out (AP-TC-081): a state file written before the guard
     // existed, or edited by hand, must not seed an escaping rule into a new bench.
     try {

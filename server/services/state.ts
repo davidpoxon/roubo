@@ -785,6 +785,22 @@ function resolvePermissionsPath(projectId: string): string {
   return resolveWithin(PERMISSIONS_DIR, `${projectId}.json`);
 }
 
+/** Thrown when the permissions file of a project is there, but gives no rules. */
+export class ProjectPermissionsError extends Error {
+  constructor(filePath: string) {
+    super(
+      `The permissions file ${filePath} is not valid, so Roubo cannot apply its rules. Correct the file, or delete it to start with no rules.`,
+    );
+    this.name = "ProjectPermissionsError";
+  }
+}
+
+/**
+ * The permissions of a project, and none when it has no file. Throws
+ * ProjectPermissionsError when the file cannot be read or is not valid: with an
+ * empty set in its place, an agent would start without the deny rules of the
+ * user, and the next save would write over them.
+ */
 export function getProjectPermissions(projectId: string): ProjectPermissions {
   const filePath = resolvePermissionsPath(projectId);
   if (!fs.existsSync(filePath)) {
@@ -793,8 +809,7 @@ export function getProjectPermissions(projectId: string): ProjectPermissions {
   try {
     return ProjectPermissionsSchema.parse(JSON.parse(fs.readFileSync(filePath, "utf-8")));
   } catch {
-    console.warn(`[state] permissions/${projectId}.json is not valid, so no rule of it applies`);
-    return { allow: [], deny: [], ask: [] };
+    throw new ProjectPermissionsError(filePath);
   }
 }
 

@@ -1148,15 +1148,12 @@ describe("getProjectPermissions", () => {
   it.each([
     ["malformed JSON", "not valid json{{{"],
     ["a rule list that is not a list", '{ "allow": [], "deny": "Bash(rm:*)" }'],
-  ])("warns and returns no rule when the file holds %s", (_, text) => {
-    expectConsole("warn", "permissions/project1.json is not valid");
+  ])("throws, and names the file, when the file holds %s", (_, text) => {
     existsSync.mockReturnValue(true);
     readFileSync.mockReturnValue(text);
-    expect(stateModule.getProjectPermissions("project1")).toEqual({
-      allow: [],
-      deny: [],
-      ask: [],
-    });
+    expect(() => stateModule.getProjectPermissions("project1")).toThrow(
+      "/mock-home/.roubo/permissions/project1.json is not valid",
+    );
   });
 
   it("returns empty allow/deny when file exists but has no permission keys", () => {

@@ -5,6 +5,7 @@ import { useProjects } from "../../hooks/useProjects";
 import { useQuery } from "@tanstack/react-query";
 import * as api from "../../lib/api";
 import Select from "../Select";
+import { permissionsErrorText } from "./permissionsError";
 import { PermissionsRulesTable } from "./PermissionsRulesTable";
 import { ALL_RULE_TYPES, flattenPermissions } from "./permissionsTable";
 import { ruleKey, permissionsDiff, mergeWithSelection } from "./permissionsDiff";
@@ -47,6 +48,7 @@ export function ImportPermissionsModal({
     data: sourcePermissions,
     isLoading,
     isError,
+    error,
   } = useQuery({
     queryKey: ["project-permissions", selectedProjectId],
     queryFn: () => api.fetchProjectPermissions(selectedProjectId as string),
@@ -180,7 +182,7 @@ export function ImportPermissionsModal({
                     </p>
                   ) : isError ? (
                     <p className="text-12 text-danger-text py-8 text-center">
-                      Failed to load permissions. Please try again.
+                      {permissionsErrorText(error, "Failed to load permissions. Please try again.")}
                     </p>
                   ) : newRules.length === 0 ? (
                     <p className="text-12 text-text-secondary py-8 text-center">
