@@ -216,7 +216,10 @@ export class UpdaterController {
   #isPointing = false;
   /** The number of the newest check. An older one that still runs changes nothing. */
   #newest = 0;
+  /** A replaced build whose download ended during a cancel, which can have missed it. */
+  #lateBuild: string | undefined;
   #hasStopped = false;
+  #isApplying = false;
 
   constructor(options: UpdaterOptions) {
     this.#options = options;
@@ -433,7 +436,14 @@ export class UpdaterController {
 
   /** Quit, and install the ready build. Nothing when no build is ready. */
   applyNow(): void {
-    if (this.#ready() && !this.#discarding) this.#options.quit();
+    if (!this.#ready() || this.#discarding) return;
+    this.#isApplying = true;
+    this.#options.quit();
+  }
+
+  /** True when the user selected Apply now, so Roubo starts again also without the install. */
+  isApplying(): boolean {
+    return this.#isApplying;
   }
 
   /**
@@ -496,8 +506,13 @@ export class UpdaterController {
 
   /** Try again to delete a build that no one wants, such as a draft build on stable. */
   #retryDiscard(): Promise<void> | undefined {
+    if (!this.#leftover) return undefined;
     // After a switch back to edge, a ready draft build can stay.
-    if (!this.#leftover || this.#canStay()) return undefined;
+    if (this.#canStay()) {
+      this.#leftover = undefined;
+      this.#cancel = undefined;
+      return undefined;
+    }
     return this.#discard(this.#leftover, "channel");
   }
 
@@ -511,6 +526,12 @@ export class UpdaterController {
   async cancelReturn(reason: "server-stop" | "down-step"): Promise<void> {
     const target = this.readyReturn();
     if (!target) return;
+    this.recordFailedReturn(target);
+    await this.#cancelInstall("return", target.version, reason);
+  }
+
+  /** Keep for the next start that this return did not take place, and forget its build. */
+  recordFailedReturn(target: RouboUpdatesKnownBuild): void {
     this.#choose(undefined);
     this.#wanted = undefined;
     this.#pointedAt = undefined;
@@ -520,7 +541,6 @@ export class UpdaterController {
       wanted: undefined,
       ready: undefined,
     });
-    await this.#cancelInstall("return", target.version, reason);
   }
 
   /** Delete what the native updater has ready, and log it. True when that build is gone. */
@@ -530,7 +550,11 @@ export class UpdaterController {
     reason: "server-stop" | "down-step" | DiscardReason,
   ): Promise<boolean> {
     const { log, running, nativeUpdater } = this.#options;
-    const isGone = await new CancelResponder(nativeUpdater, () => this.#due++).cancel();
+    const isGone = await new CancelResponder(nativeUpdater, {
+      onCheck: () => this.#due++,
+      // The listener of this class counted the error before.
+      isErrorOfAnother: () => this.#due > 0,
+    }).cancel();
     const result = isGone ? "cancelled" : "cancel-failed";
     log.write(event, { version, from: running.version, result, reason });
     if (!isGone) {
@@ -543,9 +567,11 @@ export class UpdaterController {
   /**
    * Delete a build that the native updater has downloaded, and go on with the offered one. A
    * ready build stays ready until the native updater confirms that it is gone, because until
-   * then the next quit installs it. A call during a cancel waits for that cancel.
+   * then the next quit installs it. A call during a cancel waits for that cancel, which then
+   * runs again for another version.
    */
   #discard(version: string, reason: DiscardReason): Promise<void> {
+    if (this.#discarding && version !== this.#cancel?.version) this.#lateBuild = version;
     this.#discarding ??= (async () => {
       const build = this.#ready() ?? this.#listed.find((each) => each.version === version);
       const isReturn = build !== undefined && !this.#isUpdate(build);
@@ -553,6 +579,13 @@ export class UpdaterController {
       this.#push();
       const isGone = await this.#cancelInstall(isReturn ? "return" : "apply", version, reason);
       this.#discarding = null;
+      const late = this.#lateBuild;
+      if (late !== undefined) {
+        this.#lateBuild = undefined;
+        this.#pointedAt = undefined;
+        this.#download = "none";
+        return this.#discard(late, reason);
+      }
       // Not by `reason`: the user can switch to stable while the cancel of a return runs.
       this.#leftover = isGone || this.#canStay() ? undefined : version;
       // Only the user wants an answer for a build that can stay.

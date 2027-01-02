@@ -96,8 +96,14 @@ describe("QuitPipeline", () => {
   const event = () => ({ preventDefault: vi.fn() });
 
   /** A pipeline with this build ready, and with no server to stop. */
-  function makePipeline(ready?: typeof LATER | typeof EARLIER) {
+  function makePipeline(build?: typeof LATER | typeof EARLIER) {
+    let ready = build;
     const calls = {
+      /** The download of a replaced build takes the place of the ready one. */
+      loseBuild: () => void (ready = undefined),
+      isApplying: vi.fn(() => false),
+      recordFailedReturn: vi.fn(),
+      settleCancel: vi.fn(async () => undefined),
       recordInstall: vi.fn(),
       cancelReturn: vi.fn(async () => undefined),
       runDowns: vi.fn<QuitPipelineDeps["runDowns"]>(async () => ({ status: "ready" })),
@@ -112,8 +118,10 @@ describe("QuitPipeline", () => {
         getState: () => ({ ready }) as RouboUpdatesState,
         readyReturn: () => (ready && "stateFormat" in ready ? ready : undefined),
         recordInstall: calls.recordInstall,
-        settleCancel: async () => undefined,
+        settleCancel: calls.settleCancel,
         cancelReturn: calls.cancelReturn,
+        isApplying: calls.isApplying,
+        recordFailedReturn: calls.recordFailedReturn,
       },
       runDowns: calls.runDowns,
       quitAndInstall: calls.quitAndInstall,
@@ -152,6 +160,34 @@ describe("QuitPipeline", () => {
     await vi.waitFor(() => expect(quitAndInstall).toHaveBeenCalled());
     pipeline.onUpdaterError();
     expect(quit).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts Roubo again and keeps the failed return when its build goes during the steps", async () => {
+    const { pipeline, loseBuild, runDowns, recordFailedReturn, recordInstall, ...calls } =
+      makePipeline(EARLIER);
+    runDowns.mockImplementation(async () => {
+      loseBuild();
+      return { status: "ready" };
+    });
+    pipeline.onWillQuit(event());
+    await vi.waitFor(() => expect(calls.quit).toHaveBeenCalledTimes(1));
+    expect(recordFailedReturn.mock.calls).toEqual([[EARLIER]]);
+    expect(calls.relaunch).toHaveBeenCalledBefore(calls.quit);
+    expect(recordInstall).not.toHaveBeenCalled();
+    expect(calls.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["starts Roubo again after Apply now", true, 1],
+    ["ends Roubo after a plain quit", false, 0],
+  ])("%s when the build goes during the stop", async (_, applying, relaunches) => {
+    const { pipeline, loseBuild, isApplying, settleCancel, ...calls } = makePipeline(LATER);
+    isApplying.mockReturnValue(applying);
+    settleCancel.mockImplementation(async () => loseBuild());
+    pipeline.onWillQuit(event());
+    await vi.waitFor(() => expect(calls.quit).toHaveBeenCalledTimes(1));
+    expect(calls.relaunch).toHaveBeenCalledTimes(relaunches);
+    expect(calls.quitAndInstall).not.toHaveBeenCalled();
   });
 
   it("cancels a return and starts Roubo again when the steps of the state do not load", async () => {

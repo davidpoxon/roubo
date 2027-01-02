@@ -50,7 +50,13 @@ export interface QuitPipelineDeps {
   timeoutMs: number;
   updater: Pick<
     UpdaterController,
-    "getState" | "readyReturn" | "recordInstall" | "settleCancel" | "cancelReturn"
+    | "getState"
+    | "readyReturn"
+    | "recordInstall"
+    | "settleCancel"
+    | "cancelReturn"
+    | "isApplying"
+    | "recordFailedReturn"
   >;
   /** Take the state back to the format of an older build, or leave it as it was. */
   runDowns: (targetFormat: number) => Promise<ReturnType<StateModule["runDowns"]>>;
@@ -112,6 +118,7 @@ export class QuitPipeline {
     // state must then have its format.
     await updater.settleCancel();
     if (!this.#hasReadyBuild()) {
+      if (updater.isApplying()) relaunch();
       this.#quit();
       return;
     }
@@ -119,6 +126,15 @@ export class QuitPipeline {
     const isStateReady = !target || (hasStopped && (await this.#takeStateTo(target.stateFormat)));
     if (!isStateReady) {
       await updater.cancelReturn(hasStopped ? "down-step" : "server-stop");
+      relaunch();
+      this.#quit();
+      return;
+    }
+    // The download of a replaced build can end during the steps, and take the place of the
+    // return. This build then starts again and runs its steps up.
+    await updater.settleCancel();
+    if (!this.#hasReadyBuild()) {
+      if (target) updater.recordFailedReturn(target);
       relaunch();
       this.#quit();
       return;

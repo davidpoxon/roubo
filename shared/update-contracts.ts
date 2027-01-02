@@ -207,7 +207,7 @@ export interface UpdatesState {
   phase: "current" | "checking" | "downloading" | "ready" | "failed";
   /** The time of the last check that got the feed. Absent before the first one. */
   checkedAt?: string;
-  /** Present in the phase `failed`. */
+  /** Present in the phase `failed`, and after a failed download also while a check runs. */
   error?: { reason: "timeout" | "unreachable" | "bad-feed" | "download-failed"; message: string };
   /** The build that the updater offers to the user. */
   offered?: UpdatesFeedBuild;
