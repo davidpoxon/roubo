@@ -3079,7 +3079,7 @@ const pluginProjectDowns = new Map<string, Promise<void>>();
 /**
  * Takes down a compose project that a plugin gave a name to, for the teardown of a
  * bench. While another bench has it on record, it stays, and the last Clear takes it down.
- * This bench then keeps its record too, until the bench is removed: the teardown can still
+ * This bench then keeps its record too, as stopped, until the bench is removed: the teardown can still
  * fail, and the record tells that the containers can come from this bench. Throws what
  * Docker said when it did not do it, and then the ledger still lists the project.
  */
@@ -3103,16 +3103,43 @@ async function takePluginProjectDown(
   }
 }
 
+/**
+ * Lists a compose project as stopped for a bench that is torn down, so a Stop of another
+ * bench that uses it stops the containers. When no other one is up in it, they stop now.
+ */
+async function leaveProjectToAnotherBench(
+  composeProject: string,
+  projectId: string,
+  benchId: number,
+): Promise<void> {
+  const bench = benches.get(benchKey(projectId, benchId));
+  if (!bench) return;
+  for (const { pluginId, composeProjects } of ledgerRowsOf(projectId, benchId)) {
+    if (!composeProjects.includes(composeProject)) continue;
+    try {
+      await stopPluginProject(bench, pluginId, composeProject);
+    } catch (err) {
+      // The teardown fails, and the next one tries again.
+      ledger.recordComposeProject(pluginId, projectId, benchId, composeProject);
+      throw err;
+    }
+  }
+}
+
 async function takeUnsharedProjectDown(
   composeProject: string,
   projectId: string,
   benchId: number,
 ): Promise<void> {
-  if (isProjectOfAnotherBench(composeProject, projectId, benchId)) return;
+  if (isProjectOfAnotherBench(composeProject, projectId, benchId)) {
+    return leaveProjectToAnotherBench(composeProject, projectId, benchId);
+  }
   await dockerService.endStartingCommands(composeProject);
   const origin = await readComposeProjectOrigin(composeProject);
   // Another bench can have started it while Docker answered.
-  if (isProjectOfAnotherBench(composeProject, projectId, benchId)) return;
+  if (isProjectOfAnotherBench(composeProject, projectId, benchId)) {
+    return leaveProjectToAnotherBench(composeProject, projectId, benchId);
+  }
   if (origin === "roubo") {
     // The user can have added a stack to the project, and then removed its containers.
     const keepVolumes = await dockerService.hasUnmountedVolumes(composeProject);

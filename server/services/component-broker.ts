@@ -97,6 +97,7 @@ export type DockerLike = Pick<
   | "getComposeProjectName"
   | "readComposeProjectState"
   | "isStartingContainers"
+  | "readComposeProjectFolders"
   | "readComposeProjectVolumes"
 >;
 

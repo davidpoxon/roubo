@@ -541,6 +541,17 @@ describe("a stack of the user", () => {
     expect(docker.has(STACK)).toBe(true);
   });
 
+  it("stays when it took over a volume of the plugin, and the plugin starts again", async () => {
+    await start();
+    // The user removed the containers of the plugin, and then those of their own stack.
+    docker.set(STACK, { folders: [], volumes: docker.get(STACK)?.volumes, isUp: false });
+    await start();
+
+    await clear();
+
+    expect(docker.has(STACK)).toBe(true);
+  });
+
   it("stays when Docker did not say what it has of a project on record before the up", async () => {
     await start();
     docker.set(STACK, theirs());
@@ -636,10 +647,64 @@ describe("two benches whose plugin uses one compose project", () => {
 
     await teardown();
     await clear(2);
-    expect(docker.get(STACK)).toMatchObject({ isUp: true });
+    expect(docker.get(STACK)).toMatchObject({ isUp: false });
     await clear(1);
 
     expect(docker.has(STACK)).toBe(false);
+  });
+
+  it.each([
+    ["a Clear that fails", clearThatFails],
+    ["a Cleanup & Retry", retry],
+  ])("after %s of one, a Stop of the other stops them", async (_, teardown) => {
+    await start(1);
+    await start(2);
+
+    await teardown();
+    expect(docker.get(STACK)).toMatchObject({ isUp: true });
+    await benchManager.stopComponent(PROJECT, 2, "backend");
+
+    expect(docker.get(STACK)).toMatchObject({ isUp: false });
+  });
+
+  it("a bench that starts again after a Clear that failed holds them up again", async () => {
+    await start(1);
+    await start(2);
+    await clearThatFails();
+    await start(1);
+
+    await benchManager.stopComponent(PROJECT, 2, "backend");
+    expect(docker.get(STACK)).toMatchObject({ isUp: true });
+    await benchManager.stopComponent(PROJECT, 1, "backend");
+
+    expect(docker.get(STACK)).toMatchObject({ isUp: false });
+  });
+
+  it.each(TEARDOWNS.slice(0, 2))(
+    "%s of the last one that is up stops them",
+    async (_, teardown) => {
+      await start(1);
+      await start(2);
+      await benchManager.stopComponent(PROJECT, 2, "backend");
+      expect(docker.get(STACK)).toMatchObject({ isUp: true });
+
+      await teardown();
+
+      expect(docker.get(STACK)).toMatchObject({ isUp: false });
+    },
+  );
+
+  it("a Clear of the last one that is up fails without Docker, and the next one stops them", async () => {
+    await start(1);
+    await start(2);
+    await benchManager.stopComponent(PROJECT, 2, "backend");
+    vi.mocked(dockerService.stopRunningContainers).mockRejectedValueOnce(new Error(NO_DOCKER));
+    benchManager.teardownBench(PROJECT, 1);
+    await vi.waitFor(() => expect(bench().status).toBe("error"));
+
+    await clear(1);
+
+    expect(docker.get(STACK)).toMatchObject({ isUp: false });
   });
 
   it("the first Clear leaves the containers, and the last one takes them down", async () => {

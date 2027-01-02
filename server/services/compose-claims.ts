@@ -59,35 +59,42 @@ export function listsComposeProject(entry: ResourceOwnershipEntry, projectName: 
 }
 
 /**
- * The volumes of each project after the last start that Roubo ran in it. An init run, or an
- * `up` that failed, can leave volumes and no container. Only these volumes then tell that
- * the project is still the one of the plugin. Roubo forgets them when it quits.
+ * The volumes of each project that the last start of Roubo left with no container, as an
+ * init run or an `up` that failed can do. Only these volumes then tell that the project is
+ * still the one of the plugin. Roubo forgets them when it quits.
  */
-const volumesAfterStart = new Map<string, ReadonlySet<string>>();
+const volumesOfStart = new Map<string, ReadonlySet<string>>();
 
 type VolumeReader = Pick<typeof dockerService, "readComposeProjectVolumes">;
+type ProjectReader = VolumeReader & Pick<typeof dockerService, "readComposeProjectFolders">;
 
-/** Notes the volumes of a project of a plugin after a start that Roubo ran in it. */
-export async function noteVolumes(projectName: string, docker: VolumeReader): Promise<void> {
+/**
+ * Notes the volumes of a project of a plugin when a start that Roubo ran left no container in
+ * it. With a container there is no note: when it is gone later, the user removed it, and can
+ * have put data of their own in the volumes since.
+ */
+export async function noteVolumes(projectName: string, docker: ProjectReader): Promise<void> {
   // A name that Roubo gives needs no proof.
   if (benchOfProject(projectName)) return;
+  volumesOfStart.delete(projectName);
   try {
-    const volumes = await docker.readComposeProjectVolumes(projectName);
-    volumesAfterStart.set(projectName, new Set(volumes));
+    const folders = await docker.readComposeProjectFolders(projectName);
+    if (folders.length > 0) return;
+    volumesOfStart.set(projectName, new Set(await docker.readComposeProjectVolumes(projectName)));
   } catch {
-    volumesAfterStart.delete(projectName);
+    // Docker did not answer. With no note, volumes with no container count as the user's.
   }
 }
 
 /**
- * Whether each volume of a project was there after the last start that Roubo ran in it. Also
- * true with no volume: a network alone holds no data. Throws when Docker does not answer.
+ * Whether the last start that Roubo ran in a project left each volume that it has now, and no
+ * container. Also true with no volume: a network alone holds no data. Throws when Docker does not answer.
  */
 export async function hasOnlyVolumesOfStart(
   projectName: string,
   docker: VolumeReader,
 ): Promise<boolean> {
-  const known = volumesAfterStart.get(projectName);
+  const known = volumesOfStart.get(projectName);
   const volumes = await docker.readComposeProjectVolumes(projectName);
   return volumes.every((volume) => known?.has(volume));
 }
@@ -111,7 +118,7 @@ export type ProjectOwner = "roubo" | "other" | "unknown";
  *   this one, and neither is its data.
  * - Another name: Roubo's when Docker had nothing of it. Or when a bench has it on record
  *   since such a start, and all its containers come from Roubo, or it has none and only
- *   volumes that the last start left. So a second start of one bench keeps the record, and
+ *   volumes that the last start left with no container. So a second start of one bench keeps the record, and
  *   so does a second bench that uses the same name. With other volumes and no container,
  *   nobody can tell whose they are. While a start on record runs, its volumes are not
  *   known yet.

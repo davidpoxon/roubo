@@ -45,6 +45,7 @@ function fakeDocker(): DockerLike {
     getComposeProjectName: () => "roubo-demo-bench-1",
     readComposeProjectState: async () => "none",
     isStartingContainers: () => false,
+    readComposeProjectFolders: async () => [],
     readComposeProjectVolumes: async () => [],
     getContainerId: async () => "container-1",
   };
