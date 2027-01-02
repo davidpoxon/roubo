@@ -25,6 +25,8 @@ const RECOVERY_SCREENS = [
   "recovery-offline",
   "recovery-failed-step",
   "recovery-server",
+  "recovery-losses",
+  "recovery-return-failed",
 ];
 
 const addressOf = (screen: string) =>

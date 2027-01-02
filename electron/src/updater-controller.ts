@@ -393,12 +393,12 @@ export class UpdaterController {
    * Find the build of this version, or else the newest one that reads state of `format`.
    * The feed of the release channel comes first, and then the edge feed, which has each
    * build. This keeps the release channel. `chooseTarget` then takes the build. Null when no
-   * feed has one. `blocked` is as in a target.
+   * feed has one. `blocked` and `drops` are as in a target.
    */
   async findBuild(
     version: string,
     format?: number,
-  ): Promise<(RouboUpdatesFeedBuild & { blocked: boolean }) | Failure | null> {
+  ): Promise<(RouboUpdatesFeedBuild & { blocked: boolean; drops: string[] }) | Failure | null> {
     const { store, running } = this.#options;
     await this.check();
     if (this.#error && this.#error.reason !== "download-failed") return this.#error;
@@ -414,7 +414,8 @@ export class UpdaterController {
     }
     if (!build) return failure;
     this.#found = build;
-    return { ...this.#shown(build), blocked: this.#returnLosses(build.stateFormat).blocked };
+    const { blocked, drops } = this.#returnLosses(build.stateFormat);
+    return { ...this.#shown(build), blocked, drops };
   }
 
   /**
