@@ -2969,6 +2969,7 @@ describe("plugin-enable-state integration (IP-WU-046)", () => {
     await mgr.initialize();
     expect(findRecord(mgr.listInstalled(), "crashy").status).toBe("disabled");
     expect(enableStateMocks.setPluginEnabled).not.toHaveBeenCalled();
+    vi.stubEnv("CRASHY_START_MS", "1000");
 
     await expect(mgr.enable("crashy")).rejects.toThrow(/failed to start/i);
 

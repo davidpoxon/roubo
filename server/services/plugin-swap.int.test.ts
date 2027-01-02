@@ -90,7 +90,11 @@ connection.onRequest("componentStatus", (p) => ({ benchId: p.benchId, status: "r
 connection.listen();
 `;
 
-const EXITS_AT_START = `"use strict";\nprocess.exit(1);\n`;
+// Its exit comes late, as on a computer that starts a process slowly.
+const EXITS_AT_START = `"use strict";
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+process.exit(1);
+`;
 
 // Starts and passes the start check, then exits with code 1 on its first
 // `translate`: a real crash of the new process during the swap's re-bind.

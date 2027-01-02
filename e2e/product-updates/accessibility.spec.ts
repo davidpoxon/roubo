@@ -36,6 +36,7 @@ function partOf(page: Page, screen: string): Locator {
     return page.getByRole("button", { name: "Updates, an update is ready" });
   }
   if (screen === "ready-notice") return page.getByRole("region", { name: "Update notice" });
+  if (screen === "whats-new") return page.getByRole("region", { name: "What is new" });
   if (screen.includes("-confirm")) return page.getByRole("dialog");
   return page.getByRole("region", { name: "Running build" });
 }

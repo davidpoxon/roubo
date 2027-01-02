@@ -232,15 +232,16 @@ function entrySource(marker?: string, tag = "one"): string {
 }
 
 const JSONRPC_PATH = createRequire(import.meta.url).resolve("vscode-jsonrpc/node");
+const CONNECT = `const rpc = require(${JSON.stringify(JSONRPC_PATH)});
+const connection = rpc.createMessageConnection(
+  new rpc.StreamMessageReader(process.stdin),
+  new rpc.StreamMessageWriter(process.stdout),
+);`;
 
 // The entry of an agent plugin that launches its CLI with `arg`.
 function agentEntrySource(arg: string, marker?: string): string {
   return `${entrySource(marker)}
-const rpc = require(${JSON.stringify(JSONRPC_PATH)});
-const connection = rpc.createMessageConnection(
-  new rpc.StreamMessageReader(process.stdin),
-  new rpc.StreamMessageWriter(process.stdout),
-);
+${CONNECT}
 connection.onRequest("translateLaunch", () => (${JSON.stringify({
     schemaVersion: 1,
     kind: "agent-launch",
@@ -947,7 +948,9 @@ describe("a plugin directory changed in place", () => {
     });
     hoisted.events = [];
 
-    fs.writeFileSync(path.join(root, "my-plugin", "index.cjs"), entrySource(undefined, "two"));
+    // The swap waits for the first answer of the new process.
+    const next = `${entrySource(undefined, "two")}\n${CONNECT}\nconnection.listen();\n`;
+    fs.writeFileSync(path.join(root, "my-plugin", "index.cjs"), next);
 
     await waitFor(() => hoisted.events.length === 1);
     expect(summaries()).toEqual(["Plugin my-plugin updated."]);
