@@ -202,10 +202,22 @@ export interface WatchInputOptions {
   onSelfWrite?: (change: InputChange) => void;
 }
 
+/** How a file watch stops. */
+export interface WatchStopOptions {
+  /**
+   * Leave the watch of the system open, and only end what it does. For the end of the
+   * process, which frees it at once: on macOS the close of one directory watch makes the
+   * system set up every other one again, and blocks the process until that is done. With
+   * a busy file event service, 20 watches then take seconds (#2350).
+   */
+  leaveOpen?: boolean;
+}
+
 export interface Disposable {
   /** Resolves once the watch is armed and each input has been hashed once. */
   readonly ready: Promise<void>;
-  dispose(): Promise<void>;
+  /** End the watch: no handler runs for a change after this call. */
+  dispose(options?: WatchStopOptions): Promise<void>;
 }
 
 /** The handle of one `watchInput` watch. */
@@ -1056,6 +1068,8 @@ export function watchInput(
       if (unit) schedule(unit);
     });
     w.on("error", (err) => {
+      // A watch that a stop left open can still fail, and nobody waits for it.
+      if (disposed) return;
       const code = (err as NodeJS.ErrnoException).code ?? "unknown";
       console.warn(`${LOG_PREFIX} watch error surface=${options.surface} path=${dir} code=${code}`);
     });
@@ -1063,7 +1077,7 @@ export function watchInput(
     return ready;
   }
 
-  async function disarm(): Promise<void> {
+  async function disarm({ leaveOpen = false }: WatchStopOptions = {}): Promise<void> {
     for (const t of timers.values()) clearTimeout(t);
     timers.clear();
     const w = watcher;
@@ -1074,7 +1088,7 @@ export function watchInput(
     const settle = settleArm;
     settleArm = null;
     settle?.();
-    if (w) await closeWithin(w, dir);
+    if (w && !leaveOpen) await closeWithin(w, dir);
   }
 
   /**
@@ -1157,10 +1171,10 @@ export function watchInput(
       if (unit === null) return;
       lastApplied.set(unit, hash);
     },
-    async dispose() {
+    async dispose(stop) {
       disposed = true;
       if (poll) clearInterval(poll);
-      await disarm();
+      await disarm(stop);
       if (options.trackHandEdits) for (const unit of lastApplied.keys()) forgetInputContent(unit);
     },
   };

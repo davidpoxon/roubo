@@ -25,6 +25,7 @@ import {
   watchInput,
   type HandlerResult,
   type InputWatch,
+  type WatchStopOptions,
 } from "./input-watcher.js";
 import { hashContent } from "./self-write-tokens.js";
 import { broadcastInputChanged } from "./sse.js";
@@ -1091,11 +1092,11 @@ function armConfigWatch(project: RegisteredProject): void {
   }
 }
 
-async function disposeConfigWatch(projectId: string): Promise<void> {
+async function disposeConfigWatch(projectId: string, options?: WatchStopOptions): Promise<void> {
   const watch = configWatches.get(projectId);
   if (!watch) return;
   configWatches.delete(projectId);
-  await watch.dispose();
+  await watch.dispose(options);
 }
 
 /**
@@ -1116,9 +1117,9 @@ export function watchProjectConfigs(
 }
 
 /** Dispose every roubo.yaml watch, at shutdown. */
-export async function unwatchProjectConfigs(): Promise<void> {
+export async function unwatchProjectConfigs(options?: WatchStopOptions): Promise<void> {
   configWatchesEnabled = false;
-  await Promise.all([...configWatches.keys()].map((id) => disposeConfigWatch(id)));
+  await Promise.all([...configWatches.keys()].map((id) => disposeConfigWatch(id, options)));
 }
 
 export function updateProjectSettings(

@@ -17,6 +17,7 @@ import type { ResolvedTemplateContext } from "./config-parser.js";
 import { loadSettings, getRouboDir } from "./state.js";
 import * as projectRegistry from "./project-registry.js";
 import { cloneGlobalDefault } from "./global-default-jig.js";
+import type { WatchStopOptions } from "./input-watcher.js";
 import { JIG_ID_RE, assertSafeIdentifier, resolveWithin } from "../lib/safe-path.js";
 
 const SOFT_SIZE_LIMIT = 50 * 1024; // 50 KB
@@ -527,10 +528,11 @@ export function startAppJigsWatcher(): void {
   }
 }
 
-export function stopAllWatchers(): void {
+export function stopAllWatchers({ leaveOpen = false }: WatchStopOptions = {}): void {
   for (const watcher of watcherMap.values()) {
     try {
-      watcher.close();
+      if (leaveOpen) watcher.removeAllListeners("change");
+      else watcher.close();
     } catch {
       /* ignore */
     }

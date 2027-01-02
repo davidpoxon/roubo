@@ -21,6 +21,8 @@ export interface LiveServer {
   plugins: string;
   /** The path of a state file, such as `settings.json`. */
   stateFile(name: string): string;
+  /** Stop the server, as a quit does. A test that calls it is the last one of its file. */
+  stop(): Promise<void>;
 }
 
 /** The folder that holds the project `id`: `~/Developer/<id>`. */
@@ -72,6 +74,7 @@ export function useLiveServer(prepare: (server: LiveServer) => void = () => {}):
     origin: "",
     plugins: "",
     stateFile: (name) => path.join(getRouboDir(), name),
+    stop: async () => handle?.shutdown(),
   };
   let handle: ServerHandle | undefined;
   beforeAll(async () => {
@@ -88,7 +91,7 @@ export function useLiveServer(prepare: (server: LiveServer) => void = () => {}):
   beforeEach(allowRoutineLines);
   afterAll(async () => {
     allowRoutineLines();
-    await handle?.shutdown();
+    await server.stop();
     delete process.env.ROUBO_USER_PLUGINS_DIR;
     fs.rmSync(server.plugins, { recursive: true, force: true });
   });

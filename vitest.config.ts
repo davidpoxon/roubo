@@ -76,6 +76,9 @@ export default defineConfig({
           // Longer than one wait of `server/test/waits.ts`, whose message says what
           // the code did do. `npm run test:limit` is what keeps these tests fast.
           testTimeout: 30_000,
+          // On macOS the close of each file watch in a hook can block for a second and
+          // more while the file event service is busy, and no code can end it (#2350).
+          hookTimeout: 60_000,
           include: [INTEGRATION],
         },
       },
