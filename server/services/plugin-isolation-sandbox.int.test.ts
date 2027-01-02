@@ -356,6 +356,15 @@ describe("plugin-isolation-sandbox: ensureImage", () => {
   });
 });
 
+/** A folder with a shell script for each tool, to use as the PATH. */
+function standIns(tools: Record<string, string>): string {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-egress-"));
+  for (const [tool, body] of Object.entries(tools)) {
+    fs.writeFileSync(path.join(bin, tool), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  }
+  return bin;
+}
+
 describe("plugin-isolation-sandbox: buildEgressSetupScript (#744, #747)", () => {
   it("creates the ROUBO_EGRESS chain once (tolerates already-exists via || true)", () => {
     const script = buildEgressSetupScript(["api.example.com"]);
@@ -467,10 +476,7 @@ describe("plugin-isolation-sandbox: buildEgressSetupScript (#744, #747)", () => 
     let rules: string[];
 
     beforeAll(() => {
-      bin = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-egress-"));
-      for (const [tool, body] of Object.entries(TOOLS)) {
-        fs.writeFileSync(path.join(bin, tool), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
-      }
+      bin = standIns(TOOLS);
       const log = path.join(bin, "log");
       spawnSync("/bin/sh", ["-c", `${buildEgressSetupScript(["api.example.com"])}\nkill $!`], {
         env: { PATH: `${bin}:/usr/bin:/bin`, LOG: log },
@@ -483,6 +489,13 @@ describe("plugin-isolation-sandbox: buildEgressSetupScript (#744, #747)", () => 
 
     it("blocks all other traffic of IPv4 and of IPv6", () => {
       expect(rules).toEqual(expect.arrayContaining(["v4 -P OUTPUT DROP", "v6 -P OUTPUT DROP"]));
+    });
+
+    it("lets the kernel find its neighbours of IPv6, without which it reaches no address", () => {
+      expect(rules.filter((rule) => rule.includes("icmp"))).toEqual([
+        "v6 -A OUTPUT -p ipv6-icmp --icmpv6-type neighbour-solicitation -j ACCEPT",
+        "v6 -A OUTPUT -p ipv6-icmp --icmpv6-type neighbour-advertisement -j ACCEPT",
+      ]);
     });
 
     it("lets each address of a declared host through, one time and by its IP version", () => {
@@ -579,12 +592,55 @@ describe("plugin-isolation-sandbox: buildSandboxedSpawn allow-listed egress (#74
     expect(result?.env.ROUBO_PLUGIN_ENTRY).toBe(`${DOCKER_CONTAINER_DIR}/${malicious}`);
   });
 
-  it("starts the plugin as another user with no capability, so it cannot change the filter", () => {
-    const result = buildSandboxedSpawn(manifest(["api.example.com"]), "docker", opts);
-    const start = result?.args.at(-1)?.split("\n").at(-1);
-    expect(start).toBe(
-      'HOME=/tmp exec setpriv --reuid "$roubo_uid" --regid "$roubo_uid" --clear-groups ' +
-        '--inh-caps=-all --bounding-set=-all --no-new-privs node "$ROUBO_PLUGIN_ENTRY"',
+  describe("the start of the plugin, run with stand-ins for the tools of the container", () => {
+    const AS_USER = (uid: number) =>
+      `setpriv --reuid ${uid} --regid ${uid} --clear-groups --inh-caps=-all --bounding-set=-all --no-new-privs`;
+    let bin: string;
+
+    beforeAll(() => {
+      const TOOLS = {
+        stat: 'echo "$OWNER"',
+        id: "echo 1000",
+        setpriv: 'echo "$UNREADABLE"',
+        cp: 'echo "cp $*"',
+        chmod: 'echo "chmod $*"',
+        env: 'echo "env $*"',
+      };
+      bin = standIns(TOOLS);
+    });
+
+    afterAll(() => fs.rmSync(bin, { recursive: true, force: true }));
+
+    it.each([
+      { folder: "of a user", owner: 501, unreadable: "", uid: 501, dir: DOCKER_CONTAINER_DIR },
+      { folder: "of root", owner: 0, unreadable: "", uid: 1000, dir: DOCKER_CONTAINER_DIR },
+      {
+        folder: "of root that only root can read",
+        owner: 0,
+        unreadable: DOCKER_CONTAINER_DIR,
+        uid: 1000,
+        dir: "/tmp/roubo-plugin",
+      },
+    ])(
+      "starts a folder $folder as user $uid with no capability, so it cannot change the filter",
+      ({ owner, unreadable, uid, dir }) => {
+        const spawned = buildSandboxedSpawn(manifest(["api.example.com"]), "docker", opts);
+        const script = spawned?.args.at(-1)?.split("} &\n")[1] ?? "";
+        const { stdout } = spawnSync("/bin/sh", ["-c", script], {
+          env: {
+            PATH: bin,
+            OWNER: String(owner),
+            UNREADABLE: unreadable,
+            ROUBO_PLUGIN_ENTRY: spawned?.env.ROUBO_PLUGIN_ENTRY,
+          },
+          encoding: "utf-8",
+        });
+
+        expect(stdout.trim().split("\n")).toEqual([
+          ...(unreadable ? [`cp -R ${unreadable} ${dir}`, `chmod -R a+rX ${dir}`] : []),
+          `env -C ${dir} HOME=/tmp ${AS_USER(uid)} node ${dir}/index.js`,
+        ]);
+      },
     );
   });
 

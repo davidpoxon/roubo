@@ -293,13 +293,25 @@ const BOTH = (rule: string) =>
  * capability, and cannot get one back.
  *
  * The user is the owner of the plugin directory, which can read it with any file mode.
- * When root owns it, as Docker Desktop shows it, the user is `node` of the image.
+ * When root owns it, as with rootless Docker, the user is `node` of the image. When that
+ * one cannot read all of it, root makes a copy that it can read.
  */
+const PLUGIN_COPY_DIR = "/tmp/roubo-plugin";
+const AS_PLUGIN_USER =
+  'setpriv --reuid "$roubo_uid" --regid "$roubo_uid" --clear-groups ' +
+  "--inh-caps=-all --bounding-set=-all --no-new-privs";
 const START_AS_PLUGIN_USER = [
-  `roubo_uid="$(stat -c %u ${DOCKER_CONTAINER_DIR})"`,
-  `[ "$roubo_uid" -gt 0 ] || roubo_uid="$(id -u node)"`,
-  `HOME=/tmp exec setpriv --reuid "$roubo_uid" --regid "$roubo_uid" --clear-groups ` +
-    `--inh-caps=-all --bounding-set=-all --no-new-privs node "$ROUBO_PLUGIN_ENTRY"`,
+  `roubo_dir=${DOCKER_CONTAINER_DIR}`,
+  `roubo_uid="$(stat -c %u "$roubo_dir")"`,
+  `if [ "$roubo_uid" -eq 0 ]; then`,
+  `roubo_uid="$(id -u node)"`,
+  `if [ -n "$(${AS_PLUGIN_USER} find "$roubo_dir" '(' ! -readable -o -type d ! -executable ')' -print -quit 2>/dev/null)" ]; then`,
+  `cp -R "$roubo_dir" ${PLUGIN_COPY_DIR} && chmod -R a+rX ${PLUGIN_COPY_DIR}`,
+  `ROUBO_PLUGIN_ENTRY="${PLUGIN_COPY_DIR}\${ROUBO_PLUGIN_ENTRY#"$roubo_dir"}"`,
+  `roubo_dir=${PLUGIN_COPY_DIR}`,
+  "fi",
+  "fi",
+  `exec env -C "$roubo_dir" HOME=/tmp ${AS_PLUGIN_USER} node "$ROUBO_PLUGIN_ENTRY"`,
 ].join("\n");
 
 export function buildEgressSetupScript(hosts: string[]): string {
@@ -343,6 +355,11 @@ export function buildEgressSetupScript(hosts: string[]): string {
     // Allow packets belonging to established/related connections (responses to
     // inbound TCP/UDP that the broker opened via the host-side API).
     BOTH("-A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT"),
+    // Allow the kernel to find its neighbours, without which IPv6 reaches no address.
+    ...["neighbour-solicitation", "neighbour-advertisement"].map(
+      (type) =>
+        `ip6tables -A OUTPUT -p ipv6-icmp --icmpv6-type ${type} -j ACCEPT 2>/dev/null || true`,
+    ),
     // Allow DNS to the nameservers of the container, so host resolution works. A rule
     // for port 53 of any address would let a plugin reach each host that listens there.
     'for ns in $(awk \'/^nameserver/ {print $2}\' /etc/resolv.conf); do for proto in udp tcp; do roubo_allow "$ns" -A OUTPUT -p "$proto" --dport 53 -j ACCEPT; done; done',

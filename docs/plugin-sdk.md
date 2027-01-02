@@ -1220,9 +1220,10 @@ A container that starts and then exits is not one of these cases. Roubo takes th
 
 In a container, a plugin that declares no hosts has no network. For a plugin that declares hosts, the filter blocks a direct connection to each other address, with IPv4 and with IPv6. It also blocks one to a host that matches only a wildcard, such as `*.example.com` or `**`: reach it through `host.fetch`, which runs in Roubo and not in the container.
 
-A plugin that declares hosts runs as the owner of its folder, or as the user `node` when root owns it. It has no Linux capability, and `HOME` is `/tmp`. The filter has limits:
+A plugin that declares hosts runs as the owner of its folder, or as the user `node` when root owns it. When root owns the folder and `node` cannot read all of it, the plugin runs from a copy in the container. The plugin has no Linux capability, and `HOME` is `/tmp`. Its user can have no name in the image, and `os.userInfo()` then throws. The filter has limits:
 
 - It works on addresses. A host that shares an address with a declared one can be reached too.
+- It trusts DNS. The one who controls the name of a declared host chooses the addresses that the filter opens, also private ones.
 - The nameserver of the container answers each question, so a name in a question can carry data out.
 - When the system refuses to set up the filter, the plugin runs without it.
 
