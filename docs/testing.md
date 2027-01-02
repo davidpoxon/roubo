@@ -134,7 +134,7 @@ The reset before a browser journey starts no plugin unless the journey names it:
 
 ### A file watch on macOS
 
-macOS loses some events of a file watch. They are not late, so a longer wait does not help: a save beside the start or the end of another watch of the same process can give no event, and so can the rename of a directory on a busy machine.
+macOS loses some events of a file watch for good, so a longer wait does not help: a save beside the start or the end of another watch of the same process can give no event, and so can the rename of a directory on a busy machine.
 
 - Do not raise the time limit of such a test. First find out whether the event came at all.
 - A test does not wait for a real rename event on macOS. It emits the event on the watcher there, and waits for the real one on Linux.
@@ -189,7 +189,7 @@ For each break in the issue, decide one of these: write the missing test, delete
 
 To remove a test because others cover its behaviour, delete it first. Then break the code, and run the others: one of them must fail.
 
-- When you pass a list of files to `npx vitest run`, make sure that it is not empty. With an empty list Vitest runs every test, and each break then looks covered.
+- When you pass a list of files to `npx vitest run`, make sure that it is not empty. With an empty list Vitest runs every test. When the test that you want to remove is still there, it fails itself, and each break looks covered.
 - Break each default value and each part of an address too, such as the project id.
 
 ## Where a helper or a guard goes
