@@ -130,7 +130,7 @@ Every denial is also logged to the plugin's host log line at `warn` level, prefi
 
 ### Trust boundary: raw `fs` and `child_process`
 
-The host helpers above are the **mediated** path. They are not a sandbox. A plugin running in a Node subprocess can still write `import { promises as fs } from "node:fs"` or `import { spawn } from "node:child_process"` and bypass the host helpers entirely. We do not run plugins inside a seccomp/sandbox-exec wrapper today.
+The host helpers above are the **mediated** path. They are not a sandbox. A plugin running in a Node subprocess can still write `import { promises as fs } from "node:fs"` or `import { spawn } from "node:child_process"` and bypass the host helpers entirely. We do not run plugins inside a seccomp/sandbox-exec wrapper today. Where Docker is available, a plugin runs in a container, which limits what such code reaches: see [Isolation threat model](plugin-sdk.md#isolation-threat-model-component-plugins).
 
 This is a documented trust boundary, not a bug:
 

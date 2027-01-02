@@ -47,7 +47,7 @@ Roubo keeps the state of its server under `~/.roubo/`. The desktop app keeps the
         └── bench-<N>/             # Git worktree for bench N
 ```
 
-The GitHub token is not in this folder. `server/services/credential-store.ts` keeps it in the credential store of the operating system (the Keychain on macOS, the Secret Service on Linux), in the slot `github-token` of the plugin `github-com`. **Disconnect** in the **Configure** dialog of that plugin deletes the slot, and no file. `server/services/migrate.ts` moves the token of an early version out of `auth.json`, see [Integrations](integrations.md#github).
+The GitHub token is not in this folder. `server/services/credential-store.ts` keeps it in the credential store of the operating system (the Keychain on macOS, the Secret Service on Linux), in the slot `github-token` of the plugin `github-com`. **Disconnect** in the **Configure** dialog of that plugin deletes the slot, and no file. An uninstall of the plugin keeps the slot. `server/services/migrate.ts` moves the token of an early version out of `auth.json`, see [Integrations](integrations.md#github).
 
 `projects.json` and `state.json` are plain JSON. If you need to inspect or surgically edit the system state, that's where to look. The directory layout is stable.
 

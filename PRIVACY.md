@@ -52,7 +52,7 @@ The Roubo application, running on your computer, uses your token to call the Git
 - Reading GitHub Projects (v2) data linked to those projects.
 - Creating or updating issues and pull requests in response to actions you take inside Roubo.
 
-Every API call is initiated by you, either explicitly or through a workflow you have started inside the Roubo application, and goes from your machine to GitHub, with no server of the Roubo project in between. When the environment of Roubo names a proxy (`HTTPS_PROXY`, unless `NO_PROXY` leaves out the host), the GitHub plugin sends its requests through that proxy, and its operator sees your IP address and the host of each request. The requests of the sign-in do not use this proxy. The Roubo project never sees these requests or their responses.
+Every API call is initiated by you, either explicitly or through a workflow you have started inside the Roubo application, and goes from your machine to GitHub, with no server of the Roubo project in between. When the environment of Roubo names a proxy (`HTTPS_PROXY`, or `HTTP_PROXY` when that one is not set, unless `NO_PROXY` leaves out the host), the GitHub plugin sends its requests through that proxy, and its operator sees your IP address and the host of each request. The requests of the sign-in do not use this proxy. The Roubo project never sees these requests or their responses.
 
 ## Updates of the desktop app
 
@@ -102,11 +102,11 @@ You can revoke Roubo's access to your GitHub account at any time:
 - Inside Roubo, open **Configure** of the GitHub plugin and press **Disconnect**. This deletes the token from the credential store of your computer. It does not revoke the token on GitHub, and it does not delete a file `~/.roubo/auth.json` that is still there.
 - On GitHub, visit [Settings → Applications → Authorized OAuth Apps](https://github.com/settings/applications), find "Roubo for Github", and revoke it. This invalidates the token immediately on GitHub's side, regardless of any local copy.
 
-For a complete reset, do both. You can also delete the `~/.roubo/` directory at any time to remove your registered projects and bench state. That does not remove the token: disconnect first, or delete the entry `roubo-plugins` from the credential store yourself. To remove the window layout, the update settings, the release notes and the downloaded releases too, delete the data folder of the desktop app and its two folders in `~/Library/Caches/`.
+For a complete reset, do both in this order, because Roubo shows **Disconnect** only while the connection works. An uninstall of the GitHub plugin or of Roubo does not delete the token, so disconnect before that too. You can also delete the `~/.roubo/` directory at any time to remove your registered projects and bench state. That does not remove the token: disconnect first, or delete the entry `roubo-plugins` from the credential store yourself. To remove the window layout, the update settings, the release notes and the downloaded releases too, delete the data folder of the desktop app and its two folders in `~/Library/Caches/`.
 
 ## Security
 
-Your OAuth token is stored in the credential store of your operating system, which encrypts it. As with any locally stored credential (such as the keys in `~/.ssh/` or the cache used by your git credential helper), a program that runs as your user account, or anyone with administrative or physical access to your computer, could in principle read it. We recommend keeping disk encryption enabled and following normal account-level security practices on your machine.
+Your OAuth token is stored in the credential store of your operating system, which normally encrypts it. As with any locally stored credential (such as the keys in `~/.ssh/` or the cache used by your git credential helper), a program that runs as your user account, or anyone with administrative or physical access to your computer, could in principle read it. We recommend keeping disk encryption enabled and following normal account-level security practices on your machine.
 
 If you discover a security issue in Roubo, please do not open a public issue. Email <security@roubo.dev> directly.
 
