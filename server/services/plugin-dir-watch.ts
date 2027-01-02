@@ -46,7 +46,6 @@ import {
   type InputChange,
   type InputEventDetail,
   type InputWatch,
-  type WatchStopOptions,
 } from "./input-watcher.js";
 import { broadcastInputChanged } from "./sse.js";
 
@@ -313,18 +312,10 @@ export function pluginDirCompleteness(
 }
 
 /**
- * Whether the watch skips `absPath` below the plugins `root`: the install
- * staging area and any other dot entry at the top, any `node_modules`, and
- * each plugin's `logs`.
+ * What the watch skips below the plugins root: the install staging area and any other
+ * dot entry at the top, any `node_modules`, and each plugin's `logs`.
  */
-export function isIgnoredPluginPath(root: string, absPath: string): boolean {
-  const rel = path.relative(root, absPath);
-  if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return false;
-  const parts = rel.split(path.sep);
-  if (parts[0].startsWith(".")) return true;
-  if (parts.includes(NODE_MODULES)) return true;
-  return parts.length >= 2 && parts[1] === LOGS_DIR;
-}
+export const IGNORED_PATHS = new RegExp(`^\\.|(^|/)${NODE_MODULES}(/|$)|^[^/]+/${LOGS_DIR}(/|$)`);
 
 // ── The handler ──
 
@@ -710,7 +701,6 @@ export async function startPluginDirWatch(
   if (active) return active.watch;
   const root = path.resolve(options.root ?? pluginManager.getUserPluginsRoot());
   const dropRoot = addOwnedWatchRoot(root);
-  const realRoot = realDir(root);
   let watch: InputWatch;
   try {
     watch = watchInput(
@@ -720,7 +710,7 @@ export async function startPluginDirWatch(
         kind: "directory",
         depth: 2,
         settleMs: options.settleMs ?? PLUGIN_SETTLE_MS,
-        ignored: (abs) => isIgnoredPluginPath(realRoot, abs) || isIgnoredPluginPath(root, abs),
+        ignored: IGNORED_PATHS,
         settled: pluginDirCompleteness(
           options.pollMs ?? PLUGIN_COMPLETE_POLL_MS,
           options.completeTimeoutMs ?? PLUGIN_COMPLETE_TIMEOUT_MS,
@@ -741,11 +731,11 @@ export async function startPluginDirWatch(
 }
 
 /** Dispose the watch of the user plugins root. */
-export async function stopPluginDirWatch(options?: WatchStopOptions): Promise<void> {
+export async function stopPluginDirWatch(): Promise<void> {
   const current = active;
   active = null;
   registeredDirs.clear();
   if (!current) return;
-  await current.watch.dispose(options);
+  await current.watch.dispose();
   current.dropRoot();
 }

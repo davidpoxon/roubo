@@ -387,6 +387,22 @@ describe("removeProcess", () => {
   });
 });
 
+describe("releaseComposeProject", () => {
+  it("takes the project from the entry of one bench, and drops an empty entry", () => {
+    const entry = { pluginId: "plugin-a", projectId: "demo", processIds: [] };
+    const other = { ...entry, benchId: 2, composeProjects: ["tunnel"] };
+    seedState({
+      benches: [],
+      resourceOwnership: [
+        { ...entry, benchId: 1, composeProjects: [], stoppedComposeProjects: ["tunnel"] },
+        other,
+      ],
+    });
+    ledger.releaseComposeProject("plugin-a", "demo", 1, "tunnel");
+    expect(lastWritten().resourceOwnership).toEqual([other]);
+  });
+});
+
 describe("removeComposeProject", () => {
   it("removes one compose project but keeps sibling rows on the same entry", () => {
     seedState({

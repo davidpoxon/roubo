@@ -1,18 +1,21 @@
 /**
  * HR-TC-049 (HR-NFR-005): with 20 projects and 20 plugins, and nothing to do for
  * 10 minutes, the server uses less than 1 percent of one core. The server runs in
- * the process of this test, so `process.cpuUsage()` is what the server and Vitest
- * use together. The plugins are processes of their own and do not count.
+ * the process of this test, and so does the code of its watch process, so
+ * `process.cpuUsage()` is what the two and Vitest use together. The plugins are
+ * processes of their own and do not count.
  *
  * The watches of the server hold about 110 entries, over all chokidar instances.
  * Each project and each folder of the app has an instance of its own.
  *
  * Gated by RUN_PERF_HARNESS=1, as each performance harness.
  */
+import { EventEmitter } from "node:events";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import "../test/fake-network.js";
 import type { FSWatcher } from "chokidar";
+import type { WatchRequest } from "./watch-process.js";
 import { writePlugin } from "../test/live-plugins.js";
 import { saveJson, useLiveServer, writeProject } from "../test/live-server.js";
 import { quiet } from "../test/waits.js";
@@ -27,6 +30,22 @@ vi.mock("chokidar", async (importOriginal) => {
       const watcher = actual.watch(...args);
       chokidar.watchers.push(watcher);
       return watcher;
+    },
+  };
+});
+
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  return {
+    ...actual,
+    fork: (...args: Parameters<typeof actual.fork>) => {
+      if (!String(args[0]).includes("watch-process")) return actual.fork(...args);
+      const child = new EventEmitter();
+      const serving = import("./watch-process.js").then(({ serveWatches }) =>
+        serveWatches((event) => child.emit("message", event)),
+      );
+      const send = (request: WatchRequest) => void serving.then((take) => take(request));
+      return Object.assign(child, { send, unref: () => {}, kill: () => true });
     },
   };
 });

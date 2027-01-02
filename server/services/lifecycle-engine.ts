@@ -13,6 +13,7 @@ import { resolveSpawn, shellHintForCommand } from "./exec.js";
 import * as processManager from "./process-manager.js";
 import * as dockerService from "./docker.js";
 import * as ledger from "./resource-ownership-ledger.js";
+import { listStartingProject, noteFailedStart } from "./compose-claims.js";
 import { pluginProcessId } from "../lib/plugin-process-id.js";
 
 /**
@@ -263,14 +264,10 @@ async function runDocker(
   const capturedOutput: string[] = [];
 
   startPhase(ctx, phases, "Starting container");
-  // `up` creates the network, the volumes and the container before it starts the
-  // container, so the ledger gets the project first (AC5, #2059). Without Docker, `up`
-  // creates nothing, and then a Clear must not need Docker (#2052).
-  const isDockerOn = (await docker.readComposeProjectState(projectName)) !== undefined;
+  // The ledger gets the project before the `up` (AC5).
+  const state = await docker.readComposeProjectState(projectName);
   assertNotCalledOff(ctx);
-  const own = [ctx.pluginId, ctx.projectId, ctx.benchId] as const;
-  const wasUp = led.getEntry(...own)?.composeProjects.includes(projectName);
-  if (isDockerOn) led.recordComposeProject(...own, projectName);
+  const before = listStartingProject(ctx, projectName, state, led);
   const up = await docker.composeUp({
     composeFile: descriptor.composeFile,
     service: descriptor.service,
@@ -283,24 +280,12 @@ async function runDocker(
   forwardOutput(ctx, up.stdout, up.stderr);
   capturedOutput.push(up.stdout ?? "", up.stderr ?? "");
   if (!up.success) {
-    const wasStarting = docker.isStartingContainers(projectName);
-    const state = await docker.readComposeProjectState(projectName);
-    // A start that is called off leaves the ledger to the Clear.
+    const isCalledOff = () => ctx.signal?.aborted === true;
+    await noteFailedStart(ctx, projectName, before, docker, led, isCalledOff);
     assertNotCalledOff(ctx);
-    if (state && !isDockerOn) led.recordComposeProject(...own, projectName);
-    if (state === "up" || wasStarting || docker.isStartingContainers(projectName)) {
-      // When it is a component of another plugin that is up, this plugin has none.
-      if (!wasUp && led.isComposeProjectUpForAnother(ctx.pluginId, projectName)) {
-        led.stopComposeProject(...own, projectName);
-      }
-    } else if (state === "stopped") {
-      led.stopComposeProjectForAll(projectName);
-    } else if (state === "none") {
-      led.removeComposeProject(projectName);
-    }
     throw new Error(up.error ?? "composeUp failed");
   }
-  led.recordComposeProject(...own, projectName);
+  led.recordComposeProject(ctx.pluginId, ctx.projectId, ctx.benchId, projectName);
 
   startPhase(ctx, phases, "Waiting for healthy");
   const healthy = await docker.waitForHealthy(projectName, descriptor.service);
