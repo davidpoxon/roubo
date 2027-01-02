@@ -60,6 +60,14 @@ function readRecord(release, asset) {
       `The build record of the release ${release.tag_name} has the version ${record.version}`,
     );
   }
+  // The updater of macOS gives the name as the name of the release, and the app calls a build
+  // ready only when that is the version. With another name, each Mac would stay at the download.
+  if (record.name !== record.version) {
+    throw new Error(
+      `The build record of the release ${release.tag_name} has the name ${JSON.stringify(record.name)}, ` +
+        `and its version is ${record.version}`,
+    );
+  }
   return record;
 }
 
