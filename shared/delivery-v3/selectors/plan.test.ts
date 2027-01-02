@@ -430,6 +430,8 @@ describe("the stacks that auto mode puts on each other", () => {
     const lines = (units: typeof planned) => planJoinLines(view(units), "auto");
     expect(lines([stays("WU-7"), stays("WU-8"), join])).toEqual([]);
     expect(lines([stays("WU-7"), unit("WU-8", []), join])).toHaveLength(1);
+    const fix = (id: string) => unit(id, [], { kind: "fix" });
+    expect(lines([fix("WU-7"), fix("WU-8"), join])).toHaveLength(1);
   });
 });
 
