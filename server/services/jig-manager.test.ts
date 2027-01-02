@@ -916,7 +916,9 @@ describe("a jig watch whose first change sends no event (#2150)", () => {
     } as unknown as ReturnType<typeof projectRegistry.getProject>);
     vi.useFakeTimers();
     // A watch that reports nothing, as on macOS just after the arm.
-    vi.mocked(openWatch).mockReset().mockReturnValue({ close: () => {} });
+    vi.mocked(openWatch)
+      .mockReset()
+      .mockReturnValue({ close: () => {} });
     invalidateCache();
   });
 
@@ -944,7 +946,11 @@ describe("a jig watch whose first change sends no event (#2150)", () => {
   });
 
   it.each([
-    { jigs: "the project", folder: () => path.join(repoDir, ".roubo", "jigs"), start: () => startWatchers("lantern", repoDir) },
+    {
+      jigs: "the project",
+      folder: () => path.join(repoDir, ".roubo", "jigs"),
+      start: () => startWatchers("lantern", repoDir),
+    },
     { jigs: "the app", folder: () => path.join(stateDir, "jigs"), start: startAppJigsWatcher },
   ])("watches the jigs of $jigs again after the watch is lost", ({ folder, start }) => {
     start();

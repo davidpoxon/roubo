@@ -147,9 +147,18 @@ it("goes on when the system cannot start the process", async () => {
     throw new Error("spawn EAGAIN");
   });
   const isReady = vi.fn();
-  const openAgain = () => void fresh.openWatch({ kind: "folder", dir }, { onReady: isReady, onChange: () => {} });
+  const openAgain = () =>
+    void fresh.openWatch({ kind: "folder", dir }, { onReady: isReady, onChange: () => {} });
   const other = vi.fn();
-  fresh.openWatch({ kind: "folder", dir }, { onChange: () => {}, onLost: () => { throw new Error("no space"); } });
+  fresh.openWatch(
+    { kind: "folder", dir },
+    {
+      onChange: () => {},
+      onLost: () => {
+        throw new Error("no space");
+      },
+    },
+  );
   fresh.openWatch({ kind: "folder", dir }, { onChange: () => {}, onLost: openAgain });
   fresh.openWatch({ kind: "folder", dir }, { onChange: () => {}, onLost: other });
   const unopened = expectConsole("warn", "[file-watch] a watch was not opened again");
