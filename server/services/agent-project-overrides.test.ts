@@ -203,11 +203,9 @@ describe("saveProjectAgentOverride", () => {
   it("writes the override subset atomically to the project's own file", () => {
     mod.saveProjectAgentOverride("demo", "claude-code", { model: "sonnet" });
     expect(fsMocks.mkdirSync).toHaveBeenCalledWith(PROJECT_DIR, { recursive: true });
-    expect(fsMocks.writeFileSync).toHaveBeenCalledWith(
-      `${PROJECT_DIR}/claude-code.yaml.tmp`,
-      expect.stringContaining("model: sonnet"),
-      expect.anything(),
-    );
+    const [file, data] = fsMocks.writeFileSync.mock.calls[0];
+    expect(file).toBe(`${PROJECT_DIR}/claude-code.yaml.tmp`);
+    expect(String(data)).toContain("model: sonnet");
     expect(fsMocks.renameSync).toHaveBeenCalledWith(
       `${PROJECT_DIR}/claude-code.yaml.tmp`,
       `${PROJECT_DIR}/claude-code.yaml`,

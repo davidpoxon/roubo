@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { BUILD_RECORD_FILENAME } from "@roubo/shared/build-record";
 import {
+  emptyStateFiles,
   markGoodStart,
   openState,
   type StateBuild,
@@ -92,6 +93,21 @@ export function openServerState(moduleDir: string): void {
     throw new StateNotReadyError(
       `Roubo ${build.version} did not start. It could not update the state in ${folder} ` +
         `(step ${result.step}): ${result.reason}. Correct the cause and start it again.`,
+    );
+  }
+  warnOfEmptyFiles(folder);
+}
+
+/** Only a warning, so a file that this cannot read does not stop the start. */
+function warnOfEmptyFiles(folder: string): void {
+  try {
+    for (const file of emptyStateFiles({ roots: { roubo: folder } })) {
+      console.warn(`[state-open] the state file ${file} is empty`);
+    }
+  } catch (err) {
+    console.warn(
+      "[state-open] not each state file could be checked for its content:",
+      (err as Error).message,
     );
   }
 }

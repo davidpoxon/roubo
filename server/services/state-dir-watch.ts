@@ -74,6 +74,7 @@ import { PersistedAuthSchema } from "@roubo/shared/state-model/auth-file";
 import { PersistedBenchSchema } from "@roubo/shared/state-model/bench-record";
 import { UserPreferencesSchema } from "@roubo/shared/state-model/settings-file";
 import { PersistedStateSchema } from "@roubo/shared/state-model/state-file";
+import { jsonParseError } from "../lib/json-parse-error.js";
 import { firstSchemaIssue } from "../lib/schema-issue.js";
 import * as benchManager from "./bench-manager.js";
 import type { BenchStateEditRef } from "./bench-manager.js";
@@ -130,26 +131,6 @@ const GITHUB_PLUGIN_ID = "github-com";
 const GITHUB_TOKEN_SLOT = "github-token";
 
 // ── Reading a state file ──
-
-/**
- * The parse error of `raw` as a sentence clause, or null when it parses. Only
- * the place of the error is kept: a JSON.parse message can quote the input,
- * and a notice never carries file content.
- */
-export function jsonParseError(raw: string): string | null {
-  try {
-    JSON.parse(raw);
-    return null;
-  } catch (err) {
-    const message = (err as Error).message;
-    const at = /line (\d+) column (\d+)/.exec(message);
-    if (at) return `invalid JSON at line ${at[1]} column ${at[2]}`;
-    if (/unexpected end/i.test(message)) return "invalid JSON: unexpected end of input";
-    const position = /position (\d+)/.exec(message);
-    if (position) return `invalid JSON at position ${position[1]}`;
-    return "invalid JSON";
-  }
-}
 
 type ReadResult =
   | { kind: "missing" }

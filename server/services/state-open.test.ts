@@ -1,11 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expectConsole } from "../../shared/test/console.js";
-import { readServerBuild } from "./state-open.js";
+import { openServerState, readServerBuild } from "./state-open.js";
 
 let folder = "";
+
+vi.mock("./state.js", () => ({ getRouboDir: () => path.join(folder, "state") }));
 
 beforeEach(() => {
   folder = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-state-open-"));
@@ -58,5 +60,27 @@ describe("readServerBuild", () => {
     put("package.json", { version: "0.0.0" });
 
     expect(readServerBuild(path.join(folder, moduleDir))).toEqual({ version: "0.0.0" });
+  });
+});
+
+describe("openServerState", () => {
+  it("names a state file that a loss of power left empty", () => {
+    openServerState(folder);
+    fs.writeFileSync(path.join(folder, "state", "state.json"), "");
+    const warned = expectConsole("warn", "the state file state.json is empty");
+
+    openServerState(folder);
+
+    expect(warned).toHaveLength(1);
+  });
+
+  it("starts also with a state file that it cannot read", () => {
+    const agents = path.join(folder, "state", "agents");
+    fs.mkdirSync(agents, { recursive: true });
+    openServerState(folder);
+    fs.symlinkSync("loop.yaml", path.join(agents, "loop.yaml"));
+    expectConsole("warn", "not each state file could be checked for its content");
+
+    expect(() => openServerState(folder)).not.toThrow();
   });
 });

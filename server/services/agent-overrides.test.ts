@@ -75,11 +75,9 @@ describe("saveAgentConfig", () => {
   it("writes the envelope atomically to the plugin's own file", () => {
     mod.saveAgentConfig("claude-code", { model: "opus", effort: "high" });
     expect(fsMocks.mkdirSync).toHaveBeenCalledWith(AGENTS_DIR, { recursive: true });
-    expect(fsMocks.writeFileSync).toHaveBeenCalledWith(
-      `${AGENTS_DIR}/claude-code.yaml.tmp`,
-      expect.stringContaining("schemaVersion: 1"),
-      expect.anything(),
-    );
+    const [file, data] = fsMocks.writeFileSync.mock.calls[0];
+    expect(file).toBe(`${AGENTS_DIR}/claude-code.yaml.tmp`);
+    expect(String(data)).toContain("schemaVersion: 1");
     expect(fsMocks.renameSync).toHaveBeenCalledWith(
       `${AGENTS_DIR}/claude-code.yaml.tmp`,
       `${AGENTS_DIR}/claude-code.yaml`,

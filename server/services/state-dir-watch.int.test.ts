@@ -109,7 +109,6 @@ import {
   benchUnmatchedNotice,
   envFileAppliedNotice,
   envFileNotice,
-  jsonParseError,
   noteStateFilesAtLaunch,
   projectRegisteredNotice,
   projectRemovalRefusedNotice,
@@ -1583,14 +1582,6 @@ describe("state dir watch notice copy", () => {
       expect(text).not.toContain(LAST_GOOD_LINE);
       expect(text.split(`state.json: ${notice.first}`)).toHaveLength(2);
     }
-  });
-
-  it("names the place of a JSON parse error and never the input", () => {
-    expect(jsonParseError('{"a":1}')).toBeNull();
-    expect(jsonParseError("{")).toBe("invalid JSON at line 1 column 2");
-    const quoted = jsonParseError("secret-token-value");
-    expect(quoted).toMatch(/^invalid JSON/);
-    expect(quoted).not.toContain("secret");
   });
 });
 

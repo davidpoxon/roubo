@@ -8,6 +8,7 @@ import { ProjectPermissionsSchema } from "@roubo/shared/state-model/permissions-
 import { PersistedProjectEntrySchema } from "@roubo/shared/state-model/projects-file";
 import { UserPreferencesSchema } from "@roubo/shared/state-model/settings-file";
 import { StateFileSchema } from "@roubo/shared/state-model/state-file";
+import { jsonParseError } from "../lib/json-parse-error.js";
 import { PROJECT_ID_RE, assertSafeIdentifier, resolveWithin } from "../lib/safe-path.js";
 import { firstSchemaIssue } from "../lib/schema-issue.js";
 import { hashContent, markSelfWrite, pendingHandEdit } from "./self-write-tokens.js";
@@ -65,7 +66,8 @@ export function closeStateWrites(): void {
 
 /**
  * Write `data` to `filePath` through a tmp sibling and a rename, marked as the
- * app's own write. `known`, for a write that keeps a hand edit the watch has
+ * app's own write. The flush puts the data on the disk before the rename, so that a loss of
+ * power leaves the old file or the new one, and never an empty one. `known`, for a write that keeps a hand edit the watch has
  * not run for yet, is the content without that edit: what the app means the
  * file to hold, kept as its known content so the edit stays pending.
  */
@@ -86,7 +88,8 @@ export function atomicWrite(filePath: string, data: string, mode?: number, known
     return;
   }
   const tmp = resolvedFile + ".tmp";
-  fs.writeFileSync(tmp, data, { encoding: "utf-8", mode: mode ?? 0o666 });
+  // Node writes a text in UTF-8 with no flush, whatever `flush` says. So this is no text.
+  fs.writeFileSync(tmp, Buffer.from(data), { mode: mode ?? 0o666, flush: true });
   // Mark the write before the rename, so the InputWatcher event the rename
   // raises is taken as the server's own write and runs no reload handler.
   markSelfWrite(resolvedFile, hashContent(data), known ?? data);
@@ -172,11 +175,21 @@ function parseRecords<T extends z.ZodType>(
   return { valid, refused };
 }
 
+/** The content of a state file. The error names the file, and quotes nothing of its content. */
+function readJson(file: string): unknown {
+  const text = fs.readFileSync(file, "utf-8");
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${path.basename(file)} is not valid: ${jsonParseError(text)}`);
+  }
+}
+
 /** The records of projects.json as they are in the file. */
 function readProjectEntries(): unknown[] {
   ensureDirs();
   if (!fs.existsSync(PROJECTS_FILE)) return [];
-  const content = JSON.parse(fs.readFileSync(PROJECTS_FILE, "utf-8")) as { projects?: unknown };
+  const content = readJson(PROJECTS_FILE) as { projects?: unknown };
   if (!Array.isArray(content?.projects)) {
     throw new Error("projects.json is not valid: projects must be a list of project records");
   }
@@ -279,7 +292,7 @@ function parseStateFile(content: unknown): StateFile {
 function readStateFile(): StateFile {
   ensureDirs();
   const file = fs.existsSync(STATE_FILE)
-    ? parseStateFile(JSON.parse(fs.readFileSync(STATE_FILE, "utf-8")))
+    ? parseStateFile(readJson(STATE_FILE))
     : { state: { benches: [] }, refused: [] };
   leftOutAtStart ??= file.refused;
   return file;
@@ -718,7 +731,8 @@ function keepBrokenSettings(): void {
     UserPreferencesSchema.parse(JSON.parse(text));
   } catch {
     const kept = `${SETTINGS_FILE}.broken-${new Date().toISOString().replace(/[:.]/g, "-")}`;
-    fs.writeFileSync(kept, text);
+    // Node flushes only a buffer. The write that follows replaces the only other copy.
+    fs.writeFileSync(kept, Buffer.from(text), { flush: true });
   }
 }
 

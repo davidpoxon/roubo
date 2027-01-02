@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectConsole } from "../../shared/test/console.js";
+import { diskWritesOf } from "../../shared/test/disk-writes.js";
 import { LAYOUT_FILENAME, LAYOUT_WRITE_DELAY_MS, LayoutFileStore } from "./layout-file-store.js";
 
 const BOUNDS = { x: 10, y: 20, width: 800, height: 600 };
@@ -40,16 +41,15 @@ describe("LayoutFileStore", () => {
   });
 
   it("writes one time, after the last change of a series", () => {
-    const rename = vi.spyOn(fs, "renameSync");
     const store = makeStore();
     store.setBounds("main", BOUNDS);
     vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS - 1);
     store.setBounds("main", { ...BOUNDS, x: 11 });
     vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS - 1);
     expect(fs.existsSync(file)).toBe(false);
-    vi.advanceTimersByTime(1);
+    const writes = diskWritesOf(folder, () => vi.advanceTimersByTime(1));
     expect(written()).toMatchObject({ windows: [{ key: "main", bounds: { x: 11 } }] });
-    expect(rename).toHaveBeenCalledTimes(1);
+    expect(writes).toEqual([`flush ${LAYOUT_FILENAME}.tmp`, `rename to ${LAYOUT_FILENAME}`]);
   });
 
   it("keeps the file that is there when a write stops before the end", () => {
