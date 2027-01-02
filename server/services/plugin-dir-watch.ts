@@ -46,6 +46,7 @@ import {
   type InputChange,
   type InputEventDetail,
   type InputWatch,
+  type WatchStopOptions,
 } from "./input-watcher.js";
 import { broadcastInputChanged } from "./sse.js";
 
@@ -740,11 +741,11 @@ export async function startPluginDirWatch(
 }
 
 /** Dispose the watch of the user plugins root. */
-export async function stopPluginDirWatch(): Promise<void> {
+export async function stopPluginDirWatch(options?: WatchStopOptions): Promise<void> {
   const current = active;
   active = null;
   registeredDirs.clear();
   if (!current) return;
-  await current.watch.dispose();
+  await current.watch.dispose(options);
   current.dropRoot();
 }

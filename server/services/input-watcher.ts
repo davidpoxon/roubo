@@ -202,10 +202,22 @@ export interface WatchInputOptions {
   onSelfWrite?: (change: InputChange) => void;
 }
 
+/** How a file watch stops. */
+export interface WatchStopOptions {
+  /**
+   * Leave the watch of the system open, and only end what it does. For a shutdown: on
+   * macOS the close of a directory watch blocks the process, and with a busy file event
+   * service the close of 20 watches takes seconds (#2350). `process.exit` does not close
+   * them. The desktop app closes them when it ends, after the stop of the server.
+   */
+  leaveOpen?: boolean;
+}
+
 export interface Disposable {
   /** Resolves once the watch is armed and each input has been hashed once. */
   readonly ready: Promise<void>;
-  dispose(): Promise<void>;
+  /** End the watch: no handler runs for a change after this call. */
+  dispose(options?: WatchStopOptions): Promise<void>;
 }
 
 /** The handle of one `watchInput` watch. */
@@ -583,7 +595,8 @@ const WATCHER_CLOSE_TIMEOUT_MS = 1_000;
  * Close a chokidar watcher, and wait for it no longer than the limit. On macOS the
  * close of chokidar 6.0.0 never ends after a directory below a watch with a `depth`
  * was replaced by a symlink. The watcher sends no event from the call on, so what
- * waits here, a shutdown or a re-arm, can go on without the end of it (#2149).
+ * waits here, a dispose or a re-arm, can go on without the end of it (#2149). The
+ * limit does not help against a close that blocks the process (#2350).
  */
 async function closeWithin(w: FSWatcher, dir: string): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
@@ -1056,6 +1069,8 @@ export function watchInput(
       if (unit) schedule(unit);
     });
     w.on("error", (err) => {
+      // A watch that a stop left open can still fail, and nobody waits for it.
+      if (disposed) return;
       const code = (err as NodeJS.ErrnoException).code ?? "unknown";
       console.warn(`${LOG_PREFIX} watch error surface=${options.surface} path=${dir} code=${code}`);
     });
@@ -1063,7 +1078,7 @@ export function watchInput(
     return ready;
   }
 
-  async function disarm(): Promise<void> {
+  async function disarm({ leaveOpen = false }: WatchStopOptions = {}): Promise<void> {
     for (const t of timers.values()) clearTimeout(t);
     timers.clear();
     const w = watcher;
@@ -1074,7 +1089,7 @@ export function watchInput(
     const settle = settleArm;
     settleArm = null;
     settle?.();
-    if (w) await closeWithin(w, dir);
+    if (w && !leaveOpen) await closeWithin(w, dir);
   }
 
   /**
@@ -1157,10 +1172,10 @@ export function watchInput(
       if (unit === null) return;
       lastApplied.set(unit, hash);
     },
-    async dispose() {
+    async dispose(stop) {
       disposed = true;
       if (poll) clearInterval(poll);
-      await disarm();
+      await disarm(stop);
       if (options.trackHandEdits) for (const unit of lastApplied.keys()) forgetInputContent(unit);
     },
   };

@@ -460,11 +460,14 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
     releaseDeliveryControlWaiters();
     stopDeliveryRecordWatch();
     stopProjectJigWatches();
-    jigManager.stopAllWatchers();
-    await projectRegistry.unwatchProjectConfigs();
+    // The watches are left open: to close them can take longer than a quit waits for
+    // the server.
+    const leaveOpen = { leaveOpen: true };
+    jigManager.stopAllWatchers(leaveOpen);
+    await projectRegistry.unwatchProjectConfigs(leaveOpen);
     stopPluginSetListener();
-    await pluginDirWatch.stopPluginDirWatch();
-    await stateDirWatch.stopStateDirWatch();
+    await pluginDirWatch.stopPluginDirWatch(leaveOpen);
+    await stateDirWatch.stopStateDirWatch(leaveOpen);
     terminalService.destroyAllSessions();
     await new Promise<void>((r) => wss.close(() => r()));
     await pluginManager.shutdown();

@@ -669,6 +669,25 @@ function silentChokidar(
   return (event, file) => void fake.emit("all", event, file);
 }
 
+// Its real close can block the process for seconds on macOS (#2350).
+it("does not close the watch of the system when its dispose leaves it open, and then does nothing for it", async () => {
+  const close = vi.fn(async () => {});
+  const send = silentChokidar(stateDir, { close });
+  const file = path.join(stateDir, "settings.json");
+  fs.writeFileSync(file, "{}");
+  const handler = vi.fn(async (): Promise<HandlerResult> => "applied");
+  const w = watchInput(file, { surface: "state", settleMs: 20, rearmPollMs: 50 }, handler);
+  await w.ready;
+
+  await w.dispose({ leaveOpen: true });
+
+  fs.writeFileSync(file, '{"theme":"dark"}');
+  send("change", file);
+  await quiet({ settleMs: 20, pollMs: 50 });
+  expect(close).not.toHaveBeenCalled();
+  expect(handler).not.toHaveBeenCalled();
+});
+
 describe("watchInput with a chokidar close that never ends (#2149)", () => {
   // As chokidar 6.0.0 does on macOS after a directory below a watch with a
   // `depth` was replaced by a symlink.
