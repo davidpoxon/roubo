@@ -1810,6 +1810,8 @@ export async function stopSetups(): Promise<void> {
       bench.status = "error";
       bench.error = SETUP_STOPPED_ERRORS[part];
       stopped.set(bench, part);
+      // Steps that are there below are then of a Clear during this stop.
+      bench.teardownSteps = [];
     }
     provisioning?.abort();
     callOffStarts(bench);

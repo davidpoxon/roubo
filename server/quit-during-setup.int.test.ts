@@ -98,6 +98,33 @@ describe("a quit while a new bench is set up (#2355)", () => {
     expect(fs.existsSync(work)).toBe(true);
   });
 
+  it("notes a stopped setup also after a Clear that failed before it", async () => {
+    allowConsole("error", "lantern");
+    const made = await request(server.origin).post("/api/projects/lantern/benches").send({});
+    const bench = made.body as Bench;
+    await waitFor(() => fs.existsSync(mark("setup")));
+    const folder = path.dirname(bench.workspacePath);
+    fs.chmodSync(folder, 0o555);
+    try {
+      await request(server.origin)
+        .delete(`${benchUrl(bench)}?removeWorkspace=true&force=true`)
+        .expect(202);
+      await vi.waitFor(async () => expect((await readBench(bench)).status).toBe("error"));
+    } finally {
+      fs.chmodSync(folder, 0o755);
+    }
+    fs.rmSync(mark("setup"));
+    await request(server.origin)
+      .post(`${benchUrl(bench)}/start`)
+      .expect(200);
+    await waitFor(() => fs.existsSync(mark("setup")));
+
+    await server.stop();
+
+    expect(noteInFile(bench)).toEqual(expect.arrayContaining(["command"]));
+    await server.start();
+  });
+
   it("waits for a Clear that removes a workspace which was not ready", async () => {
     fs.writeFileSync(mark("hold-checkout"), "");
     const made = await request(server.origin).post("/api/projects/lantern/benches").send({});
