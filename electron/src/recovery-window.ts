@@ -128,8 +128,10 @@ export class RecoveryWindow {
 
   /** Take back the choice of the user, also in the updater. */
   #forget(): void {
-    if (this.#chosen !== undefined) void this.#options.updater.dropChosen(this.#chosen);
+    const version = this.#chosen ?? this.#heldForLosses;
+    if (version !== undefined) void this.#options.updater.dropChosen(version);
     this.#chosen = undefined;
+    this.#heldForLosses = undefined;
   }
 
   getState(): RecoveryState | null {

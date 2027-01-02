@@ -498,6 +498,16 @@ describe("the build before, when the server does not start", () => {
     expect(app.pointedAt()).toBe(PREVIOUS);
   });
 
+  it("forgets a choice that waits for its losses when Roubo starts", async () => {
+    feeds = { stable: [], edge: [lossy] };
+    const app = await startWithFailure();
+    await app.press(`Return to ${PREVIOUS}`);
+    await app.press("Try again");
+    // The updater does not know the build any more, so it is no choice of the recovery window.
+    app.updater.chooseTarget(PREVIOUS);
+    expect(app.nativeUpdater.setFeedURL).not.toHaveBeenCalled();
+  });
+
   it("says nothing of a loss when no step drops anything", async () => {
     feeds = { stable: [open], edge: [] };
     const { text } = await startWithFailure();
