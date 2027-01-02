@@ -22,6 +22,7 @@
 
 import {
   V3_PERMISSION_MODES,
+  isFromMinor,
   takesPermissionMode,
   type DeliveryV3Control,
   type DeliveryV3Mode,
@@ -387,6 +388,92 @@ export function selectPlan(record: Pick<DeliveryV3Record, "plan" | "stacks">): P
     noteText: planNote(plan),
     estimates: selectEstimates(plan),
   };
+}
+
+// The units whose code a unit stands on: each dependency of its repository,
+// with each gate read as the units that it covers.
+function codeBelow(byId: ReadonlyMap<string, DeliveryV3PlanUnit>, unit: DeliveryV3PlanUnit) {
+  const found = new Set<string>();
+  const seen = new Set<string>();
+  const work = [...unit.depends_on];
+  for (let id = work.pop(); id !== undefined; id = work.pop()) {
+    const below = byId.get(id);
+    if (below === undefined || seen.has(id)) continue;
+    seen.add(id);
+    if (below.kind === "gate") work.push(...below.depends_on);
+    else if (below.repo === unit.repo) found.add(id);
+  }
+  return found;
+}
+
+// Each unit below a unit in the plan.
+function allBelow(byId: ReadonlyMap<string, DeliveryV3PlanUnit>, unit: DeliveryV3PlanUnit) {
+  const found = new Set<string>();
+  const work = [...unit.depends_on];
+  for (let id = work.pop(); id !== undefined; id = work.pop()) {
+    if (found.has(id)) continue;
+    found.add(id);
+    work.push(...(byId.get(id)?.depends_on ?? []));
+  }
+  return found;
+}
+
+// Whether the kernel can put the stack of `top` onto the one of `below`. It
+// moves no pointer unit.
+function canMoveOnto(
+  byId: ReadonlyMap<string, DeliveryV3PlanUnit>,
+  closed: ReadonlySet<string>,
+  top: DeliveryV3PlanUnit,
+  below: DeliveryV3PlanUnit,
+): boolean {
+  const stays = allBelow(byId, below);
+  return ![top.id, ...allBelow(byId, top)].some((id) => {
+    const unit = byId.get(id);
+    const moves = id !== below.id && !stays.has(id) && !closed.has(id);
+    return moves && unit?.kind === "pointer" && unit.repo === top.repo;
+  });
+}
+
+/**
+ * The stacks that auto mode puts on each other, one line for each set of them
+ * with the units that need their code. `mode` is the one that the operator
+ * chose. Attended mode and a kernel before contract 3.4.0 join no stacks this
+ * way, so they have no line. A unit whose stacks cannot move has none either:
+ * it waits for a merge.
+ */
+export function planJoinLines(
+  record: Pick<DeliveryV3Record, "contract" | "plan" | "units">,
+  mode: DeliveryV3Mode,
+): string[] {
+  if (mode !== "auto" || !isFromMinor(record.contract, 4)) return [];
+  const byId = new Map(record.plan.units.map((unit) => [unit.id, unit]));
+  const closed = new Set(
+    record.units
+      .filter((unit) => ["merged", "skipped", "retired"].includes(unit.status))
+      .map((unit) => unit.id),
+  );
+  const joins = new Map<string, { tops: string[]; units: string[] }>();
+  for (const unit of record.plan.units) {
+    if (unit.kind === "gate" || unit.kind === "fix" || closed.has(unit.id)) continue;
+    const open = [...codeBelow(byId, unit)].flatMap((id) => {
+      const below = byId.get(id);
+      return below === undefined || closed.has(id) ? [] : [below];
+    });
+    const covered = new Set(open.flatMap((below) => [...allBelow(byId, below)]));
+    const heads = open.filter((below) => !covered.has(below.id));
+    const joined = heads.some((below) =>
+      heads.every((top) => top === below || canMoveOnto(byId, closed, top, below)),
+    );
+    if (heads.length < 2 || !joined) continue;
+    const tops = heads.map((head) => head.id).sort((a, b) => a.localeCompare(b));
+    const join = joins.get(tops.join(" ")) ?? { tops, units: [] };
+    join.units.push(unit.id);
+    joins.set(tops.join(" "), join);
+  }
+  return [...joins.values()].map(({ tops, units }) => {
+    const before = units.length === 1 ? units[0] : `the first of ${listText(units)}`;
+    return `Auto mode puts the stacks of ${listText(tops)} on each other before ${before} starts, when the units below it are done.`;
+  });
 }
 
 /**

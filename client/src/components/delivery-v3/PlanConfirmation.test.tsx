@@ -714,6 +714,27 @@ describe("DCP-TC-022: each estimate of the plan as a range with its source", () 
   });
 });
 
+describe("the stacks that auto mode puts on each other", () => {
+  it("go with the mode that the operator chooses", async () => {
+    const base = record();
+    const [first, second, third] = base.plan.units.map((unit) => ({ ...unit, depends_on: [] }));
+    if (!first || !second || !third) throw new Error("no unit");
+    const units = [first, second, { ...third, depends_on: [first.id, second.id] }];
+    renderWithProviders(
+      plan(
+        v3View(
+          record({ contract: "3.4.0", mode: "attended", units: [], plan: { ...base.plan, units } }),
+        ),
+      ),
+    );
+    expect(screen.queryByTestId("plan-joins")).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText("Mode"), "auto");
+    expect(screen.getByTestId("plan-joins")).toHaveTextContent(
+      `Auto mode puts the stacks of ${first.id} and ${second.id} on each other before ${third.id} starts`,
+    );
+  });
+});
+
 describe("DCP-TC-023: no past delivery, and a model with no price", () => {
   it("shows each figure as not known, says why and lets the operator confirm", () => {
     renderWithProviders(plan(screenView("plan-first")));
