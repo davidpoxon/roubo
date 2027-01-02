@@ -9,6 +9,7 @@ import {
   megabytes,
   readyReturnOf,
   releasesOf,
+  wantsReturn,
   type ReadyReturn,
 } from "../../hooks/useUpdatesState";
 import Button from "../ui/Button";
@@ -153,7 +154,7 @@ export interface StatusHeadProps {
   /** Null when the page has no updater to ask, as in a plain browser. */
   state: UpdatesState | null;
   onCheck: () => void;
-  /** Delete the ready return. */
+  /** Take back the return that is ready, or that Roubo downloads. */
   onCancelReturn: () => void;
   /** Quit, and install the ready build. The user confirmed it. */
   onApply: () => void;
@@ -175,6 +176,7 @@ export default function StatusHead({
   const hasUpdater = state?.support === "full";
   const { tone, label, text } = hasUpdater ? statusOf(state) : NO_UPDATER;
   const readyReturn = state && readyReturnOf(state);
+  const canCancelReturn = state !== null && (readyReturn !== null || wantsReturn(state));
   const isBusy = state?.phase === "checking" || state?.phase === "downloading";
   return (
     <section
@@ -217,8 +219,11 @@ export default function StatusHead({
         {hasUpdater && (
           // Held and not disabled: a disabled button loses the focus. One button for both, so
           // the focus also stays when the cancel of a return ends.
-          <Button isHeld={isBusy && !readyReturn} onPress={readyReturn ? onCancelReturn : onCheck}>
-            {readyReturn ? "Cancel return" : "Check now"}
+          <Button
+            isHeld={isBusy && !canCancelReturn}
+            onPress={canCancelReturn ? onCancelReturn : onCheck}
+          >
+            {canCancelReturn ? "Cancel return" : "Check now"}
           </Button>
         )}
         {hasUpdater && state.ready && (

@@ -149,6 +149,10 @@ export const UpdateRecordSchema = z
       .optional(),
     /** The target of a return that did not take place. */
     failedReturn: KnownBuildSchema.optional(),
+    /** The build that the user chose, until it runs. `inRecovery`: in the recovery window. */
+    chosen: KnownBuildSchema.extend({ inRecovery: z.literal(true).optional() }).optional(),
+    /** A build that the user chose, and that Roubo does not install any more. */
+    droppedChoice: KnownBuildSchema.optional(),
   })
   .loose();
 export type UpdateRecord = z.infer<typeof UpdateRecordSchema>;
@@ -215,6 +219,8 @@ export interface UpdatesState {
   returnedFrom?: UpdatesKnownBuild;
   /** The target of a return that did not take place. */
   failedReturn?: UpdatesKnownBuild;
+  /** A build that the user chose, and that Roubo does not install any more. */
+  droppedChoice?: UpdatesKnownBuild;
   /** The version whose notes the user saw. */
   notesShownFor?: string;
   /** Each build of the channel but the running one, so also a later one. */

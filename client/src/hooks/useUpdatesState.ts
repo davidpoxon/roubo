@@ -89,15 +89,16 @@ const isEarlierThan = (
   isStateOlder === true ||
   (running.buildDate !== undefined && Date.parse(buildDate) < Date.parse(running.buildDate));
 
+/** True from the choice of a return until Roubo installs it or the user takes it back. */
+export const wantsReturn = ({ wanted, running }: UpdatesState) =>
+  wanted !== undefined && isEarlierThan(running, wanted);
+
 /**
  * True while Roubo downloads the target of a return. The phase does not say it alone: a check
  * that runs or fails takes the phase `downloading` away, and the download goes on.
  */
-export const isReturning = ({ wanted, ready, error, running }: UpdatesState) =>
-  wanted !== undefined &&
-  ready === undefined &&
-  error?.reason !== "download-failed" &&
-  isEarlierThan(running, wanted);
+export const isReturning = (state: UpdatesState) =>
+  wantsReturn(state) && state.ready === undefined && state.error?.reason !== "download-failed";
 
 /** A return that is ready. Roubo installs it at an apply or at the next quit. */
 export interface ReadyReturn {

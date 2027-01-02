@@ -10,6 +10,7 @@ import {
   type UpdatesRead,
 } from "../hooks/useUpdatesState";
 import Callout from "./ui/Callout";
+import ChoiceDropped from "./updates/ChoiceDropped";
 import ReleaseChannelSwitch from "./updates/ReleaseChannelSwitch";
 import ReleaseDetail from "./updates/ReleaseDetail";
 import ReleaseList from "./updates/ReleaseList";
@@ -88,6 +89,9 @@ export default function UpdatesPage({
               onApply={() => void window.roubo?.updates.applyNow().catch(() => undefined)}
               fixture={fixture}
             >
+              {state?.droppedChoice && (
+                <ChoiceDropped state={state} version={state.droppedChoice.version} />
+              )}
               {state?.failedReturn && (
                 <ReturnFailed
                   state={state}

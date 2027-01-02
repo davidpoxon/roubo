@@ -99,6 +99,8 @@ describe("PU-TC-078: the update contracts change only by added fields", () => {
       notesShownFor: "1.2.0",
       startFailure: { version: "1.2.0", message: "No port is free", at: DATE, addedLater },
       failedReturn: { version: "1.1.0", addedLater },
+      chosen: { version: "1.1.0", inRecovery: true, addedLater },
+      droppedChoice: { version: "1.1.0", addedLater },
     };
     expect(UpdateRecordSchema.parse(later)).toEqual(later);
   });
@@ -122,6 +124,8 @@ describe("PU-TC-078: the update contracts change only by added fields", () => {
     ["returnedFrom", { version: "1.2.0" }],
     ["startFailure", { version: "1.2.0", message: "No port is free", at: DATE }],
     ["failedReturn", { version: "1.2.0" }],
+    ["chosen", { version: "1.2.0" }],
+    ["droppedChoice", { version: "1.2.0" }],
   ])("the update record refuses a part %s without one of its fields", (part, value) => {
     const record = { recordFormat: 1, channel: "edge", lastCheck: null };
     const refused = UpdateRecordSchema.safeParse({ ...record, [part]: {} }).error?.issues;

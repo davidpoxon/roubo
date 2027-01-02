@@ -103,6 +103,21 @@ describe("a return from the update page", () => {
     expect(cancelReady).toHaveBeenCalledTimes(1);
   });
 
+  it("lets the user cancel a return that downloads, and one whose download failed", async () => {
+    const { push, check, cancelReady } = installUpdater({
+      ...STATE,
+      phase: "downloading",
+      wanted: TARGET,
+    });
+    renderUpdatesPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel return" }));
+    const error = { reason: "download-failed", message: "No space." } as const;
+    push({ ...STATE, phase: "failed", wanted: TARGET, error });
+    await userEvent.click(button("Cancel return"));
+    expect(cancelReady).toHaveBeenCalledTimes(2);
+    expect(check).not.toHaveBeenCalled();
+  });
+
   it("asks before the apply of a return that the feed has dropped, and states no loss", async () => {
     installUpdater({ ...RETURN_READY, targets: [] });
     renderUpdatesPage();
