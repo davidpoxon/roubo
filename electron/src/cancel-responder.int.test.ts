@@ -820,6 +820,18 @@ describe("a ready build that the user does not want any more", () => {
       });
     });
 
+    it("gives the reason of a build whose download ends after the user cancelled a return", async () => {
+      const feeds = { stable: [BEFORE_LATER, STABLE, OLDER] as Build[] };
+      const { updater, downloaded } = await startRoubo(STABLE, "stable", feeds);
+      updater.chooseTarget("0.5.2");
+      feeds.stable = [STABLE, OLDER];
+      await updater.check();
+      await updater.cancelReady();
+      downloaded("0.6.2-a");
+      await updater.settleCancel();
+      expect(cancels()).toEqual([line("apply", "0.6.2-a")]);
+    });
+
     it("keeps a draft build of the recovery window, which the stable feed never has", async () => {
       const feeds = { stable: [STABLE] as Build[], edge: [DRAFT, STABLE] as Build[] };
       const { updater, downloaded } = await startRoubo(STABLE, "stable", feeds);
