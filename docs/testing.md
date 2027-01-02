@@ -132,6 +132,15 @@ The reset before a browser journey starts no plugin unless the journey names it:
 | Time in the code under test, such as a debounce or a timeout | A fake clock: `vi.useFakeTimers()`, then advance it to just before the limit and just after it                                                                                                                                                        |
 | Nothing to happen                                            | Something that comes after it, such as a later event on the same stream. When there is none, `quiet()` of `server/test/waits.ts`, or `waitUntil()` of the browser journeys on the violation. The length comes from the timings of the code under test |
 
+### A file watch on macOS
+
+macOS loses some events of a file watch. They are not late, so a longer wait does not help: a save beside the start or the end of another watch of the same process can give no event, and so can the rename of a directory on a busy machine.
+
+- Do not raise the time limit of such a test. First find out whether the event came at all.
+- A test does not wait for a real rename event on macOS. It emits the event on the watcher there, and waits for the real one on Linux.
+- New production code with a watch has a fallback, as the poll of `server/services/input-watcher.ts` is.
+- Say that the test is fixed only after a loop of it beside two full runs of `npm test`.
+
 ## Find an element as a user does
 
 A client test finds an element by its role and name, its label or its text. A test that finds a button by its name also fails when the button has no name, and then a screen reader cannot use it either (#1954).
@@ -175,6 +184,13 @@ Once a quarter, the `mutation-sample` workflow breaks eight modules in small way
 For each break in the issue, decide one of these: write the missing test, delete code that nobody needs, or leave a break that changes nothing for a user. The tool can report a break in a constant of a module as missed when a test does catch it. Make such a break by hand and run the tests before you write one.
 
 `npm run test:mutation` runs the sample of this quarter on your machine, and `MUTATION_SAMPLE=server/services/github-error.ts npm run test:mutation` runs one module. The tool is [Stryker](https://stryker-mutator.io). It has its own install in `scripts/mutation/`, so no other job installs it.
+
+### Show that a test can go
+
+To remove a test because others cover its behaviour, delete it first. Then break the code, and run the others: one of them must fail.
+
+- When you pass a list of files to `npx vitest run`, make sure that it is not empty. With an empty list Vitest runs every test, and each break then looks covered.
+- Break each default value and each part of an address too, such as the project id.
 
 ## Where a helper or a guard goes
 
