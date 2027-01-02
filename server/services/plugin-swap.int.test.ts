@@ -69,6 +69,7 @@ vi.mock("./plugin-provenance-state.js", () => ({
 }));
 
 import * as pluginManager from "./plugin-manager.js";
+import { setPluginEnabled } from "./plugin-enable-state.js";
 import * as swapState from "./plugin-swap-state.js";
 import { addOwnedWatchRoot } from "./input-watcher.js";
 import { PluginInUseError } from "./plugin-in-use.js";
@@ -308,6 +309,39 @@ describe("swapProcess (HR-FR-009)", () => {
     expect(record().pid).toBe(newPid);
   }, 30_000);
 
+  it.each([
+    {
+      when: "runs",
+      start: async () => {
+        const enabling = pluginManager.enable("database");
+        await waitFor(() => record().pid !== null);
+        return [enabling, pluginManager.swapProcess("database")];
+      },
+    },
+    {
+      when: "comes while the swap reads the new manifest",
+      start: async () => {
+        const swapping = pluginManager.swapProcess("database");
+        await new Promise((done) => setImmediate(done));
+        return [pluginManager.enable("database"), swapping];
+      },
+    },
+  ])(
+    "waits for an enable() that $when, and then starts the new process (#2389)",
+    async (by) => {
+      await startDatabase();
+      await pluginManager.disable("database");
+      await writePlugin({ version: "1.0.1" });
+
+      await Promise.all(await by.start());
+
+      expect(setPluginEnabled).toHaveBeenLastCalledWith("database", true);
+      expect(record()).toMatchObject({ status: "enabled", pid: expect.any(Number) as number });
+      expect(record().manifest?.version).toBe("1.0.1");
+    },
+    30_000,
+  );
+
   it("HR-TC-056 keeps the bench resources and marks the plugin stale when the new process does not start", async () => {
     ledgerFake.entries = [twoBenches()[0]];
     const before = structuredClone(ledgerFake.entries);
@@ -445,6 +479,27 @@ describe("swapProcess (HR-FR-009)", () => {
     expect(swapState.isBenchStaleFromSwap("lantern", 2)).toBe(false);
   }, 30_000);
 
+  it("starts the plugin again for an enable() that follows a disable() during the re-bind (#2389)", async () => {
+    ledgerFake.entries = [twoBenches()[0]];
+    await startDatabase();
+    await writePlugin({}, EXITS_AT_START);
+    await pluginManager.swapProcess("database");
+    await pluginManager.disable("database");
+    await writePlugin({ version: "1.0.2" });
+
+    let endRebind = () => {};
+    swapped.mockImplementation(() => new Promise<void>((done) => (endRebind = done)));
+    const first = pluginManager.enable("database");
+    await waitFor(() => swapped.mock.calls.length === 1);
+    await pluginManager.disable("database");
+    const second = pluginManager.enable("database");
+    endRebind();
+    await Promise.all([first, second]);
+
+    expect(setPluginEnabled).toHaveBeenLastCalledWith("database", true);
+    expect(record()).toMatchObject({ status: "enabled", pid: expect.any(Number) as number });
+  }, 30_000);
+
   it("leaves a plugin that is not stale alone when restart() brings it up", async () => {
     await startDatabase();
     await pluginManager.restart("database");
@@ -492,6 +547,25 @@ describe("swapProcess (HR-FR-009)", () => {
     expect(record().pid).toBe(pid);
     expect(isAlive(pid)).toBe(true);
     expect(await pluginManager.invoke("database", "ping", {})).toBe("pong");
+  }, 30_000);
+
+  it("refuses an imperative plugin that a bench begins to use during its start (#2389)", async () => {
+    await startDatabase({ componentMode: "imperative" });
+    await pluginManager.disable("database");
+    const refused = expect(pluginManager.swapProcess("database")).rejects.toMatchObject({
+      reason: "imperative",
+      benchIds: [2],
+    });
+    await new Promise((done) => setImmediate(done));
+    const enabling = pluginManager.enable("database");
+    await waitFor(() => record().pid !== null);
+    const { pid } = record();
+    // The swap read the directory before the process answers.
+    await pluginManager.invoke("database", "ping", {});
+    ledgerFake.entries = [twoBenches()[0]];
+
+    await Promise.all([enabling, refused]);
+    expect(record().pid).toBe(pid);
   }, 30_000);
 
   it("refuses a contractVersion change before the stop", async () => {

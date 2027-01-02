@@ -230,6 +230,11 @@ interface PluginEntry {
   // The swap queued last on this entry, so a second swap runs after the first
   // rather than racing it. `null` when no swap has run.
   swapChain: Promise<void> | null;
+  // The enable() that runs, from the spawn of the process until its result is
+  // saved, else `null`. A second enable() and a restart() get its result, and a
+  // swap waits for its end, so that no other start replaces the process that it
+  // judges (#2389).
+  enabling: Promise<void> | null;
 }
 
 const plugins = new Map<string, PluginEntry>();
@@ -829,6 +834,7 @@ function makeEmptyEntry(record: PluginRecord): PluginEntry {
     swapping: false,
     swapRebinding: null,
     swapChain: null,
+    enabling: null,
   };
 }
 
@@ -2178,6 +2184,10 @@ async function exitsAtStart(entry: PluginEntry, proc: ChildProcess): Promise<boo
   ]);
 }
 
+/**
+ * Start a plugin, and save that it is enabled once its start holds. A call during the start
+ * of an earlier one gets the result of that one.
+ */
 export async function enable(pluginId: string): Promise<void> {
   const entry = plugins.get(pluginId);
   if (!entry) throw new Error(`Unknown plugin: ${pluginId}`);
@@ -2188,6 +2198,7 @@ export async function enable(pluginId: string): Promise<void> {
     throw new Error(`Plugin "${pluginId}" is incompatible with this host`);
   }
   if (isAwaitingConsent(pluginId)) throw awaitingConsentError(pluginId);
+  if (entry.enabling) return entry.enabling;
   if (entry.process) {
     // Already running. Record the user's intent and return; the on-disk file
     // converges with the runtime here even if it had drifted (e.g. a prior
@@ -2195,6 +2206,17 @@ export async function enable(pluginId: string): Promise<void> {
     enableStateCache = pluginEnableState.setPluginEnabled(pluginId, true);
     return;
   }
+  entry.enabling = startEnabled(entry).finally(() => {
+    entry.enabling = null;
+  });
+  await entry.enabling;
+  // Not a part of the start: a disable() can come during it, and an enable() after that one
+  // must start the plugin again.
+  await rebindIfSwapStale(entry);
+}
+
+async function startEnabled(entry: PluginEntry): Promise<void> {
+  const pluginId = entry.record.id;
   entry.record.status = "disabled" as PluginStatus;
   entry.record.lastError = null as PluginError | null;
   await spawnPlugin(entry);
@@ -2248,7 +2270,6 @@ export async function enable(pluginId: string): Promise<void> {
     entry.record.status = "disabled";
     throw err;
   }
-  await rebindIfSwapStale(entry);
 }
 
 export async function disable(pluginId: string): Promise<void> {
@@ -2284,6 +2305,8 @@ export async function restart(pluginId: string): Promise<void> {
   }
   // A plugin held for consent is never running, and starts only once consented.
   if (isAwaitingConsent(pluginId)) throw awaitingConsentError(pluginId);
+  // The process is new, and to stop it would end the enable() as a failed one.
+  if (entry.enabling) return entry.enabling;
   if (entry.process) {
     await stopPluginProcess(entry);
   }
@@ -2609,11 +2632,18 @@ async function leftWatchRoots(
 
 async function runSwap(entry: PluginEntry): Promise<void> {
   const pluginId = entry.record.id;
+  let built: Awaited<ReturnType<typeof buildEntryFromDir>>;
+  do {
+    // The swap needs a process of its own, because the directory changed. After a start that
+    // failed the plugin is off, and the swap then starts nothing. An enable() can also come
+    // during the read, and a bench or the directory can change during the wait for it.
+    await entry.enabling?.catch(() => {});
+    built = await buildEntryFromDir(entry.record.pluginDir, entry.record.source, pluginId);
+  } while (entry.enabling);
   if (plugins.get(pluginId) !== entry) throw new Error(`Unknown plugin: ${pluginId}`);
   const current = entry.record.manifest;
   if (!current) throw new Error(`Plugin "${pluginId}" has no valid manifest`);
 
-  const built = await buildEntryFromDir(entry.record.pluginDir, entry.record.source, pluginId);
   const refusal = swapRefusal(entry, current, built);
   if (refusal || !built?.manifest) {
     const error =
