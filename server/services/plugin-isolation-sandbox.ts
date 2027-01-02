@@ -294,7 +294,8 @@ const BOTH = (rule: string) =>
  *
  * The user is the owner of the plugin directory, which can read it with any file mode.
  * When root owns it, as with rootless Docker, the user is `node` of the image. When that
- * one cannot read all of it, root makes a copy that it can read.
+ * one cannot read all of it, root makes a copy that it can read. A symlink does not count:
+ * one with no target is not readable for anyone.
  */
 const PLUGIN_COPY_DIR = "/tmp/roubo-plugin";
 const AS_PLUGIN_USER =
@@ -305,7 +306,7 @@ const START_AS_PLUGIN_USER = [
   `roubo_uid="$(stat -c %u "$roubo_dir")"`,
   `if [ "$roubo_uid" -eq 0 ]; then`,
   `roubo_uid="$(id -u node)"`,
-  `if [ -n "$(${AS_PLUGIN_USER} find "$roubo_dir" '(' ! -readable -o -type d ! -executable ')' -print -quit 2>/dev/null)" ]; then`,
+  `if [ -n "$(${AS_PLUGIN_USER} find "$roubo_dir" ! -type l '(' ! -readable -o -type d ! -executable ')' -print -quit 2>/dev/null)" ]; then`,
   `cp -R "$roubo_dir" ${PLUGIN_COPY_DIR} && chmod -R a+rX ${PLUGIN_COPY_DIR}`,
   `ROUBO_PLUGIN_ENTRY="${PLUGIN_COPY_DIR}\${ROUBO_PLUGIN_ENTRY#"$roubo_dir"}"`,
   `roubo_dir=${PLUGIN_COPY_DIR}`,

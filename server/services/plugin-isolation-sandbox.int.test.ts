@@ -601,7 +601,7 @@ describe("plugin-isolation-sandbox: buildSandboxedSpawn allow-listed egress (#74
       const TOOLS = {
         stat: 'echo "$OWNER"',
         id: "echo 1000",
-        setpriv: 'echo "$UNREADABLE"',
+        setpriv: 'case "$*" in *"! -type l ( ! -readable "*) echo "$UNREADABLE";; esac',
         cp: 'echo "cp $*"',
         chmod: 'echo "chmod $*"',
         env: 'echo "env $*"',
