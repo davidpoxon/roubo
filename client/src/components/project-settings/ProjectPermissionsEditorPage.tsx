@@ -74,6 +74,7 @@ export function ProjectPermissionsEditorPage({ projectId }: ProjectPermissionsEd
     isLoading,
     updatePermissions,
     isError,
+    loadFailed,
     error,
     resyncBenches,
     isResyncing,
@@ -87,9 +88,9 @@ export function ProjectPermissionsEditorPage({ projectId }: ProjectPermissionsEd
   const [isDuplicate, setIsDuplicate] = useState(false);
   const [showImport, setShowImport] = useState(false);
 
-  // A failed load leaves no permissions to edit. Each save replaces the whole
-  // set, so an edit made now would write over the stored rules.
-  const loadFailed = !isLoading && isError && permissions === undefined;
+  // Each save replaces the whole set, so an edit without the stored rules, or on
+  // an older copy of them, would write over the file.
+  const canEdit = permissions !== undefined && !loadFailed;
   const currentPermissions: ProjectPermissions = permissions ?? { allow: [], deny: [], ask: [] };
   const rules = flattenPermissions(currentPermissions);
   const project = projects?.find((p) => p.id === projectId);
@@ -241,7 +242,7 @@ export function ProjectPermissionsEditorPage({ projectId }: ProjectPermissionsEd
               new benches immediately; existing benches can be re-synced.
             </p>
           </div>
-          {showRules && !loadFailed && (
+          {showRules && canEdit && (
             <div className="flex items-center gap-2 shrink-0 ml-4">
               <Button
                 onPress={() => setShowImport(true)}
@@ -267,7 +268,7 @@ export function ProjectPermissionsEditorPage({ projectId }: ProjectPermissionsEd
         </div>
       )}
 
-      {!isLoading && !loadFailed && showPosture && (
+      {!isLoading && canEdit && showPosture && (
         <div className="rounded-xl border border-border bg-bg-surface p-4">
           <div className="text-11 text-text-secondary mb-2 font-medium">Posture</div>
           <div className="grid grid-cols-12 gap-2 items-center">
@@ -292,7 +293,7 @@ export function ProjectPermissionsEditorPage({ projectId }: ProjectPermissionsEd
         </div>
       )}
 
-      {!isLoading && !loadFailed && showRules && (
+      {!isLoading && canEdit && showRules && (
         <>
           {/* Add rule container */}
           <div className="rounded-xl border border-border bg-bg-surface p-4">
@@ -414,7 +415,7 @@ export function ProjectPermissionsEditorPage({ projectId }: ProjectPermissionsEd
       {/* An agent that declares no permissions capability at all reports both
           `postures: []` and `rules: false`, so there is no posture control above
           to point the reader at. Name only the axes actually on screen. */}
-      {!isLoading && !loadFailed && !showRules && (
+      {!isLoading && canEdit && !showRules && (
         <p className="text-12 text-text-secondary leading-relaxed">
           {showPosture
             ? `${agentLabel} does not support fine-grained permission rules, so only the posture above applies to this project.`

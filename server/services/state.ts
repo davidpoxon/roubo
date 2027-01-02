@@ -785,11 +785,12 @@ function resolvePermissionsPath(projectId: string): string {
   return resolveWithin(PERMISSIONS_DIR, `${projectId}.json`);
 }
 
-/** Thrown when the permissions file of a project is there, but gives no rules. */
+/** Thrown when the permissions file of a project is there, but Roubo cannot use it. */
 export class ProjectPermissionsError extends Error {
-  constructor(filePath: string) {
+  constructor(filePath: string, reason: string, cause: unknown) {
     super(
-      `The permissions file ${filePath} is not valid, so Roubo cannot apply its rules. Correct the file, or delete it to start with no rules.`,
+      `The permissions file ${filePath} cannot be used: ${reason}. Roubo starts no agent in this project until you correct the file, or delete it to start with no rules.`,
+      { cause },
     );
     this.name = "ProjectPermissionsError";
   }
@@ -803,14 +804,26 @@ export class ProjectPermissionsError extends Error {
  */
 export function getProjectPermissions(projectId: string): ProjectPermissions {
   const filePath = resolvePermissionsPath(projectId);
-  if (!fs.existsSync(filePath)) {
-    return { allow: [], deny: [], ask: [] };
-  }
+  let text: string;
   try {
-    return ProjectPermissionsSchema.parse(JSON.parse(fs.readFileSync(filePath, "utf-8")));
-  } catch {
-    throw new ProjectPermissionsError(filePath);
+    text = fs.readFileSync(filePath, "utf-8");
+  } catch (err) {
+    // existsSync would also answer false for a file that Roubo has no access to.
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return { allow: [], deny: [], ask: [] };
+    throw new ProjectPermissionsError(filePath, `it cannot be read (${code ?? "unknown"})`, err);
   }
+  let content: unknown;
+  try {
+    content = JSON.parse(text);
+  } catch (err) {
+    throw new ProjectPermissionsError(filePath, "it is not valid JSON", err);
+  }
+  const parsed = ProjectPermissionsSchema.safeParse(content);
+  if (!parsed.success) {
+    throw new ProjectPermissionsError(filePath, firstSchemaIssue(parsed.error), parsed.error);
+  }
+  return parsed.data;
 }
 
 export function setProjectPermissions(projectId: string, permissions: ProjectPermissions): void {

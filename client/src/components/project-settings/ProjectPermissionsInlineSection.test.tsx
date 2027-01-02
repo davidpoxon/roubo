@@ -102,7 +102,7 @@ describe("ProjectPermissionsInlineSection", () => {
 
   it("names the file when the stored permissions are not valid", () => {
     const message =
-      "The permissions file /home/me/.roubo/permissions/my-app.json is not valid, so Roubo cannot apply its rules.";
+      "The permissions file /home/me/.roubo/permissions/my-app.json cannot be used: it is not valid JSON.";
     mockedUseProjectPermissions.mockReturnValue(
       permissionsResult({ permissions: undefined, isError: true, error: new Error(message) }),
     );

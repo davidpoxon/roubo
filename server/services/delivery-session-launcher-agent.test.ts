@@ -33,6 +33,7 @@ vi.mock("./agent-plugin-registry.js", () => ({
     `Agent plugin "${value.pluginId}" is not installed.`,
 }));
 
+import * as state from "./state.js";
 import * as terminal from "./terminal.js";
 import { resolveLaunchAgentId } from "./agent-launch-pipeline.js";
 import {
@@ -81,6 +82,17 @@ describe("defaultDeliveryLaunchExecutor agent plugin", () => {
     expect(terminal.createAgentSession).toHaveBeenCalledWith(
       expect.objectContaining({ agentPluginId: "agent-default" }),
     );
+  });
+
+  it("starts no session while the permissions file of the project cannot be used", async () => {
+    hoisted.defaultAgent = "agent-default";
+    vi.mocked(state.getProjectPermissions).mockImplementationOnce(() => {
+      throw new Error("The permissions file cannot be used");
+    });
+    await expect(defaultDeliveryLaunchExecutor.launch(request)).rejects.toThrow(
+      "The permissions file cannot be used",
+    );
+    expect(terminal.createAgentSession).not.toHaveBeenCalled();
   });
 
   it("fails the launch, naming why, when the chosen agent plugin is no longer available", async () => {

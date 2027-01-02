@@ -111,7 +111,9 @@ describe("the permissions of a project", () => {
     fs.writeFileSync(file, broken);
 
     const read = await request(app).get(url).expect(500);
-    expect(read.body.error).toContain(`The permissions file ${file} is not valid`);
+    expect(read.body.error).toContain(
+      `The permissions file ${file} cannot be used: it is not valid JSON.`,
+    );
     const resync = await request(app).post(`${url}/resync`).expect(500);
     expect(resync.body).toEqual(read.body);
     expect(fs.readFileSync(file, "utf-8")).toBe(broken);

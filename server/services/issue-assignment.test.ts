@@ -1071,6 +1071,20 @@ describe("createBenchAndAssignFromIssue", () => {
     expect(result.launchWarning).toContain("Failed to spawn terminal");
   });
 
+  it("starts no session, and says why, while the permissions file of the project cannot be used", async () => {
+    setupHappyPath();
+    vi.mocked(stateService.getProjectPermissions).mockImplementationOnce(() => {
+      throw new Error("The permissions file cannot be used");
+    });
+    expectConsole("warn", /Failed to start an agent session for bench 1 .*: Error: /);
+
+    const result = await createBenchAndAssignFromIssue("project1", githubIssue(), []);
+
+    if (result.status !== "success") throw new Error("expected success");
+    expect(result.launchWarning).toContain("The permissions file cannot be used");
+    expect(terminalService.createAgentSession).not.toHaveBeenCalled();
+  });
+
   // TODO: cite tracking issue once filed. A failed auto-launch used to be
   // flattened to err.message (AgentLaunchFailureError's own message, which
   // never includes "Tried: ..."), so the paths the resolver attempted, the

@@ -187,13 +187,17 @@ describe("ProjectPermissionsEditorPage", () => {
 
   // Each save replaces the whole set, so an edit after a failed load would
   // write over the stored rules.
-  it("names the file and offers no edit when the stored permissions are not valid", () => {
+  it.each([
+    ["the first load", undefined],
+    ["a later load", { allow: ["Bash(npm test:*)"], deny: [], ask: [] }],
+  ])("names the file and offers no edit when %s finds a broken file", (_case, permissions) => {
     const message =
-      "The permissions file /home/me/.roubo/permissions/my-app.json is not valid, so Roubo cannot apply its rules.";
+      "The permissions file /home/me/.roubo/permissions/my-app.json cannot be used: it is not valid JSON.";
     mockedUseProjectPermissions.mockReturnValue(
       permissionsResult({
-        permissions: undefined,
+        permissions,
         isError: true,
+        loadFailed: true,
         error: new Error(message),
         capabilities: FULL_CAPABILITIES,
       }),

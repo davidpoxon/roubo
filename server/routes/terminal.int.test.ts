@@ -175,7 +175,7 @@ describe("a launch of an agent (AP-FR-011)", () => {
     expectConsole("error", "createAgentSession failed");
 
     const res = await launch().expect(500);
-    expect(res.body.error).toMatch(/permissions file .*project-1\.json is not valid/);
+    expect(res.body.error).toMatch(/permissions file .*project-1\.json cannot be used/);
     expect(started()).toBe(0);
   });
 
