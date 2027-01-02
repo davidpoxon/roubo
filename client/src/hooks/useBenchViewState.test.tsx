@@ -1,8 +1,15 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
-import { useBenchViewState, setBenchActiveTab } from "./useBenchViewState";
+import {
+  _resetBenchViewStateForTest,
+  setBenchActiveTab,
+  useBenchViewState,
+} from "./useBenchViewState";
 
 const STORAGE_KEY = "roubo-bench-view-state";
+
+/** The page forgets what it holds, and reads the storage again. */
+const reloadPage = _resetBenchViewStateForTest;
 
 beforeEach(() => {
   localStorage.clear();
@@ -46,12 +53,13 @@ describe("useBenchViewState", () => {
     expect(store["proj:1"].activeTab).toBe("info");
   });
 
-  it("a fresh hook instance reads the persisted activeTab from localStorage", () => {
+  it("reads the persisted activeTab from localStorage after a reload", () => {
     const { result: a } = renderHook(() => useBenchViewState("proj", 1));
     act(() => {
       a.current.setActiveTab("terminal");
     });
 
+    reloadPage();
     const { result: b } = renderHook(() => useBenchViewState("proj", 1));
     expect(b.current.activeTab).toBe("terminal");
   });
@@ -129,6 +137,7 @@ describe("useBenchViewState", () => {
     });
 
     // Both fields must survive in localStorage
+    reloadPage();
     const { result: reader } = renderHook(() => useBenchViewState("proj", 1));
     expect(reader.current.activeTab).toBe("terminal");
     expect(reader.current.activeTerminalSessionId).toBe("session-1");
@@ -161,6 +170,15 @@ describe("useBenchViewState", () => {
     expect(result.current.activeTab).toBe("terminal");
   });
 
+  it("shows a choice at once, also when the browser refuses to store it", () => {
+    const { result } = renderHook(() => useBenchViewState("proj", 1));
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("the quota is used up", "QuotaExceededError");
+    });
+    act(() => result.current.setActiveTab("info"));
+    expect(result.current.activeTab).toBe("info");
+  });
+
   it("state for different projects does not cross-contaminate", () => {
     const { result: projA } = renderHook(() => useBenchViewState("proj-a", 1));
     const { result: projB } = renderHook(() => useBenchViewState("proj-b", 1));
@@ -177,12 +195,72 @@ describe("useBenchViewState", () => {
   });
 });
 
+describe("useBenchViewState in two pages of one browser", () => {
+  /** What another page of the browser does when the user chooses there. */
+  function writeInOtherPage(views: object) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(views));
+  }
+  const openBench = (benchId: number) =>
+    renderHook(({ id }: { id: number }) => useBenchViewState("proj", id), {
+      initialProps: { id: benchId },
+    });
+
+  it("keeps the view of this page when another page changes it", () => {
+    writeInOtherPage({ "proj:1": { activeTab: "testbench", headerCollapsed: true } });
+    const { result, rerender } = openBench(1);
+
+    writeInOtherPage({ "proj:1": { activeTab: "terminal", headerCollapsed: false } });
+    rerender({ id: 1 });
+    expect(result.current).toMatchObject({ activeTab: "testbench", headerCollapsed: true });
+
+    // A choice here changes only what the user chose.
+    act(() => result.current.setHeaderCollapsed(false));
+    expect(result.current).toMatchObject({ activeTab: "testbench", headerCollapsed: false });
+  });
+
+  it("keeps the view of a bench with nothing stored when another page stores one", () => {
+    const { result, rerender } = openBench(1);
+    writeInOtherPage({ "proj:1": { activeTab: "terminal" } });
+    rerender({ id: 1 });
+    expect(result.current.activeTab).toBeUndefined();
+  });
+
+  it("keeps the view of each bench while the user is on another bench", () => {
+    writeInOtherPage({ "proj:1": { activeTab: "testbench" }, "proj:2": { activeTab: "info" } });
+    const { result, rerender, unmount } = openBench(1);
+    rerender({ id: 2 });
+    expect(result.current.activeTab).toBe("info");
+
+    writeInOtherPage({ "proj:1": { activeTab: "terminal" }, "proj:2": { activeTab: "terminal" } });
+    rerender({ id: 1 });
+    expect(result.current.activeTab).toBe("testbench");
+
+    // Also when the page showed no bench in between.
+    unmount();
+    expect(openBench(2).result.current.activeTab).toBe("info");
+  });
+
+  it("stores a choice beside those of the other page, and a reload restores them", () => {
+    const { result } = openBench(1);
+    writeInOtherPage({ "proj:1": { activeTab: "terminal" }, "proj:2": { activeTab: "info" } });
+    act(() => result.current.setHeaderCollapsed(true));
+
+    reloadPage();
+    expect(openBench(1).result.current).toMatchObject({
+      activeTab: "terminal",
+      headerCollapsed: true,
+    });
+    expect(openBench(2).result.current.activeTab).toBe("info");
+  });
+});
+
 describe("useBenchViewState in the windows of the desktop app", () => {
   afterEach(() => void vi.unstubAllGlobals());
 
   /** The page of the window of `key`, which has just loaded. */
   function openPage(key: RouboWindowKey) {
     vi.stubGlobal("roubo", { windowKey: key });
+    reloadPage();
     return renderHook(() => useBenchViewState("proj", 1)).result;
   }
 

@@ -51,21 +51,47 @@ function readStore(): BenchViewStore {
   }
 }
 
-// Merges patch on top of the current stored entry so that concurrent hook instances
-// (BenchDetail + TerminalTabs both call this hook) never clobber each other's fields.
+// What this page shows of each bench. Each page of a browser, such as a second tab, has the
+// same localStorage, and a choice there must not change the view here. So the page reads the
+// stored entry of a bench once, and after that only the user of this page changes it. All
+// hook instances of the page share it (BenchDetail + TerminalTabs both call this hook).
+const pageEntries = new Map<string, BenchViewEntry>();
+
+function readEntry(benchKey: string): BenchViewEntry {
+  let entry = pageEntries.get(benchKey);
+  if (entry === undefined) {
+    entry = readStore()[benchKey] ?? {};
+    pageEntries.set(benchKey, entry);
+  }
+  return entry;
+}
+
+/** Forgets what this page holds, as a reload does. */
+export function _resetBenchViewStateForTest(): void {
+  pageEntries.clear();
+}
+
+// Changes the entry of this page, and stores the patch for the next load. The patch goes on
+// top of the stored entry, so the fields that another page stored there stay.
 function writeEntry(benchKey: string, patch: Partial<BenchViewEntry>): void {
+  pageEntries.set(benchKey, { ...readEntry(benchKey), ...patch });
   const store = readStore();
   const next: BenchViewEntry = { ...store[benchKey], ...patch };
   const updated = JSON.stringify({ ...store, [benchKey]: next });
-  if (localStorage.getItem(storageKey()) !== updated) {
-    localStorage.setItem(storageKey(), updated);
+  try {
+    if (localStorage.getItem(storageKey()) !== updated) {
+      localStorage.setItem(storageKey(), updated);
+    }
+  } catch {
+    // Ignore storage failures (private mode, quota): the choice still holds for this
+    // page, it just does not survive a reload.
   }
 }
 
 // Imperatively set a bench's active tab in storage without mounting the hook.
 // Used when a bench is created and we want it to open on a specific tab before
 // BenchDetail renders (e.g. a freshly created TestBench opening on the "testbench"
-// tab, #467). Writing the persisted entry is enough: BenchDetail reads it on mount.
+// tab, #467). Writing the entry is enough: BenchDetail reads it on mount.
 export function setBenchActiveTab(projectId: string, benchId: number, tab: BenchTabId): void {
   writeEntry(`${projectId}:${benchId}`, { activeTab: tab });
 }
@@ -74,13 +100,13 @@ export function useBenchViewState(projectId: string, benchId: number) {
   const benchKey = `${projectId}:${benchId}`;
 
   // Version counter is bumped after every write to trigger a re-render. Reading
-  // directly from localStorage each render (rather than caching in useState) means
+  // the entry of the page each render (rather than caching in useState) means
   // the correct entry is returned immediately when benchKey changes across
   // react-router navigations that keep this hook instance alive.
   const [, setVersion] = useState(0);
   const bump = useCallback(() => setVersion((v) => v + 1), []);
 
-  const entry: BenchViewEntry = readStore()[benchKey] ?? {};
+  const entry = readEntry(benchKey);
 
   const setActiveTab = useCallback(
     (tab: BenchTabId) => {
