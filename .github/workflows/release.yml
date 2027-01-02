@@ -74,6 +74,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     outputs:
       kind: ${{ steps.release.outputs.kind }}
+      commit: ${{ steps.commit.outputs.sha }}
       # Only for a signed app. A release with no build record is in no feed. It is empty for each
       # other row of the matrix, because an empty output does not replace the one of another row.
       record: ${{ steps.record.outcome == 'success' && 'success' || '' }}
@@ -107,6 +108,10 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           ref: refs/tags/${{ inputs.tag_name }}
+
+      - name: Record the commit of the build
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v7.2.0
         with:
@@ -272,9 +277,17 @@ jobs:
       - name: Upload artifacts to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.event.inputs.tag_name || github.event.release.tag_name }}
+          COMMIT: ${{ steps.commit.outputs.sha }}
         run: |
           set -euo pipefail
+          # The draft and its tag can be given up and made again while this job builds.
+          tagged="$(gh api "repos/${GH_REPO}/commits/tags/${RELEASE_TAG}" --jq .sha)"
+          if [[ "$tagged" != "$COMMIT" ]]; then
+            echo "::error::The tag ${RELEASE_TAG} now names ${tagged}, and this app is from ${COMMIT}. Start the workflow again."
+            exit 1
+          fi
           files=()
           while IFS= read -r -d '' f; do
             files+=("$f")
@@ -326,7 +339,7 @@ jobs:
 
       # A stable release starts at the last public stable release, and a draft build at the last
       # public build of any kind. A release that is still a draft is in neither list. The range
-      # ends at the tag, which is the commit of the app.
+      # ends at the commit of the app.
       - name: Find the range of the notes
         id: range
         env:
@@ -334,9 +347,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ inputs.tag_name }}
           KIND: ${{ needs.build.outputs.kind }}
+          COMMIT: ${{ needs.build.outputs.commit }}
         run: |
           set -euo pipefail
-          to="$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")"
+          to="$COMMIT"
           options=(--exclude-drafts)
           [[ "$KIND" == "draft" ]] || options+=(--exclude-pre-releases)
           tags="$(gh release list --limit 1000 "${options[@]}" --json tagName --jq '.[].tagName')"

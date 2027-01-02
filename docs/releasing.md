@@ -178,7 +178,7 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
    5. Leave **Set as a pre-release** off. The workflow publishes a pre-release by itself, as a draft build
    6. Click **Save draft**, not **Publish release**. A published release cannot get its files
 
-   You can merge to `main` from now on. A later merge changes neither the tag, nor the app, nor the range of the notes. To release a later commit, [give up the draft](#giving-up-a-draft-release) and do this step again.
+   A later merge to `main` changes neither the tag, nor the app, nor the range of the notes. One thing still comes from `main`: the workflow itself, as it is when you start it, while the scripts that it runs for the build come from the tag. So when a merge changes `release.yml` before you start it, make the draft again. To release a later commit, [give up the draft](#giving-up-a-draft-release) and do this step again.
 
 2. **Trigger the build manually.** GitHub does not fire `release` events for draft releases, so the workflow must be dispatched:
 
@@ -223,14 +223,23 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
 
 ## Giving up a draft release
 
-Delete the draft release, and then its tag. This is for a release that was never published, so the version stays free, and you can use the same tag at another commit:
+Delete the draft release, and then its tag. This is for a release that was never published, so the version stays free, and you can use the same tag at another commit.
+
+First look for a run that still builds it, and cancel that one with `gh run cancel <run-id>`. Then make sure that the release is a draft. The second command must print `true`:
 
 ```bash
-gh release view v1.2.3 --json isDraft --jq .isDraft   # must print true
+gh run list --workflow release.yml --event workflow_dispatch --limit 3
+gh release view v1.2.3 --json isDraft --jq .isDraft
+```
+
+Then delete both:
+
+```bash
 gh release delete v1.2.3
 gh api -X DELETE repos/davidpoxon/roubo/git/refs/tags/v1.2.3
-git tag -d v1.2.3   # only when your checkout has the tag
 ```
+
+When your checkout has the tag, delete it there too, with `git tag -d v1.2.3`.
 
 Do not leave the tag. A later release of the same version would then be built from its old commit. Never move or delete the tag of a published release.
 
