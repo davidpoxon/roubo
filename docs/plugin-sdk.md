@@ -1186,7 +1186,7 @@ Rules of thumb:
 
 ## Trust boundaries
 
-The plugin host model is cooperative, not adversarial. A plugin runs as a Node child process with the same OS permissions as Roubo itself; the SDK helpers enforce the manifest declarations, but a plugin that ignores the SDK and reaches for Node APIs directly is not blocked, unless it runs in a container (see [Isolation threat model](#isolation-threat-model-component-plugins)).
+The plugin host model is cooperative, not adversarial. A plugin runs as a Node child process with the same OS permissions as Roubo itself; the SDK helpers enforce the manifest declarations, but a plugin that ignores the SDK and reaches for Node APIs directly is not blocked. A container, where Roubo uses one, limits what it reaches (see [Isolation threat model](#isolation-threat-model-component-plugins)).
 
 What this means in practice:
 
@@ -1205,7 +1205,7 @@ Component plugins run under a two-tier model: an always-on broker floor plus an 
 - **The OS-isolation tier is capability-gated.** The design has three runtimes, highest-first: a Virtualization.framework per-plugin VM, then the Apple `container` framework, then a Docker container-per-plugin. Only the Docker one is built. Runtimes are probed, never assumed; a host with none keeps the broker floor, so Docker is never a requirement.
 - **When the tier is active, undeclared egress is blocked at the OS layer.** When a plugin declares no `permissions.network.hosts`, the sandbox denies all outbound traffic at the OS boundary (for the Docker rung, `docker run --network none`), so a direct outbound connection the plugin never declared cannot leave the boundary. When hosts are declared, a filter in the container lets only those through. That filter stops a mistake, and it is no barrier for a plugin that works to get past it.
 - **When the tier is active, the container gets only the plugin's own declared environment, never the host's.** A plugin process never reads `process.env`: credentials arrive through `host.credentials.get(slot)` and outbound requests through `host.fetch`, so the only environment the container needs is the two host-set identity variables, `ROUBO_PLUGIN_ID` and `ROUBO_HOST_API_VERSION`. The host's own environment, including whatever credentials the launching shell holds, stays scoped to the `docker` CLI process that needs it to reach the daemon, and is never forwarded into the container.
-- **The tier does not audit a blocked attempt yet.** The audit log has a place for one, a `denied` outcome with `source: "sandbox"`, but no runtime writes it. The log holds the denials of the broker only.
+- **The tier does not audit a blocked attempt yet.** The audit log has a place for one, a `denied` outcome with `source: "sandbox"`, but no runtime writes it. The log holds only the calls that go through the broker, allowed or denied.
 
 **Current status (read this before relying on the tier).** Roubo chooses at each start of a plugin. It runs the plugin in a Docker container when the `docker` command is on its `PATH` and the Docker daemon answers. The user sets nothing for this. A plugin runs without a container, on the broker floor only, in these cases:
 
