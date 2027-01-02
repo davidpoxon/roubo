@@ -1611,8 +1611,14 @@ describe("project notices (HR-FR-014)", () => {
     expect(projectRemovalRefusedNotice(refusal)).toBe(
       "Project lantern not unregistered: benches 2, 3 of lantern are active. Clear them first.",
     );
-    expect(projectRemovalRefusedNotice({ ...refusal, leftOut: ["bench 4"] })).toBe(
-      "Project lantern not unregistered: the record of bench 4 of lantern in state.json is not valid. Correct the record, or remove it, first.",
+    const ofRecord =
+      "the record of bench 4 of lantern in state.json is not valid. Correct the record, or remove it, first.";
+    const leftOut = ["bench 4"];
+    expect(projectRemovalRefusedNotice({ ...refusal, benchIds: [], leftOut })).toBe(
+      `Project lantern not unregistered: ${ofRecord}`,
+    );
+    expect(projectRemovalRefusedNotice({ ...refusal, leftOut })).toBe(
+      `Project lantern not unregistered: benches 2, 3 of lantern are active. Clear them first. Also, ${ofRecord}`,
     );
   });
 });

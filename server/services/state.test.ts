@@ -680,10 +680,11 @@ describe("a bench record that is not valid", () => {
       put(broken, noProject);
       stateModule.loadState();
       expect(stateModule.getLeftOutWorkspaces()).toEqual([workspacePath]);
-      const names = (id: string) => stateModule.getLeftOutBenchNames(id, id);
+      const names = (id: string) => stateModule.getLeftOutBenchNames(id);
       expect(names("project1")).toEqual(["bench 2"]);
       expect(names("lantern")).toEqual([`bench 3 (${workspacePath})`]);
       expect(names("other")).toEqual([]);
+      expect(stateModule.getLeftOutBenchNames("other", "lantern")).toEqual(names("lantern"));
 
       // A corrected record is one that a removal with force can remove.
       put(bench(2), noProject);

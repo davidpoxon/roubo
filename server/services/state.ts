@@ -226,9 +226,11 @@ export function getLeftOutWorkspaces(): string[] {
 
 /**
  * How to name each left-out bench of a project whose record is still not valid. A record with no
- * usable `projectId` is of the project in whose workspaces folder its workspace is.
+ * usable `projectId` is of the project in whose workspaces folder its workspace is. That folder
+ * has the name of the project, which is its id for a project with no valid config.
  */
-export function getLeftOutBenchNames(projectId: string, projectName?: string): string[] {
+export function getLeftOutBenchNames(projectId: string, projectName = projectId): string[] {
+  const folder = path.join(WORKSPACES_DIR, projectName);
   const persisted = getPersistedBenches();
   return getLeftOutBenches()
     .filter((record) => !persisted.some((bench) => isSameBench(bench, record)))
@@ -236,9 +238,7 @@ export function getLeftOutBenchNames(projectId: string, projectName?: string): s
     .filter(
       (record) =>
         record.projectId === projectId ||
-        (projectName !== undefined &&
-          typeof record.workspacePath === "string" &&
-          path.dirname(record.workspacePath) === getProjectWorkspacesDir(projectName)),
+        (typeof record.workspacePath === "string" && path.dirname(record.workspacePath) === folder),
     )
     .map((record) => {
       const number = benchNumberOf(record);

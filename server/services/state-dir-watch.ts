@@ -347,30 +347,39 @@ export function projectUnregisteredNotice(projectId: string): string {
   return `Project ${projectId} unregistered.`;
 }
 
+/** Why the project stays: each group of its benches, with what to do first. */
+function removalReasons({ projectId, benchIds, leftOut }: projectRegistry.RefusedRemoval) {
+  const one = benchIds.length === 1;
+  const reasons: { clause: string; todo: string }[] = [];
+  if (benchIds.length > 0) {
+    reasons.push({
+      clause: `${one ? "bench" : "benches"} ${benchIds.join(", ")} of ${projectId} ${one ? "is" : "are"} active`,
+      todo: `Clear ${one ? "it" : "them"} first.`,
+    });
+  }
+  if (leftOut.length > 0) {
+    reasons.push({
+      clause: `the record of ${leftOut.join(" and of ")} of ${projectId} in state.json is not valid`,
+      todo: "Correct the record, or remove it, first.",
+    });
+  }
+  return reasons;
+}
+
 /**
  * "benches 2, 3 of lantern are active", the clause of a refused removal. For a bench that the
  * start left out, "the record of bench 2 of lantern in state.json is not valid".
  */
-export function projectRemovalRefusedClause({
-  projectId,
-  benchIds,
-  leftOut,
-}: projectRegistry.RefusedRemoval): string {
-  if (leftOut.length > 0) {
-    return `the record of ${leftOut.join(" and of ")} of ${projectId} in state.json is not valid`;
-  }
-  const one = benchIds.length === 1;
-  return `${one ? "bench" : "benches"} ${benchIds.join(", ")} of ${projectId} ${one ? "is" : "are"} active`;
+export function projectRemovalRefusedClause(refusal: projectRegistry.RefusedRemoval): string {
+  return removalReasons(refusal)
+    .map(({ clause }) => clause)
+    .join(", and ");
 }
 
 /** "Project lantern not unregistered: bench 2 of lantern is active. Clear it first." */
 export function projectRemovalRefusedNotice(refusal: projectRegistry.RefusedRemoval): string {
-  const { projectId, benchIds, leftOut } = refusal;
-  const clear = `Clear ${benchIds.length === 1 ? "it" : "them"} first.`;
-  return (
-    `Project ${projectId} not unregistered: ${projectRemovalRefusedClause(refusal)}. ` +
-    (leftOut.length > 0 ? "Correct the record, or remove it, first." : clear)
-  );
+  const reasons = removalReasons(refusal).map(({ clause, todo }) => `${clause}. ${todo}`);
+  return `Project ${refusal.projectId} not unregistered: ${reasons.join(" Also, ")}`;
 }
 
 /** The single target of a list, for the event's target id. */
