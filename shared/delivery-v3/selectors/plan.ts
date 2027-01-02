@@ -419,7 +419,7 @@ function allBelow(byId: ReadonlyMap<string, DeliveryV3PlanUnit>, unit: DeliveryV
 }
 
 // Whether the kernel can put the stack of `top` onto the one of `below`. It
-// moves no pointer unit, and no stack whose lowest unit is a fix unit.
+// moves no pointer unit.
 function canMoveOnto(
   byId: ReadonlyMap<string, DeliveryV3PlanUnit>,
   closed: ReadonlySet<string>,
@@ -427,17 +427,11 @@ function canMoveOnto(
   below: DeliveryV3PlanUnit,
 ): boolean {
   const stays = allBelow(byId, below);
-  const moved = [top.id, ...allBelow(byId, top)].flatMap((id) => {
+  return ![top.id, ...allBelow(byId, top)].some((id) => {
     const unit = byId.get(id);
-    const isLayer = unit !== undefined && unit.kind !== "gate" && unit.repo === top.repo;
-    return isLayer && id !== below.id && !stays.has(id) && !closed.has(id) ? [unit] : [];
+    const moves = id !== below.id && !stays.has(id) && !closed.has(id);
+    return moves && unit?.kind === "pointer" && unit.repo === top.repo;
   });
-  const ids = new Set(moved.map((unit) => unit.id));
-  return moved.every(
-    (unit) =>
-      unit.kind !== "pointer" &&
-      (unit.kind !== "fix" || [...allBelow(byId, unit)].some((id) => ids.has(id))),
-  );
 }
 
 /**

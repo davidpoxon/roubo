@@ -424,9 +424,9 @@ describe("the stacks that auto mode puts on each other", () => {
     expect(planJoinLines(view(planned, ["WU-1"]), "auto")).toEqual([]);
   });
 
-  it.each(["pointer", "fix"])("has a line only when a stack with no %s unit can move", (kind) => {
+  it("has a line only when a stack with no pointer unit can move", () => {
     const join = unit("WU-9", ["WU-7", "WU-8"]);
-    const stays = (id: string) => unit(id, [], { kind });
+    const stays = (id: string) => unit(id, [], { kind: "pointer" });
     const lines = (units: typeof planned) => planJoinLines(view(units), "auto");
     expect(lines([stays("WU-7"), stays("WU-8"), join])).toEqual([]);
     expect(lines([stays("WU-7"), unit("WU-8", []), join])).toHaveLength(1);
