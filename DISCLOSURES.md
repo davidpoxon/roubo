@@ -17,7 +17,7 @@ The packaged desktop app on a Mac with Apple silicon checks for an update at eac
 - `github.com`: the download address of a release file, which redirects to the next host.
 - `release-assets.githubusercontent.com`: the release file itself.
 
-GitHub sees the IP address of each request. [PRIVACY.md](PRIVACY.md#updates-of-the-desktop-app) says when the app contacts each host and what GitHub records.
+GitHub sees the IP address of each request. When macOS uses a proxy, these requests go through it. [PRIVACY.md](PRIVACY.md#updates-of-the-desktop-app) says when the app contacts each host and what GitHub records.
 
 ## OAuth scope minimisation
 

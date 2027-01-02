@@ -47,7 +47,7 @@ export interface UpdaterOptions {
   running: RouboUpdatesKnownBuild;
   store: UpdateStore;
   log: UpdateEventLog;
-  fetchFeed: typeof fetch;
+  fetchFeed: (url: string, init: RequestInit) => Promise<Response>;
   nativeUpdater: NativeUpdater;
   /** Null where nothing can read the steps, as in a development run. */
   loadReturnLosses: () => Promise<ReturnLosses | null>;
