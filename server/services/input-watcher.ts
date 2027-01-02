@@ -49,7 +49,6 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { watch, type FSWatcher } from "chokidar";
 import { normalizeAbsolutePath } from "../lib/safe-path.js";
 import { getRouboDir, loadProjects } from "./state.js";
 import {
@@ -58,6 +57,7 @@ import {
   hashContent,
   noteInputContent,
 } from "./self-write-tokens.js";
+import { openWatch, type FileWatch } from "./file-watch.js";
 import { broadcastInputChanged } from "./sse.js";
 import { INPUT_SURFACES, type InputSurface } from "@roubo/shared";
 
@@ -137,8 +137,11 @@ export interface WatchInputOptions {
   kind?: "file" | "directory";
   /** How deep below the watched directory to watch. Forced to 0 for a file watch. */
   depth?: number;
-  /** A predicate on an absolute path; true drops the path. */
-  ignored?: (absPath: string) => boolean;
+  /**
+   * The paths to drop, each relative to the watched directory and with `/` between its
+   * parts. With no `g` or `y` flag, because such an expression remembers its last match.
+   */
+  ignored?: RegExp;
   /** Basenames of the entries to watch directly below the directory. */
   allow?: readonly string[];
   /**
@@ -202,22 +205,11 @@ export interface WatchInputOptions {
   onSelfWrite?: (change: InputChange) => void;
 }
 
-/** How a file watch stops. */
-export interface WatchStopOptions {
-  /**
-   * Leave the watch of the system open, and only end what it does. For a shutdown: on
-   * macOS the close of a directory watch blocks the process, and with a busy file event
-   * service the close of 20 watches takes seconds (#2350). `process.exit` does not close
-   * them. The desktop app closes them when it ends, after the stop of the server.
-   */
-  leaveOpen?: boolean;
-}
-
 export interface Disposable {
   /** Resolves once the watch is armed and each input has been hashed once. */
   readonly ready: Promise<void>;
   /** End the watch: no handler runs for a change after this call. */
-  dispose(options?: WatchStopOptions): Promise<void>;
+  dispose(): Promise<void>;
 }
 
 /** The handle of one `watchInput` watch. */
@@ -588,30 +580,6 @@ interface SeenInput {
 
 type RunMode = "event" | "quiet" | "seed";
 
-/** How long a close of one chokidar watcher may take before it is left to end by itself. */
-const WATCHER_CLOSE_TIMEOUT_MS = 1_000;
-
-/**
- * Close a chokidar watcher, and wait for it no longer than the limit. On macOS the
- * close of chokidar 6.0.0 never ends after a directory below a watch with a `depth`
- * was replaced by a symlink. The watcher sends no event from the call on, so what
- * waits here, a dispose or a re-arm, can go on without the end of it (#2149). The
- * limit does not help against a close that blocks the process (#2350).
- */
-async function closeWithin(w: FSWatcher, dir: string): Promise<void> {
-  let timer: NodeJS.Timeout | undefined;
-  const limit = new Promise<"late">((resolve) => {
-    timer = setTimeout(() => resolve("late"), WATCHER_CLOSE_TIMEOUT_MS);
-  });
-  try {
-    if ((await Promise.race([w.close(), limit])) === "late") {
-      console.warn(`${LOG_PREFIX} watch close not ended path=${dir}`);
-    }
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * Watch one input. `target` is a file, or a directory whose entries (filtered
  * by `allow` and `ignored`) are the inputs; `options.kind` says which when the
@@ -656,17 +624,16 @@ export function watchInput(
   // The hash of each input just before the first arm, until the initial scan is done.
   // Undefined when the hash needs the gate. Empty for a watch with a `loadedHash`.
   const beforeArm = new Map<string, string | null | undefined>();
-  let watcher: FSWatcher | null = null;
+  let watcher: FileWatch | null = null;
   let armedIno: number | null = null;
   let watchLost = false;
-  let watcherReady = false;
   let everArmed = false;
   let disposed = false;
   let checking = false;
   let armRefused = false;
   let poll: NodeJS.Timeout | null = null;
-  // Settles the ready promise of the current arm. Closing a watcher before
-  // chokidar emits `ready` means `ready` never comes, so disarm settles it.
+  // Settles the ready promise of the current arm. A watch that is closed before
+  // it is ready never says that it is, so disarm settles it.
   let settleArm: (() => void) | null = null;
 
   function unitOf(absPath: string): string | null {
@@ -677,21 +644,13 @@ export function watchInput(
     const first = rel.split(path.sep)[0];
     if (allow && !allow.has(first)) return null;
     const unit = path.join(dir, first);
-    if (options.ignored?.(unit)) return null;
+    if (options.ignored?.test(first)) return null;
     return unit;
   }
 
-  // On Linux, inotify reports the watched directory's own rename or deletion
-  // as a `rename` of its basename, so chokidar asks about `<dir>/<basename>`
-  // before it notices that the root is gone. Ignoring that path drops the
-  // root's unlinkDir, and a directory renamed away and back is never re-armed.
-  const selfEventPath = path.join(dir, path.basename(dir));
-
-  function isIgnored(p: string): boolean {
-    const abs = path.resolve(p);
-    if (abs === dir || abs === selfEventPath || !isWithin(abs, dir)) return false;
+  function isIgnored(abs: string): boolean {
     if (unitOf(abs) === null) return true;
-    return options.ignored?.(abs) ?? false;
+    return options.ignored?.test(path.relative(dir, abs).split(path.sep).join("/")) ?? false;
   }
 
   /** Each file below a directory input that the watch does not ignore. */
@@ -779,7 +738,7 @@ export function watchInput(
   }
 
   /**
-   * Take in each input as it is before the first arm. chokidar can deliver the
+   * Take in each input as it is before the first arm. The watch can deliver the
    * event of an earlier write before it is ready, and so before the initial scan.
    * The run of such an event would find no loaded value, and hand an input that
    * did not change to the handler (#2128).
@@ -997,7 +956,7 @@ export function watchInput(
 
   async function scan(initial: boolean): Promise<void> {
     // The directory was checked before the arm, and can have become a symlink
-    // out of every root while chokidar got ready. It is then not listed, and
+    // out of every root while the watch got ready. It is then not listed, and
     // the next lifecycle check disarms the watch. As in `arm`, a directory that
     // is a root itself always passes: a root is taken where its symlink leads.
     if (!realpathAllowed(dir, getWatchRoots())) return;
@@ -1038,69 +997,52 @@ export function watchInput(
     }
     armRefused = false;
     armedIno = stat.ino;
-    const w = watch(dir, {
-      ignoreInitial: true,
-      persistent: true,
-      // An entry that is a symlink is watched as a link, never followed out.
-      followSymlinks: false,
-      ignored: isIgnored,
-      ...(depth === undefined ? {} : { depth }),
-    });
     watchLost = false;
-    watcherReady = false;
-    const ready = new Promise<void>((resolve) => {
+    return new Promise<void>((resolve) => {
       const settle = () => {
         if (settleArm === settle) settleArm = null;
         resolve();
       };
       settleArm = settle;
-      w.once("ready", () => {
-        if (watcher === w) watcherReady = true;
-        settle();
-      });
+      watcher = openWatch(
+        {
+          kind: "tree",
+          dir,
+          ...(depth === undefined ? {} : { depth }),
+          ...(allow === null ? {} : { allow: [...allow] }),
+          ...(options.ignored === undefined ? {} : { ignored: options.ignored }),
+        },
+        {
+          onReady: settle,
+          onChange: (abs) => {
+            const unit = unitOf(abs);
+            if (unit) schedule(unit);
+          },
+          // The next lifecycle check arms a new watch. One disappearance re-arms once,
+          // because a closed watch says nothing any more.
+          onLost: () => {
+            watchLost = true;
+            settle();
+          },
+          onError: (code) =>
+            console.warn(
+              `${LOG_PREFIX} watch error surface=${options.surface} path=${dir} code=${code}`,
+            ),
+        },
+      );
     });
-    w.on("all", (event, p) => {
-      const abs = path.resolve(p);
-      // A rename of the watched directory makes chokidar drop its own watch of
-      // it with an unlinkDir for the root, even when the directory is back
-      // (same inode) before the next lifecycle poll.
-      if (event === "unlinkDir" && abs === dir && watcher === w) watchLost = true;
-      const unit = unitOf(abs);
-      if (unit) schedule(unit);
-    });
-    w.on("error", (err) => {
-      // A watch that a stop left open can still fail, and nobody waits for it.
-      if (disposed) return;
-      const code = (err as NodeJS.ErrnoException).code ?? "unknown";
-      console.warn(`${LOG_PREFIX} watch error surface=${options.surface} path=${dir} code=${code}`);
-    });
-    watcher = w;
-    return ready;
   }
 
-  async function disarm({ leaveOpen = false }: WatchStopOptions = {}): Promise<void> {
+  function disarm(): void {
     for (const t of timers.values()) clearTimeout(t);
     timers.clear();
-    const w = watcher;
+    watcher?.close();
     watcher = null;
     armedIno = null;
     watchLost = false;
-    watcherReady = false;
     const settle = settleArm;
     settleArm = null;
     settle?.();
-    if (w && !leaveOpen) await closeWithin(w, dir);
-  }
-
-  /**
-   * Whether chokidar has dropped its watch of the directory: it said so with an
-   * unlinkDir for the root, or, once ready, its watched list no longer holds
-   * the root. Only a fresh watcher clears this, so one disappearance re-arms
-   * once.
-   */
-  function isWatchLost(w: FSWatcher): boolean {
-    if (watchLost) return true;
-    return watcherReady && !Object.hasOwn(w.getWatched(), dir);
   }
 
   async function check(): Promise<void> {
@@ -1115,8 +1057,8 @@ export function watchInput(
         // Gone: a later refusal to arm is logged again.
         armRefused = false;
       }
-      if (watcher && (!present || present.ino !== armedIno || isWatchLost(watcher))) {
-        await disarm();
+      if (watcher && (!present || present.ino !== armedIno || watchLost)) {
+        disarm();
       }
       if (!watcher && present && !disposed) {
         const ready = arm();
@@ -1172,10 +1114,10 @@ export function watchInput(
       if (unit === null) return;
       lastApplied.set(unit, hash);
     },
-    async dispose(stop) {
+    async dispose() {
       disposed = true;
       if (poll) clearInterval(poll);
-      await disarm(stop);
+      disarm();
       if (options.trackHandEdits) for (const unit of lastApplied.keys()) forgetInputContent(unit);
     },
   };
