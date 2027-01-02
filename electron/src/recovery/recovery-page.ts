@@ -35,6 +35,14 @@ export const READ_INTERVAL_MS = 1_000;
 
 const megabytes = (size: number) => `${Math.max(1, Math.round(size / 1_000_000))} MB`;
 
+/** The losses as the update page names them (`lossesText` in `client/src/hooks/useUpdatesState.ts`). */
+const lossesText = (drops: string[]) =>
+  new Intl.ListFormat("en-GB", { type: "conjunction" }).format(
+    drops.map((drop) =>
+      drop.replace(/^(The|An?) /, (article) => article.toLowerCase()).replace(/\.$/, ""),
+    ),
+  );
+
 /** The title of a failure, and what the user can do. */
 function failureTexts(
   reason: Extract<Update, { phase: "failed" }>["reason"],
@@ -78,7 +86,7 @@ function screenOf(page: Document, state: RecoveryState, bridge: RecoveryBridge):
   };
   const indicator = (tone: "active" | "preparing", label: string) =>
     element("span", "indicator", element("span", `dot dot-${tone}`), label);
-  const { problem, running, offered, blocked, droppedChoice, update } = state;
+  const { problem, running, offered, blocked, losses, failedReturn, droppedChoice, update } = state;
 
   const statusOf = (): Content => {
     switch (update?.phase) {
@@ -94,7 +102,17 @@ function screenOf(page: Document, state: RecoveryState, bridge: RecoveryBridge):
         return [indicator("active", "ready"), text];
       }
       default:
-        return [];
+        return state.isHeldForLosses && offered !== undefined
+          ? [
+              element(
+                "span",
+                "",
+                "Roubo downloads nothing yet. Read what the return loses, and then select Return to ",
+                version(offered),
+                " again.",
+              ),
+            ]
+          : [];
     }
   };
   const failure: HTMLElement[] = [];
@@ -102,6 +120,10 @@ function screenOf(page: Document, state: RecoveryState, bridge: RecoveryBridge):
     failure.push(
       paragraph("You chose ", version(droppedChoice), ", and Roubo did not install it."),
     );
+  }
+  if (failedReturn !== undefined) {
+    const text = ["Roubo stopped before it replaced the app. You run ", version(running), "."];
+    failure.push(callout(`The return to ${failedReturn} did not take place`, paragraph(...text)));
   }
   if (update?.phase === "failed") {
     const [title, fix] = failureTexts(update.reason, offered);
@@ -185,6 +207,9 @@ function screenOf(page: Document, state: RecoveryState, bridge: RecoveryBridge):
           ...(blocked === undefined
             ? []
             : [paragraph("Roubo cannot return to ", version(blocked), " with this state.")]),
+          ...(offered === undefined || losses === undefined
+            ? []
+            : [paragraph("A return to ", version(offered), ` loses ${lossesText(losses)}.`)]),
           ...failure,
         ],
         status: statusOf(),

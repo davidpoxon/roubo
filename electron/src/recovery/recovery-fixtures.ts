@@ -14,6 +14,17 @@ const NEWER: RecoveryState = {
   logFile: LOG_FILE,
 };
 
+const SERVER: RecoveryState = {
+  running: "0.6.1",
+  problem: {
+    kind: "server",
+    message: "Error: listen EADDRINUSE 127.0.0.1:3334",
+    isStateChanged: false,
+  },
+  offered: "0.6.0",
+  logFile: LOG_FILE,
+};
+
 const SCREENS: Record<string, RecoveryState> = {
   "recovery-newer": NEWER,
   "recovery-downloading": { ...NEWER, update: { phase: "downloading", size: 142_000_000 } },
@@ -32,16 +43,12 @@ const SCREENS: Record<string, RecoveryState> = {
     offered: "0.6.0",
     logFile: LOG_FILE,
   },
-  "recovery-server": {
-    running: "0.6.1",
-    problem: {
-      kind: "server",
-      message: "Error: listen EADDRINUSE 127.0.0.1:3334",
-      isStateChanged: false,
-    },
-    offered: "0.6.0",
-    logFile: LOG_FILE,
+  "recovery-server": SERVER,
+  "recovery-losses": {
+    ...SERVER,
+    losses: ["The saved layout of each bench window.", "The order of the pinned projects."],
   },
+  "recovery-return-failed": { ...SERVER, failedReturn: "0.6.0" },
 };
 
 const screen = new URLSearchParams(window.location.search).get("state") ?? "";

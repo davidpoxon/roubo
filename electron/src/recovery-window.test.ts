@@ -166,6 +166,11 @@ async function startApp({ platform = "darwin", serverError = "" } = {}) {
     startServer,
     press: (name: string) => user.click(page.getByRole("button", { name })),
     buttons: () => page.getAllByRole("button").map(({ textContent }) => textContent),
+    /** The paragraph with this text, which can have elements in it. */
+    text: (text: RegExp) =>
+      page.queryByText(
+        (_text, element) => element?.tagName === "P" && text.test(element.textContent ?? ""),
+      ),
     isHeld: (name: string) => (page.getByRole("button", { name }) as HTMLButtonElement).disabled,
     /** The build whose file the native updater points at. */
     pointedAt: () =>
@@ -466,6 +471,56 @@ describe("the build before, when the server does not start", () => {
     await app.press(`Return to ${PREVIOUS}`);
     expect(app.nativeUpdater.setFeedURL).not.toHaveBeenCalled();
     expect(app.buttons()).toEqual(["Quit", "Try again"]);
+  });
+
+  /** The step to the format 3 drops a part of the state when it goes back. */
+  const lossy = release(PREVIOUS, "2026-10-01", 2);
+  const LOSS = /^A return to 0\.5\.1 loses each choice .*[^.]\.$/;
+
+  it("names what the return loses before its download", async () => {
+    feeds = { stable: [lossy], edge: [] };
+    const app = await startWithFailure();
+    expect(app.text(LOSS)).toBeTruthy();
+    expect(app.nativeUpdater.setFeedURL).not.toHaveBeenCalled();
+    await app.press(`Return to ${PREVIOUS}`);
+    expect(app.pointedAt()).toBe(PREVIOUS);
+  });
+
+  it("downloads nothing when only the feed that the press reads names a loss, until the next press", async () => {
+    feeds = { stable: [], edge: [lossy] };
+    const app = await startWithFailure();
+    expect(app.text(LOSS)).toBeNull();
+    await app.press(`Return to ${PREVIOUS}`);
+    expect(app.text(LOSS)).toBeTruthy();
+    expect(app.page.getByRole("status").textContent).toMatch(/^Roubo downloads nothing yet\./);
+    expect(app.nativeUpdater.setFeedURL).not.toHaveBeenCalled();
+    await app.press(`Return to ${PREVIOUS}`);
+    expect(app.pointedAt()).toBe(PREVIOUS);
+  });
+
+  it("forgets a choice that waits for its losses when Roubo starts", async () => {
+    feeds = { stable: [], edge: [lossy] };
+    const app = await startWithFailure();
+    await app.press(`Return to ${PREVIOUS}`);
+    await app.press("Try again");
+    // The updater does not know the build any more, so it is no choice of the recovery window.
+    app.updater.chooseTarget(PREVIOUS);
+    expect(app.nativeUpdater.setFeedURL).not.toHaveBeenCalled();
+  });
+
+  it("says nothing of a loss when no step drops anything", async () => {
+    feeds = { stable: [open], edge: [] };
+    const { text } = await startWithFailure();
+    expect(text(/loses/)).toBeNull();
+  });
+
+  it("says that the last return did not take place, until the user chooses one again", async () => {
+    feeds = { stable: [open], edge: [] };
+    new UpdateStore(() => folder).update({ failedReturn: { version: PREVIOUS } });
+    const { page, press } = await startWithFailure();
+    expect(page.getByText("The return to 0.5.1 did not take place")).toBeTruthy();
+    await press(`Return to ${PREVIOUS}`);
+    expect(page.queryByText("The return to 0.5.1 did not take place")).toBeNull();
   });
 
   it.each(["downloads", "is ready"])(

@@ -26,6 +26,12 @@ export interface RecoveryState {
   blocked?: string;
   /** A build that the user chose before this start, and that Roubo did not install. */
   droppedChoice?: string;
+  /** What the return to the offered build loses, as the steps of the state say it. */
+  losses?: string[];
+  /** The user chose the return before the page named its losses, so nothing downloads yet. */
+  isHeldForLosses?: true;
+  /** The version of a return that did not take place. */
+  failedReturn?: string;
   /** Absent while the user has not chosen the build and Roubo can install it. */
   update?: RecoveryUpdate;
   logFile: string;
@@ -69,8 +75,12 @@ export class RecoveryWindow {
   #chosen: string | undefined;
   /** The version of the build that the updater found last. */
   #found: string | undefined;
-  /** The version of the build that the updater found last, when no return can reach it. */
-  #foundBlocked: string | undefined;
+  /** What a return to the build that the updater found last does to the state. */
+  #foundReturn: { version: string; blocked: boolean; drops: string[] } | undefined;
+  /** The version whose losses the page showed. */
+  #namedLossesOf: string | undefined;
+  /** The version that the user chose before the page named its losses. */
+  #heldForLosses: string | undefined;
   /** The search for a build, while it runs and when it failed. */
   #search: RecoveryUpdate | undefined;
 
@@ -118,8 +128,10 @@ export class RecoveryWindow {
 
   /** Take back the choice of the user, also in the updater. */
   #forget(): void {
-    if (this.#chosen !== undefined) void this.#options.updater.dropChosen(this.#chosen);
+    const version = this.#chosen ?? this.#heldForLosses;
+    if (version !== undefined) void this.#options.updater.dropChosen(version);
     this.#chosen = undefined;
+    this.#heldForLosses = undefined;
   }
 
   getState(): RecoveryState | null {
@@ -127,28 +139,42 @@ export class RecoveryWindow {
     if (!this.#problem) return null;
     const offered = this.#offered(this.#problem);
     const isBlocked = offered !== undefined && this.#isBlocked(this.#problem, offered);
+    const losses = offered === undefined || isBlocked ? [] : this.#lossesOf(this.#problem, offered);
+    if (losses.length > 0) this.#namedLossesOf = offered;
+    const isHeld = losses.length > 0 && this.#heldForLosses === offered;
     const update = this.#update();
-    const droppedChoice = this.#options.updater.getState().droppedChoice?.version;
+    const { failedReturn, droppedChoice } = this.#options.updater.getState();
     return {
       running: running.version,
       problem: this.#problem,
       ...(offered !== undefined && { [isBlocked ? "blocked" : "offered"]: offered }),
-      ...(droppedChoice !== undefined && { droppedChoice }),
+      ...(droppedChoice && { droppedChoice: droppedChoice.version }),
+      ...(losses.length > 0 && { losses }),
+      ...(isHeld && { isHeldForLosses: true as const }),
+      ...(failedReturn && { failedReturn: failedReturn.version }),
       ...(update && { update }),
       logFile,
     };
   }
 
-  /** Download the build of this version. */
+  /** Download the build of this version, after the page named what the return to it loses. */
   async choose(version: string): Promise<void> {
     this.#chosen = version;
+    this.#heldForLosses = undefined;
     // The updater takes only a build that it knows from a feed.
     if (this.#found !== version) await this.#find(version);
     // Roubo can start during the search, and then nobody wants the build any more.
     if (this.#chosen !== version) return;
     if (this.#problem && this.#isBlocked(this.#problem, version)) this.#forget();
     // After a search that failed, the updater can still know the build from an older feed.
-    else if (this.#found === version) this.#options.updater.chooseTarget(version);
+    else if (this.#found === version) {
+      const losses = this.#problem ? this.#lossesOf(this.#problem, version) : [];
+      if (losses.length > 0 && this.#namedLossesOf !== version) {
+        // The updater keeps the build that it found, for the next choice.
+        this.#chosen = undefined;
+        this.#heldForLosses = version;
+      } else this.#options.updater.chooseTarget(version);
+    }
   }
 
   /**
@@ -156,12 +182,18 @@ export class RecoveryWindow {
    * failed, the state still has the older format, so nothing stands between.
    */
   #isBlocked(problem: StartProblem, version: string): boolean {
-    if (problem.kind !== "server") return false;
+    return problem.kind === "server" && this.#returnTo(version)?.blocked === true;
+  }
+
+  /** What the return to this build drops. Nothing after a step that failed, as above. */
+  #lossesOf(problem: StartProblem, version: string): string[] {
+    return problem.kind === "server" ? (this.#returnTo(version)?.drops ?? []) : [];
+  }
+
+  #returnTo(version: string): { blocked: boolean; drops: string[] } | undefined {
+    if (this.#foundReturn?.version === version) return this.#foundReturn;
     const { targets } = this.#options.updater.getState();
-    return (
-      this.#foundBlocked === version ||
-      targets.some((target) => target.version === version && target.blocked)
-    );
+    return targets.find((target) => target.version === version);
   }
 
   /** Look for a build that reads the state, or try again to get the one that the user chose. */
@@ -188,7 +220,7 @@ export class RecoveryWindow {
     const answer = await this.#options.updater.findBuild(version, format);
     if (answer && "version" in answer) {
       this.#found = answer.version;
-      this.#foundBlocked = answer.blocked ? answer.version : undefined;
+      this.#foundReturn = answer;
       this.#search = undefined;
     } else {
       this.#search = { phase: "failed", reason: answer?.reason ?? "no-build" };
