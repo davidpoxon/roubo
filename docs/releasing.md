@@ -163,7 +163,7 @@ It installs a small signed app with the real updater of macOS and the updater co
 - a build with another signature, and a build with a changed byte, which must not install
 - a return to an earlier build, a quit while the target of a return downloads, and a return that does not take place
 
-The command ends with the exit code 0 when each scenario has the result `PASS`. It does not cover the window of Roubo, its server, its real state files, the public feed or the notarized app. After the publish, step 6 of the next section checks an update of the real app from the public feed, but with the updater of the previous release. No check covers a return with the real state files of Roubo.
+The command ends with the exit code 0 when each scenario has the result `PASS`. It does not cover the window of Roubo, its server, its real state files, the public feed or the notarized app. After the publish, step 6 of the next section checks an update of the real app from the public feed, but with the updater of the previous release. No check installs a return of the real app. Tests cover the steps that take its state files back.
 
 ## Publishing a public release
 
