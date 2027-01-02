@@ -219,36 +219,33 @@ function manifestYaml(
   ].join("\n");
 }
 
-// A keep-alive entry that writes `marker` (when given) as it starts.
+const JSONRPC_PATH = createRequire(import.meta.url).resolve("vscode-jsonrpc/node");
+
+// A keep-alive entry that writes `marker` (when given) as it starts, and answers the host.
 function entrySource(marker?: string, tag = "one"): string {
   return [
     `"use strict";`,
     `// build ${tag}`,
     ...(marker ? [`require("node:fs").writeFileSync(${JSON.stringify(marker)}, "started");`] : []),
-    "setInterval(() => {}, 60000).unref();",
-    "process.stdin.resume();",
+    `const rpc = require(${JSON.stringify(JSONRPC_PATH)});`,
+    "const connection = rpc.createMessageConnection(",
+    "  new rpc.StreamMessageReader(process.stdin),",
+    "  new rpc.StreamMessageWriter(process.stdout),",
+    ");",
+    "connection.listen();",
     "",
   ].join("\n");
 }
 
-const JSONRPC_PATH = createRequire(import.meta.url).resolve("vscode-jsonrpc/node");
-const CONNECT = `const rpc = require(${JSON.stringify(JSONRPC_PATH)});
-const connection = rpc.createMessageConnection(
-  new rpc.StreamMessageReader(process.stdin),
-  new rpc.StreamMessageWriter(process.stdout),
-);`;
-
 // The entry of an agent plugin that launches its CLI with `arg`.
 function agentEntrySource(arg: string, marker?: string): string {
   return `${entrySource(marker)}
-${CONNECT}
 connection.onRequest("translateLaunch", () => (${JSON.stringify({
     schemaVersion: 1,
     kind: "agent-launch",
     command: "my-agent-cli",
     args: [arg],
   })}));
-connection.listen();
 `;
 }
 
@@ -948,9 +945,7 @@ describe("a plugin directory changed in place", () => {
     });
     hoisted.events = [];
 
-    // The swap waits for the first answer of the new process.
-    const next = `${entrySource(undefined, "two")}\n${CONNECT}\nconnection.listen();\n`;
-    fs.writeFileSync(path.join(root, "my-plugin", "index.cjs"), next);
+    fs.writeFileSync(path.join(root, "my-plugin", "index.cjs"), entrySource(undefined, "two"));
 
     await waitFor(() => hoisted.events.length === 1);
     expect(summaries()).toEqual(["Plugin my-plugin updated."]);

@@ -2134,7 +2134,7 @@ export function getConnection(pluginId: string): JsonRpcConnection | null {
   return entry.connection;
 }
 
-/** How long a new process must stay up, for an entry that exits a moment after it answers. */
+/** How long a new process must stay up after its first answer, because it can exit just after it. */
 const START_SETTLE_MS = 250;
 
 /**
@@ -2170,10 +2170,10 @@ function exitsWithin(proc: ChildProcess, ms: number): Promise<boolean> {
  * alone cannot tell a slow start from a good one, so this also waits for a first answer.
  */
 async function exitsAtStart(entry: PluginEntry, proc: ChildProcess): Promise<boolean> {
-  const firstAnswer = entry.connection ? isAnswering(entry.connection) : undefined;
+  const firstAnswer = entry.connection ? isAnswering(entry.connection) : Promise.resolve();
   return Promise.race([
     exitsWithin(proc, START_ANSWER_LIMIT_MS),
-    Promise.all([exitsWithin(proc, START_SETTLE_MS), firstAnswer]).then(([isGone]) => isGone),
+    firstAnswer.then(() => exitsWithin(proc, START_SETTLE_MS)),
   ]);
 }
 
