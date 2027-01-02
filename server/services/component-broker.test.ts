@@ -646,7 +646,7 @@ describe("ledger tracking of the compose projects that a plugin starts (#2047)",
 
   it.each([
     ["roubo", true],
-    ["no-containers", true],
+    ["no-containers", false],
     ["elsewhere", false],
   ] as const)(
     "starts again in a project on record whose containers are from %s: listed is %s",
@@ -667,6 +667,67 @@ describe("ledger tracking of the compose projects that a plugin starts (#2047)",
       await h.call("host.docker.composeUp", { ...params, projectName: "tunnel" });
 
       expect(h.ledger.recordComposeProject.mock.calls.length > 0).toBe(isListed);
+    },
+  );
+
+  it("keeps the record when Docker does not run, and nothing started", async () => {
+    const h = setup({ withLedger: true });
+    h.docker.readComposeProjectState.mockResolvedValue(undefined);
+    h.docker.composeUp.mockResolvedValue({ success: false, stdout: "", stderr: "no Docker" });
+    h.ledger.getAllEntries.mockReturnValue([
+      { pluginId: "p", projectId: "demo", benchId: 1, processIds: [], composeProjects: ["tunnel"] },
+    ]);
+
+    await expect(
+      h.call("host.docker.composeUp", { ...params, projectName: "tunnel" }),
+    ).rejects.toBeDefined();
+
+    expect(h.ledger.removeComposeProject).not.toHaveBeenCalled();
+  });
+
+  it("does not list again a project that another start took from the ledger", async () => {
+    const h = setup({ withLedger: true });
+    h.docker.composeUp.mockImplementation(async () => {
+      h.ledger.recordComposeProject.mockClear();
+      return { success: true, stdout: "", stderr: "" };
+    });
+
+    await h.call("host.docker.composeUp", { ...params, projectName: "tunnel" });
+
+    expect(h.docker.composeUp).toHaveBeenCalled();
+    expect(h.ledger.recordComposeProject).not.toHaveBeenCalled();
+  });
+
+  it("leaves the record of another bench whose name the plugin uses", async () => {
+    const h = setup({ withLedger: true });
+    const name = "roubo-demo-bench-8";
+    h.ledger.getAllEntries.mockReturnValue([
+      { pluginId: "p", projectId: "demo", benchId: 8, processIds: [], composeProjects: [name] },
+    ]);
+
+    await h.call("host.docker.composeUp", { ...params, projectName: name });
+
+    expect(h.ledger.removeComposeProject).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    "leaves the ledger to the teardown that overtakes an up, success: %s",
+    async (success) => {
+      const h = setup({ withLedger: true });
+      let canStart = true;
+      h.ctx.canStart = () => canStart;
+      h.docker.composeUp.mockImplementation(async () => {
+        canStart = false;
+        h.ledger.recordComposeProject.mockClear();
+        return { success, stdout: "", stderr: "" };
+      });
+
+      const projectName = "roubo-demo-bench-7";
+      await h.call("host.docker.composeUp", { ...params, projectName }).catch(() => {});
+
+      expect(h.docker.composeUp).toHaveBeenCalled();
+      expect(h.ledger.recordComposeProject).not.toHaveBeenCalled();
+      expect(h.ledger.removeComposeProject).not.toHaveBeenCalled();
     },
   );
 

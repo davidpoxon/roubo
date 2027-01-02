@@ -41,7 +41,7 @@ import * as dockerService from "./docker.js";
 import type { ContainerStatusResult } from "./docker.js";
 import * as processManager from "./process-manager.js";
 import * as ledger from "./resource-ownership-ledger.js";
-import { ROUBO_PROJECT_PREFIX, isProjectOfABench, listsComposeProject } from "./compose-claims.js";
+import { ROUBO_PROJECT_PREFIX, benchOfProject, listsComposeProject } from "./compose-claims.js";
 import * as pluginManager from "./plugin-manager.js";
 import * as pluginSwapState from "./plugin-swap-state.js";
 import { clearBenchRepathed, setUpPathOfBench } from "./project-repath-state.js";
@@ -1654,9 +1654,9 @@ async function stopBenchForUnregister(
 
   // The ledger is the only record of the compose projects once the bench is
   // dropped, so they stay when compose down failed: the startup sweep then takes
-  // down the one of the bench, and names each other one in the log. Its process rows go either way, since the processes were
-  // stopped above. Rows key on the project, so another project's bench with the
-  // same id keeps its rows (#1499).
+  // down the one of the bench, and names each other one in the log. Its process rows
+  // go either way, since the processes were stopped above. Rows key on the project, so
+  // another project's bench with the same id keeps its rows (#1499).
   if (composeDownFailed) {
     console.warn(
       `[bench-manager] Force unregister of '${projectId}': bench ${benchId}'s compose ` +
@@ -2904,8 +2904,8 @@ function releaseLedgerRow(
  * Stops the containers of a compose project that the ledger lists as up. As after a
  * Stop, the next start of the bench finds their data, and a Clear takes them down
  * (#2065). One that the user assigned to a component of the bench runs on. When the
- * bench is gone, nothing needs them, and they go with their data. When Docker does
- * not do it, the ledger lists the project as up again. Returns what it did, for the
+ * bench is gone, nothing needs them, and they go with their data. When the record of the
+ * bench cannot be read, they stay as they are. When Docker does not do it, the ledger lists the project as up again. Returns what it did, for the
  * log.
  */
 async function reapComposeProject(
@@ -2915,10 +2915,12 @@ async function reapComposeProject(
   const bench = [...benches.values()].find(
     ({ projectId, id }) => dockerService.getComposeProjectName(projectId, id) === composeProject,
   );
-  if (!bench && !isProjectOfABench(composeProject)) {
-    return reapPluginProject(composeProject, entry);
-  }
   if (!bench) {
+    const named = benchOfProject(composeProject);
+    if (!named) return reapPluginProject(composeProject, entry);
+    // The bench is not in memory, because its record cannot be read. The user can correct
+    // that, so its data stays, and the ledger still lists the project.
+    if (hasBenchOfRow(named)) return `left ${composeProject}`;
     await dockerService.composeDownByProject(composeProject);
     ledger.removeComposeProject(composeProject);
     return `took down ${composeProject} with its volumes`;
@@ -2963,11 +2965,14 @@ function pluginComposeProjects(projectId: string, benchId: number): string[] {
     ...entry.composeProjects,
     ...(entry.stoppedComposeProjects ?? []),
   ]);
-  return [...new Set(listed)].filter((name) => name !== own && !isProjectOfABench(name));
+  return [...new Set(listed)].filter((name) => name !== own && !benchOfProject(name));
 }
 
 /** Whether Roubo still has the bench of a ledger row, also when the start left it out. */
-function hasBenchOfRow({ projectId, benchId }: ResourceOwnershipEntry): boolean {
+function hasBenchOfRow({
+  projectId,
+  benchId,
+}: Pick<ResourceOwnershipEntry, "projectId" | "benchId">): boolean {
   if (projectId === undefined) return false;
   return (
     benches.has(benchKey(projectId, benchId)) ||
@@ -3024,6 +3029,14 @@ async function readComposeProjectOrigin(composeProject: string): Promise<Compose
   return isAllOfRoubo ? "roubo" : "elsewhere";
 }
 
+/**
+ * Whether a Stop may write to the ledger for a bench. Not after a teardown of it began: that
+ * takes down what the ledger lists as stopped too, and then drops the rows for good.
+ */
+function hasLedgerRows(bench: Bench): boolean {
+  return benches.get(benchKey(bench.projectId, bench.id)) === bench && !startsAreCalledOff(bench);
+}
+
 /** Says that a compose project stays in Docker, and how to remove it. */
 function warnProjectStays(composeProject: string, row: string, reason: string): void {
   console.warn(
@@ -3057,7 +3070,16 @@ async function takePluginProjectDown(
   // Another bench can have started it while Docker answered.
   if (isProjectOfAnotherBench(composeProject, projectId, benchId)) return release();
   if (origin === "roubo") {
-    await dockerService.composeDownByProject(composeProject);
+    // The user can have added a stack to the project, and then removed its containers.
+    const keepVolumes = await dockerService.hasUnmountedVolumes(composeProject);
+    await dockerService.composeDownByProject(composeProject, { keepVolumes });
+    if (keepVolumes) {
+      warnProjectStays(
+        composeProject,
+        `bench ${benchId}`,
+        "it has a volume that none of its containers used, so its volumes stay",
+      );
+    }
   } else {
     const state = await dockerService.readComposeProjectState(composeProject);
     if (state === undefined) throw new Error("Docker did not answer");
@@ -3098,7 +3120,9 @@ async function stopPluginProject(
     }
     await stopContainersOf(bench, composeProject);
   } catch (err) {
-    ledger.recordComposeProject(pluginId, projectId, benchId, composeProject);
+    if (hasLedgerRows(bench)) {
+      ledger.recordComposeProject(pluginId, projectId, benchId, composeProject);
+    }
     throw err;
   }
   return `stopped the containers of ${composeProject}`;
@@ -3585,10 +3609,12 @@ export async function handleComponentPluginSwapped(pluginId: string): Promise<vo
  * Run once at boot, before reconcile. Replays the ledger and stops the containers
  * of every compose project that it lists as up under a name that starts with `roubo-`: a
  * quit of Roubo stops no container, and a hard kill cannot, so the ledger is the
- * authoritative list of what runs on. The data of a bench stays (#2065). A project with
- * another name, from a plugin, is not touched. It stays on record, so that a Stop or a
- * Clear of its bench finds it (#2047), and goes from the ledger when the bench is gone. Ledger-recorded processes are not swept here: their pids died with
- * the host, and process-manager rebuilds its map from a clean slate on restart.
+ * authoritative list of what runs on. The data of a bench stays (#2065), also when the
+ * start left the bench out because its record cannot be read. A project with another
+ * name, from a plugin, is not touched. It stays on record, so that a Stop or a Clear of
+ * its bench finds it (#2047), and goes from the ledger when the bench is gone.
+ * Ledger-recorded processes are not swept here: their pids died with the host, and
+ * process-manager rebuilds its map from a clean slate on restart.
  * The ledger then lists the project as stopped, so a second boot is a no-op. A
  * project that Docker did not stop stays as up for the next boot: Docker can start
  * after Roubo (#2052).
@@ -4974,7 +5000,7 @@ export async function stopAllComponents(projectId: string, benchId: number): Pro
       const isDockerOff =
         (await dockerService.readComposeProjectState(composeProject)) === undefined;
       if (couldBeUp || !isDockerOff) {
-        for (const pluginId of composeOwners) {
+        for (const pluginId of hasLedgerRows(bench) ? composeOwners : []) {
           ledger.recordComposeProject(pluginId, projectId, benchId, composeProject);
         }
         failures.push(err);
@@ -4991,6 +5017,9 @@ export async function stopAllComponents(projectId: string, benchId: number): Pro
 
 function updateBenchStatus(bench: Bench) {
   if (bench.status === "preparing" || bench.status === "clearing") return;
+  // A hook that a teardown calls can report a status, and the bench stays when the
+  // teardown fails.
+  if (startsAreCalledOff(bench)) return;
   const statuses = Object.values(bench.components).map((s) => s.status);
   if (statuses.some((s) => s === "error")) {
     bench.status = "error";

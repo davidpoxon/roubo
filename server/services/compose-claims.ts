@@ -16,7 +16,7 @@ import type * as ledger from "./resource-ownership-ledger.js";
 export const ROUBO_PROJECT_PREFIX = "roubo-";
 
 /** The names that `getComposeProjectName` gives, one for each bench. */
-const PROJECT_OF_A_BENCH = /^roubo-.+-bench-\d+$/;
+const PROJECT_OF_A_BENCH = /^roubo-(.+)-bench-(\d+)$/;
 
 type Docker = Pick<
   typeof dockerService,
@@ -33,9 +33,12 @@ type FailureLedger = Pick<
   | "isComposeProjectUpForAnother"
 >;
 
-/** Whether a name has the form of the one that Roubo gives to a bench, any bench. */
-export function isProjectOfABench(projectName: string): boolean {
-  return PROJECT_OF_A_BENCH.test(projectName);
+/** The bench that a name of the form that Roubo gives is for, or undefined for another name. */
+export function benchOfProject(
+  projectName: string,
+): { projectId: string; benchId: number } | undefined {
+  const match = PROJECT_OF_A_BENCH.exec(projectName);
+  return match ? { projectId: match[1], benchId: Number(match[2]) } : undefined;
 }
 
 /** The plugin and the bench that a ledger entry is for. */
@@ -55,34 +58,76 @@ export function listsComposeProject(entry: ResourceOwnershipEntry, projectName: 
   );
 }
 
+/** Whether the ledger lists a compose project for a bench. */
+function isOnRecord(projectName: string, led: Pick<typeof ledger, "getAllEntries">): boolean {
+  return led.getAllEntries().some((entry) => listsComposeProject(entry, projectName));
+}
+
 /**
- * Whether the ledger may list a project that a plugin starts containers in now. `state`
- * is what Docker had of it before.
- *
- * - The name that Roubo gives to this bench: always. The one of another bench: never,
- *   because its data is not of this bench.
- * - Another name: when Docker had nothing of it. Or when a bench has it on record since
- *   such a start, and no container of it comes from elsewhere. So a second start of one
- *   bench keeps the record, and so does a second bench that uses the same name.
- * - When Docker did not answer, nobody knows what was there, so only what is on record
- *   counts.
+ * Whose a project is that a plugin starts containers in now. `unknown`: Docker did not
+ * say what it has of it.
  */
-export async function mayListProject(
+export type ProjectOwner = "roubo" | "other" | "unknown";
+
+/**
+ * Says whose a project is that a plugin starts containers in now, so whether the ledger
+ * may list it. `state` is what Docker had of it before.
+ *
+ * - The name that Roubo gives to this bench: Roubo's. The one of another bench is not of
+ *   this one, and neither is its data.
+ * - Another name: Roubo's when Docker had nothing of it. Or when a bench has it on record
+ *   since such a start, and all its containers come from Roubo. So a second start of one
+ *   bench keeps the record, and so does a second bench that uses the same name. With
+ *   volumes and no container, nobody can tell whose they are. While a start on record runs,
+ *   it can have created only the network.
+ */
+export async function readProjectOwner(
   ctx: BrokerContext,
   projectName: string,
   state: ComposeProjectState | undefined,
   docker: Docker,
   led: Pick<typeof ledger, "getAllEntries">,
-): Promise<boolean> {
-  if (projectName === docker.getComposeProjectName(ctx.projectId, ctx.benchId)) return true;
-  if (isProjectOfABench(projectName)) return false;
-  if (state === "none") return true;
-  if (!led.getAllEntries().some((entry) => listsComposeProject(entry, projectName))) return false;
+): Promise<ProjectOwner> {
+  if (projectName === docker.getComposeProjectName(ctx.projectId, ctx.benchId)) return "roubo";
+  if (benchOfProject(projectName)) return "other";
+  if (state === undefined) return "unknown";
+  if (state === "none") return "roubo";
+  if (!isOnRecord(projectName, led)) return "other";
+  if (docker.isStartingContainers(projectName)) return "roubo";
   try {
     const origin = await ctx.readComposeProjectOrigin?.(projectName);
-    return origin === "roubo" || origin === "no-containers";
+    return origin === "roubo" ? "roubo" : "other";
   } catch {
-    return false;
+    return "unknown";
+  }
+}
+
+/**
+ * Takes a project that is not Roubo's from each row that lists it. A plugin adds its
+ * containers to it now: when the user removes their own ones later, only those of the
+ * plugin are left, and the volumes of the user would look like the ones of the plugin.
+ */
+export function forgetProjectOfOther(
+  projectName: string,
+  led: Pick<typeof ledger, "getAllEntries" | "removeComposeProject">,
+): void {
+  // The name of another bench is on record for that bench, with its own data.
+  if (!benchOfProject(projectName) && isOnRecord(projectName, led)) {
+    led.removeComposeProject(projectName);
+  }
+}
+
+/**
+ * Notes that a start in a project of Roubo is done. When another start took the project
+ * from the ledger meanwhile, because it is not Roubo's any more, it stays out.
+ */
+export function noteStartedProject(
+  { pluginId, projectId, benchId }: Owner,
+  projectName: string,
+  led: Pick<typeof ledger, "getAllEntries" | "recordComposeProject">,
+): void {
+  if (benchOfProject(projectName) || isOnRecord(projectName, led)) {
+    led.recordComposeProject(pluginId, projectId, benchId, projectName);
   }
 }
 
@@ -140,7 +185,7 @@ export async function noteStoppedProject(
   docker: Docker,
   led: Pick<typeof ledger, "getAllEntries" | "stopComposeProjectForAll" | "removeComposeProject">,
 ): Promise<void> {
-  if (!led.getAllEntries().some((entry) => listsComposeProject(entry, projectName))) return;
+  if (!isOnRecord(projectName, led)) return;
   const state = await docker.readComposeProjectState(projectName);
   if (docker.isStartingContainers(projectName)) return;
   if (state === "stopped") led.stopComposeProjectForAll(projectName);

@@ -12,10 +12,12 @@ import * as processManager from "./process-manager.js";
 import * as dockerService from "./docker.js";
 import * as ledger from "./resource-ownership-ledger.js";
 import {
+  forgetProjectOfOther,
   listStartingProject,
-  mayListProject,
   noteFailedStart,
+  noteStartedProject,
   noteStoppedProject,
+  readProjectOwner,
 } from "./compose-claims.js";
 import { pluginProcessId } from "../lib/plugin-process-id.js";
 
@@ -100,7 +102,7 @@ export type DockerLike = Pick<
  * The subset of the ResourceOwnershipLedger the broker writes to (FR-015). Every
  * process the broker spawns on a plugin's behalf is recorded so the pre-restart
  * crash cleanup can reap it (#887, AC4), and so is each compose project that the
- * plugin starts containers in, when it is not one of the user (`mayListProject`, #2047).
+ * plugin starts containers in, when it is not one of the user (`readProjectOwner`, #2047).
  */
 export type LedgerLike = Pick<
   typeof ledger,
@@ -407,16 +409,22 @@ export function registerBrokerHandlers(
     const ctx = requireStartCtx(method, params);
     if (!led) return start();
     const state = await docker.readComposeProjectState(projectName);
-    const isListed = await mayListProject(ctx, projectName, state, docker, led);
+    const owner = await readProjectOwner(ctx, projectName, state, docker, led);
     // The host can have called the bench off while Docker answered.
     requireStartCtx(method, params);
-    if (!isListed) {
+    if (owner !== "roubo") {
       log(
         "warn",
         `${method}: the compose project "${projectName}" can have containers or volumes that ` +
           `this plugin did not start, so a Clear of the bench does not take it down`,
       );
-      return start();
+      if (owner === "other") forgetProjectOfOther(projectName, led);
+      const result = await start();
+      // When Docker does not run, nothing started, and what is on record stays there.
+      const hasAnswer =
+        result.success || (await docker.readComposeProjectState(projectName)) !== undefined;
+      if (owner === "unknown" && hasAnswer) forgetProjectOfOther(projectName, led);
+      return result;
     }
     const before = listStartingProject(ctx, projectName, state, led);
     const result = await start();
@@ -424,7 +432,7 @@ export function registerBrokerHandlers(
     if (!result.success) {
       await noteFailedStart(ctx, projectName, before, docker, led, isCalledOff);
     } else if (!isCalledOff()) {
-      led.recordComposeProject(ctx.pluginId, ctx.projectId, ctx.benchId, projectName);
+      noteStartedProject(ctx, projectName, led);
     }
     return result;
   };

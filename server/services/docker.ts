@@ -165,14 +165,16 @@ export async function composeDown(
  * So it takes down what each compose file of a bench started, and a file that
  * asks for a variable does not stop it (#2048, #2049). It runs no `pre_stop`
  * hook, because only the file has them. Runs from `process.cwd()`: the directory
- * is irrelevant when the project is selected by name. Throws when Docker did not do
- * it, for example because it does not run (#2052).
+ * is irrelevant when the project is selected by name. With `keepVolumes` it leaves the
+ * volumes. Throws when Docker did not do it, for example because it does not run (#2052).
  */
-export async function composeDownByProject(projectName: string): Promise<void> {
+export async function composeDownByProject(
+  projectName: string,
+  { keepVolumes = false }: { keepVolumes?: boolean } = {},
+): Promise<void> {
   await endStartingCommands(projectName);
-  assertDone(
-    await runCommand("docker", ["compose", "-p", projectName, "down", "-v"], process.cwd()),
-  );
+  const args = ["compose", "-p", projectName, "down", ...(keepVolumes ? [] : ["-v"])];
+  assertDone(await runCommand("docker", args, process.cwd()));
 }
 
 export async function composeRunInit(opts: {
@@ -455,6 +457,23 @@ export async function readComposeProjectFolders(projectName: string): Promise<st
   return (await docker.listContainers({ all: true }))
     .filter((c) => c.Labels?.["com.docker.compose.project"] === projectName)
     .map((c) => c.Labels["com.docker.compose.project.working_dir"] ?? "");
+}
+
+/**
+ * Whether a project has a volume that none of its containers mounts. Throws when Docker
+ * does not answer.
+ */
+export async function hasUnmountedVolumes(projectName: string): Promise<boolean> {
+  const isOfProject = (resource: { Labels?: Record<string, string> | null }) =>
+    resource.Labels?.["com.docker.compose.project"] === projectName;
+  const [containers, volumes] = await Promise.all([
+    docker.listContainers({ all: true }),
+    docker.listVolumes(),
+  ]);
+  const mounted = new Set(
+    containers.filter(isOfProject).flatMap((c) => (c.Mounts ?? []).map(({ Name }) => Name)),
+  );
+  return (volumes.Volumes ?? []).some((v) => isOfProject(v) && !mounted.has(v.Name));
 }
 
 export function getComposeProjectName(projectId: string, benchNumber: number): string {

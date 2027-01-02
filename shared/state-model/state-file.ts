@@ -34,7 +34,8 @@ export const ResourceOwnershipEntrySchema = z.object({
    * Compose projects that are stopped: by a Stop, by a crash of their plugin or by
    * the startup sweep (#2065), or because their start failed (#2059). Their
    * containers, networks or volumes still exist, so Clear takes them down (#2052). The
-   * startup sweep leaves them: the bench can start them again. Absent until a project was stopped.
+   * startup sweep leaves them: the bench can start them again. Absent until a project
+   * was stopped.
    */
   stoppedComposeProjects: z.array(z.string()).optional(),
 });
