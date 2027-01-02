@@ -176,8 +176,9 @@ export default function Terminal({
   const [unexpectedExit, setUnexpectedExit] = useState<SessionUnexpectedExit | null>(null);
   const [unexpectedExitDismissed, setUnexpectedExitDismissed] = useState(false);
   // The session waits while it carries a waiting notification, which the server keeps until
-  // the user typed, the process ended, or live output came that is not a redraw. This
-  // terminal sees each of these first, so it notes which wait is over and does not show the
+  // the user typed, the process ended, or live output came that is not a redraw. It also ends
+  // when the agent reports that it waits for its own work, which only the server sees. This
+  // terminal sees each of the others first, so it notes which wait is over and does not show the
   // strip until the page has the change. A new wait has another id.
   const [endedWaitingId, setEndedWaitingId] = useState<string>();
   const waiting = waitingNotificationId !== undefined && waitingNotificationId !== endedWaitingId;
@@ -195,7 +196,8 @@ export default function Terminal({
   // can answer with a redraw, which does not end the wait. The server then keeps
   // the notification, so no fresh id would show the strip again. The server leaves
   // out a size that the PTY had already, which this terminal does not always know.
-  // A redraw that another viewer or the server caused has a mark on its frames (`redraw`).
+  // A redraw that another viewer or the server caused has a mark on its frames (`redraw`),
+  // and so has the output of an agent after it reported a wait, until it shows work.
   const redrawAskedAtRef = useRef<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);

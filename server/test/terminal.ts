@@ -40,6 +40,18 @@ export function createMockPty(): MockPty {
   return pty;
 }
 
+/**
+ * The output of an agent that works, long enough to end a wait that it reported: one part
+ * a second for three seconds. It needs the fake timers.
+ */
+export function emitWork(pty: MockPty): void {
+  pty._emit("data", "working");
+  for (let second = 1; second <= 3; second += 1) {
+    vi.advanceTimersByTime(1_000);
+    pty._emit("data", `working for ${second}s`);
+  }
+}
+
 /** An open socket of a browser. `_trigger("message", ...)` is what the browser sends. */
 export interface MockWs {
   readyState: number;

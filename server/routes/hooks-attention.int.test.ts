@@ -20,6 +20,7 @@ import {
   isLiveV3DeliveryHost,
   readBenchDeliveryView,
 } from "../services/delivery-v3/record-service.js";
+import { dismissOne } from "../services/notification.js";
 import { handleWebSocket, setLiveDeliveryHostCheck } from "../services/terminal.js";
 import { appWith } from "../test/app.js";
 import { writeDeliveryRecord } from "../test/delivery-workspace.js";
@@ -214,6 +215,197 @@ describe("the report of the end of a turn that lists the work of the session", (
     const sessionId = await launchHost();
     await endTurn(sessionId, fields);
     expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
+  });
+});
+
+describe("the output of an agent after it reported a wait", () => {
+  const SHELL = { id: "b9dckx8y1", type: "shell", status: "running" };
+  let sessionId: string;
+
+  const endTurn = (work: object[] = []) =>
+    request(app)
+      .post("/claude-notification")
+      .send({ session_id: sessionId, hook_event_name: "Stop", background_tasks: work })
+      .expect(200);
+
+  /** Output after each of these pauses, in ms. */
+  function draw(...pauses: number[]): void {
+    for (const pause of pauses) {
+      vi.advanceTimersByTime(pause);
+      lastPty()._emit("data", "a part of the screen");
+    }
+  }
+
+  // The pauses of a real agent after its report: the summary of the turn, the title, the
+  // status line, the suggestion for the next prompt, and the line that leaves the footer.
+  const REPAINT = [26, 6, 392, 2276, 7985];
+  /** An agent that works, with a pause of this length between two parts of its output. */
+  const work = (pause: number, ms: number) => draw(...Array<number>(ms / pause).fill(pause));
+
+  const QUIET = 60_000;
+
+  beforeEach(async () => {
+    sessionId = await launchHost();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["the end of a turn", () => endTurn()],
+    ["a permission request", () => notify(sessionId, "permission_prompt")],
+  ])(
+    "raises one alert for %s, which stays through the repaint and the quiet",
+    async (_, report) => {
+      lastPty()._emit("data", "the last words of the turn");
+      await report();
+      const raised = structuredClone(bench.notifications);
+      expect(raised).toMatchObject([{ type: "agent-waiting", metadata: { origin: "hook" } }]);
+
+      draw(...REPAINT);
+      vi.advanceTimersByTime(QUIET);
+      expect(bench.notifications).toEqual(raised);
+    },
+  );
+
+  it("raises no second alert for a repaint after the user dismissed the first one", async () => {
+    await endTurn();
+    draw(26);
+    dismissOne(bench, bench.notifications[0].id);
+    draw(400, 2276);
+    vi.advanceTimersByTime(QUIET);
+    expect(alerts()).toEqual([]);
+  });
+
+  it.each([
+    ["animates its screen", 100],
+    ["only counts the seconds", 1_000],
+  ])("ends the wait with no input when the agent works again and %s", async (_, pause) => {
+    await endTurn();
+    draw(...REPAINT);
+    vi.advanceTimersByTime(QUIET);
+
+    work(pause, 2_000);
+    expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
+    work(pause, 2_000);
+    expect(alerts()).toEqual([]);
+
+    // A turn that ends with no report is a new wait.
+    vi.advanceTimersByTime(8_000);
+    expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
+  });
+
+  it("marks the repaint for the view, and not the work that ends the wait", async () => {
+    await endTurn();
+    const ws = createMockWs();
+    handleWebSocket(sessionId, ws as never);
+    /** Whether each output frame since the last call is marked as a redraw. */
+    const marks = () => {
+      const frames = ws.send.mock.calls.splice(0).map(([frame]) => JSON.parse(frame));
+      return frames.flatMap(({ type, redraw }) => (type === "output" ? [redraw === true] : []));
+    };
+
+    draw(26, 400);
+    expect(marks()).toEqual([true, true]);
+    vi.advanceTimersByTime(QUIET);
+    work(1_000, 4_000);
+    expect(marks()).toEqual([true, true, true, false]);
+
+    // Input ends the wait, and so does a report that raises no alert.
+    await endTurn();
+    draw(26);
+    answer(sessionId);
+    draw(26);
+    expect(marks()).toEqual([true, false]);
+    await endTurn();
+    draw(26);
+    await endTurn([SHELL]);
+    draw(26);
+    expect(marks()).toEqual([true, false]);
+  });
+
+  describe("of the host of a live delivery, whose agent sends the type of its notifications", () => {
+    beforeEach(async () => {
+      writeDeliveryRecord(specFolder, v3Record());
+      await notify(sessionId, "idle_prompt");
+      answer(sessionId);
+      work(100, 4_000);
+    });
+
+    it("raises no alert when a turn ends, and none later", async () => {
+      await endTurn();
+      expect(alerts()).toEqual([]);
+      draw(...REPAINT);
+      vi.advanceTimersByTime(QUIET);
+      await notify(sessionId, "idle_prompt");
+      expect(alerts()).toEqual([]);
+    });
+
+    it("drops the alert of a report with no type and no list of work at the repaint", async () => {
+      await notify(sessionId);
+      expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
+      draw(...REPAINT);
+      vi.advanceTimersByTime(QUIET);
+      expect(alerts()).toEqual([]);
+    });
+
+    it("keeps the alert of a permission request through the repaint, until the turn ends", async () => {
+      await notify(sessionId, "permission_prompt");
+      draw(...REPAINT);
+      vi.advanceTimersByTime(QUIET);
+      expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
+      await endTurn();
+      expect(alerts()).toEqual([]);
+    });
+
+    it("keeps the alert of an open permission request when a turn ends beside work in flight", async () => {
+      await notify(sessionId, "permission_prompt");
+      await endTurn([SHELL]);
+      draw(...REPAINT);
+      vi.advanceTimersByTime(QUIET);
+      expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
+    });
+
+    it("keeps the alert of an open permission request when a turn ends beside work with no id", async () => {
+      await notify(sessionId, "permission_prompt");
+      await endTurn([{ type: "shell" }]);
+      expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
+    });
+  });
+
+  it.each<[string, () => void]>([
+    ["input", () => answer(sessionId)],
+    ["the exit", () => lastPty()._emit("exit", { exitCode: 0 })],
+  ])("ends the wait with %s, also during the repaint", async (_, end) => {
+    await endTurn();
+    draw(26);
+    end();
+    expect(alerts()).not.toContain(`agent-waiting ${sessionId}`);
+  });
+
+  it.each<[string, () => void]>([
+    ["still shows", () => {}],
+    ["was dismissed", () => dismissOne(bench, bench.notifications[0].id)],
+  ])(
+    "starts the wait for work in flight after a short turn, when the alert before it %s",
+    async (_, look) => {
+      await endTurn();
+      vi.advanceTimersByTime(QUIET);
+      look();
+      work(100, 1_000);
+      await endTurn([SHELL]);
+      expect(alerts()).toEqual([]);
+
+      // The limit of that work raises it.
+      vi.advanceTimersByTime(15 * 60_000 + 8_000);
+      expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
+    },
+  );
+
+  it("drops a wait that no report told of at the first output", () => {
+    draw(0);
+    vi.advanceTimersByTime(8_000);
+    expect(bench.notifications).toMatchObject([{ metadata: { origin: "quiescence" } }]);
+    draw(0);
+    expect(alerts()).toEqual([]);
   });
 });
 

@@ -64,8 +64,7 @@
 // stub stops the heartbeat, lets the last write drain, and runs every
 // `hooks.stop[].command` through a shell with a `stop` event on standard input,
 // which is what the real CLI was measured doing. It writes nothing to the
-// terminal after that: fresh output dismisses a waiting notification, and the
-// real CLI emits nothing after `stop` either.
+// terminal after that, because the real CLI emits nothing after `stop` either.
 
 // ESM: the file has no extension, so Node resolves its module type from the
 // nearest package.json, and roubo/package.json declares `"type": "module"`.
@@ -197,8 +196,8 @@ const watcher = setInterval(async () => {
   finished = true;
   clearInterval(watcher);
   clearInterval(heartbeat);
-  // Let the last heartbeat reach the host before the hook's notification does,
-  // so that write cannot arrive after the notification and dismiss it.
+  // Let the last heartbeat reach the host before the hook's notification does, as the
+  // last output of the real CLI does.
   await new Promise((resolve) => setTimeout(resolve, 2 * HEARTBEAT_MS));
   for (const command of readStopCommands()) {
     await runHook(command);

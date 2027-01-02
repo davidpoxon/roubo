@@ -182,8 +182,9 @@ test("MBI-TC-033 the pile labels an inferred entry and dismisses it, and a hook 
         data: { token: agent, payload: "{}" },
       });
       if (!res.ok()) throw new Error(`The hook got ${res.status()}: ${await res.text()}`);
-      // The agent paints its screen after its hook, which drops the entry of the hook.
-      await waitUntil(async () => readLog(server, agent).length === 2, SETTLE_MS);
+      // The agent works on after its hook, which drops the entry of the hook after the
+      // three seconds of output that tell work from a repaint.
+      await waitUntil(async () => readLog(server, agent).length === 2, 3 * SETTLE_MS);
       fs.writeFileSync(path.join(workspace, FINISH_TURN_FILE), "");
     },
     read: async () => ({ card: await readCard(page, AGENT), log: readLog(server, agent) }),

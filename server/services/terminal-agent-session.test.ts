@@ -81,7 +81,7 @@ vi.mock("./agent-launch-pipeline.js", async (importOriginal) => {
 });
 
 import { makeBench } from "../test/fixtures.js";
-import { createMockWs } from "../test/terminal.js";
+import { createMockWs, emitWork } from "../test/terminal.js";
 import { lastPty, spawnMock } from "../test/fake-pty.js";
 import {
   createAgentSession,
@@ -1302,7 +1302,7 @@ describe("per-agent quiescence debounce (AP-TC-065)", () => {
     ["hook", HTTP_HOOK_NOTIFICATION],
     ["notifier", spawnedNotifier()],
   ])(
-    "raises no second alert for a wait that the %s reported, until new output",
+    "raises no second alert for a wait that the %s reported, until the agent worked again",
     async (_way, notification) => {
       prepare({ capabilities: { notification } });
       const session = await launch();
@@ -1317,7 +1317,7 @@ describe("per-agent quiescence debounce (AP-TC-065)", () => {
       vi.advanceTimersByTime(8000);
       expect(notificationService.createNotification).not.toHaveBeenCalled();
 
-      lastPty()._emit("data", "a repaint");
+      emitWork(lastPty());
       vi.advanceTimersByTime(8000);
       expect(notificationService.createNotification).toHaveBeenCalledTimes(1);
     },

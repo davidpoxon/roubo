@@ -21,11 +21,10 @@ export const WAITING_NOTIFICATION_TYPES: ReadonlySet<NotificationType> = new Set
   "agent-waiting",
 ]);
 
-// The sessions whose hook or notifier reported a wait, with no input since. An
-// agent often repaints its screen after its hook fires: that output drops the
-// notification, and the quiet that follows raises it again for the same wait, so
-// the new one is a hook one too. In memory only, because no session outlives the
-// server.
+// The sessions whose hook or notifier reported a wait, with no input since. What the
+// agent reported can still be open when its work drops the notification, such as the
+// request of a subagent, or when the report raised none. So the quiet that follows
+// raises a hook one too. In memory only, because no session outlives the server.
 const hookSinceInput = new Set<string>();
 
 /**
@@ -306,7 +305,8 @@ export function dismissBySession(bench: Bench, sessionId: string): void {
 }
 
 // Dismiss only the "waiting for input" notifications for a session: used when
-// fresh PTY output proves the session is no longer idle, when its process exits
+// the session proves that it is no longer idle, by fresh PTY output or by the report
+// of a turn that waits for its own work, when its process exits
 // and when a restart of the server ended it. Narrower than
 // dismissBySession so we don't silently clear sticky session-scoped notifs
 // like agent-exited. Safe to call when there's no match (returns false
