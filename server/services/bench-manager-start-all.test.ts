@@ -799,6 +799,8 @@ describe("startAllComponents (Start endpoint setup gating)", () => {
       "/home/.roubo/workspaces/test-project/bench-1",
       undefined,
       600_000,
+      undefined,
+      { signal: expect.any(AbortSignal) },
     );
     const finalBench = benchManager.getBench("test-project", 1);
     expect(finalBench?.provisioningSteps.find((s) => s.id === "bench-setup")?.status).toBe("done");
@@ -835,6 +837,8 @@ describe("startAllComponents (Start endpoint setup gating)", () => {
       "/home/.roubo/workspaces/test-project/bench-1",
       undefined,
       600_000,
+      undefined,
+      { signal: expect.any(AbortSignal) },
     );
   });
 
@@ -1183,6 +1187,8 @@ describe("startAllComponents (Start endpoint setup gating)", () => {
       "/home/.roubo/workspaces/test-project/bench-1",
       undefined,
       600_000,
+      undefined,
+      { signal: expect.any(AbortSignal) },
     );
     // The command must survive whole, never split on whitespace into argv.
     const shellCalls = vi
@@ -1236,6 +1242,8 @@ describe("startAllComponents (Start endpoint setup gating)", () => {
         "/home/.roubo/workspaces/test-project/bench-1",
         undefined,
         600_000,
+        undefined,
+        { signal: expect.any(AbortSignal) },
       );
     });
 
@@ -1248,6 +1256,8 @@ describe("startAllComponents (Start endpoint setup gating)", () => {
         "/home/.roubo/workspaces/test-project/bench-1",
         undefined,
         600_000,
+        undefined,
+        { signal: expect.any(AbortSignal) },
       );
     });
   });

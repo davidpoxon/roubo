@@ -155,6 +155,21 @@ const DEFAULT_BENCH_SETTINGS = {
 const DEFAULT_TESTBENCH_SETTINGS = { enabled: true };
 const DEFAULT_GITHUB_SETTINGS = { issueTypesCacheTtlSeconds: 300 };
 
+describe("closeStateWrites (#2355)", () => {
+  it("drops each write of a state file, and no write outside the state directory", () => {
+    const dropped = expectConsole("warn", "[state] no write after the shutdown: state.json");
+    stateModule.closeStateWrites();
+
+    stateModule.saveState({ benches: [] });
+    stateModule.atomicWrite("/repos/demo/.roubo/roubo.yaml", "project: {}");
+
+    expect(dropped).toHaveLength(1);
+    expect(renameSync.mock.calls.map(([, to]) => to as string)).toEqual([
+      "/repos/demo/.roubo/roubo.yaml",
+    ]);
+  });
+});
+
 describe("loadSettings", () => {
   it("returns default settings with jig defaults when file does not exist", () => {
     existsSync.mockReturnValue(false);

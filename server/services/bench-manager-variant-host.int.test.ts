@@ -88,7 +88,11 @@ vi.mock("./process-manager.js", () => ({
 }));
 
 vi.mock("./terminal.js", () => ({ destroyBenchSessions: vi.fn(), destroySession: vi.fn() }));
-vi.mock("./notification.js", () => ({ createNotification: vi.fn() }));
+vi.mock("./notification.js", () => ({
+  createNotification: vi.fn(),
+  dismissStoppedSetup: vi.fn(),
+  stoppedSetup: vi.fn(() => null),
+}));
 
 vi.mock("./sse.js", () => ({
   broadcast: vi.fn(),

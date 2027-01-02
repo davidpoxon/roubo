@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach } from "vitest";
+import type { RouboConfig } from "@roubo/shared";
 import { allowConsole } from "../../shared/test/console.js";
 import { startServer, type ServerHandle } from "../index.js";
 import * as credentialStore from "../services/credential-store.js";
@@ -21,8 +22,10 @@ export interface LiveServer {
   plugins: string;
   /** The path of a state file, such as `settings.json`. */
   stateFile(name: string): string;
-  /** Stop the server, as a quit does. A test that calls it is the last one of its file. */
+  /** Stop the server, as a quit does. */
   stop(): Promise<void>;
+  /** Start the server again after a stop, on a new port. */
+  start(): Promise<void>;
 }
 
 /** The folder that holds the project `id`: `~/Developer/<id>`. */
@@ -33,8 +36,12 @@ export const configFile = (id: string): string =>
   path.join(projectFolder(id), ".roubo", "roubo.yaml");
 
 /** Write the folder of a project, and answer its entry in `projects.json`. */
-export function writeProject(id: string, base = 41_000): { id: string; repoPath: string } {
-  writeConfig(projectFolder(id), id, { ports: { frontend: { base } } });
+export function writeProject(
+  id: string,
+  base = 41_000,
+  config: Partial<RouboConfig> = {},
+): { id: string; repoPath: string } {
+  writeConfig(projectFolder(id), id, { ports: { frontend: { base } }, ...config });
   return { id, repoPath: projectFolder(id) };
 }
 
@@ -75,6 +82,10 @@ export function useLiveServer(prepare: (server: LiveServer) => void = () => {}):
     plugins: "",
     stateFile: (name) => path.join(getRouboDir(), name),
     stop: async () => handle?.shutdown(),
+    start: async () => {
+      handle = await startServer({ port: 0 });
+      server.origin = `http://127.0.0.1:${handle.port}`;
+    },
   };
   let handle: ServerHandle | undefined;
   beforeAll(async () => {
@@ -85,8 +96,7 @@ export function useLiveServer(prepare: (server: LiveServer) => void = () => {}):
     );
     process.env.ROUBO_USER_PLUGINS_DIR = server.plugins;
     prepare(server);
-    handle = await startServer({ port: 0 });
-    server.origin = `http://127.0.0.1:${handle.port}`;
+    await server.start();
   }, 60_000);
   beforeEach(allowRoutineLines);
   afterAll(async () => {

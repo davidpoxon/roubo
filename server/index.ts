@@ -66,7 +66,7 @@ import * as pluginDirWatch from "./services/plugin-dir-watch.js";
 import * as stateDirWatch from "./services/state-dir-watch.js";
 import * as catalogClient from "./services/catalog-client.js";
 import * as migrate from "./services/migrate.js";
-import { getRouboDir } from "./services/state.js";
+import { closeStateWrites, getRouboDir, openStateWrites } from "./services/state.js";
 import { endServerStateOpen, openServerState, StateNotReadyError } from "./services/state-open.js";
 import { listenOnLoopback, serverOrigin, type LoopbackListeners } from "./lib/loopback.js";
 import { stateWipeContext, stateWipeRefusal } from "./lib/e2e-state-dir.js";
@@ -136,6 +136,7 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
     throw new Error(`Invalid port: ${options.port ?? initialEnvPort}`);
   }
 
+  openStateWrites();
   // Before the first read of a state file, and before the watch of the state folder.
   openServerState(__dirname);
 
@@ -450,10 +451,9 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   // block or crash boot.
   void catalogClient.prefetch();
 
-  let closed = false;
-  const shutdown = async () => {
-    if (closed) return;
-    closed = true;
+  const stop = async () => {
+    // First: it writes state, and nothing may be set up while the rest stops.
+    const setupsStopped = benchManager.stopSetups();
     clearInterval(statusInterval);
     // A held control read answers 200 with an empty list before its
     // connection closes (SB-FR-041).
@@ -473,7 +473,12 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
     await pluginManager.shutdown();
     await processManager.stopAllProcesses();
     await listeners.close();
+    await setupsStopped;
+    // The desktop app can change the format of the state from here on.
+    closeStateWrites();
   };
+  let stopped: Promise<void> | undefined;
+  const shutdown = () => (stopped ??= stop());
 
   return { port: boundPort, shutdown };
 }

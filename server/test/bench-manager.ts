@@ -131,6 +131,9 @@ vi.mock("../services/terminal.js", () => ({
 vi.mock("../services/notification.js", () => ({
   createNotification: vi.fn(),
   dismissBenchLevelForBench: vi.fn(),
+  dismissStoppedSetup: vi.fn(),
+  noteStoppedSetup: vi.fn(),
+  stoppedSetup: vi.fn(() => null),
   dismissOne: vi.fn(),
   dismissBySession: vi.fn(),
   getNotifications: vi.fn(() => []),

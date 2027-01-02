@@ -49,6 +49,20 @@ export function ensureDirs() {
   dirsEnsured = true;
 }
 
+// Set while the server is shut down. After that, the desktop app can take the state
+// back to an older format, and a late write would put a record of this build into it.
+let isStateClosed = false;
+
+/** Let the server write its state, from its start to the end of its shutdown. */
+export function openStateWrites(): void {
+  isStateClosed = false;
+}
+
+/** Drop each later write of a file in the state directory, with a line in the log (#2355). */
+export function closeStateWrites(): void {
+  isStateClosed = true;
+}
+
 /**
  * Write `data` to `filePath` through a tmp sibling and a rename, marked as the
  * app's own write. `known`, for a write that keeps a hand edit the watch has
@@ -65,6 +79,11 @@ export function atomicWrite(filePath: string, data: string, mode?: number, known
   const rel = path.relative(parent, resolvedFile);
   if (rel.startsWith("..") || path.isAbsolute(rel)) {
     throw new Error(`atomicWrite: invalid file path: ${filePath}`);
+  }
+  if (isStateClosed && resolvedFile.startsWith(ROUBO_DIR + path.sep)) {
+    // Not an error: what writes this late has nobody left to handle one.
+    console.warn(`[state] no write after the shutdown: ${path.relative(ROUBO_DIR, resolvedFile)}`);
+    return;
   }
   const tmp = resolvedFile + ".tmp";
   fs.writeFileSync(tmp, data, { encoding: "utf-8", mode: mode ?? 0o666 });

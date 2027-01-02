@@ -125,6 +125,14 @@ const PROVISIONING_STOP_WAIT_MS = 15_000;
 // the project, and left on disk with no record.
 const unregisteringProjects = new Set<string>();
 
+// Set from the shutdown of the server to its next start. Nothing is set up or started
+// in between: its records could not be written any more.
+let isStopping = false;
+
+function assertNotStopping(): void {
+  if (isStopping) throw new BenchError("Roubo is quitting", "INVALID_STATE");
+}
+
 function assertNotUnregistering(projectId: string): void {
   if (unregisteringProjects.has(projectId)) {
     throw new BenchError(`Project '${projectId}' is being unregistered`, "PROJECT_NOT_FOUND");
@@ -350,6 +358,7 @@ export function loadMissingComponents(projectId: string): void {
 }
 
 export function initialize() {
+  isStopping = false;
   const persisted = stateService.loadState();
   // The boot read is what a later hand edit of state.json is diffed against
   // until the app next writes the file (HR-FR-013).
@@ -430,8 +439,28 @@ export function initialize() {
       ...(ps.componentSnapshot !== undefined && { componentSnapshot: ps.componentSnapshot }),
     };
 
+    if (!workspacePathError) showStoppedSetup(bench);
     benches.set(benchKey(ps.projectId, ps.id), bench);
   }
+}
+
+// Each text names the action that loses no work: Cleanup & Retry deletes the workspace, and
+// a workspace whose setup command was stopped can hold changes of the user.
+const SETUP_STOPPED_ERRORS: Record<notificationService.StoppedSetup, string> = {
+  workspace:
+    "Roubo quit before the workspace of this bench was ready. " +
+    "Use Cleanup & Retry to prepare it again, or clear the bench.",
+  command:
+    "Roubo quit before the setup command of this bench ended. " +
+    "Start the bench to run the command again, or clear the bench.",
+};
+
+/** Show on a bench which part of its setup a quit stopped. Does nothing for each other bench. */
+function showStoppedSetup(bench: Bench): void {
+  const part = notificationService.stoppedSetup(bench);
+  if (!part) return;
+  bench.status = "error";
+  bench.error = SETUP_STOPPED_ERRORS[part];
 }
 
 interface ComponentContainer extends ContainerStatusResult {
@@ -502,6 +531,11 @@ export async function reconcile() {
     // carry their own error state and have no workspace to reconcile: leave them
     // untouched.
     if (!isBenchOperable(bench)) {
+      continue;
+    }
+    // Its workspace can be missing or not complete, and the quit is the cause.
+    if (notificationService.stoppedSetup(bench) === "workspace") {
+      showStoppedSetup(bench);
       continue;
     }
     if (!fs.existsSync(bench.workspacePath)) {
@@ -591,6 +625,7 @@ export async function reconcile() {
     }
 
     updateBenchStatus(bench);
+    showStoppedSetup(bench);
   }
 
   await sweepLeakedWorktrees();
@@ -1065,16 +1100,20 @@ function makeComponentOnlyProvisioningSteps(componentOrder: string[]): Provision
  * re-apply anything non-idempotent in it (#997).
  */
 function makeStartProvisioningSteps(
+  bench: Bench,
   config: RouboConfig,
   componentOrder: string[],
-  benchSetupComplete: boolean,
 ): ProvisioningStep[] {
   const steps: ProvisioningStep[] = [];
-  if (config.benches.setup && !benchSetupComplete) {
+  if (isSetupCommandDue(bench, config)) {
     steps.push({ id: "bench-setup", label: "Running bench setup", status: "pending" });
   }
   steps.push(...makeComponentOnlyProvisioningSteps(componentOrder));
   return steps;
+}
+
+function isSetupCommandDue(bench: Bench, config: RouboConfig): boolean {
+  return Boolean(config.benches.setup) && bench.benchSetupComplete !== true;
 }
 
 function hasStep(steps: ProvisioningStep[], id: string): boolean {
@@ -1571,6 +1610,7 @@ export function createBench(
     );
   }
   assertNotUnregistering(projectId);
+  assertNotStopping();
 
   // TestBench variant: require + validate the focused spec path before any bench
   // slot is reserved, so a bad path fails fast with no side effects. The resolved
@@ -1727,8 +1767,76 @@ export function createBench(
   // following up with whenWorkspaceProvisioned must never observe a gap where
   // the bench is tracked but nothing to await yet.
   const provisioningPromise = startWorktreeProvisioning(bench, project);
-  void runCreateBenchBackground(bench, project, provisioningPromise);
+  trackSetup(runCreateBenchBackground(bench, project, provisioningPromise));
   return bench;
+}
+
+/**
+ * What sets benches up and starts them in the background, for `stopSetups`. Also the Clear
+ * of a bench whose workspace is not ready: with no record yet, nothing else would show what
+ * that Clear leaves on disk.
+ */
+const runningSetups = new Set<Promise<void>>();
+
+function trackSetup(run: Promise<void>): void {
+  runningSetups.add(run);
+  void run.finally(() => runningSetups.delete(run));
+}
+
+// How long a quit waits for the setups that it stopped. It covers the kill grace of
+// runCommand, and leaves the rest of the shutdown enough of the 20 seconds that the
+// desktop app gives the server.
+const QUIT_STOP_WAIT_MS = 8_000;
+
+/**
+ * Stop each setup of a bench for the shutdown of the server (#2355), and wait for its
+ * end. The record of such a bench notes it, so the next start shows it, also for a
+ * bench that had no record yet because its workspace was not ready. A pull in the main
+ * checkout is not killed, as in Clear: when it outlasts the wait, it goes on without
+ * Roubo, and nothing is created after it.
+ */
+export async function stopSetups(): Promise<void> {
+  isStopping = true;
+  const stopped = new Map<Bench, notificationService.StoppedSetup>();
+  const provisionings: Promise<void>[] = [];
+  for (const [key, bench] of benches) {
+    if (bench.status !== "preparing") continue;
+    const provisioning = provisioningAborts.get(key);
+    const setup = bench.provisioningSteps.find((step) => step.id === "bench-setup");
+    const isSetupOpen = setup?.status === "pending" || setup?.status === "running";
+    const part = provisioning ? "workspace" : isSetupOpen ? "command" : null;
+    if (part) {
+      // First, so that what waits for the workspace sees that there is none.
+      bench.status = "error";
+      bench.error = SETUP_STOPPED_ERRORS[part];
+      stopped.set(bench, part);
+      // Steps that are there below are then of a Clear during this stop.
+      bench.teardownSteps = [];
+    }
+    provisioning?.abort();
+    callOffStarts(bench);
+    cancelOpenSteps(bench.provisioningSteps);
+    provisionings.push(whenWorkspaceProvisioned(bench.projectId, bench.id));
+  }
+  await settleWithin(
+    Promise.all([...runningSetups, ...provisionings]).then(() => undefined),
+    QUIT_STOP_WAIT_MS,
+  );
+  const recorded = new Set(
+    stateService.loadState().benches.map((b) => benchKey(b.projectId, b.id)),
+  );
+  for (const [key, bench] of benches) {
+    // A Clear that did not end, or failed, keeps the record that the bench has. A bench with no
+    // record gets one.
+    if (bench.teardownSteps.length > 0) {
+      if (recorded.has(key)) stopped.delete(bench);
+      else stopped.set(bench, "workspace");
+    }
+    const part = stopped.get(bench);
+    if (!part) continue;
+    notificationService.noteStoppedSetup(bench, part);
+    stateService.addBench(stateService.toPersistedBench(bench));
+  }
 }
 
 function markBackgroundError(bench: Bench, err: Error): void {
@@ -1744,9 +1852,13 @@ function markBackgroundError(bench: Bench, err: Error): void {
 /**
  * Runs the project's `benches.setup` command line in the bench workspace, and
  * keeps its output as the bench's `bench-setup` command logs. Resolves with exit
- * code 0 when the project declares no setup command.
+ * code 0 when the project declares no setup command. `signal` stops the command.
  */
-async function runBenchSetupCommand(bench: Bench, config: RouboConfig): Promise<RunCommandResult> {
+async function runBenchSetupCommand(
+  bench: Bench,
+  config: RouboConfig,
+  signal: AbortSignal,
+): Promise<RunCommandResult> {
   const setup = config.benches.setup;
   if (!setup) return { code: 0, stdout: "", stderr: "" };
   // Run through the user's login shell instead of spawning parsed argv
@@ -1775,7 +1887,15 @@ async function runBenchSetupCommand(bench: Bench, config: RouboConfig): Promise<
     setupShell === undefined
       ? { file: getLoginShell(), args: loginShellScriptArgs(setup) as string[] }
       : resolveSpawn(setup, setupShell);
-  const result = await runCommand(setupFile, setupArgs, bench.workspacePath, undefined, 600_000);
+  const result = await runCommand(
+    setupFile,
+    setupArgs,
+    bench.workspacePath,
+    undefined,
+    600_000,
+    undefined,
+    { signal },
+  );
   processManager.storeCommandLogs(
     `${bench.projectId}:${bench.id}:bench-setup`,
     result.stdout,
@@ -1805,11 +1925,10 @@ async function runComponentsInOrder(
   // completion for this bench. Per-component Start never seeds it.
   if (config?.benches.setup && hasStep(bench.provisioningSteps, "bench-setup")) {
     updateStep(bench.provisioningSteps, "bench-setup", "running");
-    const result = await runBenchSetupCommand(bench, config);
-    // The setup command can run for up to ten minutes, which is ample time for
-    // the operator to press Clear. A persist below for a bench that is gone could
-    // overwrite a new bench that has taken its id since, with the branch, ports
-    // and workspace of the cleared one.
+    const result = await runBenchSetupCommand(bench, config, signal);
+    // A Clear or a quit stopped the command. A persist below for a bench that is
+    // gone could overwrite a new bench that has taken its id since, with the branch,
+    // ports and workspace of the cleared one.
     if (signal.aborted) return;
     if (result.code !== 0) {
       const errorMsg = result.stderr || `Bench setup failed with exit code ${result.code}`;
@@ -2336,7 +2455,7 @@ async function runCreateBenchBackground(
 
   bench.provisioningSteps = [
     ...bench.provisioningSteps,
-    ...makeStartProvisioningSteps(config, ordered, bench.benchSetupComplete === true),
+    ...makeStartProvisioningSteps(bench, config, ordered),
   ];
   bench.status = "preparing";
   updateBenchStatus(bench);
@@ -2397,7 +2516,8 @@ export function teardownBench(projectId: string, benchId: number, removeWorkspac
   // Mark any in-flight provisioning steps as cancelled for UI feedback
   cancelOpenSteps(bench.provisioningSteps);
 
-  void runTeardownBackground(bench, project, removeWorkspace);
+  const teardown = runTeardownBackground(bench, project, removeWorkspace);
+  if (workspaceReady.has(key)) trackSetup(teardown);
   return bench;
 }
 
@@ -3209,6 +3329,7 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
   // The components still running were started from the old snapshot.
   const priorConfig = benchConfig(bench, project.config);
   assertNotUnregistering(projectId);
+  assertNotStopping();
 
   callOffStarts(bench);
   try {
@@ -3253,10 +3374,12 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
       strict: true,
       label: "Cleanup & Retry",
     });
-    stateService.removeBench(projectId, benchId);
     // A forced unregister may have started during the awaits above. Its removal
-    // would not see the worktree this retry is about to add (#1435).
+    // would not see the worktree this retry is about to add (#1435). A quit would not
+    // either. Before the record goes: the next start then still shows the bench.
     assertNotUnregistering(projectId);
+    assertNotStopping();
+    stateService.removeBench(projectId, benchId);
   } finally {
     allowStarts(bench);
   }
@@ -3279,6 +3402,7 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
 
   bench.status = "preparing";
   bench.error = undefined;
+  notificationService.dismissStoppedSetup(bench);
   bench.teardownSteps = [];
   bench.provisioningSteps = makeWorktreeProvisioningSteps(
     isMetaRepo,
@@ -4096,6 +4220,7 @@ async function waitForPluginSwap(
 // component starts in that directory, so its command fails with ENOENT until
 // `git worktree add` has made it. The client offers no Start in that state.
 function assertStartableWorkspace(bench: Bench): void {
+  assertNotStopping();
   if (!isBenchOperable(bench)) {
     throw new BenchError(benchNotOperableMessage("be started"), "INVALID_STATE");
   }
@@ -4143,6 +4268,8 @@ export async function startComponent(
   bench.provisioningSteps = makeComponentOnlyProvisioningSteps([componentName]);
   bench.status = "preparing";
   bench.error = undefined;
+  // The start of one component does not run the setup command.
+  if (!isSetupCommandDue(bench, config)) notificationService.dismissStoppedSetup(bench);
 
   await runComponentsInOrder(bench, [componentName], config);
 }
@@ -4406,15 +4533,12 @@ export function startAllComponents(projectId: string, benchId: number): Bench {
   const config = benchConfig(bench, project.config);
   const ordered = getComponentOrder(config.components);
 
-  bench.provisioningSteps = makeStartProvisioningSteps(
-    config,
-    ordered,
-    bench.benchSetupComplete === true,
-  );
+  bench.provisioningSteps = makeStartProvisioningSteps(bench, config, ordered);
   bench.status = "preparing";
   bench.error = undefined;
+  notificationService.dismissStoppedSetup(bench);
 
-  void runStartAllBackground(bench, ordered, config);
+  trackSetup(runStartAllBackground(bench, ordered, config));
 
   return bench;
 }

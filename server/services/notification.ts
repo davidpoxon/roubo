@@ -202,11 +202,46 @@ export function createNotification(
   return notification;
 }
 
+/** `command`: the workspace was ready, and the setup command of the project was not done. */
+export type StoppedSetup = "workspace" | "command";
+
+/**
+ * Note on the record of a bench which part of its setup a quit stopped (#2355). The next
+ * start reads it, so it stays when the user opens the bench, until the bench is set up or
+ * started again.
+ */
+export function noteStoppedSetup(bench: Bench, part: StoppedSetup): void {
+  createNotification(bench, "bench-error", undefined, { stoppedSetup: part });
+}
+
+const isStoppedSetupNote = (n: BenchNotification): boolean =>
+  n.type === "bench-error" && n.metadata?.stoppedSetup !== undefined;
+
+/** The part of the setup that a quit stopped, while nothing has set the bench up since. */
+export function stoppedSetup(bench: Bench): StoppedSetup | null {
+  const note = bench.notifications.find(isStoppedSetupNote);
+  if (!note) return null;
+  return note.metadata?.stoppedSetup === "command" ? "command" : "workspace";
+}
+
+/** Drop the note of `noteStoppedSetup`. */
+export function dismissStoppedSetup(bench: Bench): void {
+  dropBenchLevel(bench, (n) => !isStoppedSetupNote(n));
+}
+
 export function dismissBenchLevelForBench(bench: Bench): void {
-  const before = bench.notifications.length;
-  bench.notifications = bench.notifications.filter(
-    (n) => n.sourceSessionId || STICKY_BENCH_NOTIFICATION_TYPES.has(n.type),
+  dropBenchLevel(
+    bench,
+    (n) =>
+      n.sourceSessionId !== undefined ||
+      STICKY_BENCH_NOTIFICATION_TYPES.has(n.type) ||
+      isStoppedSetupNote(n),
   );
+}
+
+function dropBenchLevel(bench: Bench, keep: (notification: BenchNotification) => boolean): void {
+  const before = bench.notifications.length;
+  bench.notifications = bench.notifications.filter(keep);
   if (bench.notifications.length !== before) {
     persistBench(bench);
     sseService.broadcast({
