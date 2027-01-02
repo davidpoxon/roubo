@@ -8,11 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
-The SDK now names the bench's project on every host broker call. Nothing is required of a plugin, and no existing plugin needs a change to build or run against it.
+The SDK now names the bench's project on every host broker call, and the host calls the `stop` and `cleanup` hooks of an imperative component plugin in each teardown of a bench. Nothing is required of a plugin, and no existing plugin needs a change to build or run against it.
 
 ### Changed
 
 - **`projectId` on host broker calls** (#1499). Bench ids restart at 1 in each project, so `benchId` alone does not name one bench when two projects share a component plugin. Every `host.*` request and notification a lifecycle handler makes now carries the `projectId` of the in-flight call's `BenchContext` beside its `benchId`, and the host routes the call to that project's bench. `host.capability.query` is not bench-routed and is unchanged.
+- **`stop` and `cleanup` also run when a bench is torn down** (#2047). The host called the two hooks of an imperative component plugin only at a Stop. It now also calls them at a Clear, a Cleanup & Retry and a forced removal of the project. During such a teardown the host refuses `host.process.start`, `host.docker.composeUp` and `host.docker.composeRunInit`, and the `data.code` of the error is `bench-stopping`. The other host calls work in the two hooks.
+- **The host lists the compose projects that a plugin starts** (#2047). A Clear takes them down also when the plugin does not run. The docs of `docker.composeUp` say which project name makes that certain.
 - **The docs of `getFacetOptions` say when the host calls it** (#1915). The host asks for the options of each `enum-async` facet when the cut list loads, and again when the user opens the filter with options older than 5 minutes. The docs said that it asks only when the user opens the filter. The behaviour of the host is unchanged.
 
 ### Compatibility

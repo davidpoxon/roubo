@@ -166,6 +166,8 @@ It installs a small signed app with the real updater of macOS and the updater co
 - a return to an earlier build, a quit while the target of a return downloads, and a return that does not take place
 - a release that you delete while it is ready, or while it downloads, which must not install
 
+A run with several scenarios can use about 2 GB in `electron/out/install-harness`, and that folder stays after the run. Look at the free space of the disk first (`df -h .`), because a full disk looks like a failed install. Delete the folder when you have read the results.
+
 The command ends with the exit code 0 when each scenario has the result `PASS`. It does not cover the window of Roubo, its server, its real state files, the public feed or the notarized app. After the publish, step 6 of the next section checks an update of the real app from the public feed, but with the updater of the previous release. No check installs a return of the real app. Tests cover the steps that take its state files back.
 
 ## Publishing a public release

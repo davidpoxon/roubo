@@ -12,6 +12,7 @@ import {
   sseService,
   pluginManager,
   componentRegistry,
+  imperativeRecord,
   setupProcessMocks,
   setupExistingBench,
 } from "../test/bench-manager.js";
@@ -1304,6 +1305,7 @@ describe("sweepOrphanedComposeProjects", () => {
       },
     ]);
     vi.mocked(dockerService.composeDownByProject).mockResolvedValue(undefined);
+    expectConsole("warn", "its bench is gone");
 
     await benchManager.sweepOrphanedComposeProjects();
 
@@ -1356,22 +1358,6 @@ describe("sweepOrphanedComposeProjects", () => {
 // The host must dispatch a translate-less (imperative) component plugin's
 // start/stop/health/cleanup hooks, not just translate (#887).
 describe("imperative component dispatch (#887)", () => {
-  // A record whose manifest declares componentMode: imperative (plus a schema-
-  // shaped permissions block so the BrokerContext's hasPermission derives cleanly).
-  const imperativeRecord = (id = "process") =>
-    ({
-      id,
-      manifest: {
-        componentMode: "imperative",
-        permissions: {
-          network: { hosts: [] },
-          credentials: { slots: [] },
-          filesystem: { paths: [] },
-          processes: { executables: ["echo"] },
-        },
-      },
-    }) as unknown as ReturnType<typeof pluginManager.getRecord>;
-
   it("drives the plugin start hook with a BenchContext instead of translate (AC1)", async () => {
     setupExistingBench();
     setupProcessMocks();
@@ -1695,6 +1681,12 @@ describe("imperative component dispatch (#887)", () => {
     expect(pluginManager.invoke).not.toHaveBeenCalledWith("process", "start", expect.anything());
   });
 
+  /** The brokers that a plugin got and that can start something now. */
+  const brokersThatStart = () =>
+    vi
+      .mocked(pluginManager.registerBrokerContext)
+      .mock.calls.filter(([, context]) => context.canStart?.() !== false);
+
   // Clear ends the command that the start hook waits for, so the hook goes on.
   it.each([
     ["ends", () => Promise.resolve()],
@@ -1724,12 +1716,17 @@ describe("imperative component dispatch (#887)", () => {
         expect(pluginManager.invoke).toHaveBeenCalledWith("process", "start", expect.anything()),
       );
       vi.mocked(stateService.updateBench).mockClear();
-      vi.mocked(processManager.stopProcess).mockImplementation(async () => {
+      const row = { pluginId: "process", projectId: "test-project", benchId: 1 };
+      vi.mocked(ledgerService.getAllEntries).mockReturnValue([
+        { ...row, processIds: ["process:test-project:1:backend"], composeProjects: [] },
+      ]);
+      vi.mocked(processManager.stopProcess).mockImplementationOnce(async () => {
         expect(pluginManager.unregisterBrokerContextsOfBench).toHaveBeenCalledWith(
           "test-project",
           1,
         );
         await benchManager.refreshComponentStatuses();
+        expect(pluginManager.registerBrokerContext).toHaveBeenCalledTimes(1);
         endHook();
         await started;
       });
@@ -1738,7 +1735,7 @@ describe("imperative component dispatch (#887)", () => {
       await vi.waitFor(() => expect(benchManager.getBench("test-project", 1)).toBeUndefined());
 
       expect(bench.teardownSteps.map((step) => step.status)).not.toContain("error");
-      expect(pluginManager.registerBrokerContext).toHaveBeenCalledTimes(1);
+      expect(brokersThatStart()).toEqual([]);
       expect(notificationService.createNotification).not.toHaveBeenCalled();
       expect(stateService.updateBench).not.toHaveBeenCalled();
     },
@@ -1764,7 +1761,11 @@ describe("imperative component dispatch (#887)", () => {
     answer();
     await refresh;
 
-    expect(pluginManager.registerBrokerContext).toHaveBeenCalledTimes(1);
+    const asked = vi
+      .mocked(pluginManager.invoke)
+      .mock.calls.filter(([, hook]) => hook === "health");
+    expect(asked).toHaveLength(1);
+    expect(brokersThatStart()).toEqual([]);
   });
 
   it("does not ask a plugin to start when Clear comes while the start waits for a plugin swap (#2030)", async () => {
@@ -1780,8 +1781,8 @@ describe("imperative component dispatch (#887)", () => {
     swapState.closeSwapGap("process");
     await started;
 
-    expect(pluginManager.invoke).not.toHaveBeenCalled();
-    expect(pluginManager.registerBrokerContext).not.toHaveBeenCalled();
+    expect(pluginManager.invoke).not.toHaveBeenCalledWith("process", "start", expect.anything());
+    expect(brokersThatStart()).toEqual([]);
   });
 
   it.each([

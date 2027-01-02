@@ -17,7 +17,7 @@ import type { ResolvedTemplateContext } from "./config-parser.js";
 import { loadSettings, getRouboDir } from "./state.js";
 import * as projectRegistry from "./project-registry.js";
 import { cloneGlobalDefault } from "./global-default-jig.js";
-import type { WatchStopOptions } from "./input-watcher.js";
+import { openWatch, type FileWatch, type WatchHandlers } from "./file-watch.js";
 import { JIG_ID_RE, assertSafeIdentifier, resolveWithin } from "../lib/safe-path.js";
 
 const SOFT_SIZE_LIMIT = 50 * 1024; // 50 KB
@@ -34,7 +34,7 @@ interface CacheEntry {
 // Cache: projectId -> resolved jig list with timestamp
 const jigCache = new Map<string, CacheEntry>();
 
-const watcherMap = new Map<string, fs.FSWatcher>();
+const watcherMap = new Map<string, FileWatch>();
 const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 export interface JigResolveContext extends ResolvedTemplateContext {
@@ -443,20 +443,26 @@ export function startWatchers(projectId: string, repoPath: string): void {
   watcherMap.delete(key);
   stopWarmup(key);
 
-  try {
-    watcherMap.set(
-      key,
-      fs.watch(repoDir, () => {
-        debounceReload(key, projectId);
-      }),
-    );
-    startWarmup(key, projectId);
-  } catch (err: unknown) {
-    // ENOENT is expected when the repo has no .roubo/jigs/ directory yet.
-    if (err instanceof Error && (err as NodeJS.ErrnoException).code !== "ENOENT") {
-      console.warn(`[jig-manager] Failed to watch ${repoDir}: ${(err as Error).message}`);
-    }
-  }
+  // A repo can have no .roubo/jigs/ directory yet.
+  if (!fs.existsSync(repoDir)) return;
+  watcherMap.set(
+    key,
+    watchJigs(repoDir, {
+      onChange: () => debounceReload(key, projectId),
+      onLost: () => startWatchers(projectId, repoPath),
+    }),
+  );
+  startWarmup(key, projectId);
+}
+
+function watchJigs(dir: string, owner: WatchHandlers): FileWatch {
+  return openWatch(
+    { kind: "folder", dir },
+    {
+      ...owner,
+      onError: (code) => console.warn(`[jig-manager] Failed to watch ${dir}: ${code}`),
+    },
+  );
 }
 
 /**
@@ -466,11 +472,7 @@ export function startWatchers(projectId: string, repoPath: string): void {
  */
 export function stopWatchers(projectId: string): void {
   const key = `repo:${projectId}`;
-  try {
-    watcherMap.get(key)?.close();
-  } catch {
-    /* ignore */
-  }
+  watcherMap.get(key)?.close();
   watcherMap.delete(key);
   const timer = debounceTimers.get(key);
   if (timer) clearTimeout(timer);
@@ -512,31 +514,18 @@ export function startAppJigsWatcher(): void {
   const key = "app-jigs";
   watcherMap.get(key)?.close();
 
-  try {
-    watcherMap.set(
-      key,
-      fs.watch(projectDir, () => {
-        debounceReload(key, undefined);
-      }),
-    );
-    startWarmup(key);
-  } catch (err: unknown) {
-    // mkdirSync runs just above, so ENOENT is not expected here.
-    if (err instanceof Error) {
-      console.warn(`[jig-manager] Failed to watch ${projectDir}: ${err.message}`);
-    }
-  }
+  watcherMap.set(
+    key,
+    watchJigs(projectDir, {
+      onChange: () => debounceReload(key, undefined),
+      onLost: startAppJigsWatcher,
+    }),
+  );
+  startWarmup(key);
 }
 
-export function stopAllWatchers({ leaveOpen = false }: WatchStopOptions = {}): void {
-  for (const watcher of watcherMap.values()) {
-    try {
-      if (leaveOpen) watcher.removeAllListeners("change");
-      else watcher.close();
-    } catch {
-      /* ignore */
-    }
-  }
+export function stopAllWatchers(): void {
+  for (const watcher of watcherMap.values()) watcher.close();
   watcherMap.clear();
   for (const timer of debounceTimers.values()) {
     clearTimeout(timer);

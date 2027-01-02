@@ -11,7 +11,9 @@
  * content leave two tokens, and each match consumes the oldest one, or, through
  * `consumeSelfWrites`, every write that one merged change accounts for. Every token
  * expires after `SELF_WRITE_TTL_MS`, so a write whose event never arrives does
- * not mask a later hand edit for long.
+ * not mask a later hand edit for long. The newest write of a tracked input (see
+ * below) has no such limit: when the process is blocked, or the Mac sleeps, the
+ * watch can read that write for the first time after its token expired (#2390).
  *
  * App writes are often read-modify-write from disk, so one that lands inside
  * the settle window of a hand edit would carry the edit forward as part of its
@@ -47,11 +49,13 @@ const tokens = new Map<string, Token[]>();
  * The content that the app last knows each tracked input to hold: what it last
  * wrote there, or what its watch last read there. Only the inputs of a watch
  * that tracks hand edits are here. `raw` is null when the input was absent, and
- * undefined when only the hash is known.
+ * undefined when only the hash is known. `unread` is the newest app write, until
+ * the watch reads the input.
  */
 interface KnownContent {
   hash: string | null;
   raw?: string | null;
+  unread?: { hash: string; carriesHandEdit: boolean };
 }
 
 const known = new Map<string, KnownContent>();
@@ -125,14 +129,20 @@ export function markSelfWrite(absPath: string, contentHash: string, content?: st
   const now = Date.now();
   if (tokens.size > 256) sweep(now);
   const key = canonicalInputPath(absPath);
-  const carriesHandEdit = diskDiffersFromKnown(key);
+  const before = known.get(key);
+  // An earlier write that the watch has not read yet can carry a hand edit, and this
+  // write then carries it on.
+  const carriesHandEdit = diskDiffersFromKnown(key) || before?.unread?.carriesHandEdit === true;
   const list = live(key, now);
   list.push({ hash: contentHash, expiresAt: now + SELF_WRITE_TTL_MS, carriesHandEdit });
   tokens.set(key, list);
-  if (known.has(key)) {
+  if (before) {
+    const unread = { hash: contentHash, carriesHandEdit };
     known.set(
       key,
-      content === undefined ? { hash: contentHash } : { hash: hashContent(content), raw: content },
+      content === undefined
+        ? { hash: contentHash, unread }
+        : { hash: hashContent(content), raw: content, unread },
     );
   }
 }
@@ -141,10 +151,17 @@ export function markSelfWrite(absPath: string, contentHash: string, content?: st
  * Track the hand edits of `absPath`: a watch that applies them calls this for
  * each content it reads, `hash` being what it read. From then on an app write
  * of the path can tell whether the file holds a hand edit that the watch has
- * not taken in yet.
+ * not taken in yet. When `hash` is that of the newest app write, read for the
+ * first time after its token expired, the token is put back for
+ * `consumeSelfWrites`.
  */
 export function noteInputContent(absPath: string, hash: string | null): void {
   const key = canonicalInputPath(absPath);
+  const unread = known.get(key)?.unread;
+  const now = Date.now();
+  if (unread && unread.hash === hash && !live(key, now).some((t) => t.hash === hash)) {
+    tokens.set(key, [...live(key, now), { ...unread, expiresAt: now + SELF_WRITE_TTL_MS }]);
+  }
   if (hash === null) {
     known.set(key, { hash: null, raw: null });
     return;
@@ -222,8 +239,9 @@ export interface SelfWrites {
  * A change that matches no token, an absent input (`contentHash` null)
  * included, is not the app's own write, so the watch runs its handler for what
  * the file now holds, and that takes in any hand edit an earlier app write
- * landed on. The live tokens of the path then carry no hand edit any more: a
- * token left over from such a write would otherwise make a later plain app
+ * landed on. The same holds for a change that matches the token of a write that
+ * landed on a hand edit. The live tokens of the path then carry no hand edit any
+ * more: a token left over from such a write would otherwise make a later plain app
  * write that consumes it run the handler for the app's own write (HR-TC-030).
  */
 export function consumeSelfWrites(absPath: string, contentHash: string | null): SelfWrites {
@@ -237,13 +255,12 @@ export function consumeSelfWrites(absPath: string, contentHash: string | null): 
     };
   }
   const index = contentHash === null ? -1 : list.findIndex((t) => t.hash === contentHash);
-  if (index === -1) {
-    for (const token of list) token.carriesHandEdit = false;
-    return { hashes: [], carriesHandEdit: false };
-  }
-  const [token] = list.splice(index, 1);
+  const [token] = index === -1 ? [] : list.splice(index, 1);
   if (list.length === 0) tokens.delete(key);
-  return { hashes: [token.hash], carriesHandEdit: token.carriesHandEdit };
+  // The handler runs for what the file now holds, which takes in the hand edit.
+  const carriesHandEdit = token?.carriesHandEdit === true;
+  if (!token || carriesHandEdit) for (const left of list) left.carriesHandEdit = false;
+  return { hashes: token ? [token.hash] : [], carriesHandEdit };
 }
 
 /** Drop every token and every tracked content. For tests. */

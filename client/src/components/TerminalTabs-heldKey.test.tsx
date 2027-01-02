@@ -19,12 +19,14 @@ const typed = new Map<string, string>();
 class Socket {
   static readonly OPEN = 1;
   readyState = 1;
-  onopen: (() => void) | null = null;
   readonly sessionId: string;
   constructor(url: string) {
     this.sessionId = url.split("/").at(-1) ?? "";
     typed.set(this.sessionId, "");
-    queueMicrotask(() => act(() => this.onopen?.()));
+  }
+  // Open as soon as the terminal listens, as in `givePileServer`.
+  set onopen(open: () => void) {
+    open();
   }
   send(frame: string) {
     const { type, data } = JSON.parse(frame) as { type: string; data: string };

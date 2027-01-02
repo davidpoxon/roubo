@@ -34,6 +34,9 @@ import {
   getComposeProjectName,
   getContainerId,
   getContainerInfoById,
+  hasUnmountedVolumes,
+  readComposeProjectVolumes,
+  readComposeProjectFolders,
   readComposeProjectState,
 } from "./docker.js";
 import { oneTurn } from "../test/waits.js";
@@ -77,6 +80,59 @@ describe("stopRunningContainers", () => {
       ["stop", "a".padEnd(64, "0")],
       process.cwd(),
     );
+  });
+});
+
+describe("readComposeProjectFolders", () => {
+  it("gives the folder of each container of the project, and an empty text for none", async () => {
+    const container = (project: string, folder?: string) => ({
+      Labels: {
+        "com.docker.compose.project": project,
+        ...(folder ? { "com.docker.compose.project.working_dir": folder } : {}),
+      },
+    });
+    mockListContainers.mockResolvedValue([
+      container("p", "/work"),
+      container("p"),
+      container("another", "/home"),
+      {},
+    ]);
+
+    expect(await readComposeProjectFolders("p")).toEqual(["/work", ""]);
+  });
+});
+
+describe("readComposeProjectVolumes", () => {
+  it("tells a volume of the project from a later one with the same name", async () => {
+    const volume = (CreatedAt: string, project = "p") => ({
+      Volumes: [{ Name: "p_data", CreatedAt, Labels: { "com.docker.compose.project": project } }],
+    });
+    mockListVolumes.mockResolvedValueOnce(volume("2026-01-01T00:00:00Z"));
+    mockListVolumes.mockResolvedValueOnce(volume("2026-01-02T00:00:00Z"));
+    const [first, second] = [
+      await readComposeProjectVolumes("p"),
+      await readComposeProjectVolumes("p"),
+    ];
+
+    expect(first).toHaveLength(1);
+    expect(second).not.toEqual(first);
+    mockListVolumes.mockResolvedValueOnce(volume("2026-01-01T00:00:00Z", "another"));
+    expect(await readComposeProjectVolumes("p")).toEqual([]);
+  });
+});
+
+describe("hasUnmountedVolumes", () => {
+  const Labels = { "com.docker.compose.project": "p" };
+
+  it.each([
+    ["that a container mounts", ["p_data"], false],
+    ["that no container mounts", ["p_data", "p_other"], true],
+  ])("with a volume of the project %s", async (_, names, expected) => {
+    mockListContainers.mockResolvedValue([{ Labels, Mounts: [{ Name: "p_data" }] }, { Labels }]);
+    mockListVolumes.mockResolvedValue({
+      Volumes: [...names.map((Name) => ({ Name, Labels })), { Name: "x", Labels: null }],
+    });
+    expect(await hasUnmountedVolumes("p")).toBe(expected);
   });
 });
 
@@ -246,6 +302,18 @@ describe("composeDownByProject", () => {
     expect(mockRunCommand).toHaveBeenCalledWith(
       "docker",
       ["compose", "-p", "roubo-project-bench-2", "down", "-v"],
+      process.cwd(),
+    );
+  });
+
+  it("keeps the volumes when the caller asks for it", async () => {
+    mockRunCommand.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
+
+    await composeDownByProject("tunnel", { keepVolumes: true });
+
+    expect(mockRunCommand).toHaveBeenCalledWith(
+      "docker",
+      ["compose", "-p", "tunnel", "down"],
       process.cwd(),
     );
   });

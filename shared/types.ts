@@ -1619,6 +1619,12 @@ export interface SandboxedSpawn {
 }
 
 /**
+ * Where the containers of a compose project were started from: all of them from a bench
+ * or from the folder of the plugin (`roubo`), or at least one from elsewhere (`elsewhere`).
+ */
+export type ComposeProjectOrigin = "roubo" | "elsewhere" | "no-containers";
+
+/**
  * Per-bench data the HostComponentBroker needs to service a component plugin's
  * privileged calls. Injected at broker construction so handlers never reach into
  * globals: ports are pre-resolved host-side, status and log reporting are
@@ -1667,6 +1673,17 @@ export interface BrokerContext {
   recordAudit: (entry: AuditEntry) => void;
   /** Records an externally-assigned container against a component. */
   assignContainer?: (componentName: string, containerId: string) => void;
+  /**
+   * False while the host tears the bench down (#2047). The `stop` and `cleanup` hooks have
+   * the broker then, but nothing may start that runs on. Absent means true.
+   */
+  canStart?: () => boolean;
+  /**
+   * Says where the containers of a compose project come from. The broker asks it before a
+   * plugin starts containers in a project that is there already, and lists no such project
+   * in the ledger without it. Throws when Docker does not answer.
+   */
+  readComposeProjectOrigin?: (projectName: string) => Promise<ComposeProjectOrigin>;
 }
 
 /**
