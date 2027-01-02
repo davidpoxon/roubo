@@ -30,8 +30,8 @@ import type { Bench } from "@roubo/shared";
 // on two tabs of a TestBench that are never mounted together. So bench 2 is open
 // in two pages: one holds the unsaved note, the other the scrolled log pane, and
 // one save must leave both as they are. Each page has a browser context of its
-// own, because the open tab of a bench is in localStorage, which the pages of
-// one context share.
+// own, so that it does not open on the bench tab that the other one chose: a page
+// reads that choice from localStorage, which the pages of one context share.
 //
 // The bench detail also reads some routes on a timer, with or without a save.
 // TIMED_POLLS names them, and the network observation leaves them out.

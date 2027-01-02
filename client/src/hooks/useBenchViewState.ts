@@ -78,8 +78,13 @@ function writeEntry(benchKey: string, patch: Partial<BenchViewEntry>): void {
   const store = readStore();
   const next: BenchViewEntry = { ...store[benchKey], ...patch };
   const updated = JSON.stringify({ ...store, [benchKey]: next });
-  if (localStorage.getItem(storageKey()) !== updated) {
-    localStorage.setItem(storageKey(), updated);
+  try {
+    if (localStorage.getItem(storageKey()) !== updated) {
+      localStorage.setItem(storageKey(), updated);
+    }
+  } catch {
+    // Ignore storage failures (private mode, quota): the choice still holds for this
+    // page, it just does not survive a reload.
   }
 }
 

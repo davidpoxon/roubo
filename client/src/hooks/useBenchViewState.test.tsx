@@ -170,6 +170,15 @@ describe("useBenchViewState", () => {
     expect(result.current.activeTab).toBe("terminal");
   });
 
+  it("shows a choice at once, also when the browser refuses to store it", () => {
+    const { result } = renderHook(() => useBenchViewState("proj", 1));
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("the quota is used up", "QuotaExceededError");
+    });
+    act(() => result.current.setActiveTab("info"));
+    expect(result.current.activeTab).toBe("info");
+  });
+
   it("state for different projects does not cross-contaminate", () => {
     const { result: projA } = renderHook(() => useBenchViewState("proj-a", 1));
     const { result: projB } = renderHook(() => useBenchViewState("proj-b", 1));
