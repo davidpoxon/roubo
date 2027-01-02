@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { WebSocketServer } from "ws";
 import { installAppLogging } from "./services/app-log.js";
 import { loadEnvFile, importLoginShellEnv } from "./services/env.js";
+import { endWatchProcess } from "./services/file-watch.js";
 import { describeSpawnHelperProblem } from "./services/pty-preflight.js";
 import { warmAgentVersion } from "./services/agent-version-probe.js";
 import { isAgentNotAvailable, listAgents, resolveAgent } from "./services/agent-plugin-registry.js";
@@ -369,9 +370,9 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
   benchManager.initialize();
 
   // Startup orphan sweep (#657): replay the ledger and stop any compose project
-  // that ran on after the last quit or kill of Roubo (matching
-  // `roubo-<projectId>-bench-<N>` only), before reconcile rebuilds the live bench view. Best-effort: a failure
-  // here must not block boot.
+  // that ran on after the last quit or kill of Roubo (only a name that starts with
+  // `roubo-`), before reconcile rebuilds the live bench view. Best-effort: a failure here
+  // must not block boot.
   console.log("Sweeping orphaned compose projects...");
   await benchManager.sweepOrphanedComposeProjects().catch((err) => {
     console.error("Startup orphan sweep failed:", (err as Error).message);
@@ -460,14 +461,12 @@ export async function startServer(options: StartOptions = {}): Promise<ServerHan
     releaseDeliveryControlWaiters();
     stopDeliveryRecordWatch();
     stopProjectJigWatches();
-    // The watches are left open: to close them can take longer than a quit waits for
-    // the server.
-    const leaveOpen = { leaveOpen: true };
-    jigManager.stopAllWatchers(leaveOpen);
-    await projectRegistry.unwatchProjectConfigs(leaveOpen);
+    jigManager.stopAllWatchers();
+    await projectRegistry.unwatchProjectConfigs();
     stopPluginSetListener();
-    await pluginDirWatch.stopPluginDirWatch(leaveOpen);
-    await stateDirWatch.stopStateDirWatch(leaveOpen);
+    await pluginDirWatch.stopPluginDirWatch();
+    await stateDirWatch.stopStateDirWatch();
+    endWatchProcess();
     terminalService.destroyAllSessions();
     await new Promise<void>((r) => wss.close(() => r()));
     await pluginManager.shutdown();

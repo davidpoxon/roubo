@@ -12,6 +12,7 @@ import request from "supertest";
 import type { PersistedProjects } from "@roubo/shared";
 import jigsRouter from "../routes/jigs.js";
 import projectsRouter from "../routes/projects.js";
+import * as fileWatch from "./file-watch.js";
 import * as jigManager from "./jig-manager.js";
 import * as registry from "./project-registry.js";
 import { resetForTests as resetRepathMarks } from "./project-repath-state.js";
@@ -185,17 +186,16 @@ describe("project add, re-path and remove", () => {
   ])(
     "HR-TC-033: a project removed %s is no longer listed, and a later save gives no notice and no log line",
     async (_how, notices, remove) => {
-      const jigWatchClosed = vi.fn();
       // Arm the jig watch again, to see it close.
-      const watch = vi.spyOn(fs, "watch");
+      const open = vi.spyOn(fileWatch, "openWatch");
       jigManager.startWatchers("lantern", LANTERN);
-      (watch.mock.results[0].value as fs.FSWatcher).on("close", jigWatchClosed);
+      const closeJigWatch = vi.spyOn(open.mock.results[0].value as fileWatch.FileWatch, "close");
 
       await remove();
       await quiet(WATCH);
       const list = await request(projectsApp).get("/").expect(200);
       expect(list.body).toEqual([]);
-      expect(jigWatchClosed).toHaveBeenCalledOnce();
+      expect(closeJigWatch).toHaveBeenCalledOnce();
 
       const linesBefore = lines.filter((line) => line.includes(LANTERN));
       saveYaml(LANTERN, "lantern", 6);

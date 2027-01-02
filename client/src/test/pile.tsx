@@ -56,9 +56,12 @@ export function givePileServer(): Map<string, string> {
     class {
       static readonly OPEN = 1;
       readonly readyState = 1;
-      onopen?: () => void;
-      constructor(private readonly url: string) {
-        queueMicrotask(() => act(() => this.onopen?.()));
+      constructor(private readonly url: string) {}
+      // It is open as soon as the terminal listens, in the `act` that shows the terminal. An
+      // `act` of its own, a moment later, can end during the last part of another one. React
+      // then has none for a short time, and warns of each update, such as that of an age.
+      set onopen(open: () => void) {
+        open();
       }
       send(frame: string) {
         const message = JSON.parse(frame) as { type: string; data?: string };

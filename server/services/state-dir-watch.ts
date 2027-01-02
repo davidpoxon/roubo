@@ -98,7 +98,6 @@ import {
   type InputChange,
   type InputEventDetail,
   type InputWatch,
-  type WatchStopOptions,
 } from "./input-watcher.js";
 
 /** The settle window of one state file. */
@@ -967,12 +966,12 @@ export async function startStateDirWatch(options: StateDirWatchOptions = {}): Pr
 }
 
 /** Dispose the watch of the state dir. */
-export async function stopStateDirWatch(options?: WatchStopOptions): Promise<void> {
+export async function stopStateDirWatch(): Promise<void> {
   const current = active;
   const dir = activeDir;
   active = null;
   activeDir = null;
   activeClearing = null;
-  if (current) await current.dispose(options);
+  if (current) await current.dispose();
   if (dir !== null) for (const file of STATE_FILES) forgetInputContent(path.join(dir, file));
 }
