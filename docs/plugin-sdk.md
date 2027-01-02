@@ -1186,7 +1186,7 @@ Rules of thumb:
 
 ## Trust boundaries
 
-The plugin host model is cooperative, not adversarial. A plugin runs as a Node child process with the same OS permissions as Roubo itself; the SDK helpers enforce the manifest declarations, but a plugin that ignores the SDK and reaches for Node APIs directly is not blocked.
+The plugin host model is cooperative, not adversarial. A plugin runs as a Node child process with the same OS permissions as Roubo itself; the SDK helpers enforce the manifest declarations, but a plugin that ignores the SDK and reaches for Node APIs directly is not blocked, unless it runs in a container (see [Isolation threat model](#isolation-threat-model-component-plugins)).
 
 What this means in practice:
 
@@ -1198,15 +1198,26 @@ When you build a plugin, treat the manifest as the documented surface area. Anyt
 
 ## Isolation threat model (component plugins)
 
-Component plugins run under a two-tier model: an always-on broker floor plus an opt-in, capability-gated OS-isolation tier. The delivered guarantee is scoped deliberately, so state it precisely rather than over-claim.
+Component plugins run under a two-tier model: an always-on broker floor plus an OS-isolation tier that depends on what the host can run. The OS-isolation tier applies to every kind of plugin. The delivered guarantee is scoped deliberately, so state it precisely rather than over-claim.
 
 - **The broker floor is unconditional.** Every privileged operation (process spawn, compose up/down, port allocation) funnels through the single host broker, which denies any call outside the plugin's declared permission categories and audit-logs it. This contains accidental damage, honest-but-buggy plugins, and casual abuse on every host, with no container engine, VM, or OS sandbox required. It is the floor: it is always present.
 - **The broker floor does not resist a determined attacker.** A plugin that ignores the SDK and reaches for native Node APIs (raw sockets, `child_process`, `fs`) directly inside its process bypasses the broker. There is no `host.network.*` broker method, so an undeclared outbound connection cannot be stopped at the broker at all. Closing that gap is the job of the OS-isolation tier, not the floor.
-- **The OS-isolation tier is opt-in and capability-gated.** Where the host supports it, the plugin process runs inside the highest-isolation runtime available, highest-first: a Virtualization.framework per-plugin VM, then the Apple `container` framework, then a Docker container-per-plugin, degrading to the broker-only floor where none is present. Runtimes are probed, never assumed; a host with none keeps the broker floor. Docker is one rung among several, never a requirement.
+- **The OS-isolation tier is capability-gated.** The design has three runtimes, highest-first: a Virtualization.framework per-plugin VM, then the Apple `container` framework, then a Docker container-per-plugin. Only the Docker one is built. Runtimes are probed, never assumed; a host with none keeps the broker floor, so Docker is never a requirement.
 - **When the tier is active, undeclared egress is blocked at the OS layer.** When a plugin declares no `permissions.network.hosts`, the sandbox denies all outbound traffic at the OS boundary (for the Docker rung, `docker run --network none`), so a direct outbound connection the plugin never declared cannot leave the boundary. When hosts are declared, the runtime carries that allowlist forward.
 - **When the tier is active, the container gets only the plugin's own declared environment, never the host's.** A plugin process never reads `process.env`: credentials arrive through `host.credentials.get(slot)` and outbound requests through `host.fetch`, so the only environment the container needs is the two host-set identity variables, `ROUBO_PLUGIN_ID` and `ROUBO_HOST_API_VERSION`. The host's own environment, including whatever credentials the launching shell holds, stays scoped to the `docker` CLI process that needs it to reach the daemon, and is never forwarded into the container.
 - **When the tier is active, blocked attempts are audited where attributable.** When the OS layer can attribute a blocked syscall (e.g. an undeclared outbound connection) to the plugin, it is recorded in the audit log as a `denied` outcome with `source: "sandbox"`, alongside the broker's own denials. Where the OS layer cannot attribute the syscall to a specific plugin, it is logged at the OS layer only.
 
-**Current status (read this before relying on the tier).** This slice ships the OS-isolation tier as the enforced design and unit-tested behaviour: the tier model, the highest-first selection, the egress policy (`--network none` for undeclared networks), and the `source: "sandbox"` audit shape. It does **not** yet install the runtime capability probes, so today every host degrades to the broker-only floor: the OS-isolation tier does not engage, undeclared egress is not yet blocked at the OS layer, and no sandbox-attributed audit entry is recorded at runtime. Real runtime probe detection (and, for audit attribution, the broker runtime-wiring tracked under F2.1) lands in a later slice. Until then, **the broker floor is the guarantee delivered today**; the tier above it is staged, not active.
+**Current status (read this before relying on the tier).** Roubo chooses at each start of a plugin. It runs the plugin in a Docker container when the `docker` command is on its `PATH` and the Docker daemon answers. The user sets nothing for this. A plugin runs without a container, on the broker floor only, in these cases:
 
-In one line: **accidental damage, honest plugins, and casual abuse are contained unconditionally at the broker today; resistance to a determined attacker is the job of the opt-in OS-isolation tier, which is staged in this slice and becomes active once runtime capability detection is wired (see Current status above), and is never claimed for the broker-only floor.**
+- There is no `docker` command on the `PATH` of Roubo, or the daemon does not answer.
+- The Mac has Apple silicon and the Apple `container` command. Roubo then selects that runtime, which is not built yet, and does not use Docker.
+- The folder of the plugin is under `/Applications` on macOS, which Docker Desktop does not share by default. The plugin has a notice that says so.
+- The image is not there, and Roubo cannot pull it (`node:24-slim`, for a plugin with no hosts) or build it (`roubo-plugin-egress:node24`, for a plugin that declares hosts). The log of the plugin says so.
+- The `docker` command does not start. The log of the plugin says so.
+- Roubo runs with `ROUBO_E2E=1`.
+
+A container that starts and then exits is not one of these cases. Roubo takes that exit as a crash of the plugin, and starts it again in a container until its restart budget is used.
+
+In a container, a direct connection to a host that the plugin does not declare is blocked. So is one to a host that matches only a wildcard, such as `*.example.com` or `**`: reach it through `host.fetch`, which runs in Roubo and not in the container. No blocked connection is in the audit log yet.
+
+In one line: **accidental damage, honest plugins, and casual abuse are contained unconditionally at the broker; resistance to a determined attacker is the job of the OS-isolation tier, which is active only for a plugin that runs in a container, and is never claimed for the broker-only floor.**

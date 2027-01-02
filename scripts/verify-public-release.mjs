@@ -4,9 +4,11 @@
 // `update.electronjs.org` resolves the latest version from exactly one endpoint,
 // walks it in order, skips drafts and pre-releases, and serves the FIRST entry
 // carrying a matching asset. It never calls `releases/latest`. So a release that
-// is absent from that listing, or listed below an older one, reaches nobody,
+// is absent from that listing, or listed below an older one, does not reach the
+// installs with an earlier updater, one that writes no `~/.roubo/logs/updates.log`,
 // while the workflow stays green, the release page renders, the tag resolves,
-// `releases/latest` returns the new version, and the assets download.
+// `releases/latest` returns the new version, and the assets download. A later updater
+// reads the feed on `updates.roubo.dev`, which does not depend on this listing.
 //
 // AUTHENTICATION: every request this module makes is UNAUTHENTICATED, by design.
 // That is the whole point of the check. A token (GITHUB_TOKEN, or shelling out
@@ -34,6 +36,10 @@ const USER_AGENT = "roubo-release-guard";
 const FIX_POINTER =
   'Fix: toggle the pre-release flag to force a listing reindex, per "Troubleshooting: ' +
   'a published release is not offered to users" in docs/releasing.md.';
+
+const EARLIER_UPDATER =
+  "an earlier updater (one that writes no ~/.roubo/logs/updates.log; a later one reads the " +
+  "feed on updates.roubo.dev)";
 
 const LIKELY_CAUSE =
   "The likely cause is a GitHub-side listing-index inconsistency, where the release " +
@@ -77,7 +83,7 @@ export function classifyStatus(status) {
  *
  * "First" is load-bearing: the update service takes the first matching release
  * rather than the highest version, so a new release listed below an older one
- * leaves every user on the older build.
+ * leaves each install that asks this service on the older build.
  *
  * @param {string[]} tags Tag names in listing order.
  * @param {string} tag The release tag being verified.
@@ -290,7 +296,8 @@ async function main() {
     console.error(
       `::error::Release ${tag} is absent from the public releases listing after ` +
         `${result.attempts} attempts over roughly ${windowSeconds}s. update.electronjs.org ` +
-        `reads only this listing, so no user will ever be offered ${tag}. ${LIKELY_CAUSE} ` +
+        `reads only this listing, so ${tag} is not offered to an install with ${EARLIER_UPDATER}. ` +
+        `${LIKELY_CAUSE} ` +
         FIX_POINTER,
     );
     process.exitCode = 1;
@@ -302,8 +309,9 @@ async function main() {
       `::error::Release ${tag} appears in the public releases listing at position ` +
         `${result.check.index + 1} of the stable releases, behind ${result.check.first}, after ${result.attempts} ` +
         `attempts over roughly ${windowSeconds}s. update.electronjs.org takes the first ` +
-        `matching release rather than the highest version, so users would be offered ` +
-        `${result.check.first} instead of ${tag}. ${LIKELY_CAUSE} ${FIX_POINTER}`,
+        `matching release rather than the highest version, so an install with ` +
+        `${EARLIER_UPDATER} is offered ${result.check.first} instead of ${tag}. ` +
+        `${LIKELY_CAUSE} ${FIX_POINTER}`,
     );
     process.exitCode = 1;
     return;

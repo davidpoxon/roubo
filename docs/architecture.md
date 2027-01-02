@@ -28,7 +28,8 @@ Roubo keeps the state of its server under `~/.roubo/`. The desktop app keeps the
 ├── state-format.json              # The format of the files here, and the build that wrote them
 ├── state-copy/                    # The files as they were before an update of the format,
 │                                   # which Roubo deletes after a good start
-├── auth.json                      # GitHub OAuth token (mode 0600)
+├── auth.json                      # Only from an early version: its GitHub token, which Roubo
+│                                   # moves to the credential store and then deletes the file
 ├── terminal-sessions/
 │   └── <sessionId>.json           # One bench terminal session: its record, scrollback and,
 │                                   # for an agent, why it ended if it did not end normally
@@ -45,6 +46,8 @@ Roubo keeps the state of its server under `~/.roubo/`. The desktop app keeps the
     └── <projectName>/
         └── bench-<N>/             # Git worktree for bench N
 ```
+
+The GitHub token is not in this folder. `server/services/credential-store.ts` keeps it in the credential store of the operating system (the Keychain on macOS, the Secret Service on Linux), in the slot `github-token` of the plugin `github-com`. **Disconnect** in the **Configure** dialog of that plugin deletes the slot, and no file. `server/services/migrate.ts` moves the token of an early version out of `auth.json`, see [Integrations](integrations.md#github).
 
 `projects.json` and `state.json` are plain JSON. If you need to inspect or surgically edit the system state, that's where to look. The directory layout is stable.
 

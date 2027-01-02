@@ -4,8 +4,8 @@
 
 Roubo is open-source software that runs entirely on the developer's local machine. There is no Roubo-operated backend, database, log sink, telemetry pipeline, or hosted inference service. The update feed and the plugin catalog are static public files that GitHub Pages serves (see [Update hosts](#update-hosts) and [Plugin hosts](#plugin-hosts)). The "Roubo for Github" OAuth App exists only so the local app can call the GitHub API on the user's behalf.
 
-- The OAuth token is stored at `~/.roubo/auth.json` with mode `0600` (owner-only).
-- All GitHub API traffic goes directly from the user's machine to `api.github.com` over HTTPS.
+- The OAuth token is stored in the credential store of the operating system (the Keychain on macOS, the Secret Service on Linux), and a disconnect in Roubo deletes it there. An early version kept it in `~/.roubo/auth.json`; a later version moves it and deletes that file.
+- All GitHub API traffic goes from the user's machine to `api.github.com` over HTTPS, with no server of the Roubo project in between. When the environment of Roubo names a proxy (`HTTPS_PROXY`), the requests of the GitHub plugin go through it. The requests of the sign-in, which also contact `github.com`, do not.
 - No code, repository content, issue or PR data, or token material is transmitted to the Roubo project, which runs no endpoint that could receive it. A request for an update or for the plugin catalog carries none of these.
 - Full source is auditable at github.com/davidpoxon/roubo.
 
