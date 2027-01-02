@@ -43,30 +43,63 @@ beforeEach(() => {
   fs.mkdirSync(marks);
 });
 
-describe.each(["setup", "checkout"])("a quit while the %s of a new bench runs (#2355)", (step) => {
-  it("ends the step, and changes no state after the stop", async () => {
-    if (step === "checkout") fs.writeFileSync(mark("hold-checkout"), "");
-    const made = await request(server.origin).post("/api/projects/lantern/benches").send({});
-    const url = `/api/projects/lantern/benches/${(made.body as Bench).id}`;
-    await waitFor(() => fs.existsSync(mark(step)));
+const benchUrl = (bench: Bench) => `/api/projects/lantern/benches/${bench.id}`;
+const readBench = async (bench: Bench) =>
+  (await request(server.origin).get(benchUrl(bench)).expect(200)).body as Bench;
 
-    await server.stop();
+/** Quit while a new bench is in `step`, and start Roubo again. Gives the bench as it was. */
+async function quitDuring(step: "setup" | "checkout"): Promise<Bench> {
+  const made = await request(server.origin).post("/api/projects/lantern/benches").send({});
+  await waitFor(() => fs.existsSync(mark(step)));
 
-    const state = fs.readFileSync(server.stateFile("state.json"), "utf-8");
-    fs.writeFileSync(mark("go"), "");
-    await quiet({ settleMs: 50 });
-    expect(fs.readFileSync(server.stateFile("state.json"), "utf-8")).toBe(state);
-    expect(fs.existsSync(mark(`${step}-ended`))).toBe(false);
+  await server.stop();
 
-    // The next start shows what happened, and the bench can be set up again.
-    await server.start();
-    const shown = await request(server.origin).get(url).expect(200);
-    expect(shown.body).toMatchObject({ status: "error", error: expect.stringContaining("quit") });
-    await request(server.origin).post(`${url}/cleanup-and-retry`).expect(200);
+  const state = fs.readFileSync(server.stateFile("state.json"), "utf-8");
+  fs.writeFileSync(mark("go"), "");
+  await quiet({ settleMs: 50 });
+  expect(fs.readFileSync(server.stateFile("state.json"), "utf-8")).toBe(state);
+  expect(fs.existsSync(mark(`${step}-ended`))).toBe(false);
+  await server.start();
+  return made.body as Bench;
+}
+
+describe("a quit while a new bench is set up (#2355)", () => {
+  it("ends the setup command, and a start of the bench runs it again and keeps its files", async () => {
+    const bench = await quitDuring("setup");
+
+    expect(await readBench(bench)).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("Start the bench"),
+    });
+    const work = path.join(bench.workspacePath, "not-committed.txt");
+    fs.writeFileSync(work, "");
+    await request(server.origin)
+      .post(`${benchUrl(bench)}/start`)
+      .expect(200);
     await vi.waitFor(async () => {
-      const again = (await request(server.origin).get(url)).body as Bench;
-      expect(again).toMatchObject({ status: "idle", notifications: [] });
-      expect(again.error).toBeUndefined();
+      const shown = await readBench(bench);
+      expect(shown.provisioningSteps[0]).toMatchObject({ id: "bench-setup", status: "done" });
+      expect(shown.notifications).toEqual([]);
+    });
+    expect(fs.existsSync(mark("setup-ended"))).toBe(true);
+    expect(fs.existsSync(work)).toBe(true);
+  });
+
+  it("ends the checkout, and Cleanup & Retry prepares the workspace again", async () => {
+    fs.writeFileSync(mark("hold-checkout"), "");
+    const bench = await quitDuring("checkout");
+
+    expect(await readBench(bench)).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("Cleanup & Retry"),
+    });
+    await request(server.origin)
+      .post(`${benchUrl(bench)}/cleanup-and-retry`)
+      .expect(200);
+    await vi.waitFor(async () => {
+      const shown = await readBench(bench);
+      expect(shown).toMatchObject({ status: "idle", notifications: [] });
+      expect(shown.error).toBeUndefined();
     });
   });
 });

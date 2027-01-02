@@ -202,25 +202,31 @@ export function createNotification(
   return notification;
 }
 
+/** `command`: the workspace was ready, and the setup command of the project was not done. */
+export type StoppedSetup = "workspace" | "command";
+
 /**
- * Note on the record of a bench that a quit stopped its setup (#2355). The next start
- * reads it, so it stays when the user opens the bench, until the bench is set up again.
+ * Note on the record of a bench which part of its setup a quit stopped (#2355). The next
+ * start reads it, so it stays when the user opens the bench, until the bench is set up or
+ * started again.
  */
-export function noteSetupStopped(bench: Bench): void {
-  createNotification(bench, "bench-error", undefined, { setupStopped: true });
+export function noteStoppedSetup(bench: Bench, part: StoppedSetup): void {
+  createNotification(bench, "bench-error", undefined, { stoppedSetup: part });
 }
 
-const isSetupStoppedNote = (n: BenchNotification): boolean =>
-  n.type === "bench-error" && n.metadata?.setupStopped === true;
+const isStoppedSetupNote = (n: BenchNotification): boolean =>
+  n.type === "bench-error" && n.metadata?.stoppedSetup !== undefined;
 
-/** Whether a quit stopped the setup of this bench, and nothing has set it up since. */
-export function wasSetupStopped(bench: Bench): boolean {
-  return bench.notifications.some(isSetupStoppedNote);
+/** The part of the setup that a quit stopped, while nothing has set the bench up since. */
+export function stoppedSetup(bench: Bench): StoppedSetup | null {
+  const note = bench.notifications.find(isStoppedSetupNote);
+  if (!note) return null;
+  return note.metadata?.stoppedSetup === "command" ? "command" : "workspace";
 }
 
-/** Drop the note of `noteSetupStopped`: the bench is set up again. */
-export function dismissSetupStopped(bench: Bench): void {
-  dropBenchLevel(bench, (n) => !isSetupStoppedNote(n));
+/** Drop the note of `noteStoppedSetup`. */
+export function dismissStoppedSetup(bench: Bench): void {
+  dropBenchLevel(bench, (n) => !isStoppedSetupNote(n));
 }
 
 export function dismissBenchLevelForBench(bench: Bench): void {
@@ -229,7 +235,7 @@ export function dismissBenchLevelForBench(bench: Bench): void {
     (n) =>
       n.sourceSessionId !== undefined ||
       STICKY_BENCH_NOTIFICATION_TYPES.has(n.type) ||
-      isSetupStoppedNote(n),
+      isStoppedSetupNote(n),
   );
 }
 

@@ -444,16 +444,23 @@ export function initialize() {
   }
 }
 
-const SETUP_STOPPED_ERROR =
-  "Roubo quit while this bench was set up, so its setup did not end. " +
-  "Use Cleanup & Retry to set it up again, or clear the bench.";
+// Each text names the action that loses no work: Cleanup & Retry deletes the workspace, and
+// a workspace whose setup command was stopped can hold changes of the user.
+const SETUP_STOPPED_ERRORS: Record<notificationService.StoppedSetup, string> = {
+  workspace:
+    "Roubo quit before the workspace of this bench was ready. " +
+    "Use Cleanup & Retry to prepare it again, or clear the bench.",
+  command:
+    "Roubo quit before the setup command of this bench ended. " +
+    "Start the bench to run the command again, or clear the bench.",
+};
 
-/** Show on a bench that a quit stopped its setup. False for each other bench. */
-function showStoppedSetup(bench: Bench): boolean {
-  if (!notificationService.wasSetupStopped(bench)) return false;
+/** Show on a bench which part of its setup a quit stopped. Does nothing for each other bench. */
+function showStoppedSetup(bench: Bench): void {
+  const part = notificationService.stoppedSetup(bench);
+  if (!part) return;
   bench.status = "error";
-  bench.error = SETUP_STOPPED_ERROR;
-  return true;
+  bench.error = SETUP_STOPPED_ERRORS[part];
 }
 
 interface ComponentContainer extends ContainerStatusResult {
@@ -526,8 +533,11 @@ export async function reconcile() {
     if (!isBenchOperable(bench)) {
       continue;
     }
-    // Also when its workspace is missing or not complete: the quit is the cause.
-    if (showStoppedSetup(bench)) continue;
+    // Its workspace can be missing or not complete, and the quit is the cause.
+    if (notificationService.stoppedSetup(bench) === "workspace") {
+      showStoppedSetup(bench);
+      continue;
+    }
     if (!fs.existsSync(bench.workspacePath)) {
       bench.status = "error";
       bench.error = "Workspace directory not found";
@@ -615,6 +625,7 @@ export async function reconcile() {
     }
 
     updateBenchStatus(bench);
+    showStoppedSetup(bench);
   }
 
   await sweepLeakedWorktrees();
@@ -1089,16 +1100,20 @@ function makeComponentOnlyProvisioningSteps(componentOrder: string[]): Provision
  * re-apply anything non-idempotent in it (#997).
  */
 function makeStartProvisioningSteps(
+  bench: Bench,
   config: RouboConfig,
   componentOrder: string[],
-  benchSetupComplete: boolean,
 ): ProvisioningStep[] {
   const steps: ProvisioningStep[] = [];
-  if (config.benches.setup && !benchSetupComplete) {
+  if (isSetupCommandDue(bench, config)) {
     steps.push({ id: "bench-setup", label: "Running bench setup", status: "pending" });
   }
   steps.push(...makeComponentOnlyProvisioningSteps(componentOrder));
   return steps;
+}
+
+function isSetupCommandDue(bench: Bench, config: RouboConfig): boolean {
+  return Boolean(config.benches.setup) && bench.benchSetupComplete !== true;
 }
 
 function hasStep(steps: ProvisioningStep[], id: string): boolean {
@@ -1778,31 +1793,41 @@ const QUIT_STOP_WAIT_MS = 8_000;
  */
 export async function stopSetups(): Promise<void> {
   isStopping = true;
-  const stopped: Bench[] = [];
+  const stopped = new Map<Bench, notificationService.StoppedSetup>();
+  const cleared: Bench[] = [];
   const provisionings: Promise<void>[] = [];
   for (const [key, bench] of benches) {
-    if (bench.status !== "preparing") continue;
     const provisioning = provisioningAborts.get(key);
+    // A Clear stopped this one before, and it can still run.
+    if (bench.status === "clearing" && provisioning) cleared.push(bench);
+    provisionings.push(whenWorkspaceProvisioned(bench.projectId, bench.id));
+    if (bench.status !== "preparing") continue;
     const setup = bench.provisioningSteps.find((step) => step.id === "bench-setup");
-    if (provisioning || setup?.status === "pending" || setup?.status === "running") {
+    const isSetupOpen = setup?.status === "pending" || setup?.status === "running";
+    const part = provisioning ? "workspace" : isSetupOpen ? "command" : null;
+    if (part) {
       // First, so that what waits for the workspace sees that there is none.
       bench.status = "error";
-      bench.error = SETUP_STOPPED_ERROR;
-      stopped.push(bench);
+      bench.error = SETUP_STOPPED_ERRORS[part];
+      stopped.set(bench, part);
     }
     provisioning?.abort();
     callOffStarts(bench);
     cancelOpenSteps(bench.provisioningSteps);
-    provisionings.push(whenWorkspaceProvisioned(bench.projectId, bench.id));
   }
   await settleWithin(
     Promise.all([...runningSetups, ...provisionings]).then(() => undefined),
     QUIT_STOP_WAIT_MS,
   );
-  for (const bench of stopped) {
+  for (const [bench, part] of stopped) {
     // The user can have cleared it during the wait.
     if (bench.status === "clearing" || !isBenchLive(bench.projectId, bench.id)) continue;
-    notificationService.noteSetupStopped(bench);
+    notificationService.noteStoppedSetup(bench, part);
+    stateService.addBench(stateService.toPersistedBench(bench));
+  }
+  for (const bench of cleared) {
+    // Its Clear did not end, so a record keeps what is left on disk from having no bench.
+    if (!isBenchLive(bench.projectId, bench.id) || !fs.existsSync(bench.workspacePath)) continue;
     stateService.addBench(stateService.toPersistedBench(bench));
   }
 }
@@ -1893,7 +1918,6 @@ async function runComponentsInOrder(
   // completion for this bench. Per-component Start never seeds it.
   if (config?.benches.setup && hasStep(bench.provisioningSteps, "bench-setup")) {
     updateStep(bench.provisioningSteps, "bench-setup", "running");
-    notificationService.dismissSetupStopped(bench);
     const result = await runBenchSetupCommand(bench, config, signal);
     // A Clear or a quit stopped the command. A persist below for a bench that is
     // gone could overwrite a new bench that has taken its id since, with the branch,
@@ -2424,7 +2448,7 @@ async function runCreateBenchBackground(
 
   bench.provisioningSteps = [
     ...bench.provisioningSteps,
-    ...makeStartProvisioningSteps(config, ordered, bench.benchSetupComplete === true),
+    ...makeStartProvisioningSteps(bench, config, ordered),
   ];
   bench.status = "preparing";
   updateBenchStatus(bench);
@@ -3370,7 +3394,7 @@ export async function cleanupAndRetryBench(projectId: string, benchId: number): 
 
   bench.status = "preparing";
   bench.error = undefined;
-  notificationService.dismissSetupStopped(bench);
+  notificationService.dismissStoppedSetup(bench);
   bench.teardownSteps = [];
   bench.provisioningSteps = makeWorktreeProvisioningSteps(
     isMetaRepo,
@@ -4236,6 +4260,8 @@ export async function startComponent(
   bench.provisioningSteps = makeComponentOnlyProvisioningSteps([componentName]);
   bench.status = "preparing";
   bench.error = undefined;
+  // The start of one component does not run the setup command.
+  if (!isSetupCommandDue(bench, config)) notificationService.dismissStoppedSetup(bench);
 
   await runComponentsInOrder(bench, [componentName], config);
 }
@@ -4499,13 +4525,10 @@ export function startAllComponents(projectId: string, benchId: number): Bench {
   const config = benchConfig(bench, project.config);
   const ordered = getComponentOrder(config.components);
 
-  bench.provisioningSteps = makeStartProvisioningSteps(
-    config,
-    ordered,
-    bench.benchSetupComplete === true,
-  );
+  bench.provisioningSteps = makeStartProvisioningSteps(bench, config, ordered);
   bench.status = "preparing";
   bench.error = undefined;
+  notificationService.dismissStoppedSetup(bench);
 
   trackSetup(runStartAllBackground(bench, ordered, config));
 
