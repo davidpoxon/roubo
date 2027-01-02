@@ -423,27 +423,39 @@ describe("a step that fails", () => {
     expect(reason).not.toContain(folder);
   });
 
-  it("PU-TC-058: leaves each state file as it was, for a fault at each write of each step", () => {
-    for (const { to } of STEPS) {
-      let before: Record<string, string> = {};
+  // One test for each step, and one retry with the later steps. So the time of a test stays
+  // almost the same when more steps come.
+  it.each(STEPS)(
+    "PU-TC-058: leaves each state file as it was, for a fault at each write of step $to",
+    ({ to }) => {
+      const steps = STEPS.slice(0, to);
       const formatBefore = to - 1;
+      let before: Record<string, string> = {};
+      const prepare = () => {
+        putState(formatBefore);
+        before = digests();
+      };
       const writes = forEachWrite(
-        () => {
-          putState(formatBefore);
-          before = digests();
-        },
-        () => open(STEPS.slice(0, to)),
+        prepare,
+        () => open(steps),
         (result) => {
           expect(result).toMatchObject({ status: "failed", step: to });
           expect(digests()).toEqual(before);
           expect(exists("state-format.json") ? record().format : 0).toBe(formatBefore);
-          expect(open()).toEqual({ status: "ready" });
-          expect(record().format).toBe(HEAD_FORMAT);
         },
       );
       expect(writes).toBeGreaterThan(0);
-    }
-  });
+
+      fs.rmSync(folder, { recursive: true });
+      fs.mkdirSync(folder);
+      prepare();
+      const fault = failAtWrite(writes);
+      expect(open(steps).status).toBe("failed");
+      fault.stop();
+      expect(open()).toEqual({ status: "ready" });
+      expect(record().format).toBe(HEAD_FORMAT);
+    },
+  );
 
   it("leaves both roots as they were for a fault at each write", () => {
     const steps: Step[] = [
