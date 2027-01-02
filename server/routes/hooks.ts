@@ -11,7 +11,7 @@ interface AgentReport {
   // The ids of the tasks in flight and of the scheduled wakeups of the session. Each of
   // them wakes the agent, so a session that has one waits for it and not for the user.
   // Only the report of the end of a turn has such a list, which can be empty. Undefined
-  // in each other report.
+  // in each other report, and when the session has work but none of it has an id.
   work: string[] | undefined;
 }
 
@@ -23,15 +23,18 @@ function readReport(event: unknown): AgentReport {
   if (typeof event !== "object" || event === null) return { type: undefined, work: undefined };
   const fields = event as Record<string, unknown>;
   const lists = WORK_FIELDS.map((name) => fields[name]).filter((list) => Array.isArray(list));
+  const entries: unknown[] = lists.flat();
   // An entry with no id cannot be told from a later one, so it holds back no alert.
-  const work = lists.flat().flatMap((entry: unknown) => {
+  const work = entries.flatMap((entry) => {
     const id = (entry as { id?: unknown } | null)?.id;
     return typeof id === "string" ? [id] : [];
   });
+  // Work with no id at all is not the same as no work, which an empty list says.
+  const saysWork = lists.length > 0 && (entries.length === 0 || work.length > 0);
   const type = fields.notification_type;
   return {
     type: typeof type === "string" ? type : undefined,
-    work: lists.length > 0 ? work : undefined,
+    work: saysWork ? work : undefined,
   };
 }
 

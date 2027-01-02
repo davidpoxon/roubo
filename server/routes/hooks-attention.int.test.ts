@@ -355,6 +355,20 @@ describe("the output of an agent after it reported a wait", () => {
       await endTurn();
       expect(alerts()).toEqual([]);
     });
+
+    it("keeps the alert of an open permission request when a turn ends beside work in flight", async () => {
+      await notify(sessionId, "permission_prompt");
+      await endTurn([SHELL]);
+      draw(...REPAINT);
+      vi.advanceTimersByTime(QUIET);
+      expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
+    });
+
+    it("keeps the alert of an open permission request when a turn ends beside work with no id", async () => {
+      await notify(sessionId, "permission_prompt");
+      await endTurn([{ type: "shell" }]);
+      expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
+    });
   });
 
   it.each<[string, () => void]>([
