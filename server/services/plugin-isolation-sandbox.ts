@@ -253,10 +253,11 @@ export async function ensureImage(image: string = DOCKER_IMAGE): Promise<void> {
 /**
  * Build the inline sh -c egress-setup script that runs before `exec node
  * <entry>` inside the allow-listed container. The script programs an iptables
- * default-DROP OUTPUT policy, then re-allows loopback, established/related
- * connections, and DNS (udp/tcp port 53), resolves each declared host to its
- * IPs via `getent hosts`, and ACCEPTs those IPs before dropping all other
- * outbound traffic.
+ * default-DROP OUTPUT policy, for IPv4 and for IPv6, then re-allows loopback,
+ * established/related connections, and DNS (udp/tcp port 53) to the nameservers
+ * of the container only, resolves each declared host to its IPs via
+ * `getent ahosts`, and ACCEPTs those IPs before dropping all other outbound
+ * traffic.
  *
  * The function is exported so it can be independently unit-tested (pure,
  * no I/O). The produced string is embedded verbatim inside a `sh -c '...'`
@@ -281,9 +282,42 @@ export async function ensureImage(image: string = DOCKER_IMAGE): Promise<void> {
 // quoted interpolation below even if quoting were somehow bypassed.
 const SAFE_EGRESS_HOST = /^[A-Za-z0-9*._-]+$/;
 
+/** One rule for IPv4 and for IPv6. A container with no IPv6 refuses the second one. */
+const BOTH = (rule: string) =>
+  `iptables ${rule} 2>/dev/null || true; ip6tables ${rule} 2>/dev/null || true`;
+
+/**
+ * Starts the plugin in the allow-listed container. The setup script runs as root with
+ * NET_ADMIN, and its loop goes on so. The plugin must not: as root it could clear the
+ * filter, or replace a program that the loop runs. So it gets another user and no
+ * capability, and cannot get one back.
+ *
+ * The user is the owner of the plugin directory, which can read it with any file mode.
+ * When root owns it, as with rootless Docker, the user is `node` of the image. When that
+ * one cannot read all of it, root makes a copy that it can read. A symlink does not count:
+ * one with no target is not readable for anyone.
+ */
+const PLUGIN_COPY_DIR = "/tmp/roubo-plugin";
+const AS_PLUGIN_USER =
+  'setpriv --reuid "$roubo_uid" --regid "$roubo_uid" --clear-groups ' +
+  "--inh-caps=-all --bounding-set=-all --no-new-privs";
+const START_AS_PLUGIN_USER = [
+  `roubo_dir=${DOCKER_CONTAINER_DIR}`,
+  `roubo_uid="$(stat -c %u "$roubo_dir")"`,
+  `if [ "$roubo_uid" -eq 0 ]; then`,
+  `roubo_uid="$(id -u node)"`,
+  `if [ -n "$(${AS_PLUGIN_USER} find "$roubo_dir" ! -type l '(' ! -readable -o -type d ! -executable ')' -print -quit 2>/dev/null)" ]; then`,
+  `cp -R "$roubo_dir" ${PLUGIN_COPY_DIR} && chmod -R a+rX ${PLUGIN_COPY_DIR}`,
+  `ROUBO_PLUGIN_ENTRY="${PLUGIN_COPY_DIR}\${ROUBO_PLUGIN_ENTRY#"$roubo_dir"}"`,
+  `roubo_dir=${PLUGIN_COPY_DIR}`,
+  "fi",
+  "fi",
+  `exec env -C "$roubo_dir" HOME=/tmp ${AS_PLUGIN_USER} node "$ROUBO_PLUGIN_ENTRY"`,
+].join("\n");
+
 export function buildEgressSetupScript(hosts: string[]): string {
   // Build per-host getent resolution lines for the roubo_reresolve function.
-  // For each declared host we run `getent hosts "<host>"` (which resolves both
+  // For each declared host we run `getent ahosts "<host>"` (which resolves both
   // A and AAAA records via the container's resolver) and ACCEPT every returned
   // IP via ROUBO_EGRESS. The host is quoted, and only values matching
   // SAFE_EGRESS_HOST are admitted at all, so an attacker-declared host string
@@ -295,7 +329,7 @@ export function buildEgressSetupScript(hosts: string[]): string {
     .filter((h) => SAFE_EGRESS_HOST.test(h))
     .map(
       (h) =>
-        `for ip in $(getent hosts "${h}" | awk '{print $1}'); do iptables -A ROUBO_EGRESS -d "$ip" -j ACCEPT 2>/dev/null || true; done`,
+        `for ip in $(getent ahosts "${h}" | awk '{print $1}' | sort -u); do roubo_allow "$ip" -A ROUBO_EGRESS -j ACCEPT; done`,
     )
     .join("; ");
 
@@ -305,26 +339,33 @@ export function buildEgressSetupScript(hosts: string[]): string {
   // by the current DNS query, never a growing union of past and present IPs.
   // This is what prevents stale rotated IPs from accumulating as permanently-
   // admitted rules (AC-2: fix must not widen egress beyond the declared hosts).
-  const flushLine = "iptables -F ROUBO_EGRESS 2>/dev/null || true";
+  const flushLine = BOTH("-F ROUBO_EGRESS");
   const funcBody = hostLines ? `${flushLine}; ${hostLines}` : flushLine;
   const reresolveFunc = `roubo_reresolve() { ${funcBody}; }`;
 
   const parts: string[] = [
+    // Add a rule for one address, with the tool of its IP version.
+    `roubo_allow() { roubo_ip="$1"; shift; case "$roubo_ip" in *:*) roubo_tool=ip6tables;; *) roubo_tool=iptables;; esac; "$roubo_tool" "$@" -d "$roubo_ip" 2>/dev/null || true; }`,
     // Create the managed egress chain once; tolerate "already exists" gracefully.
-    "iptables -N ROUBO_EGRESS 2>/dev/null || true",
+    BOTH("-N ROUBO_EGRESS"),
     // Flush any existing OUTPUT rules and set the default OUTPUT policy to DROP.
-    "iptables -F OUTPUT 2>/dev/null || true",
-    "iptables -P OUTPUT DROP 2>/dev/null || true",
+    BOTH("-F OUTPUT"),
+    BOTH("-P OUTPUT DROP"),
     // Allow loopback so the node process can communicate with itself.
-    "iptables -A OUTPUT -o lo -j ACCEPT 2>/dev/null || true",
+    BOTH("-A OUTPUT -o lo -j ACCEPT"),
     // Allow packets belonging to established/related connections (responses to
     // inbound TCP/UDP that the broker opened via the host-side API).
-    "iptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || true",
-    // Allow DNS so host resolution works inside the container.
-    "iptables -A OUTPUT -p udp --dport 53 -j ACCEPT 2>/dev/null || true",
-    "iptables -A OUTPUT -p tcp --dport 53 -j ACCEPT 2>/dev/null || true",
+    BOTH("-A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT"),
+    // Allow the kernel to find its neighbours, without which IPv6 reaches no address.
+    ...["neighbour-solicitation", "neighbour-advertisement"].map(
+      (type) =>
+        `ip6tables -A OUTPUT -p ipv6-icmp --icmpv6-type ${type} -j ACCEPT 2>/dev/null || true`,
+    ),
+    // Allow DNS to the nameservers of the container, so host resolution works. A rule
+    // for port 53 of any address would let a plugin reach each host that listens there.
+    'for ns in $(awk \'/^nameserver/ {print $2}\' /etc/resolv.conf); do for proto in udp tcp; do roubo_allow "$ns" -A OUTPUT -p "$proto" --dport 53 -j ACCEPT; done; done',
     // Delegate all other OUTPUT traffic to the managed ROUBO_EGRESS chain.
-    "iptables -A OUTPUT -j ROUBO_EGRESS 2>/dev/null || true",
+    BOTH("-A OUTPUT -j ROUBO_EGRESS"),
     // Define the re-resolution function and populate the chain for the first time.
     reresolveFunc,
     "roubo_reresolve",
@@ -507,9 +548,9 @@ export async function removeSandboxContainer(name: string): Promise<void> {
  *   built on demand by ensureEgressImage). Adds `--cap-add NET_ADMIN` so the
  *   init script can program iptables rules, passes the declared hosts via
  *   `-e ROUBO_ALLOWED_HOSTS` (name-only; value carried in `env`), and wraps the
- *   node invocation in an inline `sh -c '<egress-setup>; exec node <entry>'`
- *   that sets a default-DROP OUTPUT policy and ACCEPTs only the resolved IPs of
- *   the declared hosts before handing off to node.
+ *   node invocation in an inline `sh -c` script that sets a default-DROP OUTPUT
+ *   policy, ACCEPTs only the resolved IPs of the declared hosts, and then starts
+ *   node as a user with no capability, so the plugin cannot change the filter.
  *
  * The `vz-vm` and `apple-container` rungs are modelled and selected-if-present,
  * but a full VM backend is out of scope for this slice (spike #635 keeps them
@@ -579,7 +620,7 @@ export function buildSandboxedSpawn(
       // metacharacters), so a crafted entry like `index.js; iptables -F` would
       // otherwise inject into the sh -c script and tear down the egress
       // filter. As an env value resolved by docker (never an argv element),
-      // and referenced only via `exec node "$ROUBO_PLUGIN_ENTRY"` expanded
+      // and referenced only as the quoted argument `"$ROUBO_PLUGIN_ENTRY"`, expanded
       // inside double quotes, the in-container shell treats it as one literal
       // value with no word-splitting or re-interpretation.
       containerEnv.ROUBO_PLUGIN_ENTRY = containerEntry;
@@ -596,17 +637,17 @@ export function buildSandboxedSpawn(
     if (egress.mode === "allow-listed") {
       // Use the egress image (node:24-slim + iptables). Wrap the node invocation
       // in an inline sh -c that first programs the iptables filter, then execs
-      // node on the entry path so the plugin process inherits the restricted
-      // network environment.
+      // node on the entry path as another user with no capability, so the plugin
+      // has the restricted network and cannot change the filter.
       const egressSetup = buildEgressSetupScript(egress.allowedHosts);
-      // Join the egress setup and `exec node` with a NEWLINE, not `; `. The setup
+      // Join the egress setup and the start of node with a NEWLINE, not `; `. The setup
       // script ends with a backgrounded loop (`...} &`), and in POSIX sh (dash, in
       // node:24-slim) `&` is itself a command terminator, so a `;` immediately
       // after it is a syntax error (`sh: 1: Syntax error: ";" unexpected`), which
       // crash-looped the container before node ran (#764). A newline is a valid
       // separator after both a normal command and a `&`-backgrounded job, so it is
       // robust regardless of how the setup script ends.
-      const shellCmd = `${egressSetup}\nexec node "$ROUBO_PLUGIN_ENTRY"`;
+      const shellCmd = `${egressSetup}\n${START_AS_PLUGIN_USER}`;
       // The image already provides the node binary; the host execPath (the
       // Electron binary) is never passed into the container (#742).
       args.push(DOCKER_EGRESS_IMAGE, "sh", "-c", shellCmd);

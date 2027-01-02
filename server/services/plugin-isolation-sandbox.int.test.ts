@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { spawnSync } from "node:child_process";
+import { afterAll, beforeAll, describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import type { IsolationCapabilities } from "@roubo/shared";
 import {
   buildEgressSetupScript,
@@ -355,6 +356,15 @@ describe("plugin-isolation-sandbox: ensureImage", () => {
   });
 });
 
+/** A folder with a shell script for each tool, to use as the PATH. */
+function standIns(tools: Record<string, string>): string {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-egress-"));
+  for (const [tool, body] of Object.entries(tools)) {
+    fs.writeFileSync(path.join(bin, tool), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  }
+  return bin;
+}
+
 describe("plugin-isolation-sandbox: buildEgressSetupScript (#744, #747)", () => {
   it("creates the ROUBO_EGRESS chain once (tolerates already-exists via || true)", () => {
     const script = buildEgressSetupScript(["api.example.com"]);
@@ -389,10 +399,10 @@ describe("plugin-isolation-sandbox: buildEgressSetupScript (#744, #747)", () => 
 
   it("routes per-host ACCEPT rules through ROUBO_EGRESS (not directly to OUTPUT)", () => {
     const script = buildEgressSetupScript(["metrics.internal"]);
-    expect(script).toContain('getent hosts "metrics.internal"');
+    expect(script).toContain('getent ahosts "metrics.internal"');
     // Rules target the managed chain, not OUTPUT directly.
-    expect(script).toContain('iptables -A ROUBO_EGRESS -d "$ip" -j ACCEPT');
-    expect(script).not.toContain('iptables -A OUTPUT -d "$ip" -j ACCEPT');
+    expect(script).toContain('roubo_allow "$ip" -A ROUBO_EGRESS -j ACCEPT');
+    expect(script).not.toContain('roubo_allow "$ip" -A OUTPUT');
   });
 
   it("defines roubo_reresolve that flushes ROUBO_EGRESS before re-adding rules (#747 AC-2)", () => {
@@ -403,7 +413,7 @@ describe("plugin-isolation-sandbox: buildEgressSetupScript (#744, #747)", () => 
     const flushIdx = script.indexOf("iptables -F ROUBO_EGRESS", funcStart);
     expect(flushIdx).toBeGreaterThan(funcStart);
     // The flush must appear before the host getent block inside the function.
-    const getentIdx = script.indexOf('getent hosts "api.example.com"', funcStart);
+    const getentIdx = script.indexOf('getent ahosts "api.example.com"', funcStart);
     expect(getentIdx).toBeGreaterThan(flushIdx);
   });
 
@@ -436,7 +446,7 @@ describe("plugin-isolation-sandbox: buildEgressSetupScript (#744, #747)", () => 
   it("produces a script that ends with the conntrack ESTABLISHED rule before host blocks", () => {
     const script = buildEgressSetupScript(["x.com"]);
     const conntrackIdx = script.indexOf("ESTABLISHED,RELATED");
-    const getentIdx = script.indexOf('getent hosts "x.com"');
+    const getentIdx = script.indexOf('getent ahosts "x.com"');
     expect(conntrackIdx).toBeGreaterThanOrEqual(0);
     expect(getentIdx).toBeGreaterThan(conntrackIdx);
   });
@@ -448,16 +458,64 @@ describe("plugin-isolation-sandbox: buildEgressSetupScript (#744, #747)", () => 
     const script = buildEgressSetupScript([malicious, "safe.example.com"]);
     // The injected command fragment never appears: the whole entry is dropped.
     expect(script).not.toContain("api.example.com");
-    expect(script).not.toContain("iptables -F OUTPUT;");
+    expect(script).not.toContain(malicious);
     // The safe host is still admitted, quoted.
-    expect(script).toContain('getent hosts "safe.example.com"');
+    expect(script).toContain('getent ahosts "safe.example.com"');
     // The default-DROP policy is still installed regardless.
     expect(script).toContain("iptables -P OUTPUT DROP");
   });
 
+  describe("run with stand-ins for the tools of the container", () => {
+    const TOOLS = {
+      iptables: 'echo "v4 $*" >> "$LOG"',
+      ip6tables: 'echo "v6 $*" >> "$LOG"',
+      getent: 'printf "192.0.2.7 STREAM x\\n192.0.2.7 DGRAM\\n2001:db8::7 STREAM\\n"',
+      awk: 'case "$*" in *resolv.conf) echo 192.0.2.53;; *) exec /usr/bin/awk "$@";; esac',
+    };
+    let bin: string;
+    let rules: string[];
+
+    beforeAll(() => {
+      bin = standIns(TOOLS);
+      const log = path.join(bin, "log");
+      spawnSync("/bin/sh", ["-c", `${buildEgressSetupScript(["api.example.com"])}\nkill $!`], {
+        env: { PATH: `${bin}:/usr/bin:/bin`, LOG: log },
+        stdio: "ignore",
+      });
+      rules = fs.readFileSync(log, "utf-8").trim().split("\n");
+    });
+
+    afterAll(() => fs.rmSync(bin, { recursive: true, force: true }));
+
+    it("blocks all other traffic of IPv4 and of IPv6", () => {
+      expect(rules).toEqual(expect.arrayContaining(["v4 -P OUTPUT DROP", "v6 -P OUTPUT DROP"]));
+    });
+
+    it("lets the kernel find its neighbours of IPv6, without which it reaches no address", () => {
+      expect(rules.filter((rule) => rule.includes("icmp"))).toEqual([
+        "v6 -A OUTPUT -p ipv6-icmp --icmpv6-type neighbour-solicitation -j ACCEPT",
+        "v6 -A OUTPUT -p ipv6-icmp --icmpv6-type neighbour-advertisement -j ACCEPT",
+      ]);
+    });
+
+    it("lets each address of a declared host through, one time and by its IP version", () => {
+      expect(rules.filter((rule) => rule.includes("-A ROUBO_EGRESS"))).toEqual([
+        "v4 -A ROUBO_EGRESS -j ACCEPT -d 192.0.2.7",
+        "v6 -A ROUBO_EGRESS -j ACCEPT -d 2001:db8::7",
+      ]);
+    });
+
+    it("lets DNS through to the nameserver of the container only", () => {
+      expect(rules.filter((rule) => rule.includes("--dport 53"))).toEqual([
+        "v4 -A OUTPUT -p udp --dport 53 -j ACCEPT -d 192.0.2.53",
+        "v4 -A OUTPUT -p tcp --dport 53 -j ACCEPT -d 192.0.2.53",
+      ]);
+    });
+  });
+
   it("admits wildcard hosts (they pass the pattern but resolve to no rule)", () => {
     const script = buildEgressSetupScript(["*.example.com"]);
-    expect(script).toContain('getent hosts "*.example.com"');
+    expect(script).toContain('getent ahosts "*.example.com"');
   });
 });
 
@@ -504,7 +562,7 @@ describe("plugin-isolation-sandbox: buildSandboxedSpawn allow-listed egress (#74
     expect(shellCmd).toContain("api.example.com");
     // The shell command execs node on the entry via a quoted env var so a
     // crafted manifest entry cannot inject into the sh -c script.
-    expect(shellCmd).toContain('exec node "$ROUBO_PLUGIN_ENTRY"');
+    expect(shellCmd).toMatch(/ node "\$ROUBO_PLUGIN_ENTRY"$/);
     // The entry path is passed as a name-only -e flag; docker resolves the
     // value (asserted via env) from its own process env, never argv (#1377).
     expect(result?.args).toContain("ROUBO_PLUGIN_ENTRY");
@@ -527,11 +585,63 @@ describe("plugin-isolation-sandbox: buildSandboxedSpawn allow-listed egress (#74
     const shellCmd = result?.args[imageIdx + 3] ?? "";
     // The injected fragment never appears in the executed shell string.
     expect(shellCmd).not.toContain("index.js; iptables -F OUTPUT");
-    expect(shellCmd).toContain('exec node "$ROUBO_PLUGIN_ENTRY"');
+    expect(shellCmd).toMatch(/ node "\$ROUBO_PLUGIN_ENTRY"$/);
     // The raw (untrusted) value is confined to the env, never argv.
     expect(result?.args).toContain("ROUBO_PLUGIN_ENTRY");
     expect(result?.args.some((a) => a.includes(malicious))).toBe(false);
     expect(result?.env.ROUBO_PLUGIN_ENTRY).toBe(`${DOCKER_CONTAINER_DIR}/${malicious}`);
+  });
+
+  describe("the start of the plugin, run with stand-ins for the tools of the container", () => {
+    const AS_USER = (uid: number) =>
+      `setpriv --reuid ${uid} --regid ${uid} --clear-groups --inh-caps=-all --bounding-set=-all --no-new-privs`;
+    let bin: string;
+
+    beforeAll(() => {
+      const TOOLS = {
+        stat: 'echo "$OWNER"',
+        id: "echo 1000",
+        setpriv: 'case "$*" in *"! -type l ( ! -readable "*) echo "$UNREADABLE";; esac',
+        cp: 'echo "cp $*"',
+        chmod: 'echo "chmod $*"',
+        env: 'echo "env $*"',
+      };
+      bin = standIns(TOOLS);
+    });
+
+    afterAll(() => fs.rmSync(bin, { recursive: true, force: true }));
+
+    it.each([
+      { folder: "of a user", owner: 501, unreadable: "", uid: 501, dir: DOCKER_CONTAINER_DIR },
+      { folder: "of root", owner: 0, unreadable: "", uid: 1000, dir: DOCKER_CONTAINER_DIR },
+      {
+        folder: "of root that only root can read",
+        owner: 0,
+        unreadable: DOCKER_CONTAINER_DIR,
+        uid: 1000,
+        dir: "/tmp/roubo-plugin",
+      },
+    ])(
+      "starts a folder $folder as user $uid with no capability, so it cannot change the filter",
+      ({ owner, unreadable, uid, dir }) => {
+        const spawned = buildSandboxedSpawn(manifest(["api.example.com"]), "docker", opts);
+        const script = spawned?.args.at(-1)?.split("} &\n")[1] ?? "";
+        const { stdout } = spawnSync("/bin/sh", ["-c", script], {
+          env: {
+            PATH: bin,
+            OWNER: String(owner),
+            UNREADABLE: unreadable,
+            ROUBO_PLUGIN_ENTRY: spawned?.env.ROUBO_PLUGIN_ENTRY,
+          },
+          encoding: "utf-8",
+        });
+
+        expect(stdout.trim().split("\n")).toEqual([
+          ...(unreadable ? [`cp -R ${unreadable} ${dir}`, `chmod -R a+rX ${dir}`] : []),
+          `env -C ${dir} HOME=/tmp ${AS_USER(uid)} node ${dir}/index.js`,
+        ]);
+      },
+    );
   });
 
   it("does NOT add --network none for allow-listed egress", () => {
@@ -551,7 +661,7 @@ describe("plugin-isolation-sandbox: buildSandboxedSpawn allow-listed egress (#74
     expect(shellCmd).not.toMatch(/&\s*;/);
     // The setup still backgrounds its loop and still execs node.
     expect(shellCmd).toContain("} &");
-    expect(shellCmd).toContain('exec node "$ROUBO_PLUGIN_ENTRY"');
+    expect(shellCmd).toMatch(/ node "\$ROUBO_PLUGIN_ENTRY"$/);
   });
 
   it("emits a shellCmd that parses under POSIX sh -n (#764)", async () => {
