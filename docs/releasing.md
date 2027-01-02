@@ -4,7 +4,7 @@ This guide walks maintainers through cutting a release. It is reference material
 
 ## What the release workflow does
 
-The release workflow ([`.github/workflows/release.yml`](../.github/workflows/release.yml)) builds on `workflow_dispatch`, for a release that is still a draft on GitHub. It validates the tag format, stamps the version and the [build record](#the-build-record), builds via `electron-forge make`, then uploads every `.dmg`, `.zip`, `.deb`, and `.AppImage` it finds to the GitHub release, with the file `roubo-build.json`. macOS builds are signed and notarized when the Apple secrets below are configured, and the workflow then verifies the signature and the notarization of the app before it uploads anything (see [Publishing a public release](#publishing-a-public-release), step 2).
+The release workflow ([`.github/workflows/release.yml`](../.github/workflows/release.yml)) builds on `workflow_dispatch`, for a release that is still a draft on GitHub. It validates the tag format, checks out the commit of the tag, stamps the version and the [build record](#the-build-record), builds via `electron-forge make`, then uploads every `.dmg`, `.zip`, `.deb`, and `.AppImage` it finds to the GitHub release, with the file `roubo-build.json`. macOS builds are signed and notarized when the Apple secrets below are configured, and the workflow then verifies the signature and the notarization of the app before it uploads anything (see [Publishing a public release](#publishing-a-public-release), step 2).
 
 After the build, three jobs put [drafted notes](#the-release-notes) in the body of the release. What comes next depends on the pre-release flag of the release:
 
@@ -27,6 +27,8 @@ The `.zip` is the artifact that matters for auto-updates. `update.electronjs.org
 ## How versioning works
 
 The git tag is the single source of truth for the release version. `electron/package.json` on `main` is permanently set to `0.0.0`; do not edit it. When the release workflow runs, it stamps the real version into `electron/package.json` at build time by stripping the `v` prefix from the tag (e.g. tag `v1.2.3` becomes version `1.2.3`). This happens on every matrix runner before `electron-forge make` is called; the change is never committed back.
+
+The tag is also the single source of truth for the commit. It must exist before the workflow starts: the app is built from its commit, and the range of the [notes](#the-release-notes) ends there. So a merge to `main` after the tag is in neither, and it needs no hold on merges. Without the tag the build fails before the checkout.
 
 ## The build record
 
@@ -133,7 +135,7 @@ What it does, in order:
 
 1. Reads the latest published release (the one GitHub marks as `Latest`) and bumps it by the level. Drafts and existing pre-releases are ignored.
 2. Fetches `origin/main` and appends a SemVer pre-release identifier (per [spec item 9](https://semver.org/#spec-item-9)) built from that commit's short sha: `-rc.<short-sha>`. For example, a `patch` bump off a `v0.1.2` base at commit `a1b2c3d` becomes `v0.1.3-rc.a1b2c3d`. SemVer refuses a number with a leading zero, so a sha that starts with `0` and has only digits gets more characters, up to its first letter.
-3. Creates the GitHub release as `--draft --prerelease` with `--generate-notes`, on a tag that it creates first at the `origin/main` HEAD commit. The tag must exist before the workflow publishes, because GitHub refuses a new tag to the token of a workflow when the commit and `main` differ in a workflow file. The build always uses the latest pushed code regardless of your local checkout.
+3. Creates the GitHub release as `--draft --prerelease` with `--generate-notes`, on a tag that it creates first at the `origin/main` HEAD commit. The tag must exist before the workflow publishes, because GitHub refuses a new tag to the token of a workflow when the commit and `main` differ in a workflow file. The tag always names the latest pushed code regardless of your local checkout, and the build uses the commit of the tag.
 4. Dispatches `release.yml` with the matching `tag_name`. The workflow builds and signs the app, drafts its notes, publishes the pre-release, and calls `feed.yml`, whose self-check fails the run when the public edge feed does not list the version.
 
 Flags:
@@ -155,20 +157,28 @@ This is the full path for a stable release, which reaches each user.
 
 Do not stop at step 4. A release can be published, correctly signed, and still invisible to an updater; the jobs of step 5 catch that, and it has happened in production (see [Troubleshooting](#troubleshooting-a-published-release-is-not-offered-to-users)).
 
-1. **Create a draft release** with a `v`-prefixed tag. Either via the GitHub web UI:
-   1. Go to the repo on GitHub → **Releases** → **Draft a new release**
-   2. Click **Choose a tag** and type the new tag (e.g. `v1.2.3`); select **Create new tag: v1.2.3 on publish**
-   3. Leave **Target** as `main`
-   4. Set the release title to match the tag (e.g. `v1.2.3`)
-   5. Click **Generate release notes**. The release keeps this list when the workflow cannot draft its [notes](#the-release-notes)
-   6. Leave **Set as a pre-release** off. The workflow publishes a pre-release by itself, as a draft build
-   7. Click **Save draft**, not **Publish release**. A published release cannot get its files
-
-   Or via the `gh` CLI:
+1. **Create the tag, then a draft release on it.** The tag has the prefix `v`, and names the commit to release. This is the commit that the app is built from:
 
    ```bash
-   gh release create v1.2.3 --draft --title "v1.2.3" --generate-notes
+   git fetch origin main
+   gh api repos/davidpoxon/roubo/git/refs -f ref=refs/tags/v1.2.3 -f sha="$(git rev-parse origin/main)"
    ```
+
+   Then create the release with the `gh` CLI. `--verify-tag` stops the command when the tag does not exist:
+
+   ```bash
+   gh release create v1.2.3 --verify-tag --draft --title "v1.2.3" --generate-notes
+   ```
+
+   Or create it in the GitHub web UI:
+   1. Go to the repo on GitHub → **Releases** → **Draft a new release**
+   2. Click **Choose a tag** and select the tag from the list. Do not select **Create new tag**: GitHub then creates it at the publish only, and the build fails
+   3. Set the release title to match the tag (e.g. `v1.2.3`)
+   4. Click **Generate release notes**. The release keeps this list when the workflow cannot draft its [notes](#the-release-notes)
+   5. Leave **Set as a pre-release** off. The workflow publishes a pre-release by itself, as a draft build
+   6. Click **Save draft**, not **Publish release**. A published release cannot get its files
+
+   A later merge to `main` changes neither the tag, nor the app, nor the range of the notes. One thing still comes from `main`: the workflow itself, as it is when you start it, while the scripts that it runs for the build come from the tag. So when a merge changes `release.yml` before you start it, make the draft again. To release a later commit, [give up the draft](#giving-up-a-draft-release) and do this step again.
 
 2. **Trigger the build manually.** GitHub does not fire `release` events for draft releases, so the workflow must be dispatched:
 
@@ -176,7 +186,7 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
    gh workflow run release.yml -f tag_name=v1.2.3
    ```
 
-   The workflow validates the tag format, stamps `electron/package.json` at build time, then runs the build matrix (one macOS arm64 job today). macOS artifacts are signed and notarized when the Apple secrets are configured. Allow 8–15 minutes for the build; macOS notarization is its slowest step. The three notes jobs follow. Wait for `write notes` to end before you publish, because it writes to a draft only.
+   The workflow validates the tag format, checks out the commit of the tag, stamps `electron/package.json` at build time, then runs the build matrix (one macOS arm64 job today). macOS artifacts are signed and notarized when the Apple secrets are configured. Allow 8–15 minutes for the build; macOS notarization is its slowest step. The three notes jobs follow. Wait for `write notes` to end before you publish, because it writes to a draft only.
 
    The job checks the app that it built, before the upload. With the signing secrets set, the step `Verify the signature and the notarization of the app` fails the job when a notarize value is not set, when `Roubo.app` is not signed with a Developer ID Application certificate, or when the app has no notarization ticket. The packager turns a failed code signature into a warning, and the build skips the notarization with no message when a notarize value is empty. So the package step can pass with an app that Gatekeeper refuses, and this step stops it before the upload. The check is [`scripts/verify-macos-signature.sh`](../scripts/verify-macos-signature.sh), and you can run it on a downloaded app:
 
@@ -211,6 +221,28 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
 
 7. **Confirm rollout expectations.** Clients poll on the interval set in [`electron/src/updater-controller.ts`](../electron/src/updater-controller.ts) (currently one hour) and only while the app is running, so uptake is gradual. Users who checked for updates before the release went live are not re-prompted until their next poll.
 
+## Giving up a draft release
+
+Delete the draft release, and then its tag. This is for a release that was never published, so the version stays free, and you can use the same tag at another commit.
+
+First look for a run that still builds it, whose title has the tag, and cancel that one with `gh run cancel <run-id>`. Then make sure that the release is a draft. The second command must print `true`:
+
+```bash
+gh run list --workflow release.yml --event workflow_dispatch --limit 3
+gh release view v1.2.3 --json isDraft --jq .isDraft
+```
+
+Then delete both:
+
+```bash
+gh release delete v1.2.3
+gh api -X DELETE repos/davidpoxon/roubo/git/refs/tags/v1.2.3
+```
+
+When your checkout has the tag, delete it there too, with `git tag -d v1.2.3`.
+
+Do not leave the tag. A later release of the same version would then be built from its old commit. Never move or delete the tag of a published release.
+
 ## Notes of a stable release
 
 The text of a release is its notes. The feed copies it into `v1/notes/<version>.json`, and the update page shows it. For a stable release the copy says that a person reviewed it. So review the [drafted notes](#the-release-notes) while the release is still a draft, because your publish is what marks them.
@@ -227,7 +259,7 @@ When the body still has the list of titles, the log of the job that failed says 
 
 - Put each note in a list under a heading `New`, `Changed`, `Fixed` or `Needs action`, because the app shows only what is below one of these headings.
 - Say what changes for the user, and leave out what changes no behaviour of the app.
-- Say under `Needs action` when the user cannot return to an earlier release. That is so when [`schema/state-format.json`](../schema/state-format.json) has a new step with a `oneWay` reason: `git diff v1.2.2 origin/main -- schema/state-format.json`, with the tag of the previous release.
+- Say under `Needs action` when the user cannot return to an earlier release. That is so when [`schema/state-format.json`](../schema/state-format.json) has a new step with a `oneWay` reason: `git diff v1.2.2 v1.2.3 -- schema/state-format.json`, with the tags of the previous release and of this one, after a `git fetch --tags`.
 
 Roubo gets the notes of a version one time and keeps them. So a change after the publish does not reach an install that already has them. To correct the notes for each other install, edit the release and start the feed again: `gh workflow run feed.yml`.
 

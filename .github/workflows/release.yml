@@ -1,11 +1,17 @@
 name: release
 
+# Each run that a dispatch starts has the title of the workflow, so give it the tag.
+run-name: release ${{ inputs.tag_name || github.event.release.tag_name }}
+
 # Builds a release that is still a draft on GitHub, and gives it its files. A dispatch
 # starts it, because GitHub sends no event for a draft release.
 #
 # - A pre-release is a draft build: this workflow publishes it and sends it to the edge feed.
 # - Each other release is a stable release: it stays a draft until the maintainer publishes it.
 #   That publish starts `feed.yml`, and here only the job `verify-public-listing`.
+#
+# The tag must exist before the start. The app is built from the commit of the tag and the notes
+# end there, so a merge to `main` after the tag changes neither.
 #
 # The release starts with the list of titles that GitHub generates. Three jobs replace it with
 # notes: a model drafts them, a script checks them, and a script writes them. When one of these
@@ -24,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Tag of the release to build (must already exist as a draft release on GitHub)'
+        description: 'Tag of the release to build (the tag and its draft release must exist on GitHub)'
         required: true
 
 jobs:
@@ -71,6 +77,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     outputs:
       kind: ${{ steps.release.outputs.kind }}
+      commit: ${{ steps.commit.outputs.sha }}
       # Only for a signed app. A release with no build record is in no feed. It is empty for each
       # other row of the matrix, because an empty output does not replace the one of another row.
       record: ${{ steps.record.outcome == 'success' && 'success' || '' }}
@@ -88,6 +95,11 @@ jobs:
             echo "::error::The release ${RELEASE_TAG} is public already, so its files cannot change. Build a new version."
             exit 1
           fi
+          # Without the tag, the publish would create it at a later commit than the one of the app.
+          if ! gh api --silent "repos/${GH_REPO}/git/ref/tags/${RELEASE_TAG}"; then
+            echo "::error::GitHub gives no tag ${RELEASE_TAG}, so this build has no commit. Create the tag at the commit to release, as docs/releasing.md says, and start the workflow again."
+            exit 1
+          fi
           kind="$(jq -r 'if .isPrerelease then "draft" else "stable" end' <<<"$release")"
           echo "kind=${kind}" >> "$GITHUB_OUTPUT"
           echo "${RELEASE_TAG} is a ${kind} build."
@@ -97,6 +109,12 @@ jobs:
           fi
 
       - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag_name }}
+
+      - name: Record the commit of the build
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v7.2.0
         with:
@@ -262,9 +280,17 @@ jobs:
       - name: Upload artifacts to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.event.inputs.tag_name || github.event.release.tag_name }}
+          COMMIT: ${{ steps.commit.outputs.sha }}
         run: |
           set -euo pipefail
+          # The draft and its tag can be given up and made again while this job builds.
+          tagged="$(gh api "repos/${GH_REPO}/commits/tags/${RELEASE_TAG}" --jq .sha)"
+          if [[ "$tagged" != "$COMMIT" ]]; then
+            echo "::error::The tag ${RELEASE_TAG} now names ${tagged}, and this app is from ${COMMIT}. Start the workflow again."
+            exit 1
+          fi
           files=()
           while IFS= read -r -d '' f; do
             files+=("$f")
@@ -315,8 +341,8 @@ jobs:
           scripts: 'false'
 
       # A stable release starts at the last public stable release, and a draft build at the last
-      # public build of any kind. A release that is still a draft is in neither list. The tag of
-      # a stable release can come with its publish only, so the range then ends at this commit.
+      # public build of any kind. A release that is still a draft is in neither list. The range
+      # ends at the commit of the app.
       - name: Find the range of the notes
         id: range
         env:
@@ -324,9 +350,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ inputs.tag_name }}
           KIND: ${{ needs.build.outputs.kind }}
+          COMMIT: ${{ needs.build.outputs.commit }}
         run: |
           set -euo pipefail
-          to="$(git rev-parse --verify --quiet "refs/tags/${RELEASE_TAG}^{commit}" || git rev-parse HEAD)"
+          to="$COMMIT"
           options=(--exclude-drafts)
           [[ "$KIND" == "draft" ]] || options+=(--exclude-pre-releases)
           tags="$(gh release list --limit 1000 "${options[@]}" --json tagName --jq '.[].tagName')"
