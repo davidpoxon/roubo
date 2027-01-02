@@ -560,6 +560,8 @@ describe("swapProcess (HR-FR-009)", () => {
     const enabling = pluginManager.enable("database");
     await waitFor(() => record().pid !== null);
     const { pid } = record();
+    // The swap read the directory before the process answers.
+    await pluginManager.invoke("database", "ping", {});
     ledgerFake.entries = [twoBenches()[0]];
 
     await Promise.all([enabling, refused]);
