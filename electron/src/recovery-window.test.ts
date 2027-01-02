@@ -168,8 +168,8 @@ async function startApp({ platform = "darwin", serverError = "" } = {}) {
     buttons: () => page.getAllByRole("button").map(({ textContent }) => textContent),
     /** The paragraph with this text, which can have elements in it. */
     text: (text: RegExp) =>
-      page.queryByText((_text, { tagName, textContent }: Element) =>
-        tagName === "P" ? text.test(textContent ?? "") : false,
+      page.queryByText(
+        (_text, element) => element?.tagName === "P" && text.test(element.textContent ?? ""),
       ),
     isHeld: (name: string) => (page.getByRole("button", { name }) as HTMLButtonElement).disabled,
     /** The build whose file the native updater points at. */
