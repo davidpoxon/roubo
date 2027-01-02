@@ -239,8 +239,9 @@ export interface SelfWrites {
  * A change that matches no token, an absent input (`contentHash` null)
  * included, is not the app's own write, so the watch runs its handler for what
  * the file now holds, and that takes in any hand edit an earlier app write
- * landed on. The live tokens of the path then carry no hand edit any more: a
- * token left over from such a write would otherwise make a later plain app
+ * landed on. The same holds for a change that matches the token of a write that
+ * landed on a hand edit. The live tokens of the path then carry no hand edit any
+ * more: a token left over from such a write would otherwise make a later plain app
  * write that consumes it run the handler for the app's own write (HR-TC-030).
  */
 export function consumeSelfWrites(absPath: string, contentHash: string | null): SelfWrites {
@@ -254,13 +255,12 @@ export function consumeSelfWrites(absPath: string, contentHash: string | null): 
     };
   }
   const index = contentHash === null ? -1 : list.findIndex((t) => t.hash === contentHash);
-  if (index === -1) {
-    for (const token of list) token.carriesHandEdit = false;
-    return { hashes: [], carriesHandEdit: false };
-  }
-  const [token] = list.splice(index, 1);
+  const [token] = index === -1 ? [] : list.splice(index, 1);
   if (list.length === 0) tokens.delete(key);
-  return { hashes: [token.hash], carriesHandEdit: token.carriesHandEdit };
+  // The handler runs for what the file now holds, which takes in the hand edit.
+  const carriesHandEdit = token?.carriesHandEdit === true;
+  if (!token || carriesHandEdit) for (const left of list) left.carriesHandEdit = false;
+  return { hashes: token ? [token.hash] : [], carriesHandEdit };
 }
 
 /** Drop every token and every tracked content. For tests. */
