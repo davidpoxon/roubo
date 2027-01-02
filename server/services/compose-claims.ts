@@ -61,41 +61,64 @@ export function listsComposeProject(entry: ResourceOwnershipEntry, projectName: 
 /**
  * The volumes of each project that the last start of Roubo left with no container, as an
  * init run or an `up` that failed can do. Only these volumes then tell that the project is
- * still the one of the plugin. Roubo forgets them when it quits.
+ * still the one of the plugin. It is a promise, so that a start of another bench waits for
+ * the answer of Docker. The promise never rejects. Roubo forgets the volumes when it quits.
  */
-const volumesOfStart = new Map<string, ReadonlySet<string>>();
+const volumesOfStart = new Map<string, Promise<ReadonlySet<string>>>();
+
+/** How long a start waits for Docker to name the volumes that it left. */
+const NOTE_WAIT_MS = 10_000;
 
 type VolumeReader = Pick<typeof dockerService, "readComposeProjectVolumes">;
 type ProjectReader = VolumeReader & Pick<typeof dockerService, "readComposeProjectFolders">;
 
 /**
  * Notes the volumes of a project of a plugin when a start that Roubo ran left no container in
- * it. With a container there is no note: when it is gone later, the user removed it, and can
- * have put data of their own in the volumes since.
+ * it. With a container it notes none: when it is gone later, the user removed it, and can
+ * have put data of their own in the volumes since. Call it as soon as the start ends.
  */
 export async function noteVolumes(projectName: string, docker: ProjectReader): Promise<void> {
   // A name that Roubo gives needs no proof.
   if (benchOfProject(projectName)) return;
-  volumesOfStart.delete(projectName);
-  try {
+  const note = readVolumesOfStart(projectName, docker);
+  volumesOfStart.set(projectName, note);
+  await note;
+}
+
+/** With no answer of Docker it gives none, so volumes with no container count as the user's. */
+async function readVolumesOfStart(
+  projectName: string,
+  docker: ProjectReader,
+): Promise<ReadonlySet<string>> {
+  const read = async () => {
     const folders = await docker.readComposeProjectFolders(projectName);
-    if (folders.length > 0) return;
-    volumesOfStart.set(projectName, new Set(await docker.readComposeProjectVolumes(projectName)));
+    return folders.length > 0 ? [] : docker.readComposeProjectVolumes(projectName);
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const noAnswer = new Promise<string[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), NOTE_WAIT_MS);
+  });
+  try {
+    return new Set(await Promise.race([read(), noAnswer]));
   } catch {
-    // Docker did not answer. With no note, volumes with no container count as the user's.
+    return new Set();
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 /**
  * Whether the last start that Roubo ran in a project left each volume that it has now, and no
- * container. Also true with no volume: a network alone holds no data. Throws when Docker does not answer.
+ * container. Also true with no volume: a network alone holds no data. Throws when Docker
+ * does not answer.
  */
 export async function hasOnlyVolumesOfStart(
   projectName: string,
   docker: VolumeReader,
 ): Promise<boolean> {
-  const known = volumesOfStart.get(projectName);
   const volumes = await docker.readComposeProjectVolumes(projectName);
+  // After the answer of Docker, since a start can have ended in the meantime.
+  const known = await volumesOfStart.get(projectName);
   return volumes.every((volume) => known?.has(volume));
 }
 

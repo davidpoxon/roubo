@@ -3167,10 +3167,10 @@ async function takeUnsharedProjectDown(
  * Stops the containers of a compose project that a plugin started, and keeps their data.
  * The ledger lists it as stopped then. It changes before the stop, which can take
  * seconds: a component that starts in that time lists the project as up again. The
- * containers run on while the ledger lists the project as up for another component. The log
- * says so when a hook failed, since the one of the plugin can then run on unseen.
- * Throws what Docker said when it did not do it, and then the ledger lists the project as
- * up again. Returns what it did, for the log.
+ * containers run on while the ledger lists the project as up for another component, but not
+ * for one of a bench that is gone. The log says so when a hook failed, since the one of the
+ * plugin can then run on unseen. Throws what Docker said when it did not do it, and then
+ * the ledger lists the project as up again. Returns what it did, for the log.
  */
 async function stopPluginProject(
   bench: Bench,
@@ -3182,7 +3182,7 @@ async function stopPluginProject(
   ledger.stopComposeProject(pluginId, projectId, benchId, composeProject);
   const isUpForAnother = ledger
     .getAllEntries()
-    .some((entry) => entry.composeProjects.includes(composeProject));
+    .some((entry) => entry.composeProjects.includes(composeProject) && hasBenchOfRow(entry));
   if (isUpForAnother) {
     if (hasHookFailed) {
       console.warn(

@@ -62,6 +62,14 @@ const up = (context: HookContext, projectName = STACK) =>
     service: "tunnel",
   });
 
+const initRun = (context: HookContext) =>
+  host("host.docker.composeRunInit", context, {
+    projectName: STACK,
+    composeFile: "compose.yml",
+    cwd: context.workspacePath,
+    initService: "init",
+  });
+
 function askDocker(): void {
   if (!isDockerOn) throw new Error(NO_DOCKER);
 }
@@ -440,16 +448,7 @@ it("Clear takes down containers that come from the folder of the plugin", async 
 
 describe("a project that the first start of the plugin left with no container", () => {
   const firstStarts: [string, (context: HookContext) => Promise<unknown>][] = [
-    [
-      "an init run",
-      (context) =>
-        host("host.docker.composeRunInit", context, {
-          projectName: STACK,
-          composeFile: "compose.yml",
-          cwd: context.workspacePath,
-          initService: "init",
-        }),
-    ],
+    ["an init run", initRun],
     [
       "an up that failed after it created the network",
       (context) => {
@@ -617,6 +616,40 @@ describe("two benches whose plugin uses one compose project", () => {
       benches: [makePersistedBench(), makePersistedBench({ id: 2, workspacePath: bench2Path })],
     });
     benchManager.initialize();
+  });
+
+  it("keeps the record when one starts while Docker answers for the init run of the other", async () => {
+    hooks.start = (context) => (context.benchId === 1 ? initRun(context) : up(context));
+    const volumes = vi.mocked(dockerService.readComposeProjectVolumes);
+    volumes.mockClear();
+    let answer = () => {};
+    const isAnswered = new Promise<void>((resolve) => (answer = resolve));
+    volumes.mockImplementationOnce(async () => {
+      await isAnswered;
+      return ["data at 1"];
+    });
+    const first = start(1);
+    await vi.waitFor(() => expect(volumes).toHaveBeenCalledTimes(1));
+    const second = start(2);
+    await vi.waitFor(() => expect(volumes).toHaveBeenCalledTimes(2));
+    await oneTurn();
+    answer();
+    await Promise.all([first, second]);
+    turnPluginOff();
+
+    await clear(1);
+    await clear(2);
+
+    expect(docker.has(STACK)).toBe(false);
+  });
+
+  it("a Stop of one stops them when the other is gone and only its record is left", async () => {
+    await start(1);
+    ledgerService.recordComposeProject("process", "removed-project", 1, STACK);
+
+    await benchManager.stopComponent(PROJECT, 1, "backend");
+
+    expect(docker.get(STACK)).toMatchObject({ isUp: false });
   });
 
   it("a forced removal of the project takes them down", async () => {
