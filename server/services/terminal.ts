@@ -674,17 +674,19 @@ function endOutlastedWait(internal: InternalSession): void {
  * that ends beside an open request does not, as the last paragraph says.
  *
  * Each notification raises the alert, with two exceptions. The first is an idle
- * notification of the host of a live delivery of contract 3. An idle host
+ * notification of the host of a live delivery of contract 3, and the end of a turn of
+ * that host when its agent sends the type (isQuietHost). An idle host
  * waits for the kernel, not for the operator, and the strip of the Delivery
  * tab says what waits for the operator. A permission request of that host
- * still raises the alert, and so does a notification with no type, because
+ * still raises the alert, and so does each other notification with no type, because
  * without the type an idle session and a permission request look equal.
  *
  * The second is a session that waits for its own background work. `work` has
  * the ids of the tasks in flight and of the scheduled wakeups that the report of
- * the end of a turn lists: each of them wakes the agent, so nothing is asked of
- * the user. Such a report raises no alert, and neither does an idle notification
- * or a quiet terminal after it, until the limit BACKGROUND_WAIT_LIMIT_MS. Each
+ * the end of a turn lists, and it is undefined for each other notification. Each of
+ * them wakes the agent, so nothing is asked of the user. Such a report raises no
+ * alert, and neither does an idle notification or a quiet terminal after it, until
+ * the limit BACKGROUND_WAIT_LIMIT_MS. Each
  * other notification ends that wait, and so do input and the end of the session.
  * While the session asks something, a report that lists work raises the alert and
  * keeps the attention: the request can come from a subagent in the background and is
@@ -694,27 +696,31 @@ export function noteWaitingNotification(
   bench: Bench,
   sessionId: string,
   type: unknown,
-  work: readonly string[] = [],
+  work?: readonly string[],
 ): boolean {
   const kind = attentionOfNotificationType(type);
   const internal = sessions.get(sessionId);
   let raises = !(kind === "idle" && isLiveDeliveryHost(bench, sessionId));
   if (internal !== undefined) {
-    const listsWork = type === undefined && work.length > 0;
+    const endsTurn = type === undefined && work !== undefined;
+    const listsWork = endsTurn && work.length > 0;
     const stillAsks = listsWork && internal.attention?.kind === "asks";
     if (kind === "idle") {
       if (holdsBackAlert(internal)) raises = false;
       else if (raises) endOutlastedWait(internal);
     } else if (listsWork && !stillAsks && work.some((id) => !internal.outlastedWork.has(id))) {
       beginBackgroundWait(internal, work);
+      raises = false;
+    } else {
+      endBackgroundWait(internal);
+      if (endsTurn && !stillAsks && isQuietHost(internal, bench)) raises = false;
+    }
+    if (endsTurn && !raises) {
       // The agent reports the end of another turn, so a wait from before it is over, also
       // when the turn was too short to end that wait by its output (isRepaintOfWait).
       internal.reportedWait = null;
       dismissWaitingNotificationsForSession(internal, "output");
       internal.lastNotifiedAt = null;
-      raises = false;
-    } else {
-      endBackgroundWait(internal);
     }
     if (kind !== null) internal.sendsNotificationType = true;
     if (!stillAsks) {
@@ -725,7 +731,10 @@ export function noteWaitingNotification(
     // second one for the same wait once the user has dismissed it.
     if (raises) {
       internal.lastNotifiedAt = internal.lastOutputAt ?? 0;
-      internal.reportedWait = { output: null };
+      // A quiet host can be idle when the report does not say what it is, so its next
+      // output ends that wait, and only its requests stay through the repaint.
+      const holds = kind === "asks" || stillAsks || !isQuietHost(internal, bench);
+      internal.reportedWait = holds ? { output: null } : null;
     }
   }
   return raises;

@@ -10,7 +10,9 @@ interface AgentReport {
   type: string | undefined;
   // The ids of the tasks in flight and of the scheduled wakeups of the session. Each of
   // them wakes the agent, so a session that has one waits for it and not for the user.
-  work: string[];
+  // Only the report of the end of a turn has such a list, which can be empty. Undefined
+  // in each other report.
+  work: string[] | undefined;
 }
 
 // The fields of an event that list such work. They are data of the event, so an agent
@@ -18,19 +20,19 @@ interface AgentReport {
 const WORK_FIELDS = ["background_tasks", "session_crons"];
 
 function readReport(event: unknown): AgentReport {
-  if (typeof event !== "object" || event === null) return { type: undefined, work: [] };
+  if (typeof event !== "object" || event === null) return { type: undefined, work: undefined };
   const fields = event as Record<string, unknown>;
-  const entries = WORK_FIELDS.flatMap((name): unknown[] => {
-    const list = fields[name];
-    return Array.isArray(list) ? list : [];
-  });
+  const lists = WORK_FIELDS.map((name) => fields[name]).filter((list) => Array.isArray(list));
   // An entry with no id cannot be told from a later one, so it holds back no alert.
-  const work = entries.flatMap((entry) => {
+  const work = lists.flat().flatMap((entry: unknown) => {
     const id = (entry as { id?: unknown } | null)?.id;
     return typeof id === "string" ? [id] : [];
   });
   const type = fields.notification_type;
-  return { type: typeof type === "string" ? type : undefined, work };
+  return {
+    type: typeof type === "string" ? type : undefined,
+    work: lists.length > 0 ? work : undefined,
+  };
 }
 
 /**
@@ -56,7 +58,8 @@ function readPayload(payload: unknown): AgentReport {
 // Its `background_tasks` and `session_crons`, which the report of the end of a turn
 // has, say that the session waits for its own work. Each notification raises the alert
 // of today, but an idle one of the host of a live delivery of contract 3 (DCB-FR-055),
-// and one of a session that waits for its own work (see noteWaitingNotification).
+// the end of a turn of that host, and one of a session that waits for its own work
+// (see noteWaitingNotification).
 router.post("/claude-notification", (req, res) => {
   const { session_id } = req.body as { session_id?: unknown };
 

@@ -467,7 +467,7 @@ describe("a session that waits for its own background work", () => {
     expect(endTurn("shell-1")).toBe(false);
     drawThenQuiet(16 * MINUTE);
     expect(quietRaises()).toBe(0);
-    expect(endTurn()).toBe(true);
+    expect(endTurn()).toBe(false);
   });
 
   it("starts the limit again at each turn, so a loop that wakes in time raises none", () => {

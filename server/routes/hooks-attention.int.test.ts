@@ -308,6 +308,53 @@ describe("the output of an agent after it reported a wait", () => {
     vi.advanceTimersByTime(QUIET);
     work(1_000, 4_000);
     expect(marks()).toEqual([true, true, true, false]);
+
+    // Input ends the wait, and so does a report that raises no alert.
+    await endTurn();
+    draw(26);
+    answer(sessionId);
+    draw(26);
+    expect(marks()).toEqual([true, false]);
+    await endTurn();
+    draw(26);
+    await endTurn([SHELL]);
+    draw(26);
+    expect(marks()).toEqual([true, false]);
+  });
+
+  describe("of the host of a live delivery, whose agent sends the type of its notifications", () => {
+    beforeEach(async () => {
+      writeDeliveryRecord(specFolder, v3Record());
+      await notify(sessionId, "idle_prompt");
+      answer(sessionId);
+      work(100, 4_000);
+    });
+
+    it("raises no alert when a turn ends, and none later", async () => {
+      await endTurn();
+      expect(alerts()).toEqual([]);
+      draw(...REPAINT);
+      vi.advanceTimersByTime(QUIET);
+      await notify(sessionId, "idle_prompt");
+      expect(alerts()).toEqual([]);
+    });
+
+    it("drops the alert of a report with no type and no list of work at the repaint", async () => {
+      await notify(sessionId);
+      expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
+      draw(...REPAINT);
+      vi.advanceTimersByTime(QUIET);
+      expect(alerts()).toEqual([]);
+    });
+
+    it("keeps the alert of a permission request through the repaint, until the turn ends", async () => {
+      await notify(sessionId, "permission_prompt");
+      draw(...REPAINT);
+      vi.advanceTimersByTime(QUIET);
+      expect(alerts()).toEqual([`agent-waiting ${sessionId}`]);
+      await endTurn();
+      expect(alerts()).toEqual([]);
+    });
   });
 
   it.each<[string, () => void]>([
