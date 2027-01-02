@@ -1,5 +1,8 @@
 name: release
 
+# Each run that a dispatch starts has the title of the workflow, so give it the tag.
+run-name: release ${{ inputs.tag_name || github.event.release.tag_name }}
+
 # Builds a release that is still a draft on GitHub, and gives it its files. A dispatch
 # starts it, because GitHub sends no event for a draft release.
 #

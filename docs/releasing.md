@@ -225,7 +225,7 @@ Do not stop at step 4. A release can be published, correctly signed, and still i
 
 Delete the draft release, and then its tag. This is for a release that was never published, so the version stays free, and you can use the same tag at another commit.
 
-First look for a run that still builds it, and cancel that one with `gh run cancel <run-id>`. Then make sure that the release is a draft. The second command must print `true`:
+First look for a run that still builds it, whose title has the tag, and cancel that one with `gh run cancel <run-id>`. Then make sure that the release is a draft. The second command must print `true`:
 
 ```bash
 gh run list --workflow release.yml --event workflow_dispatch --limit 3
