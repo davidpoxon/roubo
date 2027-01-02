@@ -236,7 +236,7 @@ Use this to verify a spec or to probe a change on the real server. To only look 
 **Plugins and agents**
 
 - `ROUBO_USER_PLUGINS_DIR` and `ROUBO_BUNDLED_PLUGINS_DIR` choose the plugin folders. Point them at scratch copies with `roubo-plugin.yaml` and `dist/`. A real install writes to the user folder and survives a reset, so never point it at `e2e/fixtures`.
-- The reset disables each plugin that its body does not name. Send `{"plugins":["<id>"]}` with it, or call `POST /api/plugins/:id/enable` after it. A component or agent plugin that is not bundled also needs `POST /api/plugins/:id/consent` with `{"acknowledgedCategories":[...]}`, which names each permission category of its manifest. Without `ROUBO_E2E=1`, give the consent first.
+- The reset disables each plugin that its body does not name. Send `{"plugins":["<id>"]}` with it, or call `POST /api/plugins/:id/enable` after it. A component or agent plugin also needs `POST /api/plugins/:id/consent` with `{"acknowledgedCategories":[...]}`, which names each permission category of its manifest, also when it is in the bundled folder. Without `ROUBO_E2E=1`, give the consent first.
 - `ROUBO_E2E=1` keeps plugins out of Docker. Without it, and with Docker up, they run under `docker run`. Check a change to the plugin host in both.
 - Make a plugin package with `COPYFILE_DISABLE=1`, or the extra files of macOS change its digest.
 - To read what an agent launch runs, put a program with the name of the agent first on `PATH`. It logs its arguments, prints one line and sleeps. Without output, no "waiting" notification comes.
