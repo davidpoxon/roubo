@@ -59,7 +59,7 @@ import {
 import * as notificationService from "./notification.js";
 import * as benchManager from "./bench-manager.js";
 import { broadcastDeliveryFrame } from "./sse.js";
-import { createMockWs } from "../test/terminal.js";
+import { createMockWs, emitWork } from "../test/terminal.js";
 import { allowConsole } from "../../shared/test/console.js";
 
 const HTTP_HOOK_NOTIFICATION = {
@@ -278,7 +278,7 @@ describe("DCB-TC-102 keep the alerts of today", () => {
     expect(noteWaitingNotification(bench, session.id, undefined)).toBe(true);
     vi.mocked(notificationService.createNotification).mockClear();
     vi.useFakeTimers();
-    lastPty()._emit("data", "done");
+    emitWork(lastPty());
     vi.advanceTimersByTime(8_000);
     expect(notificationService.createNotification).toHaveBeenCalledWith(
       bench,
@@ -294,7 +294,7 @@ describe("DCB-TC-102 keep the alerts of today", () => {
     noteWaitingNotification(bench, session.id, "idle_prompt");
     vi.mocked(notificationService.createNotification).mockClear();
     vi.useFakeTimers();
-    lastPty()._emit("data", "done");
+    emitWork(lastPty());
     vi.advanceTimersByTime(8_000);
     expect(notificationService.createNotification).toHaveBeenCalledWith(
       bench,
@@ -311,7 +311,7 @@ describe("DCB-TC-102 keep the alerts of today", () => {
     noteWaitingNotification(bench, session.id, "agent_completed");
     vi.mocked(notificationService.createNotification).mockClear();
     vi.useFakeTimers();
-    lastPty()._emit("data", "done");
+    emitWork(lastPty());
     vi.advanceTimersByTime(8_000);
     expect(notificationService.createNotification).toHaveBeenCalledWith(
       bench,
@@ -334,6 +334,12 @@ describe("a session that waits for its own background work", () => {
   function drawThenQuiet(ms: number): void {
     lastPty()._emit("data", "a repaint");
     vi.advanceTimersByTime(ms);
+  }
+
+  /** The agent works, which ends a wait that it reported, and then draws nothing for 8 seconds. */
+  function workThenQuiet(): void {
+    emitWork(lastPty());
+    vi.advanceTimersByTime(8_000);
   }
 
   const quietRaises = () => vi.mocked(notificationService.createNotification).mock.calls.length;
@@ -363,7 +369,7 @@ describe("a session that waits for its own background work", () => {
     expect(endTurn()).toBe(true);
     // The later reports of that wait are those of today.
     expect(report("idle_prompt")).toBe(true);
-    drawThenQuiet(8_000);
+    workThenQuiet();
     expect(quietRaises()).toBe(1);
   });
 
@@ -372,17 +378,20 @@ describe("a session that waits for its own background work", () => {
     "elicitation_dialog",
     "elicitation_url_dialog",
     "agent_needs_input",
-  ])("raises the alert of %s at once, and again when a repaint drops it", (asks) => {
-    endTurn("subagent-1");
-    expect(report(asks)).toBe(true);
-    drawThenQuiet(8_000);
-    expect(quietRaises()).toBe(1);
-  });
+  ])(
+    "raises the alert of %s at once, and again when the agent goes quiet after more work",
+    (asks) => {
+      endTurn("subagent-1");
+      expect(report(asks)).toBe(true);
+      workThenQuiet();
+      expect(quietRaises()).toBe(1);
+    },
+  );
 
   it("raises the alert of an unknown type, which can be a request", () => {
     endTurn("shell-1");
     expect(report("auth_success")).toBe(true);
-    drawThenQuiet(8_000);
+    workThenQuiet();
     expect(quietRaises()).toBe(1);
   });
 
@@ -391,7 +400,7 @@ describe("a session that waits for its own background work", () => {
     for (const turn of [1, 2]) {
       expect(endTurn("subagent-1")).toBe(true);
       expect(getSessionAttention(sessionId)?.kind).toBe("asks");
-      drawThenQuiet(8_000);
+      workThenQuiet();
       expect(quietRaises()).toBe(turn);
     }
     type("y");

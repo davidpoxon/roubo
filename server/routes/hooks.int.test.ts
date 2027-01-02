@@ -1,7 +1,7 @@
 import { openAgentSession, openSession, useLiveTerminal } from "../test/live-terminal.js";
 import path from "node:path";
 import request from "supertest";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bench } from "@roubo/shared";
 import type { NotificationWiring } from "@roubo/shared/agent-launch-descriptor-schema";
 import router from "./hooks.js";
@@ -15,6 +15,7 @@ import {
 } from "../test/live-agents.js";
 import { useLiveProjects } from "../test/live-projects.js";
 import { whileWriteFails } from "../test/write-fails.js";
+import { emitWork } from "../test/terminal.js";
 import { allowConsole, expectConsole } from "../../shared/test/console.js";
 
 const live = useLiveProjects();
@@ -22,6 +23,8 @@ const agent = useScriptedAgent({ id: "acme-agent", name: "Acme" });
 useLiveTerminal();
 const app = appWith("/", router);
 let bench: Bench;
+
+afterEach(() => void vi.useRealTimers());
 
 interface Way {
   route: string;
@@ -141,7 +144,8 @@ describe("POST /claude-notification", () => {
 
     await post();
     await post();
-    pty._emit("data", "working");
+    vi.useFakeTimers();
+    emitWork(pty);
     pty._emit("data", "still working");
 
     const entry = `type=agent-waiting bench=project-1:1 session=${session.id}`;

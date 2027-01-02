@@ -66,6 +66,14 @@ const HOOK_QUIESCENCE_FALLBACK_MS = 8000;
 // looks the same as a watch of the checks of a pull request: without a limit, it
 // would hide a finished turn for as long as it runs.
 const BACKGROUND_WAIT_LIMIT_MS = 15 * 60_000;
+// What tells the work of an agent from the repaint of its screen, after the agent reported
+// a wait (isRepaintOfWait): output that goes on for the limit, with no longer pause in it.
+// Measured on live sessions of Claude Code 2.1.358: the repaint comes in bursts of 0.8
+// seconds at most, and the next one 2.2 to 10 seconds later, so a window of time after the
+// report does not cover it. An agent that works draws its screen ten times a second, or
+// once a second when the user asked for reduced motion.
+const REPAINT_PAUSE_MS = 1500;
+const REPAINT_LIMIT_MS = 3000;
 // Host-internal env vars that must not leak into bench sessions (issue #877).
 // The packaged app sets ROUBO_PRODUCTION on its own process and publishes its
 // bound ROUBO_PORT back into process.env; with ROUBO_PRODUCTION inherited, a dev
@@ -192,9 +200,9 @@ interface InternalSession {
   // Timestamps used to gate quiescence-driven notifications: we only re-notify
   // for an idle window when fresh PTY output has arrived since the last
   // notification, from quiescence or from a hook. Cleared when output or input
-  // drops a notification, so the next idle window can notify again. A redraw is no
-  // fresh output here: a look at a session whose wait the user dismissed would else
-  // raise that wait again.
+  // drops a notification, so the next idle window can notify again. A redraw and a
+  // repaint (isRepaintOfWait) are no fresh output here: after the user dismissed a wait,
+  // each would else raise that wait again.
   lastOutputAt: number | null;
   lastNotifiedAt: number | null;
   // When the program last got a new size, a report of a look, such as a focus report
@@ -205,6 +213,10 @@ interface InternalSession {
   // attached, of which one can be gone when the redraw comes, or core wrote the text
   // (isRedrawToMark).
   redrawUnseen: boolean;
+  // Set from a report of a wait that raised a notification until the wait ends. It has the
+  // first and the last time of the output since then that goes on with no long pause, or
+  // null when there is none.
+  reportedWait: { output: { since: number; last: number } | null } | null;
   // Whether the user clicked since the last report of a wait, in a program that does
   // not show whether the click was an answer. Output that is no redraw then says that
   // it was, and ends the attention too.
@@ -400,11 +412,28 @@ function noteRedrawAsked(internal: InternalSession, { byCore = false } = {}): vo
   internal.redrawUnseen = byCore || internal.viewers.size > 1;
 }
 
+// Notes output that arrives now, and says whether it is only the repaint of the prompt
+// that an agent does after it reported a wait. The repaint comes right after the report
+// and again many seconds later, so its time tells nothing. An agent that works keeps its
+// output coming, so output that goes on is work, also with no input of the user. A turn
+// that is shorter than the limit keeps the wait: its own report takes over from there.
+// Output after an unclear click can be the answer to it, so it is no repaint.
+function isRepaintOfWait({ reportedWait, clickMayAnswer }: InternalSession): boolean {
+  if (reportedWait === null || clickMayAnswer) return false;
+  const now = Date.now();
+  const { output } = reportedWait;
+  const goesOn = output !== null && now - output.last <= REPAINT_PAUSE_MS;
+  const since = goesOn ? output.since : now;
+  reportedWait.output = { since, last: now };
+  return now - since < REPAINT_LIMIT_MS;
+}
+
 // Whether a viewer must be told that output which arrives now is a redraw, so that
 // it keeps its "Waiting for your input" strip as the server keeps the notification.
 // Only the viewer that sent a look knows of it, and none knows of text that core
-// wrote. It is not told once the user has answered, because the wait is then over.
+// wrote or of a repaint after a report. It is not told once the wait is over.
 function isRedrawToMark(internal: InternalSession): boolean {
+  if (internal.reportedWait !== null) return true;
   const unseen = internal.redrawUnseen || internal.viewers.size > 1;
   return unseen && internal.lastNotifiedAt !== null && isRedraw(internal);
 }
@@ -455,6 +484,7 @@ function dismissNotificationsOnInput(internal: InternalSession): void {
   // Reset the notify-gate so the next idle window can fire a fresh notification
   // instead of being suppressed by the reconnect/quiescence guards.
   internal.lastNotifiedAt = null;
+  internal.reportedWait = null;
   // Only a live process can be "engaged with". The socket stays open after the
   // PTY exits, so a keystroke into a dead terminal would otherwise clear the
   // notices that record how it died, including an unexpected exit that is
@@ -677,6 +707,11 @@ export function noteWaitingNotification(
       else if (raises) endOutlastedWait(internal);
     } else if (listsWork && !stillAsks && work.some((id) => !internal.outlastedWork.has(id))) {
       beginBackgroundWait(internal, work);
+      // The agent reports the end of another turn, so a wait from before it is over, also
+      // when the turn was too short to end that wait by its output (isRepaintOfWait).
+      internal.reportedWait = null;
+      dismissWaitingNotificationsForSession(internal, "output");
+      internal.lastNotifiedAt = null;
       raises = false;
     } else {
       endBackgroundWait(internal);
@@ -688,7 +723,10 @@ export function noteWaitingNotification(
     }
     // This alert covers the output so far, so the quiescence fallback raises no
     // second one for the same wait once the user has dismissed it.
-    if (raises) internal.lastNotifiedAt = internal.lastOutputAt ?? 0;
+    if (raises) {
+      internal.lastNotifiedAt = internal.lastOutputAt ?? 0;
+      internal.reportedWait = { output: null };
+    }
   }
   return raises;
 }
@@ -972,6 +1010,7 @@ function registerSession(
     lastNotifiedAt: null,
     redrawAskedAt: null,
     redrawUnseen: false,
+    reportedWait: null,
     clickMayAnswer: false,
     hookNotification: opts.hookNotification === true,
     ...(notifierCorrelation !== undefined && { notifierCorrelation }),
@@ -1008,15 +1047,16 @@ function registerSession(
   ptyProcess.onData((data) => {
     internal.buffer.push(data);
     if (ptyOutput.length < PTY_CAPTURE_LIMIT) ptyOutput += data;
-    const redraw = isRedraw(internal);
+    const redraw = isRedraw(internal) || isRepaintOfWait(internal);
     if (!redraw) internal.lastOutputAt = Date.now();
     // Debounced flush: coalesces rapid output, also catches idle sessions
     scheduleBufferFlush(id);
     // Fresh output means this session is not currently waiting on the user.
     // Clear any pending agent-waiting/terminal-waiting notification so the tab
     // indicator (and any OS notification state) tracks the live session state.
-    // A redraw is no such sign.
+    // A redraw is no such sign, and neither is the repaint after a reported wait.
     if (!redraw) {
+      internal.reportedWait = null;
       dismissWaitingNotificationsForSession(internal, "output");
       // The program went on after the click, so the click was the answer.
       if (internal.clickMayAnswer) {
@@ -1655,6 +1695,7 @@ export function loadPersistedSessions(): void {
         lastNotifiedAt: null,
         redrawAskedAt: null,
         redrawUnseen: false,
+        reportedWait: null,
         clickMayAnswer: false,
         // A restored session has no PTY and no live agent behind it, so its
         // correlation token is spent: a hook POST quoting it is rejected

@@ -364,7 +364,7 @@ test(
     );
 
     // Watched across a hold rather than read once, so a notification raised and
-    // then dismissed by the second stub's next redraw is still caught. Any
+    // then dismissed by the second stub's next redraws is still caught. Any
     // notification of any type that was not there before the turn counts, and
     // so does any agent-waiting one or any from the first session even if it
     // was: createNotification reuses an entry's id for a repeat raise.
