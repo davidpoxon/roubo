@@ -1,6 +1,6 @@
 import "./test/fake-network.js";
 import { saveJson, useLiveServer, writeProject } from "./test/live-server.js";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
@@ -13,8 +13,12 @@ const workspacePath = getWorkspacePath("lantern", 1);
 /** The user's own work in the workspace of the record. */
 const work = path.join(workspacePath, "not-committed.txt");
 
+// The record moves down in the file when a new bench gets one.
+const allowLeftOut = () => allowConsole("warn", /record \d+ of state\.json was left out/);
+beforeEach(allowLeftOut);
+
 const server = useLiveServer((live) => {
-  allowConsole("warn", "record 1 of state.json was left out");
+  allowLeftOut();
   const project = writeProject("lantern");
   initRepository(project.repoPath);
   const settings = { worktreeSource: { branchFromDefault: false, pullLatest: false } };
@@ -28,7 +32,12 @@ const server = useLiveServer((live) => {
 describe("a bench whose record is not valid at the start (#2363)", () => {
   it("keeps its workspace when a new bench is made", async () => {
     const made = await request(server.origin).post("/api/projects/lantern/benches").send({});
-    expect((made.body as Bench).workspacePath).not.toBe(workspacePath);
+    const bench = made.body as Bench;
+    expect(bench.workspacePath).not.toBe(workspacePath);
+    await vi.waitFor(async () => {
+      const shown = await request(server.origin).get(`/api/projects/lantern/benches/${bench.id}`);
+      expect((shown.body as Bench).status).toBe("idle");
+    });
     expect(fs.existsSync(work)).toBe(true);
   });
 
