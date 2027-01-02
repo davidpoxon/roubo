@@ -796,6 +796,17 @@ export interface DeclarativeComponentContract {
  * for a novel lifecycle a `ProvisionDescriptor` cannot express. All four hooks
  * are required so the host never reaches a half-implemented lifecycle (a plugin
  * missing `stop` is rejected at validation, not at stop-time).
+ *
+ * The host calls `stop` and then `cleanup` when the user stops the component, and also at
+ * a Clear of the bench, a Cleanup & Retry and a forced removal of the project. These three
+ * first end a `start` that still runs: from then on each of its host calls fails and its
+ * status reports are dropped, and the host stops the processes and the compose commands
+ * that it started. The host waits up to 15 seconds for that `start` to return. Only then
+ * does it call `stop` and `cleanup`, whose host calls work, but for those that start
+ * something that runs on: `host.process.start`, `host.docker.composeUp` and
+ * `host.docker.composeRunInit`. A hook that fails, or that takes more than 30 seconds, does
+ * not hold up the teardown: the host then stops the processes and the containers that it
+ * has on record.
  */
 export interface ImperativeComponentContract {
   start: (context: BenchContext) => Promise<void> | void;
@@ -880,6 +891,15 @@ export interface ComponentHostClient {
     logs(params: { id: string }): Promise<string[]>;
   };
   docker: {
+    /**
+     * Starts a service of a compose file. Name the project
+     * `roubo-<projectId>-bench-<benchId>`, and a Clear of the bench takes it down with its
+     * volumes, also when the plugin does not run. With another name, that holds only when
+     * Docker had nothing of the project before, and the compose file is in the workspace of
+     * the bench or in the folder of the plugin: else the host cannot tell the project from
+     * one of the user, and leaves it. The host also leaves the volumes when one of them is
+     * in no container of the project. The same is true for `composeRunInit`.
+     */
     composeUp(params: {
       projectName: string;
       composeFile: string;

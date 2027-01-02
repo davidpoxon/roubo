@@ -26,15 +26,16 @@ export const ResourceOwnershipEntrySchema = z.object({
   /** Opaque process-manager ids the host spawned for this (plugin, project, bench). */
   processIds: z.array(z.string()),
   /**
-   * Compose project names (the `roubo-<projectId>-bench-<N>` convention) the host
-   * brought up, or starts now.
+   * Compose project names the host brought up, or starts now: `roubo-<projectId>-bench-<N>`,
+   * or a name that an imperative plugin chose, when Docker had nothing of it (#2047).
    */
   composeProjects: z.array(z.string()),
   /**
    * Compose projects that are stopped: by a Stop, by a crash of their plugin or by
    * the startup sweep (#2065), or because their start failed (#2059). Their
-   * containers, networks or volumes still exist, so Clear takes them down (#2052). The startup sweep leaves them: the bench can start
-   * them again. Absent until a project was stopped.
+   * containers, networks or volumes still exist, so Clear takes them down (#2052). The
+   * startup sweep leaves them: the bench can start them again. Absent until a project
+   * was stopped.
    */
   stoppedComposeProjects: z.array(z.string()).optional(),
 });

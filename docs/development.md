@@ -165,7 +165,7 @@ The journeys HR-TC-011 and HR-TC-012 start a container, so they need Docker with
 
 The journeys in `e2e/multi-bench-interaction/` that use `_support/desktop-app.ts` start the built desktop app, with a server and a home directory of their own, and open its windows on your screen for a few seconds. On Linux without a display they skip on your machine and fail in CI: run them with `xvfb-run -a npx playwright test --project=multi-bench-interaction`. The build of the app is part of the check above, so the browser suite also stops when `electron/dist` is missing or older than its sources.
 
-Each Playwright worker has a Roubo server of its own, with its own port, home directory and temp directory (`e2e/worker-servers.ts`), so spec files that run at the same time do not share state. Set the number of workers with `E2E_WORKERS` and not with `--workers`, because the run starts a server for each of them. The ports start at 3336, or at `E2E_SERVER_PORT`. A spec writes a file only below the temp directory (`os.tmpdir()`) or in a project that the server made for it: a file in the repository or at a fixed path is shared with the other workers. The ports of the benches are shared too: a component of a fixture project must not listen on its port.
+Each Playwright worker has a Roubo server of its own, with its own port, home directory and temp directory (`e2e/worker-servers.ts`), so spec files that run at the same time do not share state. Set the number of workers with `E2E_WORKERS` and not with `--workers`, because the run starts a server for each of them. The ports start at 3336, or at `E2E_SERVER_PORT`. When another run holds these ports, leave that run alone, and set `E2E_SERVER_PORT` to the first of as many free ports as there are workers. A spec writes a file only below the temp directory (`os.tmpdir()`) or in a project that the server made for it: a file in the repository or at a fixed path is shared with the other workers. The ports of the benches are shared too: a component of a fixture project must not listen on its port.
 
 Every test file runs with a throwaway home directory. `server/test/setup-home.ts` points `HOME` at a fresh temp directory before the file loads and removes it afterwards, so a test cannot read or write `~/.roubo-dev/<checkout>`, or anything else under the real home. A test that needs files in the state directory writes them under that home and needs no mock of `state.ts`.
 
@@ -209,6 +209,37 @@ A React `act()` warning says that state changed while the test was not looking. 
 A client test must not reach the network. `client/src/test/network-guard.ts` replaces the global `fetch` for each test file under `client/src`: a request that has no answer fails the test, and the failure names the method and the URL. `client/src/test/fake-server.ts` gives the answers (see [testing.md](testing.md)). Answer each request of the rendered component, also the ones the test does not look at. A loopback URL and a `data:` URL are let through, for a test that starts its own server.
 
 The client tests load their largest libraries from one bundle. Vitest makes it at the start of a run, under `node_modules/.vite/vitest/`, and keeps it until the config or the lockfile changes. The list is `BUNDLED` in `vitest.config.ts`. A library in the bundle and the same library loaded from `node_modules` are two copies, and a context, a registry or an `instanceof` of one copy does not know the other. So when you add a library to the list, add each library that shares state with it and that the client also imports, as the CodeMirror packages do. An error that names more than one copy, such as "Unrecognized extension value" from CodeMirror, can mean that one of a family is not in the list. The code under test reads a CommonJS library of the list (`lucide-react`, Testing Library) from its default export, so a `vi.mock` of one must give the fakes under `default` as well.
+
+## Driving the built app by hand
+
+Use this to verify a spec or to probe a change on the real server. To only look at a screen, the command in [CLAUDE.md](../CLAUDE.md#gotchas) is enough.
+
+**The server**
+
+- Run `npm run build` first. Then start the server with a scratch home: `env -u ROUBO_PRODUCTION HOME=<scratch>/home ROUBO_E2E=1 ROUBO_PORT=<free port> npm run start -w server`. Development state is in `~/.roubo-dev/<checkout folder>`, and two checkouts can have the same folder name, so without a scratch `HOME` a run can overwrite the projects of another checkout.
+- `ROUBO_FILESYSTEM_ROOTS=<scratch>` lets the folder browser, and the check and the scan of a repository, reach a folder outside the home directory. `POST /api/projects` itself takes any absolute path.
+- A scratch repository with no origin needs `PUT /api/projects/:id/settings` with `{"worktreeSource":{"branchFromDefault":false,"pullLatest":false}}` before you make a bench.
+
+**A scratch Playwright spec**
+
+- Keep the spec, a `package.json` with `{"type":"module"}` and a link to `node_modules` in the scratch folder. Use `baseURL` and no `webServer`. The run then writes nothing to the repository.
+- With a scratch `HOME`, set `PLAYWRIGHT_BROWSERS_PATH` to the full path of the browsers of your account.
+- Focus rings show only after a real key press, not after `.focus()`.
+
+**Fixtures**
+
+- `server/routes/test.ts` holds the `/test/__*` routes. Call `POST /test/__reset`, and then `POST /test/__register-fixture-project` with `{projectId, portBase, gitInit, seedSpecs}`. Give each project its own `portBase`. A `projectId` that is still registered gives 409, so reset first.
+- A case of `seedSpecs` with no `linked_requirement_ids`, or with an empty list, makes the spec invalid: the picker shows it as invalid, and you cannot choose it.
+- The request that makes a bench answers before the worktree exists, so poll for it. `DELETE /api/projects/:projectId/benches/:id` removes the worktree only with `?removeWorkspace=true`, and it also answers before the work is done.
+- A saved `roubo.yaml` applies while the server runs ([Live apply](./configuration.md#live-apply)).
+
+**Plugins and agents**
+
+- `ROUBO_USER_PLUGINS_DIR` and `ROUBO_BUNDLED_PLUGINS_DIR` choose the plugin folders. Point them at scratch copies with `roubo-plugin.yaml` and `dist/`. A real install writes to the user folder and survives a reset, so never point it at `e2e/fixtures`.
+- The reset disables each plugin that its body does not name. Send `{"plugins":["<id>"]}` with it, or call `POST /api/plugins/:id/enable` after it. A component or agent plugin also needs `POST /api/plugins/:id/consent` with `{"acknowledgedCategories":[...]}`, which names each permission category of its manifest, also when it is in the bundled folder. Without `ROUBO_E2E=1`, give the consent first.
+- `ROUBO_E2E=1` keeps plugins out of Docker. Without it, and with Docker up, they run under `docker run`. Check a change to the plugin host in both.
+- Make a plugin package with `COPYFILE_DISABLE=1`, or the extra files of macOS change its digest.
+- To read what an agent launch runs, put a program with the name of the agent first on `PATH`. It logs its arguments, prints one line and sleeps. Without output, no "waiting" notification comes.
 
 ## Delivery of a spec
 

@@ -132,8 +132,8 @@ export function clearEntry(pluginId: string, projectId: string | undefined, benc
  * Takes the processes and the compose projects from the ledger entry for
  * (pluginId, projectId, benchId), but for `composeProjects`: their containers can
  * run on, and the entry is the only record of them (#2052). The next startup sweep
- * stops them, or takes them down when their bench is gone. The stopped projects stay
- * as they are.
+ * stops them, or takes them down when their bench is gone. It does neither with a name
+ * that a plugin chose (#2047). The stopped projects stay as they are.
  */
 export function keepComposeProjects(
   pluginId: string,
@@ -208,6 +208,26 @@ export function removeComposeProject(composeProject: string): void {
     }))
     .filter((e) => !isEmpty(e));
   saveState(data);
+}
+
+/**
+ * Takes a compose project, up or stopped, from the (pluginId, projectId, benchId) entry
+ * alone: another bench lists it too, and its Clear takes it down (#2047). An empty entry
+ * goes.
+ */
+export function releaseComposeProject(
+  pluginId: string,
+  projectId: string | undefined,
+  benchId: number,
+  composeProject: string,
+): void {
+  const data = loadState();
+  const entries = data.resourceOwnership ?? [];
+  const entry = entries.find((e) => sameKey(e, pluginId, projectId, benchId));
+  if (!entry) return;
+  entry.composeProjects = entry.composeProjects.filter((name) => name !== composeProject);
+  entry.stoppedComposeProjects = without(entry.stoppedComposeProjects, composeProject);
+  persistAfterRemoval(data, entries, entry);
 }
 
 /**
