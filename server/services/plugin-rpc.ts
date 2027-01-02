@@ -2,6 +2,8 @@ import type { ChildProcess } from "node:child_process";
 import {
   CancellationTokenSource,
   createMessageConnection,
+  ErrorCodes,
+  ResponseError,
   StreamMessageReader,
   StreamMessageWriter,
   type CancellationToken,
@@ -81,6 +83,27 @@ export function createConnection(proc: ChildProcess): JsonRpcConnection {
       }
     },
   };
+}
+
+/** The errors that this side of the connection gives to a request that it cannot finish. */
+const OWN_ERRORS: number[] = [
+  ErrorCodes.PendingResponseRejected,
+  ErrorCodes.MessageWriteError,
+  ErrorCodes.ConnectionInactive,
+];
+
+/**
+ * Resolves when the plugin gives its first answer. No plugin has this method, so the answer is
+ * the "method not found" that the connection of each plugin sends by itself. Never resolves for
+ * a plugin that goes away first: its exit says so.
+ */
+export async function isAnswering(connection: JsonRpcConnection): Promise<void> {
+  try {
+    await connection.sendRequest("$/roubo/started", {}, new CancellationTokenSource().token);
+  } catch (error) {
+    if (error instanceof ResponseError && !OWN_ERRORS.includes(error.code)) return;
+    await new Promise(() => undefined);
+  }
 }
 
 export { CancellationTokenSource };

@@ -20,7 +20,12 @@ import {
 import type { ConnectionStatus, ValidateConfigResult } from "@roubo/plugin-sdk";
 import type { AuditEntry, BrokerContext, IsolationTier } from "@roubo/shared";
 import { cleanEnv } from "./env.js";
-import { CancellationTokenSource, createConnection, type JsonRpcConnection } from "./plugin-rpc.js";
+import {
+  CancellationTokenSource,
+  createConnection,
+  isAnswering,
+  type JsonRpcConnection,
+} from "./plugin-rpc.js";
 import { registerHostHandlers } from "./plugin-host-api.js";
 import { registerBrokerHandlers } from "./component-broker.js";
 import * as ledger from "./resource-ownership-ledger.js";
@@ -2129,13 +2134,48 @@ export function getConnection(pluginId: string): JsonRpcConnection | null {
   return entry.connection;
 }
 
-// IP-TC-154 (IP-NFR-024): how long enable() waits after spawnPlugin returns before
-// declaring the child "alive enough." Short enough that the happy-path UI
-// click stays snappy, long enough to catch entry scripts that crash on
-// first-line (Node's spawn() resolves before the child has had a chance to
-// exit; without this window the route would 204 then the plugin would
-// asynchronously flip to "errored" via the restart-budget path).
-const ENABLE_SPAWN_SETTLE_MS = 250;
+/** How long a new process must stay up after its first answer, because it can exit just after it. */
+const START_SETTLE_MS = 250;
+
+/**
+ * How long a new process has for its first answer. A computer with much work starts a process
+ * slowly, and a container takes longer. One that is silent for all that time counts as started,
+ * because a plugin can also be slow with its own work.
+ */
+const START_ANSWER_LIMIT_MS = 10_000;
+
+/** Resolves true when `proc` exits within `ms`, false when it is still up then. */
+function exitsWithin(proc: ChildProcess, ms: number): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    if (proc.exitCode !== null || proc.signalCode !== null) {
+      resolve(true);
+      return;
+    }
+    const onExit = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    const timer = setTimeout(() => {
+      proc.off("exit", onExit);
+      resolve(false);
+    }, ms);
+    if (typeof timer.unref === "function") timer.unref();
+    proc.once("exit", onExit);
+  });
+}
+
+/**
+ * Whether the new process of `entry` exits at its start (IP-TC-154, IP-NFR-024). spawn()
+ * returns before the entry of the plugin runs, so a crash in its first lines comes later. Time
+ * alone cannot tell a slow start from a good one, so this also waits for a first answer.
+ */
+async function exitsAtStart(entry: PluginEntry, proc: ChildProcess): Promise<boolean> {
+  const firstAnswer = entry.connection ? isAnswering(entry.connection) : Promise.resolve();
+  return Promise.race([
+    exitsWithin(proc, START_ANSWER_LIMIT_MS),
+    firstAnswer.then(() => exitsWithin(proc, START_SETTLE_MS)),
+  ]);
+}
 
 export async function enable(pluginId: string): Promise<void> {
   const entry = plugins.get(pluginId);
@@ -2168,37 +2208,15 @@ export async function enable(pluginId: string): Promise<void> {
     throw new Error(err ? err.message : `Plugin "${pluginId}" failed to start`);
   }
 
-  // Async crash window: the child may exit just after spawn() resolves but
-  // before we'd write-through. Wait briefly for an exit event so we don't
-  // persist enabled state for a process that's about to die. The restart
-  // logic in handleChildExit also fires for this exit and would eventually
+  // The child may exit after spawn() resolves and before the write below. Wait for its start,
+  // so that the enabled state is not kept for a process that is about to die. The restart
+  // logic in handleChildExit also runs for this exit and would eventually
   // mark the record as "errored" via restart-budget, but the UI needs the
   // failure surfaced now. A child that exited while spawnPlugin was still
   // wiring it has already been through handleChildExit, which cleared
   // entry.process, so a null process here is an early exit too.
   const proc = entry.process as ChildProcess | null;
-  const exitedEarly =
-    !proc ||
-    (await new Promise<boolean>((resolve) => {
-      if (proc.exitCode !== null || proc.signalCode !== null) {
-        resolve(true);
-        return;
-      }
-      const cleanup = () => {
-        clearTimeout(timer);
-        proc.off("exit", onExit);
-      };
-      const onExit = () => {
-        cleanup();
-        resolve(true);
-      };
-      const timer = setTimeout(() => {
-        cleanup();
-        resolve(false);
-      }, ENABLE_SPAWN_SETTLE_MS);
-      if (typeof timer.unref === "function") timer.unref();
-      proc.once("exit", onExit);
-    }));
+  const exitedEarly = !proc || (await exitsAtStart(entry, proc));
   if (exitedEarly) {
     // Roll the runtime back so plugins-state.json (still "disabled") and
     // the in-memory record agree. Cancel any pending restart timer that
@@ -2357,13 +2375,6 @@ export class PluginSwapRefusedError extends Error {
   }
 }
 
-/**
- * How long a swapped-in process must stay up before the swap counts it as
- * started. Same window, and same reason, as enable()'s settle wait: an entry
- * that exits at start does so after spawn() has returned.
- */
-const SWAP_SPAWN_SETTLE_MS = 250;
-
 // Benches whose plugin is mid-update through the installer, keyed by plugin id:
 // uninstallForUpdate records them, and registerInstalled re-attaches the ledger
 // to the re-registered entry by starting it as a swap (HR-FR-009).
@@ -2471,26 +2482,6 @@ function bindingRefusal(
   return null;
 }
 
-/** Resolves true when `proc` exits within `ms`, false when it is still up then. */
-function exitsWithin(proc: ChildProcess, ms: number): Promise<boolean> {
-  return new Promise<boolean>((resolve) => {
-    if (proc.exitCode !== null || proc.signalCode !== null) {
-      resolve(true);
-      return;
-    }
-    const onExit = () => {
-      clearTimeout(timer);
-      resolve(true);
-    };
-    const timer = setTimeout(() => {
-      proc.off("exit", onExit);
-      resolve(false);
-    }, ms);
-    if (typeof timer.unref === "function") timer.unref();
-    proc.once("exit", onExit);
-  });
-}
-
 /**
  * Starts the new process of a swap on `entry`, which the caller holds in
  * `swapping`, so an exit at start is not read as a crash and no pre-restart
@@ -2510,7 +2501,7 @@ async function startSwappedProcess(
   const started =
     proc !== null &&
     entry.record.status === "enabled" &&
-    !(await exitsWithin(proc, SWAP_SPAWN_SETTLE_MS)) &&
+    !(await exitsAtStart(entry, proc)) &&
     entry.process === proc;
   if (!started) {
     const cause = entry.record.lastError?.message ?? "the process exited at start";

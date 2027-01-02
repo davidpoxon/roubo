@@ -210,8 +210,14 @@ describe("the notes of the selected release", () => {
     renderUpdatesPage();
     await screen.findByRole("list", { name: "Releases" });
     let end: (notes: null) => void = () => undefined;
-    read.mockReturnValueOnce(new Promise((resolve) => (end = resolve)));
-    read.mockResolvedValue({ version: "0.5.2", reviewed: true, body: "## New\n- At last." });
+    const answers = [
+      new Promise<null>((resolve) => (end = resolve)),
+      Promise.resolve({ version: "0.5.2", reviewed: true, body: "## New\n- At last." }),
+    ];
+    // The page can still ask for the notes of the newest release, which must take no answer.
+    read.mockImplementation(async (version) =>
+      version === "0.5.2" ? ((await answers.shift()) ?? null) : null,
+    );
     await select("0.5.2");
     const detail = detailOf("0.5.2");
     expect(detail.getByText("loading")).toBeInTheDocument();

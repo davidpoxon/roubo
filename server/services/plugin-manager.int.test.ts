@@ -2958,25 +2958,35 @@ describe("plugin-enable-state integration (IP-WU-046)", () => {
   // the route returns 4xx and EnablePluginPromptModal's onError fires, and
   // (c) leave the in-memory record back in "disabled" (not "errored" mid-
   // restart-cycle and not silently "enabled").
-  it("does not write-through enable() on spawn failure and surfaces the error (IP-TC-154, IP-NFR-024)", async () => {
-    enableStateMocks.loadEnableState.mockReturnValueOnce({
-      schemaVersion: 1,
-      installInitialized: true,
-      plugins: { crashy: "disabled" },
-    });
-    sandbox = await makeSandbox({ bundled: ["crashy"] });
-    mgr = await loadManager();
-    await mgr.initialize();
-    expect(findRecord(mgr.listInstalled(), "crashy").status).toBe("disabled");
-    expect(enableStateMocks.setPluginEnabled).not.toHaveBeenCalled();
+  it.each([
+    ["before its first answer", {}],
+    ["a moment after its first answer", { CRASHY_ANSWERS: "1" }],
+  ])(
+    "does not write-through enable() of a plugin that exits %s, and surfaces the error (IP-TC-154, IP-NFR-024)",
+    async (_when, env: Record<string, string>) => {
+      enableStateMocks.loadEnableState.mockReturnValueOnce({
+        schemaVersion: 1,
+        installInitialized: true,
+        plugins: { crashy: "disabled" },
+      });
+      sandbox = await makeSandbox({ bundled: ["crashy"] });
+      mgr = await loadManager();
+      await mgr.initialize();
+      expect(findRecord(mgr.listInstalled(), "crashy").status).toBe("disabled");
+      expect(enableStateMocks.setPluginEnabled).not.toHaveBeenCalled();
+      for (const [name, value] of Object.entries({ CRASHY_START_MS: "600", ...env })) {
+        vi.stubEnv(name, value);
+      }
 
-    await expect(mgr.enable("crashy")).rejects.toThrow(/failed to start/i);
+      await expect(mgr.enable("crashy")).rejects.toThrow(/failed to start/i);
 
-    expect(enableStateMocks.setPluginEnabled).not.toHaveBeenCalled();
-    const rec = findRecord(mgr.listInstalled(), "crashy");
-    expect(rec.status).toBe("disabled");
-    expect(rec.restartHistory).toHaveLength(0);
-  }, 15_000);
+      expect(enableStateMocks.setPluginEnabled).not.toHaveBeenCalled();
+      const rec = findRecord(mgr.listInstalled(), "crashy");
+      expect(rec.status).toBe("disabled");
+      expect(rec.restartHistory).toHaveLength(0);
+    },
+    15_000,
+  );
 
   it("write-throughs disable() to setPluginEnabled before stopping the process", async () => {
     enableStateMocks.loadEnableState.mockReturnValueOnce({
