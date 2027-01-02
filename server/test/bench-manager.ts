@@ -26,6 +26,7 @@ vi.mock("../services/state.js", async (importOriginal) => {
     addBench: vi.fn(),
     removeBench: vi.fn(),
     getWorkspacePath: vi.fn(),
+    getWorkspacesDir: vi.fn(() => "/home/.roubo/workspaces"),
     getProjectWorkspacesDir: vi.fn((name: string) => `/home/.roubo/workspaces/${name}`),
     updateBench: vi.fn(),
     saveState: vi.fn(),
@@ -54,6 +55,10 @@ vi.mock("../services/docker.js", () => ({
   composeDown: vi.fn(),
   composeDownByProject: vi.fn(),
   stopRunningContainers: vi.fn(),
+  endStartingCommands: vi.fn(),
+  readComposeProjectFolders: vi.fn(async () => []),
+  hasUnmountedVolumes: vi.fn(async () => false),
+  readComposeProjectVolumes: vi.fn(async () => []),
   isStartingContainers: vi.fn(() => false),
   waitForHealthy: vi.fn(async () => true),
   getContainerStatus: vi.fn(),
@@ -74,6 +79,7 @@ vi.mock("../services/resource-ownership-ledger.js", () => ({
   recordComposeProject: vi.fn(),
   removeProcess: vi.fn(),
   removeComposeProject: vi.fn(),
+  releaseComposeProject: vi.fn(),
   stopComposeProject: vi.fn(),
   stopComposeProjectForAll: vi.fn(),
   isComposeProjectUpForAnother: vi.fn(() => false),
@@ -574,3 +580,20 @@ export function setupBenchWithSetupState(
   benchManager.initialize();
   return project;
 }
+
+/** The record of a plugin with lifecycle hooks of its own, which can start processes and containers. */
+export const imperativeRecord = (id = "process") =>
+  ({
+    id,
+    pluginDir: `/home/.roubo/plugins/${id}`,
+    manifest: {
+      componentMode: "imperative",
+      permissions: {
+        network: { hosts: [] },
+        credentials: { slots: [] },
+        filesystem: { paths: [] },
+        processes: { executables: ["echo"] },
+        docker: true,
+      },
+    },
+  }) as unknown as ReturnType<typeof pluginManager.getRecord>;
