@@ -9,13 +9,15 @@ export function useProjectPermissions(projectId: string) {
     queryKey: ["project-permissions", projectId],
     queryFn: () => api.fetchProjectPermissions(projectId),
     enabled: !!projectId,
-    // The server is on this machine, so a read needs no network.
+    // The server is on this machine, so a read or a save needs no network. A
+    // save that waits for one would write over a later edit of the file.
     networkMode: "always",
   });
 
   const mutation = useMutation({
     mutationFn: (permissions: ProjectPermissions) =>
       api.updateProjectPermissions(projectId, permissions),
+    networkMode: "always",
     onMutate: async (newPermissions) => {
       await queryClient.cancelQueries({
         queryKey: ["project-permissions", projectId],

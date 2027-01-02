@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route } from "react-router";
 import { renderWithProviders } from "../../test/renderWithProviders";
@@ -48,7 +48,7 @@ const TWO_TIER_CAPABILITIES: AgentPermissionsCapabilities = {
 
 function renderEditor(projectId = "my-app") {
   let capturedPath = "";
-  const result = renderWithProviders(
+  const page = () => (
     <MemoryRouter initialEntries={[`/projects/${projectId}/settings/permissions`]}>
       <Routes>
         <Route
@@ -66,9 +66,14 @@ function renderEditor(projectId = "my-app") {
           }
         />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
-  return { ...result, getCapturedPath: () => capturedPath };
+  const result = renderWithProviders(page());
+  return {
+    ...result,
+    rerenderPage: () => result.rerender(page()),
+    getCapturedPath: () => capturedPath,
+  };
 }
 
 beforeEach(() => {
@@ -207,6 +212,19 @@ describe("ProjectPermissionsEditorPage", () => {
     expect(screen.queryByText("Add rule")).not.toBeInTheDocument();
     expect(screen.queryByText("Posture")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Import from project" })).not.toBeInTheDocument();
+  });
+
+  it("closes the import when a later load finds a broken file", async () => {
+    const user = userEvent.setup();
+    const { rerenderPage } = renderEditor();
+    await user.click(screen.getByRole("button", { name: "Import from project" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    mockedUseProjectPermissions.mockReturnValue(
+      permissionsResult({ isError: true, loadFailed: true, error: new Error("broken") }),
+    );
+    rerenderPage();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("back link navigates to settings overview", async () => {

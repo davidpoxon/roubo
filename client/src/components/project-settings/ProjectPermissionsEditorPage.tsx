@@ -424,7 +424,7 @@ export function ProjectPermissionsEditorPage({ projectId }: ProjectPermissionsEd
       )}
 
       <ImportPermissionsModal
-        isOpen={showImport}
+        isOpen={showImport && canEdit}
         onClose={() => setShowImport(false)}
         currentProjectId={projectId}
         currentPermissions={currentPermissions}
