@@ -90,7 +90,19 @@ jobs:
       - run: npx playwright install --only-shell chromium
       # The journeys on the desktop app run on this binary. `npm ci` does not get it:
       # Electron downloads it on first use, which would be in the time of the test.
-      - run: npx --no install-electron
+      # The release host of GitHub can give one bad answer, which must not fail the
+      # job (#2354). Each try that fails leaves its cause in the log.
+      - name: Download Electron
+        run: |
+          for wait in 10 30 0; do
+            if npx --no install-electron; then exit 0; fi
+            if [ "$wait" -gt 0 ]; then
+              echo "::warning::The download of Electron failed. The next try is in ${wait}s."
+              sleep "$wait"
+            fi
+          done
+          echo "::error::Electron did not download in three tries. The log above has the cause of each one."
+          exit 1
       # The marketplace-registration e2e (CPHMTP-TC-002) POSTs a credential that
       # the server writes to the OS keyring via credential-store (secret-tool on
       # Linux). Headless ubuntu runners ship no Secret Service, so that write
