@@ -315,7 +315,7 @@ export function pluginDirCompleteness(
  * What the watch skips below the plugins root: the install staging area and any other
  * dot entry at the top, any `node_modules`, and each plugin's `logs`.
  */
-const IGNORED_PATHS = new RegExp(`^\\.|(^|/)${NODE_MODULES}(/|$)|^[^/]+/${LOGS_DIR}(/|$)`);
+export const IGNORED_PATHS = new RegExp(`^\\.|(^|/)${NODE_MODULES}(/|$)|^[^/]+/${LOGS_DIR}(/|$)`);
 
 // ── The handler ──
 

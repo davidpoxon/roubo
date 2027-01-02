@@ -41,6 +41,20 @@ const PROCESS_FILE = fileURLToPath(
   ),
 );
 
+/** Tell an owner that its watch is lost. It may open a new one, and can fail in that. */
+function tellLost(owner: WatchHandlers | undefined): void {
+  try {
+    owner?.onLost?.();
+  } catch (err) {
+    console.warn(`[file-watch] a watch was not opened again: ${String(err)}`);
+  }
+}
+
+function noteEnd(reason: unknown): void {
+  ends.push(Date.now());
+  console.warn(`[file-watch] the process of the file watches ended: ${String(reason)}`);
+}
+
 function startProcess(): ChildProcess {
   const started = fork(PROCESS_FILE, ["serve-watches"], {
     execArgv: [],
@@ -55,17 +69,16 @@ function startProcess(): ChildProcess {
     const owner = handlers.get(event.id);
     if (event.event === "ready") owner?.onReady?.();
     else if (event.event === "change") owner?.onChange(event.path);
-    else if (event.event === "lost") owner?.onLost?.();
+    else if (event.event === "lost") tellLost(owner);
     else owner?.onError?.(event.code);
   });
   const onEnd = (reason: unknown) => {
     if (watchProcess !== started) return;
     watchProcess = null;
-    ends.push(Date.now());
-    console.warn(`[file-watch] the process of the file watches ended: ${String(reason)}`);
+    noteEnd(reason);
     const owners = [...handlers.values()];
     handlers.clear();
-    for (const owner of owners) owner.onLost?.();
+    for (const owner of owners) tellLost(owner);
   };
   started.on("error", onEnd);
   started.on("exit", (code, signal) => onEnd(signal ?? code));
@@ -73,8 +86,9 @@ function startProcess(): ChildProcess {
 }
 
 function send(request: WatchRequest): void {
-  // A process that ended tells it with its exit, so the error of a send says nothing new.
-  watchProcess?.send(request, () => {});
+  // A process that ended, or that could not start and has no channel, tells it with its own
+  // event, so the error of a send says nothing new.
+  if (watchProcess?.connected) watchProcess.send(request, () => {});
 }
 
 /** Watch a folder. An error of the watch does not end it. */
@@ -85,14 +99,21 @@ export function openWatch(spec: WatchSpec, owner: WatchHandlers): FileWatch {
     if (handlers.delete(id)) send({ id, close: true });
   };
   ends = ends.filter((at) => at > Date.now() - ENDS_WINDOW_MS);
-  if (!watchProcess && ends.length >= MAX_ENDS) {
-    // No events for now. The polls of the owners still find each change.
-    queueMicrotask(() => handlers.get(id)?.onReady?.());
-    setTimeout(() => handlers.get(id)?.onLost?.(), ENDS_WINDOW_MS).unref();
-    return { close };
+  if (!watchProcess && ends.length < MAX_ENDS) {
+    try {
+      watchProcess = startProcess();
+    } catch (err) {
+      noteEnd(err);
+    }
   }
-  watchProcess ??= startProcess();
-  send({ id, open: spec });
+  if (watchProcess) {
+    send({ id, open: spec });
+  } else {
+    // No events for now. The poll of an input watch still finds each change, and the list of
+    // the jigs is read again when its cache expires.
+    queueMicrotask(() => handlers.get(id)?.onReady?.());
+    setTimeout(() => tellLost(handlers.get(id)), ENDS_WINDOW_MS).unref();
+  }
   return { close };
 }
 

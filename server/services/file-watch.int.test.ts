@@ -3,6 +3,7 @@
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fork, type ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -133,6 +134,31 @@ it("does not start a process again that ended three times in a minute, and lets 
   await openFresh();
 
   expect(started()).toHaveLength(3);
+});
+
+it("goes on when the system cannot start the process", async () => {
+  expectConsole("warn", "[file-watch] the process of the file watches ended");
+  vi.resetModules();
+  const fresh = await import("./file-watch.js");
+  // With no free file descriptor, Node gives a child with no channel, and then an error.
+  const noChannel = Object.assign(new EventEmitter(), { unref: () => {} });
+  vi.mocked(fork).mockReturnValueOnce(noChannel as unknown as ChildProcess);
+  vi.mocked(fork).mockImplementationOnce(() => {
+    throw new Error("spawn EAGAIN");
+  });
+  const isReady = vi.fn();
+  const openAgain = () => void fresh.openWatch({ kind: "folder", dir }, { onReady: isReady, onChange: () => {} });
+  const other = vi.fn();
+  fresh.openWatch({ kind: "folder", dir }, { onChange: () => {}, onLost: () => { throw new Error("no space"); } });
+  fresh.openWatch({ kind: "folder", dir }, { onChange: () => {}, onLost: openAgain });
+  fresh.openWatch({ kind: "folder", dir }, { onChange: () => {}, onLost: other });
+  const unopened = expectConsole("warn", "[file-watch] a watch was not opened again");
+
+  noChannel.emit("error", new Error("spawn EMFILE"));
+  await waitFor(() => isReady.mock.calls.length === 1);
+
+  expect(unopened).toHaveLength(1);
+  expect(other).toHaveBeenCalledOnce();
 });
 
 it("tells no owner of a watch that the end of the process at a shutdown closed", async () => {

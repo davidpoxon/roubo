@@ -916,7 +916,7 @@ describe("a jig watch whose first change sends no event (#2150)", () => {
     } as unknown as ReturnType<typeof projectRegistry.getProject>);
     vi.useFakeTimers();
     // A watch that reports nothing, as on macOS just after the arm.
-    vi.mocked(openWatch).mockReturnValue({ close: () => {} });
+    vi.mocked(openWatch).mockReset().mockReturnValue({ close: () => {} });
     invalidateCache();
   });
 
@@ -940,6 +940,24 @@ describe("a jig watch whose first change sends no event (#2150)", () => {
     startAppJigsWatcher();
     addJigDuringWarmup(path.join(stateDir, "jigs"), "early");
     vi.advanceTimersByTime(WARMUP_MS);
+    expect(jigIds()).toContain("early");
+  });
+
+  it.each([
+    { jigs: "the project", folder: () => path.join(repoDir, ".roubo", "jigs"), start: () => startWatchers("lantern", repoDir) },
+    { jigs: "the app", folder: () => path.join(stateDir, "jigs"), start: startAppJigsWatcher },
+  ])("watches the jigs of $jigs again after the watch is lost", ({ folder, start }) => {
+    start();
+    vi.advanceTimersByTime(WARMUP_MS);
+    const opened = vi.mocked(openWatch).mock.calls;
+    expect(opened).toHaveLength(1);
+    expect(jigIds()).not.toContain("early");
+
+    opened[0][1].onLost?.();
+    addJigDuringWarmup(folder(), "early");
+    vi.advanceTimersByTime(WARMUP_MS);
+
+    expect(opened.map(([{ dir }]) => dir)).toEqual([folder(), folder()]);
     expect(jigIds()).toContain("early");
   });
 
