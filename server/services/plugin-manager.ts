@@ -2208,7 +2208,10 @@ export async function enable(pluginId: string): Promise<void> {
   entry.enabling = startEnabled(entry).finally(() => {
     entry.enabling = null;
   });
-  return entry.enabling;
+  await entry.enabling;
+  // Not a part of the start: a disable() can come during it, and an enable() after that one
+  // must start the plugin again.
+  await rebindIfSwapStale(entry);
 }
 
 async function startEnabled(entry: PluginEntry): Promise<void> {
@@ -2266,7 +2269,6 @@ async function startEnabled(entry: PluginEntry): Promise<void> {
     entry.record.status = "disabled";
     throw err;
   }
-  await rebindIfSwapStale(entry);
 }
 
 export async function disable(pluginId: string): Promise<void> {
@@ -2629,9 +2631,6 @@ async function leftWatchRoots(
 
 async function runSwap(entry: PluginEntry): Promise<void> {
   const pluginId = entry.record.id;
-  // The swap needs a process of its own, because the directory changed. After a start that
-  // failed the plugin is off, and the swap then starts nothing.
-  await entry.enabling?.catch(() => {});
   if (plugins.get(pluginId) !== entry) throw new Error(`Unknown plugin: ${pluginId}`);
   const current = entry.record.manifest;
   if (!current) throw new Error(`Plugin "${pluginId}" has no valid manifest`);
@@ -2645,6 +2644,9 @@ async function runSwap(entry: PluginEntry): Promise<void> {
     throw error;
   }
 
+  // The swap needs a process of its own, because the directory changed. After a start that
+  // failed the plugin is off, and the swap then starts nothing.
+  await entry.enabling?.catch(() => {});
   const wasRunning = entry.process !== null;
   entry.record.manifest = built.manifest;
   entry.record.manifestPath = built.entry.record.manifestPath;
