@@ -35,6 +35,7 @@ import {
   getContainerId,
   getContainerInfoById,
   hasUnmountedVolumes,
+  readComposeProjectVolumes,
   readComposeProjectFolders,
   readComposeProjectState,
 } from "./docker.js";
@@ -98,6 +99,25 @@ describe("readComposeProjectFolders", () => {
     ]);
 
     expect(await readComposeProjectFolders("p")).toEqual(["/work", ""]);
+  });
+});
+
+describe("readComposeProjectVolumes", () => {
+  it("tells a volume of the project from a later one with the same name", async () => {
+    const volume = (CreatedAt: string, project = "p") => ({
+      Volumes: [{ Name: "p_data", CreatedAt, Labels: { "com.docker.compose.project": project } }],
+    });
+    mockListVolumes.mockResolvedValueOnce(volume("2026-01-01T00:00:00Z"));
+    mockListVolumes.mockResolvedValueOnce(volume("2026-01-02T00:00:00Z"));
+    const [first, second] = [
+      await readComposeProjectVolumes("p"),
+      await readComposeProjectVolumes("p"),
+    ];
+
+    expect(first).toHaveLength(1);
+    expect(second).not.toEqual(first);
+    mockListVolumes.mockResolvedValueOnce(volume("2026-01-01T00:00:00Z", "another"));
+    expect(await readComposeProjectVolumes("p")).toEqual([]);
   });
 });
 

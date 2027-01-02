@@ -18,6 +18,7 @@ import {
 } from "../test/bench-manager.js";
 import { makeConfig, makePersistedBench } from "../test/fixtures.js";
 import { makeConnection } from "../test/plugin-broker.js";
+import { oneTurn } from "../test/waits.js";
 import { expectConsole } from "../../shared/test/console.js";
 import { need } from "../../shared/test/items.js";
 
@@ -31,9 +32,12 @@ const NO_DOCKER = "Cannot connect to the Docker daemon";
 type Hook = "start" | "stop" | "cleanup";
 type HookContext = { projectId: string; benchId: number; workspacePath: string };
 
-/** What Docker has of a compose project: the folder that each container was started from. */
+/** What Docker has of a compose project. */
 interface Stack {
+  /** The folder that each container was started from. */
   folders: string[];
+  /** The name of each volume, and when Docker created it. */
+  volumes?: string[];
   isUp: boolean;
   /** A volume of the project that no container of it mounts. */
   hasUnmountedVolume?: boolean;
@@ -111,6 +115,7 @@ beforeEach(async () => {
   );
   vi.mocked(stateService.getWorkspacesDir).mockReturnValue("/home/.roubo/workspaces");
   vi.mocked(stateService.isLeftOutBench).mockReturnValue(false);
+  vi.mocked(stateService.getLeftOutWorkspaces).mockReturnValue([]);
   vi.mocked(fs.realpathSync).mockImplementation(String);
   vi.mocked(dockerService.isStartingContainers).mockReturnValue(false);
   vi.mocked(dockerService.readComposeProjectState).mockImplementation(async (name) => {
@@ -128,6 +133,7 @@ beforeEach(async () => {
     docker.set(projectName, {
       ...docker.get(projectName),
       folders: [...folders, cwd],
+      volumes: docker.get(projectName)?.volumes ?? ["data at 1"],
       isUp: true,
     });
     return { success: true, stdout: "", stderr: "" };
@@ -140,6 +146,15 @@ beforeEach(async () => {
   vi.mocked(dockerService.hasUnmountedVolumes).mockImplementation(async (name) => {
     askDocker();
     return docker.get(name)?.hasUnmountedVolume === true;
+  });
+  // It removes its container, and leaves the network and the volume.
+  vi.mocked(dockerService.composeRunInit).mockImplementation(async ({ projectName }) => {
+    docker.set(projectName, { folders: [], volumes: ["data at 1"], isUp: false });
+    return { success: true, stdout: "", stderr: "" };
+  });
+  vi.mocked(dockerService.readComposeProjectVolumes).mockImplementation(async (name) => {
+    askDocker();
+    return docker.get(name)?.volumes ?? [];
   });
   const takeDown = async (name: string) => {
     askDocker();
@@ -423,8 +438,54 @@ it("Clear takes down containers that come from the folder of the plugin", async 
   expect(docker.has(STACK)).toBe(false);
 });
 
+describe("a project that the first start of the plugin left with no container", () => {
+  const firstStarts: [string, (context: HookContext) => Promise<unknown>][] = [
+    [
+      "an init run",
+      (context) =>
+        host("host.docker.composeRunInit", context, {
+          projectName: STACK,
+          composeFile: "compose.yml",
+          cwd: context.workspacePath,
+          initService: "init",
+        }),
+    ],
+    [
+      "an up that failed after it created the network",
+      (context) => {
+        vi.mocked(dockerService.composeUp).mockImplementationOnce(async () => {
+          docker.set(STACK, { folders: [], isUp: false });
+          return { success: false, error: "no such image", stdout: "", stderr: "" };
+        });
+        return up(context).catch(() => {});
+      },
+    ],
+  ];
+
+  it.each(firstStarts)(
+    "by %s: Clear takes down the containers of the next up",
+    async (_, first) => {
+      hooks.start = async (context) => {
+        await first(context);
+        await up(context);
+      };
+      await start();
+      expect(docker.get(STACK)).toMatchObject({ isUp: true });
+      turnPluginOff();
+
+      await clear();
+
+      expect(docker.has(STACK)).toBe(false);
+    },
+  );
+});
+
 describe("a stack of the user", () => {
-  const theirs = (): Stack => ({ folders: ["/home/me/tunnel"], isUp: true });
+  const theirs = (): Stack => ({
+    folders: ["/home/me/tunnel"],
+    volumes: ["data at 2"],
+    isUp: true,
+  });
 
   it("stays at a Clear when it was there before the plugin started containers in it", async () => {
     docker.set(STACK, theirs());
@@ -447,7 +508,10 @@ describe("a stack of the user", () => {
   // The user removed the containers of the plugin by hand, and used the name for a stack.
   it.each([
     ["a stack that is up", theirs()],
-    ["the volumes of a stack with no container", { folders: [], isUp: false }],
+    [
+      "the volumes of a stack with no container",
+      { folders: [], volumes: ["data at 2"], isUp: false },
+    ],
   ])("stays when the name of the plugin is now the one of %s", async (_, stack) => {
     expectConsole("warn", `docker compose -p ${STACK} down -v`);
     await start();
@@ -462,12 +526,15 @@ describe("a stack of the user", () => {
   // The user then removes their containers, and keeps their volumes.
   it.each([
     ["a stack that took its name", theirs()],
-    ["the volumes of a stack that took its name", { folders: [], isUp: false }],
+    [
+      "the volumes of a stack that took its name",
+      { folders: [], volumes: ["data at 2"], isUp: false },
+    ],
   ])("stays when the plugin starts again in %s", async (_, stack) => {
     await start();
     docker.set(STACK, stack);
     await start();
-    docker.set(STACK, { folders: [WORKSPACE], isUp: true });
+    docker.set(STACK, { folders: [WORKSPACE], volumes: ["data at 2"], isUp: true });
 
     await clear();
 
@@ -479,7 +546,7 @@ describe("a stack of the user", () => {
     docker.set(STACK, theirs());
     vi.mocked(dockerService.readComposeProjectState).mockResolvedValueOnce(undefined);
     await start();
-    docker.set(STACK, { folders: [WORKSPACE], isUp: true });
+    docker.set(STACK, { folders: [WORKSPACE], volumes: ["data at 2"], isUp: true });
 
     await clear();
 
@@ -541,6 +608,40 @@ describe("two benches whose plugin uses one compose project", () => {
     benchManager.initialize();
   });
 
+  it("a forced removal of the project takes them down", async () => {
+    await start(1);
+    await start(2);
+    expectConsole("warn", "repository /repos/test-project is missing, so bench 2's workspace");
+
+    await forceUnregister();
+
+    expect(docker.has(STACK)).toBe(false);
+  });
+
+  async function clearThatFails(): Promise<void> {
+    vi.mocked(stateService.removeBench).mockImplementationOnce(() => {
+      throw new Error("state.json cannot be written");
+    });
+    benchManager.teardownBench(PROJECT, 1);
+    await vi.waitFor(() => expect(bench().status).toBe("error"));
+  }
+
+  // The containers come from the workspace of bench 1, which is still there.
+  it.each([
+    ["a Clear that fails", clearThatFails],
+    ["a Cleanup & Retry", retry],
+  ])("%s of one keeps its record, so the last Clear takes them down", async (_, teardown) => {
+    await start(1);
+    await start(2);
+
+    await teardown();
+    await clear(2);
+    expect(docker.get(STACK)).toMatchObject({ isUp: true });
+    await clear(1);
+
+    expect(docker.has(STACK)).toBe(false);
+  });
+
   it("the first Clear leaves the containers, and the last one takes them down", async () => {
     await start(1);
     await start(2);
@@ -556,6 +657,14 @@ describe("two benches whose plugin uses one compose project", () => {
   it("two Clears at one time take them down", async () => {
     await start(1);
     await start(2);
+    let isGoing = false;
+    vi.mocked(dockerService.composeDownByProject).mockImplementation(async (name) => {
+      if (isGoing) throw new Error("removal of the container is already in progress");
+      isGoing = true;
+      await oneTurn();
+      docker.delete(name);
+      isGoing = false;
+    });
 
     await Promise.all([clear(1), clear(2)]);
 
@@ -656,6 +765,19 @@ describe("Stop", () => {
       expect(row()).toMatchObject({ composeProjects: [STACK] });
     },
   );
+
+  it("says so when a container of the plugin can run on beside the one of another", async () => {
+    const own = `roubo-${PROJECT}-bench-1`;
+    hooks.start = (context) => up(context, own);
+    await start();
+    ledgerService.recordComposeProject("database", PROJECT, 1, own);
+    turnPluginOff();
+    expectConsole("warn", `the containers of plugin 'process' in the compose project '${own}'`);
+
+    await benchManager.stopComponent(PROJECT, 1, "backend");
+
+    expect(docker.get(own)).toMatchObject({ isUp: true });
+  });
 
   /** A Stop whose call number `failingCall` to stop the containers waits, and then fails. */
   async function holdStop(stop: () => Promise<void>, failingCall = 1, name = STACK) {
@@ -789,6 +911,20 @@ describe("the startup sweep", () => {
     vi.mocked(stateService.isLeftOutBench).mockImplementation(
       (record) => (record as { id: number }).id === 9,
     );
+    ledgerService.recordComposeProject("process", PROJECT, 9, name);
+    docker.set(name, { folders: ["/gone"], isUp: true });
+
+    await benchManager.sweepOrphanedComposeProjects();
+
+    expect(docker.has(name)).toBe(true);
+    expect(row(9)).toMatchObject({ composeProjects: [name] });
+  });
+
+  it("keeps the project of a bench when only the workspace in its record can be read", async () => {
+    const name = `roubo-${PROJECT}-bench-9`;
+    vi.mocked(stateService.getLeftOutWorkspaces).mockReturnValue([
+      `/home/.roubo/workspaces/${PROJECT}/bench-9-main`,
+    ]);
     ledgerService.recordComposeProject("process", PROJECT, 9, name);
     docker.set(name, { folders: ["/gone"], isUp: true });
 

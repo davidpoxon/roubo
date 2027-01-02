@@ -460,6 +460,19 @@ export async function readComposeProjectFolders(projectName: string): Promise<st
 }
 
 /**
+ * The volumes of a project, each as its name and the time when Docker created it: a later
+ * volume can have the same name. Throws when Docker does not answer.
+ */
+export async function readComposeProjectVolumes(projectName: string): Promise<string[]> {
+  // Docker gives `CreatedAt`, and the types of dockerode leave it out.
+  const volumes: { Name: string; CreatedAt?: string; Labels?: Record<string, string> | null }[] =
+    (await docker.listVolumes()).Volumes ?? [];
+  return volumes
+    .filter((v) => v.Labels?.["com.docker.compose.project"] === projectName)
+    .map((v) => `${v.Name} at ${v.CreatedAt}`);
+}
+
+/**
  * Whether a project has a volume that none of its containers mounts. Throws when Docker
  * does not answer.
  */

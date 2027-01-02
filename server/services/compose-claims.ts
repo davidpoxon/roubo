@@ -58,6 +58,40 @@ export function listsComposeProject(entry: ResourceOwnershipEntry, projectName: 
   );
 }
 
+/**
+ * The volumes of each project after the last start that Roubo ran in it. An init run, or an
+ * `up` that failed, can leave volumes and no container. Only these volumes then tell that
+ * the project is still the one of the plugin. Roubo forgets them when it quits.
+ */
+const volumesAfterStart = new Map<string, ReadonlySet<string>>();
+
+type VolumeReader = Pick<typeof dockerService, "readComposeProjectVolumes">;
+
+/** Notes the volumes of a project of a plugin after a start that Roubo ran in it. */
+export async function noteVolumes(projectName: string, docker: VolumeReader): Promise<void> {
+  // A name that Roubo gives needs no proof.
+  if (benchOfProject(projectName)) return;
+  try {
+    const volumes = await docker.readComposeProjectVolumes(projectName);
+    volumesAfterStart.set(projectName, new Set(volumes));
+  } catch {
+    volumesAfterStart.delete(projectName);
+  }
+}
+
+/**
+ * Whether each volume of a project was there after the last start that Roubo ran in it. Also
+ * true with no volume: a network alone holds no data. Throws when Docker does not answer.
+ */
+export async function hasOnlyVolumesOfStart(
+  projectName: string,
+  docker: VolumeReader,
+): Promise<boolean> {
+  const known = volumesAfterStart.get(projectName);
+  const volumes = await docker.readComposeProjectVolumes(projectName);
+  return volumes.every((volume) => known?.has(volume));
+}
+
 /** Whether the ledger lists a compose project for a bench. */
 function isOnRecord(projectName: string, led: Pick<typeof ledger, "getAllEntries">): boolean {
   return led.getAllEntries().some((entry) => listsComposeProject(entry, projectName));
@@ -76,10 +110,11 @@ export type ProjectOwner = "roubo" | "other" | "unknown";
  * - The name that Roubo gives to this bench: Roubo's. The one of another bench is not of
  *   this one, and neither is its data.
  * - Another name: Roubo's when Docker had nothing of it. Or when a bench has it on record
- *   since such a start, and all its containers come from Roubo. So a second start of one
- *   bench keeps the record, and so does a second bench that uses the same name. With
- *   volumes and no container, nobody can tell whose they are. While a start on record runs,
- *   it can have created only the network.
+ *   since such a start, and all its containers come from Roubo, or it has none and only
+ *   volumes that the last start left. So a second start of one bench keeps the record, and
+ *   so does a second bench that uses the same name. With other volumes and no container,
+ *   nobody can tell whose they are. While a start on record runs, its volumes are not
+ *   known yet.
  */
 export async function readProjectOwner(
   ctx: BrokerContext,

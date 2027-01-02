@@ -17,6 +17,7 @@ import {
   noteFailedStart,
   noteStartedProject,
   noteStoppedProject,
+  noteVolumes,
   readProjectOwner,
 } from "./compose-claims.js";
 import { pluginProcessId } from "../lib/plugin-process-id.js";
@@ -96,6 +97,7 @@ export type DockerLike = Pick<
   | "getComposeProjectName"
   | "readComposeProjectState"
   | "isStartingContainers"
+  | "readComposeProjectVolumes"
 >;
 
 /**
@@ -428,6 +430,7 @@ export function registerBrokerHandlers(
     }
     const before = listStartingProject(ctx, projectName, state, led);
     const result = await start();
+    await noteVolumes(projectName, docker);
     const isCalledOff = () => ctx.canStart?.() === false;
     if (!result.success) {
       await noteFailedStart(ctx, projectName, before, docker, led, isCalledOff);

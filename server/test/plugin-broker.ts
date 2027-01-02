@@ -48,6 +48,7 @@ export function makeDocker() {
       async () => "none",
     ),
     isStartingContainers: vi.fn(() => false),
+    readComposeProjectVolumes: vi.fn<() => Promise<string[]>>(async () => []),
     composeUp: vi.fn(succeeds),
     waitForHealthy: vi.fn(async () => true),
     composeRunInit: vi.fn(succeeds),

@@ -58,6 +58,7 @@ vi.mock("../services/docker.js", () => ({
   endStartingCommands: vi.fn(),
   readComposeProjectFolders: vi.fn(async () => []),
   hasUnmountedVolumes: vi.fn(async () => false),
+  readComposeProjectVolumes: vi.fn(async () => []),
   isStartingContainers: vi.fn(() => false),
   waitForHealthy: vi.fn(async () => true),
   getContainerStatus: vi.fn(),
