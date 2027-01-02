@@ -75,7 +75,7 @@ The desktop app opens the state itself before it loads the server (`electron/src
    1. When a folder has a later format than the build knows, the result is `newer`, and no file changes.
    2. For a build with no build record, the result is `failed` when a step is due on the installed state (`~/.roubo`), and no file changes.
    3. A change of the format that did not end, or an install of an older build that stopped, first gets its safety copy back. When a file changed since that return, the steps run on the files as they are.
-   4. The runner copies the files, runs each step that is due in the order of the numbers, writes the files and writes the format number last. When a step or a write fails, the files and the number go back.
+   4. The runner copies the files, runs each step that is due in the order of the numbers, writes the files and writes the format number last. The data of each of these files is on the disk before the next one is written, so a loss of power cannot leave a new number with an empty file. When a step or a write fails, the files and the number go back.
 4. On `newer` or `failed`, the recovery window opens and the server does not load.
 5. On `ready`, the app starts the server, and the server opens its own folder in the same way before a service reads it.
 6. When the main window has loaded, the start is good: the runner closes the change and deletes `state-copy/`.

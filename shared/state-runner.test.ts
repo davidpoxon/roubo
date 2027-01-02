@@ -4,12 +4,14 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  emptyStateFiles,
   markGoodStart,
   openState,
   runDowns,
   type OpenStateResult,
   type StateFormatRecord,
 } from "./state-runner.js";
+import { diskWritesOf } from "./test/disk-writes.js";
 import { HEAD_FORMAT, STEPS, type StateFiles, type Step } from "./state-steps/registry.js";
 import { returnStatement } from "./state-steps/return-statement.js";
 
@@ -22,16 +24,22 @@ let home: string;
 let folder: string;
 let userData: string;
 
+const { fsyncSync } = fs;
+
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "roubo-state-"));
   folder = path.join(home, "state");
   userData = path.join(home, "data");
   fs.mkdirSync(folder);
   fs.mkdirSync(userData);
+  // A real flush takes milliseconds, and the tests of a fault at each write make thousands.
+  // No spy, because the tests put their own spy on it.
+  fs.fsyncSync = () => undefined;
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+  fs.fsyncSync = fsyncSync;
   fs.rmSync(home, { recursive: true, force: true });
 });
 
@@ -149,7 +157,14 @@ function open(steps?: readonly Step[], build: { version: string; buildDate?: str
   return openState({ roots: { roubo: folder }, build, log, steps });
 }
 
-const WRITES = ["mkdirSync", "writeFileSync", "chmodSync", "renameSync", "rmSync"] as const;
+const WRITES = [
+  "mkdirSync",
+  "writeFileSync",
+  "chmodSync",
+  "fsyncSync",
+  "renameSync",
+  "rmSync",
+] as const;
 
 /** Makes the write with this number fail, and with `forEver` each later one too. Gives the number of writes. */
 function failAtWrite(number: number, forEver = false): { count: number; stop: () => void } {
@@ -226,6 +241,35 @@ describe("openState", () => {
     expect(json("settings.json")).toMatchObject({
       permissions: { "permissions/demo.json": { allow: [] } },
     });
+  });
+
+  it("flushes the copy, then each new file, then the record, each before its rename", () => {
+    putState(4);
+    const calls = diskWritesOf(folder, () => open(trailSteps()));
+
+    const record = ["flush state-format.json.tmp", "rename to state-format.json"];
+    const copies = Object.keys(digests(path.join(folder, "state-copy")));
+    expect(calls.slice(0, copies.length).sort()).toEqual(
+      copies.map((file) => `flush state-copy/${file}`).sort(),
+    );
+    expect(calls.slice(copies.length)).toEqual([
+      ...record,
+      "flush settings.json.tmp",
+      "rename to settings.json",
+      ...record,
+    ]);
+  });
+
+  it("opens state of its own format that has an empty file, which emptyStateFiles names", () => {
+    putState(HEAD_FORMAT);
+    put("settings.json", "");
+    put("integrations/demo.yaml", "");
+
+    expect(open()).toEqual({ status: "ready" });
+    expect(emptyStateFiles({ roots: { roubo: folder } }).sort()).toEqual([
+      "integrations/demo.yaml",
+      "settings.json",
+    ]);
   });
 
   it("PU-TC-052: adopts state with no format number by a step that no return can pass", () => {

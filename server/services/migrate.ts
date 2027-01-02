@@ -68,7 +68,7 @@ function readAuth(): PersistedAuth | null {
   try {
     return PersistedAuthSchema.parse(JSON.parse(fs.readFileSync(p, "utf-8")));
   } catch {
-    // An auth.json that is not valid is treated as missing.
+    console.warn("migrate: auth.json is not valid, so its GitHub token is not used");
     return null;
   }
 }

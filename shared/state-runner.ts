@@ -110,9 +110,13 @@ function serialize(file: string, content: unknown): Buffer {
   );
 }
 
+/**
+ * The data is on the disk when this ends. Without the flush, a loss of power can keep a later
+ * rename and lose the data: the format number is then new, and a state file is empty.
+ */
 function writeFile(target: string, data: Buffer, mode: number): void {
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, data, { mode });
+  fs.writeFileSync(target, data, { mode, flush: true });
   // The umask can take bits away at the create.
   fs.chmodSync(target, mode);
 }
@@ -580,6 +584,13 @@ export function runDowns(input: {
   } catch (error) {
     return { status: "failed", step: targetFormat + 1, reason: reasonOf(error, roots) };
   }
+}
+
+/** Each state file with no content, which a loss of power can leave. No write of Roubo is empty. */
+export function emptyStateFiles({ roots }: { roots: StateRoots }): string[] {
+  return foldersOf(roots).flatMap((folder) =>
+    folder.list().filter((file) => fs.statSync(folder.pathOf(file)).size === 0),
+  );
 }
 
 /** Ends the transition after the first good start on the state, and deletes the safety copy. */

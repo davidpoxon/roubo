@@ -139,9 +139,9 @@ describe("getProjectWorkspacesDir", () => {
 describe("atomicWrite", () => {
   it("writes to .tmp then renames", () => {
     stateModule.atomicWrite("/some/file.json", '{"data":1}');
-    expect(writeFileSync).toHaveBeenCalledWith("/some/file.json.tmp", '{"data":1}', {
-      encoding: "utf-8",
+    expect(writeFileSync).toHaveBeenCalledWith("/some/file.json.tmp", Buffer.from('{"data":1}'), {
       mode: 0o666,
+      flush: true,
     });
     expect(renameSync).toHaveBeenCalledWith("/some/file.json.tmp", "/some/file.json");
   });
@@ -249,7 +249,7 @@ describe("loadSettings", () => {
 
     stateModule.saveSettings({ theme: "dark" });
 
-    expect(writeFileSync.mock.calls.map(([file, text]) => [file, text])).toEqual([
+    expect(writeFileSync.mock.calls.map(([file, data]) => [file, String(data)])).toEqual([
       [expect.stringMatching(/\/settings\.json\.broken-[\dTZ-]+$/), broken],
       ["/mock-home/.roubo/settings.json.tmp", expect.stringContaining('"dark"')],
     ]);
@@ -463,8 +463,8 @@ describe("saveSettings", () => {
     stateModule.saveSettings(data);
     expect(writeFileSync).toHaveBeenCalledWith(
       "/mock-home/.roubo/settings.json.tmp",
-      JSON.stringify(data, null, 2),
-      { encoding: "utf-8", mode: 0o666 },
+      Buffer.from(JSON.stringify(data, null, 2)),
+      { mode: 0o666, flush: true },
     );
     expect(renameSync).toHaveBeenCalledWith(
       "/mock-home/.roubo/settings.json.tmp",
@@ -588,8 +588,8 @@ describe("saveProjects", () => {
     stateModule.saveProjects(data);
     expect(writeFileSync).toHaveBeenCalledWith(
       "/mock-home/.roubo/projects.json.tmp",
-      JSON.stringify(data, null, 2),
-      { encoding: "utf-8", mode: 0o666 },
+      Buffer.from(JSON.stringify(data, null, 2)),
+      { mode: 0o666, flush: true },
     );
     expect(renameSync).toHaveBeenCalledWith(
       "/mock-home/.roubo/projects.json.tmp",
@@ -602,6 +602,17 @@ describe("loadState", () => {
   it("returns { benches: [] } when file does not exist", () => {
     existsSync.mockReturnValue(false);
     expect(stateModule.loadState()).toEqual({ benches: [] });
+  });
+});
+
+describe("a state file that a loss of power left empty", () => {
+  it.each([
+    ["state.json", () => stateModule.loadState()],
+    ["projects.json", () => stateModule.loadProjects()],
+  ])("stops the read of %s with its name", (file, read) => {
+    existsSync.mockReturnValue(true);
+    readFileSync.mockReturnValue("");
+    expect(read).toThrow(`${file} is not valid: invalid JSON: unexpected end of input`);
   });
 });
 
@@ -1187,8 +1198,8 @@ describe("setProjectPermissions", () => {
     });
     expect(writeFileSync).toHaveBeenCalledWith(
       "/mock-home/.roubo/permissions/project1.json.tmp",
-      JSON.stringify({ allow: ["tool:Bash"], deny: [] }, null, 2),
-      { encoding: "utf-8", mode: 0o666 },
+      Buffer.from(JSON.stringify({ allow: ["tool:Bash"], deny: [] }, null, 2)),
+      { mode: 0o666, flush: true },
     );
     expect(renameSync).toHaveBeenCalledWith(
       "/mock-home/.roubo/permissions/project1.json.tmp",
@@ -1224,8 +1235,7 @@ describe("setProjectPermissions", () => {
       deny: [],
     });
     expect(writeFileSync).toHaveBeenCalledTimes(2);
-    const firstWrite = writeFileSync.mock.calls[0][1] as string;
-    const secondWrite = writeFileSync.mock.calls[1][1] as string;
+    const [firstWrite, secondWrite] = writeFileSync.mock.calls.map(([, data]) => String(data));
     expect(firstWrite).toBe(secondWrite);
   });
 

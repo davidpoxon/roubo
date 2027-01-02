@@ -149,7 +149,9 @@ export class LayoutFileStore {
     const temporary = `${file}.tmp`;
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(temporary, JSON.stringify(this.get(), null, 2), "utf-8");
+      // A loss of power must not leave an empty file. Node flushes no text in UTF-8, so this is a buffer.
+      const data = Buffer.from(JSON.stringify(this.get(), null, 2));
+      fs.writeFileSync(temporary, data, { flush: true });
       fs.renameSync(temporary, file);
     } catch (err) {
       console.error("[roubo] window layout not written:", err);

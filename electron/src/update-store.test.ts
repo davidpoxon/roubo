@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { expectConsole } from "../../shared/test/console.js";
+import { diskWritesOf } from "../../shared/test/disk-writes.js";
 import { UpdateRecordSchema } from "../../shared/update-contracts.js";
 import {
   BUILD_FILENAME,
@@ -29,6 +30,14 @@ afterEach(() => {
 describe("UpdateStore", () => {
   it("starts on the stable release channel, with no check", () => {
     expect(makeStore().get()).toEqual({ recordFormat: 1, channel: "stable", lastCheck: null });
+  });
+
+  it("flushes the file before its rename", () => {
+    const name = UPDATE_RECORD_FILENAME;
+    expect(diskWritesOf(folder, () => makeStore().update({ channel: "edge" }))).toEqual([
+      `flush ${name}.tmp`,
+      `rename to ${name}`,
+    ]);
   });
 
   it("keeps the release channel and the last check for the next start", () => {
