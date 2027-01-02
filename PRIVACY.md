@@ -88,11 +88,11 @@ The requests hold neither your GitHub token nor any data about you, your project
 Roubo contacts other hosts only because of something that you install, add or configure:
 
 - **A plugin** contacts the host of its own service. For example, an integration with an issue tracker contacts the host of that tracker, with the credentials that you gave to the plugin. Each plugin must declare its hosts, and Roubo shows them before it installs or updates the plugin. For an installed plugin that the **Marketplace** tab lists, they are also under **Network access** in its details. A plugin for a server of your own declares `**`, which means any host, and contacts the address that you set in its configuration.
-- **An AI coding agent** that you start gets a prompt from Roubo. The prompt can hold the title, the text and the comments of the issue of the bench. The agent contacts the hosts of its own provider, and Roubo does not see what it sends.
+- **An AI coding agent** that you start can get a prompt from Roubo, with the title, the text and the comments of the issue of the bench. The agent contacts the hosts of its own provider, and Roubo does not see what it sends.
 - **A plugin source or a Git URL that you add** is read at the address that you gave. The credential that you gave for a source goes only to the address of that source. The files of a plugin can come from another host that the source names.
 - **Your repositories**: Roubo runs `git`, which contacts the remote of a registered project and of its submodules, for example when you set up a bench.
 - **The commands of your project**: Roubo runs the commands that `roubo.yaml` names, and they can contact any host, such as a package registry.
-- **Docker**, when it runs on your computer: Roubo runs plugins in containers, and your project can have container images. Docker gets an image that is not there yet from its registry, which is Docker Hub for the one of the plugins. To limit a plugin to its hosts, Roubo also installs the package `iptables` from the Debian servers into that image. Without Docker, Roubo checks only the requests that a plugin makes through Roubo.
+- **Docker**, when it runs on your computer: Roubo runs plugins in containers where it can, and your project can have container images. Docker gets an image that is not there yet from its registry, which is Docker Hub for the one of the plugins. To limit a plugin to its hosts, Roubo also installs the package `iptables` from the Debian servers into that image. When a plugin does not run in a container, for example without Docker, Roubo checks only the requests that the plugin makes through Roubo.
 
 The privacy policy of each of these services applies to what it receives.
 

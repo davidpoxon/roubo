@@ -92,7 +92,7 @@ Roubo runs on your machine, and the Roubo project receives no data from it. The 
 - The desktop app reads its updates from files that GitHub hosts, at each start and each hour.
 - Roubo reads the plugin catalog from files that GitHub hosts, at each start, when you open the Marketplace tab, and when you install or update a plugin.
 - A plugin that you install contacts the host of its own service, and Roubo shows you the hosts that it declares before you install it.
-- An AI coding agent that you start gets the issue of the bench in its prompt, and contacts its own provider.
+- An AI coding agent that you start can get the issue of the bench in its prompt, and contacts its own provider.
 
 None of the requests for updates or for the catalog holds your GitHub token or data about you or your projects.
 
