@@ -45,7 +45,7 @@ vi.mock("node:child_process", async (importOriginal) => {
         serveWatches((event) => child.emit("message", event)),
       );
       const send = (request: WatchRequest) => void serving.then((take) => take(request));
-      return Object.assign(child, { send, unref: () => {}, kill: () => true });
+      return Object.assign(child, { connected: true, send, unref: () => {}, kill: () => true });
     },
   };
 });
