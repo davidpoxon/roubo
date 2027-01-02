@@ -5,15 +5,23 @@ import type { UpdateScreenFixture } from "@roubo/shared/update-screen-fixture";
 /**
  *   loading  the updater has not answered yet
  *   missing  Roubo has not kept the notes, and could not get them
- *   known    the notes, which can have no text
+ *   known    the notes, which have no text when the feed does not have them
  */
 export type ReleaseNotesRead =
   { status: "loading" | "missing" } | { status: "known"; notes: RouboUpdateNotes };
 
-const readOf = (notes: RouboUpdateNotes | "loading" | null | undefined): ReleaseNotesRead => {
+const readOf = (
+  notes: RouboUpdateNotes | "loading" | "none" | null | undefined,
+  version: string,
+): ReleaseNotesRead => {
   if (notes === "loading") return { status: "loading" };
+  if (notes === "none") return { status: "known", notes: { version, reviewed: true, body: "" } };
   return notes ? { status: "known", notes } : { status: "missing" };
 };
+
+/** The feed can get the notes of a release later. */
+const hasNotes = (notes: RouboUpdateNotes | "none" | null | undefined) =>
+  Boolean(notes) && notes !== "none";
 
 /**
  * The notes of a release from the updater, or from the fixture in place of it. The page asks
@@ -39,12 +47,13 @@ export function useReleaseNotes(
     // The updater keeps the notes, so it also gives them with no network.
     networkMode: "always",
     retry: false,
-    staleTime: ({ state }) => (state.data ? Infinity : 0),
+    staleTime: ({ state }) => (hasNotes(state.data) ? Infinity : 0),
   });
-  const isMissing = isEnabled && !data && !isFetching;
+  const isMissing = isEnabled && !hasNotes(data) && !isFetching;
   useEffect(() => {
     if (isMissing && askedAfter.current !== checkedAt) void refetch();
   }, [checkedAt, isMissing, refetch]);
-  if (fixture) return readOf(version === undefined ? null : fixture.notes?.[version]);
-  return readOf(data ?? (isFetching ? "loading" : null));
+  if (version === undefined) return readOf(null, "");
+  if (fixture) return readOf(fixture.notes?.[version], version);
+  return readOf(data ?? (isFetching ? "loading" : null), version);
 }

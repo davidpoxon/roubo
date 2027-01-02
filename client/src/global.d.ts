@@ -52,6 +52,7 @@ interface RouboUpdatesState {
   failedReturn?: RouboUpdatesKnownBuild;
   chosen?: RouboUpdatesKnownBuild;
   droppedChoice?: RouboUpdatesKnownBuild;
+  cancel?: { version: string; phase: "running" | "failed" };
   notesShownFor?: string;
   targets: Array<RouboUpdatesFeedBuild & { drops: string[]; held: boolean; blocked: boolean }>;
 }
@@ -127,8 +128,8 @@ interface Window {
       cancelReady: () => Promise<void>;
       /** Install the ready build now. */
       applyNow: () => Promise<void>;
-      /** `null` when the notes cannot be read now. */
-      getNotes: (version: string) => Promise<RouboUpdateNotes | null>;
+      /** `none` when the feed does not have the notes, `null` when they cannot be read now. */
+      getNotes: (version: string) => Promise<RouboUpdateNotes | "none" | null>;
       markNotesShown: (version: string) => Promise<void>;
     };
   };

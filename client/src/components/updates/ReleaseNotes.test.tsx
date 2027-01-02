@@ -103,6 +103,14 @@ describe("the notes of the selected release", () => {
     expect(await detailOf("0.6.2").findByText("At last.")).toBeInTheDocument();
   });
 
+  it("says that a release has no notes when the feed does not have them", async () => {
+    await openPage({});
+    expect(await detailOf("0.6.2").findByText(/are not on this Mac yet/)).toBeInTheDocument();
+    getNotes.mockResolvedValue("none");
+    await select("0.6.1");
+    expect(await detailOf("0.6.1").findByText("This release has no notes.")).toBeInTheDocument();
+  });
+
   it("PU-TC-069 folds the links of a note that has more than five", async () => {
     await openPage({
       "0.6.2": `## Changed\n- Six. ${links(1, 2, 3, 4, 5, 6)}\n## Fixed\n- Five. ${links(11, 12, 13, 14, 15)}`,

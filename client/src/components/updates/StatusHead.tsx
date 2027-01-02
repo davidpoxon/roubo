@@ -40,8 +40,35 @@ const mono = (text: string) => (
   <span className="break-all font-mono text-text-primary">{text}</span>
 );
 
+const readyText = (state: UpdatesState) => (
+  <>
+    {state.ready && readyReturnOf(state) ? (
+      <>The return to {mono(state.ready.version)} is ready.</>
+    ) : (
+      <>{state.ready ? mono(state.ready.version) : "A later build"} is downloaded.</>
+    )}{" "}
+    It applies at Apply now or when you quit.
+  </>
+);
+
+/** What a cancel is about. The download of a build that no one wants ends in one too. */
+const cancelled = (state: UpdatesState, version: string) =>
+  readyReturnOf(state)?.version === version ? "the return to " : "the install of ";
+
 function statusOf(state: UpdatesState): Status {
-  const { phase, checkedAt, error, wanted, ready, running, channel, chosen } = state;
+  const { phase, checkedAt, error, wanted, ready, running, channel, chosen, cancel } = state;
+  if (cancel?.phase === "running") {
+    return {
+      tone: "preparing",
+      label: "cancelling",
+      text: (
+        <>
+          Roubo cancels {cancelled(state, cancel.version)}
+          {mono(cancel.version)}.
+        </>
+      ),
+    };
+  }
   const checked = checkedAt && `Checked ${checkTime(checkedAt)}.`;
   switch (phase) {
     case "current": {
@@ -76,20 +103,7 @@ function statusOf(state: UpdatesState): Status {
         ),
       };
     case "ready":
-      return {
-        tone: "active",
-        label: "ready",
-        text: (
-          <>
-            {ready && readyReturnOf(state) ? (
-              <>The return to {mono(ready.version)} is ready.</>
-            ) : (
-              <>{ready ? mono(ready.version) : "A later build"} is downloaded.</>
-            )}{" "}
-            It applies at Apply now or when you quit.
-          </>
-        ),
-      };
+      return { tone: "active", label: "ready", text: readyText(state) };
     case "failed":
       return {
         tone: "error",
@@ -100,6 +114,7 @@ function statusOf(state: UpdatesState): Status {
             {chosen && !wanted && (
               <> Roubo downloads {mono(chosen.version)} after the next good check.</>
             )}
+            {ready && <> {readyText(state)}</>}
           </>
         ),
       };
@@ -130,18 +145,21 @@ function failureText(error: UpdatesState["error"]): string {
 function ApplyNow({
   version,
   readyReturn,
+  isHeld,
   onApply,
   fixture,
 }: {
   version: string;
   readyReturn: ReadyReturn | null;
+  /** A cancel of this build runs. */
+  isHeld: boolean;
   onApply: () => void;
   fixture?: UpdateScreenFixture | null | undefined;
 }) {
   const [isOpen, setIsOpen] = useState(fixture?.dialog === "apply");
   return (
     <>
-      <Button variant="primary" onPress={() => setIsOpen(true)}>
+      <Button variant="primary" isHeld={isHeld} onPress={() => setIsOpen(true)}>
         Apply now
       </Button>
       {isOpen && (
@@ -186,6 +204,8 @@ export default function StatusHead({
   const isReturn = state !== null && (readyReturn !== null || wantsReturn(state));
   // Roubo installs each other build by itself, so that one has no cancel.
   const canCancel = isReturn || state?.chosen !== undefined;
+  const cancelLabel = isReturn ? "Cancel return" : "Cancel install";
+  const isCancelling = state?.cancel?.phase === "running";
   const isBusy = state?.phase === "checking" || state?.phase === "downloading";
   return (
     <section
@@ -228,8 +248,11 @@ export default function StatusHead({
         {hasUpdater && (
           // Held and not disabled: a disabled button loses the focus. One button for both, so
           // the focus also stays when the cancel of a return ends.
-          <Button isHeld={isBusy && !canCancel} onPress={canCancel ? onCancel : onCheck}>
-            {canCancel ? (isReturn ? "Cancel return" : "Cancel install") : "Check now"}
+          <Button
+            isHeld={isCancelling || (isBusy && !canCancel)}
+            onPress={canCancel ? onCancel : onCheck}
+          >
+            {canCancel ? cancelLabel : "Check now"}
           </Button>
         )}
         {hasUpdater && state.ready && (
@@ -237,11 +260,29 @@ export default function StatusHead({
           <ApplyNow
             version={state.ready.version}
             readyReturn={readyReturn}
+            isHeld={isCancelling}
             onApply={onApply}
             fixture={fixture}
           />
         )}
       </div>
+      {hasUpdater && state.cancel?.phase === "failed" && (
+        <Callout
+          role="alert"
+          title={
+            <span className="[overflow-wrap:anywhere]">
+              Roubo could not cancel {cancelled(state, state.cancel.version)}
+              {state.cancel.version}
+            </span>
+          }
+        >
+          <p>
+            {canCancel
+              ? `It still applies at Apply now or when you quit. Select ${cancelLabel} to try again.`
+              : "It can still apply when you quit. Roubo tries the cancel again at the next check and when you quit."}
+          </p>
+        </Callout>
+      )}
       {hasUpdater && state.phase === "failed" && (
         // No role: the status announces the failure, and an alert would announce it again.
         <Callout title={state.error ? FAILURE_TITLES[state.error.reason] : UNREACHABLE}>

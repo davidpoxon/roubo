@@ -262,6 +262,7 @@ function createWindow(key: WindowKey, url: string): Promise<boolean> {
     // The quit opened no main window for what came during it, and a later one is not for that.
     if (!registry.main()) dropWaiting(MAIN_WINDOW_KEY);
     layoutStore.resume();
+    updater.stopApplying();
   });
   newWin.webContents.setWindowOpenHandler(windowOpenHandler);
   return loadPage(key, newWin, url);

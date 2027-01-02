@@ -77,6 +77,9 @@ describe("StatusHead", () => {
     expect(button).toHaveFocus();
     rerender(headIn("failed"));
     expect(button).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "check failed No good check yet. 0.6.2 is downloaded. It applies at Apply now or when you quit.",
+    );
   });
 
   it("says that a draft build runs, and that it is the newest one", () => {

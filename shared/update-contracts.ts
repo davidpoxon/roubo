@@ -207,7 +207,7 @@ export interface UpdatesState {
   phase: "current" | "checking" | "downloading" | "ready" | "failed";
   /** The time of the last check that got the feed. Absent before the first one. */
   checkedAt?: string;
-  /** Present in the phase `failed`. */
+  /** Present in the phase `failed`, and after a failed download also while a check runs. */
   error?: { reason: "timeout" | "unreachable" | "bad-feed" | "download-failed"; message: string };
   /** The build that the updater offers to the user. */
   offered?: UpdatesFeedBuild;
@@ -223,6 +223,8 @@ export interface UpdatesState {
   chosen?: UpdatesKnownBuild;
   /** A build that the user chose, and that Roubo does not install any more. */
   droppedChoice?: UpdatesKnownBuild;
+  /** A cancel that runs, or that failed: the next quit can then still install the build. */
+  cancel?: { version: string; phase: "running" | "failed" };
   /** The version whose notes the user saw. */
   notesShownFor?: string;
   /** Each build of the channel but the running one, so also a later one. */

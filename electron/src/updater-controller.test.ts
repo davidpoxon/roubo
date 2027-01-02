@@ -471,6 +471,40 @@ describe("the download of the wanted build", () => {
     expect(nativeUpdater.checkForUpdates).toHaveBeenCalledTimes(2);
   });
 
+  it("says while a check runs that nothing downloads after a download that failed", async () => {
+    serve(feedOf(LATER, SAME));
+    const updater = await start();
+    nativeUpdater.emit("error", new Error("no space"));
+    neverAnswer();
+    void updater.check();
+    expect(updater.getState()).toMatchObject({
+      phase: "checking",
+      error: { reason: "download-failed" },
+    });
+  });
+
+  it("counts an error against the wanted build only when no replaced download can have sent it", async () => {
+    serve(feedOf(LATER, SAME, OLDER));
+    const updater = await start();
+    // The error comes from the download of 0.6.2, which 0.6.0 replaced.
+    updater.chooseTarget("0.6.0");
+    nativeUpdater.emit("error", new Error("no space"));
+    expect(updater.getState().phase).toBe("downloading");
+    downloaded("0.6.0");
+    expect(updater.getState().ready?.version).toBe("0.6.0");
+
+    // Both downloads fail, so one of the two errors is the one of the wanted build.
+    updater.chooseTarget("0.6.2");
+    updater.chooseTarget("0.6.0");
+    nativeUpdater.emit("error", new Error("no space"));
+    expect(updater.getState().phase).toBe("downloading");
+    nativeUpdater.emit("error", new Error("no space"));
+    expect(updater.getState()).toMatchObject({
+      phase: "failed",
+      error: { message: "Roubo could not download 0.6.0." },
+    });
+  });
+
   it("still says that the download failed when the next check fails too", async () => {
     serve(feedOf(SAME, build("0.6.0", "2026-12-07")));
     const updater = await start();
@@ -1222,6 +1256,14 @@ describe("the notes of a version", () => {
     refuse();
     expect(await updater.getNotes("0.6.2")).toBeNull();
     expect(updater.getState().phase).toBe("current");
+  });
+
+  it("say that the feed has none only on the status 404", async () => {
+    host = async () => new Response("Not here", { status: 404 });
+    const updater = makeUpdater();
+    expect(await updater.getNotes("0.6.2")).toBe("none");
+    host = async () => new Response("Not now", { status: 503 });
+    expect(await updater.getNotes("0.6.2")).toBeNull();
   });
 
   it("puts a version that a page sends in one part of the address", async () => {

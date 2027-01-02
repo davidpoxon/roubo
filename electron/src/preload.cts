@@ -75,7 +75,7 @@ const api: NonNullable<Window["roubo"]> = {
     cancelReady: () => ipcRenderer.invoke("updates:cancelReady") as Promise<void>,
     applyNow: () => ipcRenderer.invoke("updates:applyNow") as Promise<void>,
     getNotes: (version) =>
-      ipcRenderer.invoke("updates:getNotes", version) as Promise<RouboUpdateNotes | null>,
+      ipcRenderer.invoke("updates:getNotes", version) as Promise<RouboUpdateNotes | "none" | null>,
     markNotesShown: (version) =>
       ipcRenderer.invoke("updates:markNotesShown", version) as Promise<void>,
   },

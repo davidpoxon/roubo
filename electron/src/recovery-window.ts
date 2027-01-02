@@ -202,7 +202,8 @@ export class RecoveryWindow {
     // The user can install a ready build also when the feed is out of reach.
     if (isChosen && ready) return { phase: "ready" };
     if (this.#search || !isChosen) return this.#search;
-    if (error) return { phase: "failed", reason: error.reason };
+    // A check that failed does not stop the download.
+    if (error?.reason === "download-failed") return { phase: "failed", reason: error.reason };
     return { phase: "downloading", size: wanted.size };
   }
 

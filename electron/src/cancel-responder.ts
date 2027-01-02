@@ -17,6 +17,13 @@ export interface CancelUpdater {
   removeListener(event: "error", listener: (error: Error) => void): unknown;
 }
 
+export interface CancelOptions {
+  /** Runs before the check, whose end gives one event of the native updater. */
+  onCheck?: () => void;
+  /** True while an `error` can be the one of an older check, because no event names its check. */
+  isErrorOfAnother?: () => boolean;
+}
+
 /**
  * Deletes the build that the native updater has ready. macOS installs such a build at the end
  * of Roubo, and no call of Electron takes it back. A check through a new address deletes it,
@@ -25,9 +32,11 @@ export interface CancelUpdater {
  */
 export class CancelResponder {
   readonly #nativeUpdater: CancelUpdater;
+  readonly #options: CancelOptions;
 
-  constructor(nativeUpdater: CancelUpdater) {
+  constructor(nativeUpdater: CancelUpdater, options: CancelOptions = {}) {
     this.#nativeUpdater = nativeUpdater;
+    this.#options = options;
   }
 
   /** True when the native updater confirmed that no build is ready. */
@@ -60,15 +69,21 @@ export class CancelResponder {
         hasEnded = true;
         clearTimeout(limit);
         updater.removeListener("update-not-available", confirm);
-        updater.removeListener("error", refuse);
+        updater.removeListener("error", refuseOwn);
         resolve(isGone);
       };
       const confirm = (): void => end(true);
+      let isPointing = true;
       const refuse = (): void => end(false);
+      const refuseOwn = (): void => {
+        if (isPointing || !this.#options.isErrorOfAnother?.()) refuse();
+      };
       const limit = setTimeout(refuse, CANCEL_LIMIT_MS);
       updater.on("update-not-available", confirm);
-      updater.on("error", refuse);
+      updater.on("error", refuseOwn);
+      this.#options.onCheck?.();
       updater.setFeedURL({ url, serverType: "default" });
+      isPointing = false;
       // The native updater refuses an address with an `error` event during the call. It then
       // still points at the build that the cancel is to delete.
       if (!hasEnded) updater.checkForUpdates();
