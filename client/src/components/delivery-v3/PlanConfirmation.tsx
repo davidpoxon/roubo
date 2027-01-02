@@ -16,6 +16,7 @@ import {
   planChangeText,
   planChanges,
   planChoices,
+  planJoinLines,
   planOverrides,
   planOverridesText,
   planChangeNote,
@@ -211,6 +212,7 @@ export default function PlanConfirmation({
   const planChanged = record.plan.hash !== seen.hash && !ownApplied;
   const changes: PlanChanges | null = planChanged ? planChanges(seen, record.plan) : null;
   const plan = selectPlan(record);
+  const joinLines = planJoinLines(record);
   const choices = planChoices(record.plan);
   const refusal = selectPlanRefusal(record, controls);
   // An own plan.edit waits from its answer on, also before the next read of
@@ -537,6 +539,13 @@ export default function PlanConfirmation({
               <p data-testid="plan-note" className="p-3 text-12 text-text-secondary">
                 {plan.noteText}
               </p>
+            )}
+            {joinLines.length > 0 && (
+              <ul data-testid="plan-joins" className="px-3 pb-3 text-12 text-text-secondary">
+                {joinLines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
             )}
             <div className="min-w-0 overflow-x-auto">
               <table data-testid="plan-units" className="w-full min-w-[47.5rem] text-left text-13">

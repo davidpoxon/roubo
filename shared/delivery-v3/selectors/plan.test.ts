@@ -11,6 +11,7 @@ import {
   planChangeText,
   planChanges,
   planChoices,
+  planJoinLines,
   planOverrides,
   planOverridesText,
   plannedParams,
@@ -377,6 +378,46 @@ describe("DCB-TC-041: the changes of a plan in words", () => {
     expect(planChangeNote(limit, planChangeText(before, limit), false)).toBe(
       "Plan plan-D changes its roles, its limit or its estimates.",
     );
+  });
+});
+
+describe("DCK-TC-272: the stacks that auto mode puts on each other", () => {
+  const unit = (id: string, dependsOn: string[], more = {}) => {
+    const [first] = record().plan.units;
+    if (first === undefined) throw new Error("no unit");
+    return { ...first, id, depends_on: dependsOn, repo: "roubo", stack: id, ...more };
+  };
+  const gate = unit("G1", ["WU-1", "WU-3"], { kind: "gate", stack: null });
+  const view = (mode: "auto" | "attended", merged: string[] = []) => {
+    const base = record();
+    const [first] = base.units;
+    if (first === undefined) throw new Error("no unit");
+    return {
+      mode,
+      plan: {
+        ...base.plan,
+        units: [
+          unit("WU-1", []),
+          unit("WU-2", []),
+          unit("WU-3", ["WU-2"]),
+          unit("WU-5", [], { repo: "roubo-plugins" }),
+          gate,
+          unit("WU-4", ["G1", "WU-5"]),
+        ],
+      },
+      units: merged.map((id) => ({ ...first, id, status: "merged" as const })),
+    };
+  };
+
+  it("names the unit above a gate of two stacks and the top unit of each stack", () => {
+    expect(planJoinLines(view("auto"))).toEqual([
+      "WU-4 needs the stacks of WU-1 and WU-3. They run at the same time, and go onto each other when their units are done, so WU-4 waits for no merge.",
+    ]);
+  });
+
+  it("has no line in attended mode, or once all but one of the stacks merged", () => {
+    expect(planJoinLines(view("attended"))).toEqual([]);
+    expect(planJoinLines(view("auto", ["WU-1"]))).toEqual([]);
   });
 });
 
