@@ -85,6 +85,20 @@ describe("a quit while a new bench is set up (#2355)", () => {
     expect(fs.existsSync(work)).toBe(true);
   });
 
+  it("waits for a Clear that removes a workspace which was not ready", async () => {
+    fs.writeFileSync(mark("hold-checkout"), "");
+    const made = await request(server.origin).post("/api/projects/lantern/benches").send({});
+    const bench = made.body as Bench;
+    await waitFor(() => fs.existsSync(mark("checkout")));
+    const clear = `${benchUrl(bench)}?removeWorkspace=true&force=true`;
+    await request(server.origin).delete(clear).expect(202);
+
+    await server.stop();
+
+    expect(fs.existsSync(bench.workspacePath)).toBe(false);
+    await server.start();
+  });
+
   it("ends the checkout, and Cleanup & Retry prepares the workspace again", async () => {
     fs.writeFileSync(mark("hold-checkout"), "");
     const bench = await quitDuring("checkout");

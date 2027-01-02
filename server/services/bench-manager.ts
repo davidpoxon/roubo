@@ -1771,7 +1771,11 @@ export function createBench(
   return bench;
 }
 
-/** What sets benches up and starts them in the background, for `stopSetups`. */
+/**
+ * What sets benches up and starts them in the background, for `stopSetups`. Also the Clear
+ * of a bench whose workspace is not ready: with no record yet, nothing else would show what
+ * that Clear leaves on disk.
+ */
 const runningSetups = new Set<Promise<void>>();
 
 function trackSetup(run: Promise<void>): void {
@@ -1794,14 +1798,10 @@ const QUIT_STOP_WAIT_MS = 8_000;
 export async function stopSetups(): Promise<void> {
   isStopping = true;
   const stopped = new Map<Bench, notificationService.StoppedSetup>();
-  const cleared: Bench[] = [];
   const provisionings: Promise<void>[] = [];
   for (const [key, bench] of benches) {
-    const provisioning = provisioningAborts.get(key);
-    // A Clear stopped this one before, and it can still run.
-    if (bench.status === "clearing" && provisioning) cleared.push(bench);
-    provisionings.push(whenWorkspaceProvisioned(bench.projectId, bench.id));
     if (bench.status !== "preparing") continue;
+    const provisioning = provisioningAborts.get(key);
     const setup = bench.provisioningSteps.find((step) => step.id === "bench-setup");
     const isSetupOpen = setup?.status === "pending" || setup?.status === "running";
     const part = provisioning ? "workspace" : isSetupOpen ? "command" : null;
@@ -1814,20 +1814,21 @@ export async function stopSetups(): Promise<void> {
     provisioning?.abort();
     callOffStarts(bench);
     cancelOpenSteps(bench.provisioningSteps);
+    provisionings.push(whenWorkspaceProvisioned(bench.projectId, bench.id));
   }
   await settleWithin(
     Promise.all([...runningSetups, ...provisionings]).then(() => undefined),
     QUIT_STOP_WAIT_MS,
   );
-  for (const [bench, part] of stopped) {
-    // The user can have cleared it during the wait.
-    if (bench.status === "clearing" || !isBenchLive(bench.projectId, bench.id)) continue;
+  const recorded = new Set(
+    stateService.loadState().benches.map((b) => benchKey(b.projectId, b.id)),
+  );
+  for (const [key, bench] of benches) {
+    // A Clear that did not end keeps the record that the bench has, and needs one without it.
+    const clearedPart = recorded.has(key) ? undefined : "workspace";
+    const part = bench.status === "clearing" ? clearedPart : stopped.get(bench);
+    if (!part) continue;
     notificationService.noteStoppedSetup(bench, part);
-    stateService.addBench(stateService.toPersistedBench(bench));
-  }
-  for (const bench of cleared) {
-    // Its Clear did not end, so a record keeps what is left on disk from having no bench.
-    if (!isBenchLive(bench.projectId, bench.id) || !fs.existsSync(bench.workspacePath)) continue;
     stateService.addBench(stateService.toPersistedBench(bench));
   }
 }
@@ -2509,7 +2510,8 @@ export function teardownBench(projectId: string, benchId: number, removeWorkspac
   // Mark any in-flight provisioning steps as cancelled for UI feedback
   cancelOpenSteps(bench.provisioningSteps);
 
-  void runTeardownBackground(bench, project, removeWorkspace);
+  const teardown = runTeardownBackground(bench, project, removeWorkspace);
+  if (workspaceReady.has(key)) trackSetup(teardown);
   return bench;
 }
 
