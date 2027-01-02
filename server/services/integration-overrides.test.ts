@@ -85,8 +85,8 @@ describe("saveOverride", () => {
     expect(fsMocks.writeFileSync).toHaveBeenCalled();
     const [tmpPath, contents] = fsMocks.writeFileSync.mock.calls[0];
     expect(tmpPath).toBe(`${OVERRIDES_DIR}/my-project.yaml.tmp`);
-    expect(contents).toContain("schemaVersion: 1");
-    expect(contents).toContain("plugin: github-com");
+    expect(String(contents)).toContain("schemaVersion: 1");
+    expect(String(contents)).toContain("plugin: github-com");
     expect(fsMocks.renameSync).toHaveBeenCalledWith(
       `${OVERRIDES_DIR}/my-project.yaml.tmp`,
       `${OVERRIDES_DIR}/my-project.yaml`,
@@ -268,8 +268,8 @@ describe("saveGlobalOverride", () => {
     expect(fsMocks.writeFileSync).toHaveBeenCalled();
     const [tmpPath, contents] = fsMocks.writeFileSync.mock.calls[0];
     expect(tmpPath).toBe(`${GLOBAL_DIR}/github-com.yaml.tmp`);
-    expect(contents).toContain("schemaVersion: 1");
-    expect(contents).toContain("plugin: github-com");
+    expect(String(contents)).toContain("schemaVersion: 1");
+    expect(String(contents)).toContain("plugin: github-com");
     expect(fsMocks.renameSync).toHaveBeenCalledWith(
       `${GLOBAL_DIR}/github-com.yaml.tmp`,
       `${GLOBAL_DIR}/github-com.yaml`,
