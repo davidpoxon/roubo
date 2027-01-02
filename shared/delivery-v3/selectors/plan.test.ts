@@ -381,43 +381,55 @@ describe("DCB-TC-041: the changes of a plan in words", () => {
   });
 });
 
-describe("DCK-TC-272: the stacks that auto mode puts on each other", () => {
+describe("the stacks that auto mode puts on each other", () => {
   const unit = (id: string, dependsOn: string[], more = {}) => {
     const [first] = record().plan.units;
     if (first === undefined) throw new Error("no unit");
     return { ...first, id, depends_on: dependsOn, repo: "roubo", stack: id, ...more };
   };
-  const gate = unit("G1", ["WU-1", "WU-3"], { kind: "gate", stack: null });
-  const view = (mode: "auto" | "attended", merged: string[] = []) => {
+  const planned = [
+    unit("WU-1", []),
+    unit("WU-2", []),
+    unit("WU-3", ["WU-2"]),
+    unit("WU-5", [], { repo: "roubo-plugins" }),
+    unit("G1", ["WU-1", "WU-3"], { kind: "gate", stack: null }),
+    unit("WU-4", ["G1", "WU-5"]),
+  ];
+  const view = (units = planned, merged: string[] = [], contract = "3.4.0") => {
     const base = record();
     const [first] = base.units;
     if (first === undefined) throw new Error("no unit");
     return {
-      mode,
-      plan: {
-        ...base.plan,
-        units: [
-          unit("WU-1", []),
-          unit("WU-2", []),
-          unit("WU-3", ["WU-2"]),
-          unit("WU-5", [], { repo: "roubo-plugins" }),
-          gate,
-          unit("WU-4", ["G1", "WU-5"]),
-        ],
-      },
+      contract,
+      plan: { ...base.plan, units },
       units: merged.map((id) => ({ ...first, id, status: "merged" as const })),
     };
   };
 
   it("names the unit above a gate of two stacks and the top unit of each stack", () => {
-    expect(planJoinLines(view("auto"))).toEqual([
-      "WU-4 needs the stacks of WU-1 and WU-3. They run at the same time, and go onto each other when their units are done, so WU-4 waits for no merge.",
+    expect(planJoinLines(view(), "auto")).toEqual([
+      "Auto mode puts the stacks of WU-1 and WU-3 on each other before WU-4 starts, when the units below it are done.",
     ]);
   });
 
-  it("has no line in attended mode, or once all but one of the stacks merged", () => {
-    expect(planJoinLines(view("attended"))).toEqual([]);
-    expect(planJoinLines(view("auto", ["WU-1"]))).toEqual([]);
+  it("has one line for the units that need the same stacks", () => {
+    expect(planJoinLines(view([...planned, unit("WU-6", ["WU-1", "WU-3"])]), "auto")).toEqual([
+      "Auto mode puts the stacks of WU-1 and WU-3 on each other before the first of WU-4 and WU-6 starts, when the units below it are done.",
+    ]);
+  });
+
+  it("has no line when the unit waits for a merge, or has one stack left", () => {
+    expect(planJoinLines(view(), "attended")).toEqual([]);
+    expect(planJoinLines(view(planned, [], "3.3.0"), "auto")).toEqual([]);
+    expect(planJoinLines(view(planned, ["WU-1"]), "auto")).toEqual([]);
+  });
+
+  it.each(["pointer", "fix"])("has a line only when a stack with no %s unit can move", (kind) => {
+    const join = unit("WU-9", ["WU-7", "WU-8"]);
+    const stays = (id: string) => unit(id, [], { kind });
+    const lines = (units: typeof planned) => planJoinLines(view(units), "auto");
+    expect(lines([stays("WU-7"), stays("WU-8"), join])).toEqual([]);
+    expect(lines([stays("WU-7"), unit("WU-8", []), join])).toHaveLength(1);
   });
 });
 

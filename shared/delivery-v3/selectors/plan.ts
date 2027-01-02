@@ -22,6 +22,7 @@
 
 import {
   V3_PERMISSION_MODES,
+  isFromMinor,
   takesPermissionMode,
   type DeliveryV3Control,
   type DeliveryV3Mode,
@@ -417,33 +418,67 @@ function allBelow(byId: ReadonlyMap<string, DeliveryV3PlanUnit>, unit: DeliveryV
   return found;
 }
 
+// Whether the kernel can put the stack of `top` onto the one of `below`. It
+// moves no pointer unit, and no stack whose lowest unit is a fix unit.
+function canMoveOnto(
+  byId: ReadonlyMap<string, DeliveryV3PlanUnit>,
+  closed: ReadonlySet<string>,
+  top: DeliveryV3PlanUnit,
+  below: DeliveryV3PlanUnit,
+): boolean {
+  const stays = allBelow(byId, below);
+  const moved = [top.id, ...allBelow(byId, top)].flatMap((id) => {
+    const unit = byId.get(id);
+    const isLayer = unit !== undefined && unit.kind !== "gate" && unit.repo === top.repo;
+    return isLayer && id !== below.id && !stays.has(id) && !closed.has(id) ? [unit] : [];
+  });
+  const ids = new Set(moved.map((unit) => unit.id));
+  return moved.every(
+    (unit) =>
+      unit.kind !== "pointer" &&
+      (unit.kind !== "fix" || [...allBelow(byId, unit)].some((id) => ids.has(id))),
+  );
+}
+
 /**
- * The stacks that auto mode puts on each other, one line for each unit that
- * needs the code of two or more of them. A merged unit counts for no stack. In
- * attended mode there is no line, because such a unit waits for the merges.
+ * The stacks that auto mode puts on each other, one line for each set of them
+ * with the units that need their code. `mode` is the one that the operator
+ * chose. Attended mode and a kernel before contract 3.4.0 join no stacks this
+ * way, so they have no line. A unit whose stacks cannot move has none either:
+ * it waits for a merge.
  */
-export function planJoinLines(record: Pick<DeliveryV3Record, "mode" | "plan" | "units">): string[] {
-  if (record.mode !== "auto") return [];
+export function planJoinLines(
+  record: Pick<DeliveryV3Record, "contract" | "plan" | "units">,
+  mode: DeliveryV3Mode,
+): string[] {
+  if (mode !== "auto" || !isFromMinor(record.contract, 4)) return [];
   const byId = new Map(record.plan.units.map((unit) => [unit.id, unit]));
   const closed = new Set(
     record.units
       .filter((unit) => ["merged", "skipped", "retired"].includes(unit.status))
       .map((unit) => unit.id),
   );
-  return record.plan.units.flatMap((unit) => {
-    if (unit.kind === "gate" || closed.has(unit.id)) return [];
-    const open = [...codeBelow(byId, unit)].filter((id) => !closed.has(id));
-    const covered = new Set(
-      open.flatMap((id) => {
-        const below = byId.get(id);
-        return below === undefined ? [] : [...allBelow(byId, below)];
-      }),
+  const joins = new Map<string, { tops: string[]; units: string[] }>();
+  for (const unit of record.plan.units) {
+    if (unit.kind === "gate" || unit.kind === "fix" || closed.has(unit.id)) continue;
+    const open = [...codeBelow(byId, unit)].flatMap((id) => {
+      const below = byId.get(id);
+      return below === undefined || closed.has(id) ? [] : [below];
+    });
+    const covered = new Set(open.flatMap((below) => [...allBelow(byId, below)]));
+    const heads = open.filter((below) => !covered.has(below.id));
+    const joined = heads.some((below) =>
+      heads.every((top) => top === below || canMoveOnto(byId, closed, top, below)),
     );
-    const tops = open.filter((id) => !covered.has(id)).sort((a, b) => a.localeCompare(b));
-    if (tops.length < 2) return [];
-    return [
-      `${unit.id} needs the stacks of ${listText(tops)}. They run at the same time, and go onto each other when their units are done, so ${unit.id} waits for no merge.`,
-    ];
+    if (heads.length < 2 || !joined) continue;
+    const tops = heads.map((head) => head.id).sort((a, b) => a.localeCompare(b));
+    const join = joins.get(tops.join(" ")) ?? { tops, units: [] };
+    join.units.push(unit.id);
+    joins.set(tops.join(" "), join);
+  }
+  return [...joins.values()].map(({ tops, units }) => {
+    const before = units.length === 1 ? units[0] : `the first of ${listText(units)}`;
+    return `Auto mode puts the stacks of ${listText(tops)} on each other before ${before} starts, when the units below it are done.`;
   });
 }
 

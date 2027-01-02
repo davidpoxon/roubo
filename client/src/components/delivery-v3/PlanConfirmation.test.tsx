@@ -714,21 +714,24 @@ describe("DCP-TC-022: each estimate of the plan as a range with its source", () 
   });
 });
 
-describe("DCK-TC-272: the stacks that auto mode puts on each other", () => {
-  it("shows them in auto mode, and not in attended mode", () => {
+describe("the stacks that auto mode puts on each other", () => {
+  it("go with the mode that the operator chooses", async () => {
     const base = record();
     const [first, second, third] = base.plan.units.map((unit) => ({ ...unit, depends_on: [] }));
     if (!first || !second || !third) throw new Error("no unit");
     const units = [first, second, { ...third, depends_on: [first.id, second.id] }];
-    const shown = (mode: "auto" | "attended") =>
-      plan(v3View(record({ mode, units: [], plan: { ...base.plan, units } })));
-    const { unmount } = renderWithProviders(shown("auto"));
-    expect(screen.getByTestId("plan-joins")).toHaveTextContent(
-      `${third.id} needs the stacks of ${first.id} and ${second.id}.`,
+    renderWithProviders(
+      plan(
+        v3View(
+          record({ contract: "3.4.0", mode: "attended", units: [], plan: { ...base.plan, units } }),
+        ),
+      ),
     );
-    unmount();
-    renderWithProviders(shown("attended"));
     expect(screen.queryByTestId("plan-joins")).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText("Mode"), "auto");
+    expect(screen.getByTestId("plan-joins")).toHaveTextContent(
+      `Auto mode puts the stacks of ${first.id} and ${second.id} on each other before ${third.id} starts`,
+    );
   });
 });
 

@@ -212,7 +212,7 @@ export default function PlanConfirmation({
   const planChanged = record.plan.hash !== seen.hash && !ownApplied;
   const changes: PlanChanges | null = planChanged ? planChanges(seen, record.plan) : null;
   const plan = selectPlan(record);
-  const joinLines = planJoinLines(record);
+  const joinLines = planJoinLines(record, mode);
   const choices = planChoices(record.plan);
   const refusal = selectPlanRefusal(record, controls);
   // An own plan.edit waits from its answer on, also before the next read of
