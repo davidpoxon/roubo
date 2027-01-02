@@ -153,6 +153,16 @@ function recordOf(data: PersistedState, id: number): PersistedBench | undefined 
   return data.benches.find((r) => r.id === id);
 }
 
+/** Write a plugins-consent.json that holds the consent of this plugin only. */
+function consentByHand(pluginId: string): void {
+  const record = {
+    pluginId,
+    acknowledgedCategories: [],
+    consentedAt: "2026-11-01T00:00:00.000Z",
+  };
+  writeJson("plugins-consent.json", { schemaVersion: 1, plugins: { [pluginId]: record } });
+}
+
 // The state dir is fixed when state.ts is first imported, so every module is
 // imported once, against one temp home, and each case starts from fresh files.
 beforeAll(async () => {
@@ -293,6 +303,38 @@ describe("a hand edit followed by an app write inside the settle window", () => 
 
     expect(benchManager.applyStateFileEdit).not.toHaveBeenCalled();
     expect(hoisted.events).toEqual([]);
+  });
+
+  describe("when the watch reads the app write after its token expired (#2390)", () => {
+    /** The process is blocked after the write, or the Mac sleeps. */
+    const passTokenLimit = () => {
+      const now = Date.now;
+      vi.spyOn(Date, "now").mockImplementation(() => now() + tokens.SELF_WRITE_TTL_MS + 1);
+    };
+
+    it("HR-TC-030 runs no handler for it", async () => {
+      state.updateBench({ ...bench(2, "bench-2", 3000), baseBranch: "main" } as PersistedBench);
+      passTokenLimit();
+
+      await waitFor(() => lines.some((l) => l.includes("/state.json outcome=")));
+      await quiet(SETTLE);
+
+      expect(lines.filter((l) => l.includes(" outcome=self-write "))).toHaveLength(1);
+      expect(benchManager.applyStateFileEdit).not.toHaveBeenCalled();
+      expect(hoisted.events).toEqual([]);
+    });
+
+    it("HR-TC-027 still starts the plugin of a consent that an earlier app write landed on", async () => {
+      consentByHand("database");
+      consentState.upsertConsent("process", []);
+      passTokenLimit();
+      consentState.upsertConsent("claude-code", []);
+
+      await waitFor(() => hoisted.events.length === 1);
+
+      expect(pluginManager.startAfterConsent).toHaveBeenCalledWith("database");
+      expect(hoisted.events[0]).toMatchObject({ surface: "plugin", outcome: "applied" });
+    });
   });
 
   it("HR-TC-030 a plain app write after a hand edit that took in an earlier app write runs no handler", async () => {
@@ -472,16 +514,7 @@ describe("a hand edit followed by an app write inside the settle window", () => 
   });
 
   it("HR-TC-027 a consent added by hand still starts its plugin when the app writes a consent", async () => {
-    writeJson("plugins-consent.json", {
-      schemaVersion: 1,
-      plugins: {
-        database: {
-          pluginId: "database",
-          acknowledgedCategories: [],
-          consentedAt: "2026-11-01T00:00:00.000Z",
-        },
-      },
-    });
+    consentByHand("database");
     consentState.upsertConsent("process", []);
 
     await waitFor(() => hoisted.events.length === 1);

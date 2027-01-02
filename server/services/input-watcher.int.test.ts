@@ -475,6 +475,27 @@ describe("watchInput dedupe and self-write", () => {
     });
   });
 
+  it("HR-TC-030 a hand edit back to an app write clears the hand edit that a later token carries", () => {
+    const file = path.join(stateDir, "back.json");
+    const write = (content: string) => fs.writeFileSync(file, content);
+    const appWrite = (content: string) => {
+      markSelfWrite(file, hashContent(content), content);
+      write(content);
+    };
+    write("seed");
+    noteInputContent(file, hashContent("seed"));
+    write("h1");
+    appWrite("a");
+    appWrite("b");
+    write("a");
+    // The run reads the hand edit back to A, and takes in H1 with it.
+    noteInputContent(file, hashContent("a"));
+    expect(consumeSelfWrites(file, hashContent("a")).carriesHandEdit).toBe(true);
+    appWrite("c");
+    noteInputContent(file, hashContent("c"));
+    expect(consumeSelfWrites(file, hashContent("c")).carriesHandEdit).toBe(false);
+  });
+
   it("HR-TC-030 an absent input clears the hand edit an earlier token carries", () => {
     const file = path.join(stateDir, "gone.json");
     fs.writeFileSync(file, "seed");
