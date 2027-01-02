@@ -95,8 +95,20 @@ export function openServerState(moduleDir: string): void {
         `(step ${result.step}): ${result.reason}. Correct the cause and start it again.`,
     );
   }
-  for (const file of emptyStateFiles({ roots: { roubo: folder } })) {
-    console.warn(`[state-open] the state file ${file} is empty, so what it held is lost`);
+  warnOfEmptyFiles(folder);
+}
+
+/** Only a warning, so a file that this cannot read does not stop the start. */
+function warnOfEmptyFiles(folder: string): void {
+  try {
+    for (const file of emptyStateFiles({ roots: { roubo: folder } })) {
+      console.warn(`[state-open] the state file ${file} is empty`);
+    }
+  } catch (err) {
+    console.warn(
+      "[state-open] not each state file could be checked for its content:",
+      (err as Error).message,
+    );
   }
 }
 

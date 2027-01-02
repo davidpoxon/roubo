@@ -83,6 +83,18 @@ describe("migrate.run: idempotency (IP-TC-068)", () => {
 });
 
 describe("migrate.run: empty migration", () => {
+  it("says that an auth.json which is not valid gives no token", async () => {
+    mockState({ benches: [] });
+    mockProjects({ projects: [] });
+    fsMocks.existsSync.mockReturnValue(true);
+    fsMocks.readFileSync.mockReturnValue("");
+    expectConsole("warn", "auth.json is not valid, so its GitHub token is not used");
+
+    await mod.run();
+
+    expect(keychain.secrets()).toEqual({});
+  });
+
   it("bumps schemaVersion and returns noop when there is no auth.json and no projects", async () => {
     mockState({ benches: [] });
     mockProjects({ projects: [] });

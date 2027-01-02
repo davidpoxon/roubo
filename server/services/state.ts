@@ -682,7 +682,8 @@ function keepBrokenSettings(): void {
     UserPreferencesSchema.parse(JSON.parse(text));
   } catch {
     const kept = `${SETTINGS_FILE}.broken-${new Date().toISOString().replace(/[:.]/g, "-")}`;
-    fs.writeFileSync(kept, text);
+    // Node flushes only a buffer. The write that follows replaces the only other copy.
+    fs.writeFileSync(kept, Buffer.from(text), { flush: true });
   }
 }
 
