@@ -26,7 +26,7 @@ export function readNotes(text: string, version: string): RouboUpdateNotes | nul
 export interface UpdateNotesOptions {
   /** The data folder of the desktop app. */
   folder: () => string;
-  /** The text of the notes file of the feed, or null when the feed host gives none. */
+  /** The text of the notes file of the feed: empty without such a file, null with no answer. */
   fetchText: (version: string) => Promise<string | null>;
 }
 
@@ -37,18 +37,21 @@ export interface UpdateNotesOptions {
 export class UpdateNotes {
   readonly #options: UpdateNotesOptions;
   /** The notes that this run has, or gets now. */
-  readonly #known = new Map<string, Promise<RouboUpdateNotes | null>>();
+  readonly #known = new Map<string, Promise<RouboUpdateNotes | "none" | null>>();
 
   constructor(options: UpdateNotesOptions) {
     this.#options = options;
   }
 
-  /** Null when Roubo has not kept the notes and cannot get them now. The next call tries again. */
-  get(version: string): Promise<RouboUpdateNotes | null> {
+  /**
+   * `none` when the feed has no notes of this version, and null when Roubo has not kept them and
+   * cannot get them now. In both cases the next call tries again.
+   */
+  get(version: string): Promise<RouboUpdateNotes | "none" | null> {
     let notes = this.#known.get(version);
     if (!notes) {
       notes = this.#read(version).then((found) => {
-        if (!found) this.#known.delete(version);
+        if (!found || found === "none") this.#known.delete(version);
         return found;
       });
       this.#known.set(version, notes);
@@ -56,7 +59,7 @@ export class UpdateNotes {
     return notes;
   }
 
-  async #read(version: string): Promise<RouboUpdateNotes | null> {
+  async #read(version: string): Promise<RouboUpdateNotes | "none" | null> {
     // A page sends the version, and an encoded one cannot name a file of another folder.
     const file = path.join(
       this.#options.folder(),
@@ -66,6 +69,7 @@ export class UpdateNotes {
     const kept = readKept(file, version);
     if (kept) return kept;
     const text = await this.#options.fetchText(version);
+    if (text === "") return "none";
     const notes = text === null ? null : readNotes(text, version);
     if (text !== null && notes) keep(file, text);
     return notes;

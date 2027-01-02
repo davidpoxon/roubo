@@ -275,6 +275,18 @@ describe("the install of a build from the recovery window", () => {
     expect(buttons()).toEqual(["Quit", "Restart to install"]);
   });
 
+  it("still shows the download when a check for updates fails", async () => {
+    feeds = { stable: [release("0.6.1", "2026-12-21")], edge: [] };
+    putNewerState("0.6.1");
+    const { page, press, passTime, updater } = await startApp();
+    await press("Install 0.6.1");
+    feeds = {};
+    await updater.check();
+    await passTime();
+    expect(updater.getState().error?.reason).not.toBe("download-failed");
+    expect(page.queryByText(/could not/)).toBeNull();
+  });
+
   it("offers another build when the feed has dropped the chosen one", async () => {
     feeds = { stable: [release("0.6.1", "2026-12-21")], edge: [] };
     putNewerState("0.6.1");

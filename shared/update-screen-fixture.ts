@@ -14,10 +14,10 @@ export interface UpdateScreenFixture {
   /** What the app shows in place of the state of an updater. */
   state: UpdatesState;
   /**
-   * The notes that the updater would give, by version, or `loading` while it gets them. Roubo
-   * does not have the notes of a release that is not here, and cannot get them.
+   * The notes that the updater would give, by version, `loading` while it gets them, or `none`
+   * when the feed does not have them. Roubo cannot get the notes of a release that is not here.
    */
-  notes?: Record<string, NotesFile | "loading">;
+  notes?: Record<string, NotesFile | "loading" | "none">;
   /** The release that the page opens with. Without it, the newest one. */
   selected?: string;
   /** The version whose ready notice the user closed. Without it, the notice shows. */

@@ -25,9 +25,12 @@ export interface CancelUpdater {
  */
 export class CancelResponder {
   readonly #nativeUpdater: CancelUpdater;
+  readonly #onCheck: () => void;
 
-  constructor(nativeUpdater: CancelUpdater) {
+  /** `onCheck` runs before the check, whose end gives one event of the native updater. */
+  constructor(nativeUpdater: CancelUpdater, onCheck: () => void = () => undefined) {
     this.#nativeUpdater = nativeUpdater;
+    this.#onCheck = onCheck;
   }
 
   /** True when the native updater confirmed that no build is ready. */
@@ -68,6 +71,7 @@ export class CancelResponder {
       const limit = setTimeout(refuse, CANCEL_LIMIT_MS);
       updater.on("update-not-available", confirm);
       updater.on("error", refuse);
+      this.#onCheck();
       updater.setFeedURL({ url, serverType: "default" });
       // The native updater refuses an address with an `error` event during the call. It then
       // still points at the build that the cancel is to delete.

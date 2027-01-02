@@ -424,6 +424,7 @@ describe("a ready build that the user does not want any more", () => {
     updater.chooseTarget("0.5.2");
     downloaded("0.5.2");
     const cancel = updater.cancelReady();
+    expect(updater.getState().cancel).toEqual({ version: "0.5.2", phase: "running" });
     await updater.check();
     expect(pointedAt(native)).toEqual(["0.6.2", "0.5.2"]);
     await cancel;
@@ -443,9 +444,14 @@ describe("a ready build that the user does not want any more", () => {
     downloaded("0.5.2");
     native.checkForUpdates.mockImplementationOnce(() => void native.emit("error", new Error()));
     await updater.cancelReady();
-    expect(updater.getState()).toMatchObject({ phase: "ready", ready: { version: "0.5.2" } });
+    expect(updater.getState()).toMatchObject({
+      phase: "ready",
+      ready: { version: "0.5.2" },
+      cancel: { version: "0.5.2", phase: "failed" },
+    });
     await updater.cancelReady();
     expect(updater.getState().phase).toBe("current");
+    expect(updater.getState()).not.toHaveProperty("cancel");
   });
 
   it("deletes a replaced build whose download ends after the wanted one, and gets that one again", async () => {
@@ -463,17 +469,26 @@ describe("a ready build that the user does not want any more", () => {
     expect(cancels()).toEqual([
       "event:return,version:0.5.2,from:0.6.1,result:cancelled,reason:user}",
     ]);
-
-    // The wanted download can also fail after the replaced one ended.
-    updater.chooseTarget("0.5.2");
-    updater.chooseTarget("0.6.2");
-    downloaded("0.5.2");
-    native.emit("error", new Error("no space"));
-    await updater.settleCancel();
-    expect(updater.getState()).toMatchObject(wanted);
-    native.emit("error", new Error("no space"));
-    expect(updater.getState().phase).toBe("failed");
   });
+
+  it.each(["before", "after"])(
+    "deletes a replaced build that ends %s the error of the wanted one, and gets that one again",
+    async (order) => {
+      const { native, updater, downloaded } = await startRoubo(STABLE, "stable", {
+        stable: [STABLE, OLDER, { ...OLDER, version: "0.5.1" }],
+      });
+      updater.chooseTarget("0.5.2");
+      updater.chooseTarget("0.5.1");
+      if (order === "before") downloaded("0.5.2");
+      native.emit("error", new Error("no space"));
+      if (order === "after") downloaded("0.5.2");
+      await updater.settleCancel();
+      expect(pointedAt(native)).toEqual(["0.5.2", "0.5.1", expect.any(String), "0.5.1"]);
+      expect(updater.getState()).toMatchObject({ phase: "downloading" });
+      native.emit("error", new Error("no space"));
+      expect(updater.getState().phase).toBe("failed");
+    },
+  );
 
   it("says that a draft build is dropped only when the next quit does not install it", async () => {
     const { updater, downloaded } = await startRoubo(STABLE, "edge", {

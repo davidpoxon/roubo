@@ -223,6 +223,8 @@ export interface UpdatesState {
   chosen?: UpdatesKnownBuild;
   /** A build that the user chose, and that Roubo does not install any more. */
   droppedChoice?: UpdatesKnownBuild;
+  /** A cancel that runs, or that failed: the next quit can then still install the build. */
+  cancel?: { version: string; phase: "running" | "failed" };
   /** The version whose notes the user saw. */
   notesShownFor?: string;
   /** Each build of the channel but the running one, so also a later one. */

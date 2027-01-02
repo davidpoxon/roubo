@@ -97,6 +97,27 @@ describe("a return from the update page", () => {
     expect(check).not.toHaveBeenCalled();
   });
 
+  it("says that a cancel runs, and that a cancel failed", async () => {
+    const { push, cancelReady } = installUpdater(RETURN_READY);
+    const { container } = renderUpdatesPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel return" }));
+    push({ ...RETURN_READY, cancel: { version: "0.5.2", phase: "running" } });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /^cancelling Roubo cancels the return to 0\.5\.2\.$/,
+    );
+    expect(button("Cancel return")).toHaveFocus();
+    await userEvent.click(button("Cancel return"));
+    await userEvent.click(button("Apply now"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    push({ ...RETURN_READY, cancel: { version: "0.5.2", phase: "failed" } });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Roubo could not cancel the return to 0.5.2It still applies at Apply now or when you quit. Select Cancel return to try again.",
+    );
+    expect(cancelReady).toHaveBeenCalledTimes(1);
+    expectNoAxeFindings(await axe(container));
+  });
+
   it("lets the user cancel a ready return also while a check runs", async () => {
     const { cancelReady } = installUpdater({ ...RETURN_READY, phase: "checking" });
     renderUpdatesPage();

@@ -44,6 +44,17 @@ describe("DraftOnStable", () => {
     expectNoAxeFindings(await axe(container));
   });
 
+  it("names the later stable release that Roubo holds back, and not an older one", async () => {
+    installUpdater({
+      ...ON_STABLE,
+      returnedFrom: { version: "0.6.3-rc.b2c3d4e", kind: "draft" },
+      targets: [...UP_TO_DATE.targets, { ...target("0.6.2", LATER_BUILD.buildDate), held: true }],
+    });
+    renderUpdatesPage();
+    expect(await screen.findByText(TITLE)).toBeInTheDocument();
+    expect(textOf()).toMatch(/ To go to a stable release, install 0\.6\.2 below\.$/);
+  });
+
   it("names no release when no return is possible", async () => {
     const targets = [{ ...target("0.6.1", "2026-12-21T09:00:00Z"), blocked: true }];
     installUpdater({ ...ON_STABLE, targets });
